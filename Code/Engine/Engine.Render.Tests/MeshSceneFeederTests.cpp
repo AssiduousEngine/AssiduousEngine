@@ -253,3 +253,57 @@ TEST_CASE("mesh scene feeder: a skinned mesh is posed each frame with its animat
     w.feeder.Sync();
     CHECK(w.retained.Posed().IsEmpty());
 }
+
+TEST_CASE("mesh scene feeder: meshes with a blended slot are listed for item extraction, and their items are only the blended ones")
+{
+    World w;
+    RefPtr<materials::Material> glass = materials::MaterialBuilder(u8"glass").Shader(u8"forward").Transparent().Build();
+    const scene::EntityHandle solid = w.Mesh(Float3{0, 0, 0}, w.cube.Get());
+    const scene::EntityHandle window = w.Mesh(Float3{2, 0, 0}, w.cube.Get());
+    w.meshes->Edit(window)->SetMaterial(glass);
+    const scene::EntityHandle pane = w.Mesh(Float3{4, 0, 0}, w.cube.Get());
+    {
+        Array<RefPtr<materials::Material>> slots(DefaultAllocator());
+        slots.PushBack(glass); // the glass slot first, then a solid one
+        slots.PushBack(w.lit);
+        w.meshes->Edit(pane)->SetMaterials(slots);
+    }
+    w.scene.UpdateTransforms();
+    w.feeder.Sync();
+    const Span<const scene::EntityHandle> listed = w.feeder.ItemMeshes();
+    CHECK(listed.Size() == 2u);
+    bool hasWindow = false, hasPane = false;
+    for (const scene::EntityHandle e : listed)
+    {
+        hasWindow = hasWindow || e == window;
+        hasPane = hasPane || e == pane;
+    }
+    CHECK(hasWindow);
+    CHECK(hasPane);
+
+    // Their items: only what the mesh scene does not draw, the blended ones.
+    ExtractedScene snapshot{DefaultAllocator()};
+    ExtractMeshItemsInto(w.scene, listed, snapshot);
+    u32 items = 0;
+    for (RenderData* data : snapshot.Items())
+    {
+        ++items;
+        CHECK(data->category == RenderCategories::Transparent);
+        CHECK_FALSE(DrawnFromMeshScene(*data));
+    }
+    CHECK(items == 2u); // the window, and the pane's glass half
+
+    // Hidden: no item. Back to solid: off the list.
+    w.meshes->Edit(window)->visible = false;
+    w.feeder.Sync();
+    ExtractedScene hidden{DefaultAllocator()};
+    ExtractMeshItemsInto(w.scene, w.feeder.ItemMeshes(), hidden);
+    CHECK(hidden.Items().Size() == 1u);
+    w.meshes->Edit(window)->SetMaterial(w.lit);
+    w.feeder.Sync();
+    CHECK(w.feeder.ItemMeshes().Size() == 1u);
+    w.meshes->Remove(pane);
+    w.feeder.Sync();
+    CHECK(w.feeder.ItemMeshes().IsEmpty());
+    (void)solid;
+}
