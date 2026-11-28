@@ -229,6 +229,15 @@ TEST_CASE("mesh scene feeder: a skinned mesh is posed each frame with its animat
     CHECK(w.retained.Posed()[0] == object.index);
     CHECK(w.retained.Pose(w.feeder.ObjectOf(still).index).current == nullptr);
 
+    // A scene not simulating keeps no previous pose (motion would shimmer under TAA), as extraction.
+    w.scene.SetSimulationEnabled(false);
+    w.feeder.Sync();
+    CHECK(w.retained.Pose(object.index).current == posing->current);
+    CHECK(w.retained.Pose(object.index).previous == nullptr);
+    w.scene.SetSimulationEnabled(true);
+    w.feeder.Sync();
+    CHECK(w.retained.Pose(object.index).previous == posing->previous);
+
     // The animator stops posing it: the next frame's sync takes it off the posed list.
     posing->mesh = scene::EntityHandle::Invalid();
     w.feeder.Sync();
