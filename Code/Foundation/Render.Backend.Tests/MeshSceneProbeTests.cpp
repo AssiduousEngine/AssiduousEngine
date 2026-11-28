@@ -2,10 +2,11 @@
 // Copyright (c) 2026-Present Robert Campbell
 
 // The mesh scene's batch path against the item path, on the GPU: a few cubes of two meshes and two
-// materials, some off the view, drawn once from the view's items and once from a retained mesh
-// scene holding the same meshes (the items it draws left out of the opaque pass and the depth
-// prepass). The two images are the same, and an empty mesh scene draws nothing of those cubes, so
-// the items really were left out.
+// materials on a ground, some off the view, under a sun that casts their shadows, drawn once from
+// the view's items and once from a retained mesh scene holding the same meshes (the items it draws
+// left out of the opaque pass, the depth prepass, the shadow casters and the pick pass). The two
+// images are the same, shadows and all; the picks over a grid of pixels name the same entities;
+// and an empty mesh scene draws nothing of those meshes, so the items really were left out.
 
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
@@ -42,14 +43,20 @@ namespace
         EmptyScene,  // a mesh scene with nothing in it: the cubes' items are still left out
     };
 
+    constexpr u32 kPickGrid = 8; // picks over an 8 x 8 grid of pixels
+
     struct Image
     {
         bool valid = false;
         Array<u8> rgba;
         u32 lit = 0;
+        // Each grid pixel's pick: the nearest entity's index + 1 (0 for none) and generation.
+        u32 pickIndex[kPickGrid * kPickGrid] = {};
+        u32 pickGeneration[kPickGrid * kPickGrid] = {};
+        u32 picksAnswered = 0;
     };
 
-    Image Render(rhi::Device& device, Path path)
+    Image Render(rhi::Device& device, Path path, bool sunShadows)
     {
         Image image;
         shaders::ShaderSystemHost host{DefaultAllocator()};
@@ -66,12 +73,19 @@ namespace
             REQUIRE(meshRenderer.Initialize().IsOk());
             RendererRegistry registry;
             registry.Register(&meshRenderer);
-            RenderFrame frame(DefaultAllocator(), device, registry, 2);
+            ShadowSystem shadows(device, 2u);
+            REQUIRE(shadows.Initialize().IsOk());
+            // Declared before the frame, so destroyed after it (readback buffers outlive the graph).
+            PickSystem pick(DefaultAllocator(), device, /*framesInFlight*/ 2);
+            RenderFrame frame(DefaultAllocator(), device, registry, 2, nullptr, nullptr, &shadows);
+            frame.SetPick(&pick);
 
             RefPtr<geometry::StaticMesh> small = geometry::Primitives::Cube(DefaultAllocator(), 0.8f);
             RefPtr<geometry::StaticMesh> large = geometry::Primitives::Cube(DefaultAllocator(), 1.4f);
             RefPtr<materials::Material> warm = materials::CreatePBR(u8"scene.warm", Float4{0.9f, 0.5f, 0.2f, 1}, 0, 0.8f);
             RefPtr<materials::Material> cool = materials::CreatePBR(u8"scene.cool", Float4{0.2f, 0.5f, 0.9f, 1}, 0, 0.8f);
+            RefPtr<geometry::StaticMesh> ground = geometry::Primitives::Plane(DefaultAllocator(), 30.0f, 30.0f);
+            RefPtr<materials::Material> grey = materials::CreatePBR(u8"scene.ground", Float4{0.7f, 0.7f, 0.7f, 1}, 0, 0.9f);
             struct Cube
             {
                 geometry::StaticMesh* mesh;
@@ -82,10 +96,25 @@ namespace
                 {small.Get(), warm.Get(), Float3{-2.0f, -1.0f, -6.0f}}, {small.Get(), warm.Get(), Float3{0.0f, -1.0f, -6.0f}},
                 {small.Get(), cool.Get(), Float3{2.0f, -1.0f, -6.0f}},  {large.Get(), warm.Get(), Float3{-1.5f, 1.2f, -8.0f}},
                 {large.Get(), cool.Get(), Float3{1.5f, 1.2f, -8.0f}},   {small.Get(), warm.Get(), Float3{0.0f, 0.0f, 20.0f}}, // behind
+                {ground.Get(), grey.Get(), Float3{0.0f, -1.6f, -8.0f}},
             };
 
             ExtractedScene scene{DefaultAllocator()};
-            scene.SetAmbient(Float3{0.6f, 0.6f, 0.6f});
+            scene.SetAmbient(Float3{0.2f, 0.2f, 0.2f});
+            GpuLight sun;
+            sun.type = 0.0f;
+            sun.directionWS = Normalized(Float3{0.6f, -1.0f, 0.3f});
+            sun.intensity = 3.0f;
+            sun.shadowIndex = sunShadows ? 0.0f : -1.0f;
+            sun.shadowStrength = 1.0f;
+            scene.AddLight(sun);
+            if (sunShadows)
+            {
+                DirectionalShadow ds;
+                ds.direction = sun.directionWS;
+                ds.valid = true;
+                scene.SetDirectionalShadow(ds);
+            }
             MeshScene meshes{DefaultAllocator()};
             u64 entity = 1;
             for (const Cube& cube : cubes)
@@ -102,14 +131,14 @@ namespace
                 rd->worldRadius = Length(cube.mesh->bounds.Extents());
                 rd->worldBounds = TransformAABB(cube.mesh->bounds, world);
                 rd->sortBatchKey = BatchKey(cube.mesh, cube.material);
-                rd->entityId = entity;
+                rd->entityId = EntityTag::Pack(static_cast<u32>(entity), 3u);
                 if (path == Path::MeshScene)
                 {
                     materials::Material* slots[1] = {cube.material};
                     MeshObjectDescription description;
                     description.mesh = cube.mesh;
                     description.materials = Span<materials::Material* const>{slots, 1};
-                    description.entityId = entity;
+                    description.entityId = rd->entityId;
                     REQUIRE(meshes.Add(description, world, cube.mesh->bounds).IsAssigned());
                 }
                 ++entity;
@@ -140,18 +169,44 @@ namespace
             rhi::Queue* queue = device.GetQueue(rhi::QueueType::Graphics);
             REQUIRE(queue != nullptr);
 
+            int viewportKey = 0;
             ViewSettings settings;
+            settings.viewportKey = &viewportKey;
             settings.clear = rhi::ClearColor::Black();
             settings.targetTexture = target;
             settings.targetFinalState = rhi::ResourceState::CopySrc;
             settings.post.taaEnabled = false;
             settings.post.bloomEnabled = false;
-            for (u32 i = 0; i < 2; ++i)
+            PickRequestId picks[kPickGrid * kPickGrid] = {};
+            bool answered[kPickGrid * kPickGrid] = {};
+            for (u32 p = 0; p < kPickGrid * kPickGrid; ++p)
+            {
+                const i32 x = static_cast<i32>((p % kPickGrid) * (kSize / kPickGrid) + kSize / kPickGrid / 2);
+                const i32 y = static_cast<i32>((p / kPickGrid) * (kSize / kPickGrid) + kSize / kPickGrid / 2);
+                picks[p] = pick.Request(&viewportKey, PickRect{x, y, 1, 1});
+                REQUIRE(picks[p] != kInvalidPickRequest);
+            }
+            // Frame 0 declares the pick passes, frame 2's Begin retires them; four frames in all.
+            for (u32 i = 0; i < 4; ++i)
             {
                 rhi::CommandEncoder* encoder = nullptr;
                 REQUIRE(pool->CreateEncoder(encoder).IsOk());
                 settings.targetCurrentState = (i == 0) ? rhi::ResourceState::Undefined : rhi::ResourceState::CopySrc;
                 frame.Begin(*encoder, i % 2);
+                for (u32 p = 0; p < kPickGrid * kPickGrid; ++p)
+                {
+                    PickResult result;
+                    if (!answered[p] && pick.TryTakeResult(picks[p], result))
+                    {
+                        answered[p] = true;
+                        ++image.picksAnswered;
+                        if (!result.hits.IsEmpty())
+                        {
+                            image.pickIndex[p] = result.hits[0].entityIndex + 1u;
+                            image.pickGeneration[p] = result.hits[0].generation;
+                        }
+                    }
+                }
                 RenderView* view = frame.AddView(scene, camera, settings, targetView, rhi::TextureFormat::RGBA8Unorm, kSize, kSize);
                 REQUIRE(view != nullptr);
                 if (path != Path::Items)
@@ -192,30 +247,55 @@ namespace
         return image;
     }
 
+    u32 Differing(const Image& a, const Image& b)
+    {
+        u32 differing = 0;
+        for (usize i = 0; i < a.rgba.Size(); ++i)
+        {
+            const i32 d = static_cast<i32>(a.rgba[i]) - static_cast<i32>(b.rgba[i]);
+            differing += (d > 2 || d < -2) ? 1u : 0u;
+        }
+        return differing;
+    }
+
     void ProbeBackend(rhi::Device& device, const char* name)
     {
         CAPTURE(name);
-        const Image items = Render(device, Path::Items);
-        const Image batched = Render(device, Path::MeshScene);
-        const Image empty = Render(device, Path::EmptyScene);
+        const Image items = Render(device, Path::Items, true);
+        const Image batched = Render(device, Path::MeshScene, true);
+        const Image empty = Render(device, Path::EmptyScene, true);
+        const Image unshadowed = Render(device, Path::Items, false);
         REQUIRE(items.valid);
         REQUIRE(batched.valid);
         REQUIRE(empty.valid);
+        REQUIRE(unshadowed.valid);
         CHECK(items.lit > kSize * kSize / 20u); // the cubes are on screen
-        // The same image, pixel for pixel within a step of rounding.
-        u32 differing = 0;
-        for (usize i = 0; i < items.rgba.Size(); ++i)
+        CHECK(Differing(items, unshadowed) > 100u); // the cubes' shadows show on the ground
+        // Every pick answered, the same entity under each pixel either way, and some cubes hit.
+        CHECK(items.picksAnswered == kPickGrid * kPickGrid);
+        CHECK(batched.picksAnswered == kPickGrid * kPickGrid);
+        u32 hits = 0;
+        for (u32 p = 0; p < kPickGrid * kPickGrid; ++p)
         {
-            const i32 d = static_cast<i32>(items.rgba[i]) - static_cast<i32>(batched.rgba[i]);
-            differing += (d > 2 || d < -2) ? 1u : 0u;
+            CAPTURE(p);
+            CHECK(batched.pickIndex[p] == items.pickIndex[p]);
+            CHECK(batched.pickGeneration[p] == items.pickGeneration[p]);
+            hits += items.pickIndex[p] != 0 ? 1u : 0u;
         }
-        CHECK(differing == 0u);
+        CHECK(hits > 10u);
+        CHECK(empty.pickIndex[0] == 0u);
+        // The same image, pixel for pixel within a step of rounding, shadows included.
+        CHECK(Differing(items, batched) == 0u);
         CHECK(batched.lit == items.lit);
         CHECK(empty.lit == 0u); // the items the batch path draws were left out
+        u32 emptyHits = 0;
+        for (u32 p = 0; p < kPickGrid * kPickGrid; ++p)
+            emptyHits += empty.pickIndex[p] != 0 ? 1u : 0u;
+        CHECK(emptyHits == 0u); // and out of the pick pass
     }
 }
 
-TEST_CASE("mesh scene probe: a camera view drawn from a mesh scene's batches matches the view drawn from its items - Vulkan + WebGPU")
+TEST_CASE("mesh scene probe: a camera view drawn from a mesh scene's batches matches the view drawn from its items, shadows and picks too - Vulkan + WebGPU")
 {
     rhi::Backend* vulkan = nullptr;
     (void)rhi::vk::CreateBackend(rhi::vk::VkBackendDesc{}, vulkan);

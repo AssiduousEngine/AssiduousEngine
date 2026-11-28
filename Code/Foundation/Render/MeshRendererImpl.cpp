@@ -584,8 +584,9 @@ namespace foundation::render
     }
 
     void MeshRenderer::GroupMeshScene(
-        const RenderRecordContext& ctx, const MeshScene& scene,
-        const Function<void(const MeshRenderData& head, const GpuMesh& mesh, Span<const u32> slots)>& each)
+        const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly,
+        const Function<void(const MeshRenderData& head, const GpuMesh& mesh, Span<const u32> slots,
+                            Span<const u32> objects)>& each)
     {
         const BoundingFrustum frustum{ctx.viewProj};
         const Span<const Float4> spheres = scene.Spheres();
@@ -601,9 +602,10 @@ namespace foundation::render
             {
                 continue;
             }
-            for (Array<u32>& level : m_sceneLodSlots)
+            for (u32 level = 0; level < kMaxSceneLods; ++level)
             {
-                level.Clear();
+                m_sceneLodSlots[level].Clear();
+                m_sceneLodObjects[level].Clear();
             }
             // Each visible member at its own level of detail, chosen as an item's is (by the view's
             // coverage of its sphere, with the same hysteresis, keyed by its entity).
@@ -614,6 +616,7 @@ namespace foundation::render
                 const MeshObjectDescription& description = scene.Description(object);
                 const Float4& sphere = spheres[object];
                 if (sphere.w < 0.0f || !BatchPathDraws(batch, description) ||
+                    (castersOnly && !description.castShadows) ||
                     !Intersects(frustum, BoundingSphere{Float3{sphere.x, sphere.y, sphere.z}, sphere.w}))
                 {
                     continue;
@@ -627,6 +630,7 @@ namespace foundation::render
                 lodItem.entityId = description.entityId;
                 const u32 level = Min(SelectLod(ctx, lodItem), kMaxSceneLods - 1u);
                 m_sceneLodSlots[level].PushBack(batch.firstSlot + k);
+                m_sceneLodObjects[level].PushBack(object);
             }
             for (u32 level = 0; level < kMaxSceneLods; ++level)
             {
@@ -644,7 +648,9 @@ namespace foundation::render
                 head.submeshMaterialCount = batch.materials.Size() > 1 ? static_cast<u32>(batch.materials.Size()) : 0u;
                 head.category = batch.category;
                 head.forceLod = static_cast<i32>(level);
-                each(head, *gpu, Span<const u32>{slots.Data(), slots.Size()});
+                const Array<u32>& objects = m_sceneLodObjects[level];
+                each(head, *gpu, Span<const u32>{slots.Data(), slots.Size()},
+                     Span<const u32>{objects.Data(), objects.Size()});
             }
         }
     }
@@ -662,8 +668,8 @@ namespace foundation::render
         {
             return;
         }
-        GroupMeshScene(ctx, scene,
-                       [&](const MeshRenderData& head, const GpuMesh& mesh, Span<const u32> slots)
+        GroupMeshScene(ctx, scene, /*castersOnly*/ false,
+                       [&](const MeshRenderData& head, const GpuMesh& mesh, Span<const u32> slots, Span<const u32>)
                        {
                            const u32 count = static_cast<u32>(slots.Size());
                            const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count, m_offsetsAlign);
@@ -685,28 +691,45 @@ namespace foundation::render
     }
 
     void MeshRenderer::ResolveMeshSceneDepth(const RenderRecordContext& ctx, const MeshScene& scene,
-                                             Array<ResolvedDraw>& out)
+                                             MeshSceneDepthPass pass, Array<ResolvedDraw>& out)
     {
         const rhi::BindGroupHandle instances = MeshSceneInstances(scene);
         if (!m_ready || !instances.IsValid())
         {
             return;
         }
+        // The pass's view, as ResolveDepthLike writes it for items.
+        const bool pick = pass == MeshSceneDepthPass::Pick;
         const DynamicUniformRing::Range sv = m_shadowViewRing.Allocate();
         if (!sv.ok)
         {
             return;
         }
-        GpuShadowView svd{};
-        svd.lightViewProj = ctx.viewProj;
-        svd.sceneTime = ctx.timeSeconds;
-        svd.camera = ctx.cameraPos;
-        svd.fadeFromCamera = ctx.view != nullptr ? 1u : 0u;
-        *static_cast<GpuShadowView*>(sv.ptr) = svd;
-        GroupMeshScene(ctx, scene,
-                       [&](const MeshRenderData& head, const GpuMesh& mesh, Span<const u32> slots)
+        if (pick)
+        {
+            GpuPickView pv{};
+            pv.viewProj = ctx.viewProj;
+            pv.sceneTime = ctx.timeSeconds;
+            pv.camera = ctx.cameraPos;
+            *static_cast<GpuPickView*>(sv.ptr) = pv;
+        }
+        else
+        {
+            GpuShadowView svd{};
+            svd.lightViewProj = ctx.viewProj;
+            svd.sceneTime = ctx.timeSeconds;
+            svd.camera = ctx.cameraPos;
+            svd.fadeFromCamera = ctx.view != nullptr ? 1u : 0u;
+            *static_cast<GpuShadowView*>(sv.ptr) = svd;
+        }
+        const char* label = pass == MeshSceneDepthPass::Prepass  ? "depth (mesh scene)"
+                            : pass == MeshSceneDepthPass::Shadow ? "shadow (mesh scene)"
+                                                                 : "pick (mesh scene)";
+        GroupMeshScene(ctx, scene, /*castersOnly*/ pass == MeshSceneDepthPass::Shadow,
+                       [&](const MeshRenderData& head, const GpuMesh& mesh, Span<const u32> slots,
+                           Span<const u32> objects)
                        {
-                           if (head.category != RenderCategories::Opaque)
+                           if (pass == MeshSceneDepthPass::Prepass && head.category != RenderCategories::Opaque)
                            {
                                return; // the prepass draws opaque meshes only, as for items
                            }
@@ -714,16 +737,30 @@ namespace foundation::render
                            const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count, m_offsetsAlign);
                            if (!offs.ok)
                            {
-                               WarnInstanceRingFull("depth (mesh scene)", count, m_offsetsRing.FrameAllocatedSlots());
+                               WarnInstanceRingFull(label, count, m_offsetsRing.FrameAllocatedSlots());
                                return;
                            }
-                           GpuDrawOffsets* od = static_cast<GpuDrawOffsets*>(offs.ptr);
-                           for (u32 k = 0; k < count; ++k)
+                           if (pick)
                            {
-                               od[k] = GpuDrawOffsets{slots[k], 0u, 0u, 0.0f};
+                               // Each instance writes its own entity (index + 1, generation).
+                               GpuPickDrawOffsets* od = static_cast<GpuPickDrawOffsets*>(offs.ptr);
+                               for (u32 k = 0; k < count; ++k)
+                               {
+                                   const u64 entity = scene.Description(objects[k]).entityId;
+                                   od[k] = GpuPickDrawOffsets{slots[k], 0u, EntityTag::Generation(entity),
+                                                              EntityTag::Index(entity) + 1u};
+                               }
+                           }
+                           else
+                           {
+                               GpuDrawOffsets* od = static_cast<GpuDrawOffsets*>(offs.ptr);
+                               for (u32 k = 0; k < count; ++k)
+                               {
+                                   od[k] = GpuDrawOffsets{slots[k], 0u, 0u, 0.0f};
+                               }
                            }
                            EmitDepthInstanced(ctx, sv.byteOffset, head, mesh, /*skinned*/ false, offs.byteOffset, count,
-                                              instances, /*pick*/ false, out);
+                                              instances, pick, out);
                            ++m_sceneDraws;
                        });
     }

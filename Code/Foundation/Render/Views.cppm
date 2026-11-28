@@ -125,10 +125,10 @@ export namespace foundation::render
             m_meshScene = nullptr; // each frame's binder says again whether it draws from one
         }
 
-        // The retained meshes this camera view draws in batches (null: every mesh from the items):
-        // the opaque pass and the depth prepass leave the items it draws out (DrawnFromMeshScene)
-        // and draw its batches. Set after Bind, for a camera view of a scene that keeps a mesh scene;
-        // a probe's capture views and the pick pass use the items.
+        // The retained meshes this view draws in batches (null: every mesh from the items): the
+        // opaque pass, the depth prepass and the pick pass leave the items it draws out
+        // (DrawnFromMeshScene) and draw its batches, and so do its scene's shadows and a probe's
+        // capture faces. Set after Bind, for a camera view of a scene that keeps a mesh scene.
         void SetMeshScene(const MeshScene* scene) noexcept { m_meshScene = scene; }
         [[nodiscard]] const MeshScene* MeshSceneToDraw() const noexcept { return m_meshScene; }
 
