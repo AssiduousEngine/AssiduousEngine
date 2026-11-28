@@ -292,7 +292,7 @@ flat array from entity index to object handle and turns scene changes into calls
 | Change | Source (built in D unless said) | Call |
 |---|---|---|
 | Mesh component created, destroyed | the manager's hooks (an added one is also marked) | `Add`, `Remove` |
-| Entity's effective activity changed (its own flag, an ancestor's, a reparent) | a list of activity changes the scene keeps until the consumer clears it (**not built**: step 2) | `SetVisible` |
+| Entity's effective activity changed (its own flag, an ancestor's, a reparent) | a list of activity changes the scene keeps until the consumer clears it | `SetVisible` |
 | Entity moved | the scene's moved list (`AddMovedList`, `Moved`, `ClearMoved`) | `SetTransform` |
 | A component written, read in (load, undo) or set by a script | the mesh manager's marks (`SetMarking`, `Marked`, `ClearMarked`) | `Set` |
 | A reference resolved or reloaded | step 0 establishes how | `Set` |
@@ -418,7 +418,9 @@ inside a batch. To be measured on the GPU.
    way the table above lists, and compare the mesh scene against a fresh extraction of the same
    scene (entity, world, mesh, materials, category, colour, fade). The same comparison runs in
    Debug builds every N frames while both paths exist.
-3. **Camera views draw from it**, behind the setting: opaque and masked meshes, LOD, the prepass.
+3. **Camera views draw from it**, behind the setting: opaque and masked meshes, LOD, the prepass. Built
+   (b428ef820, 7bc0e267e): `--mesh-scene` on the default app; extraction still makes the items the
+   batch path skips.
 4. **Shadows, picking, probe capture.**
 5. **The rest of what meshes do today**: skinning, overrides, fade, category splits, blended
    meshes, several scenes in one frame. The sample tour is the user's.
