@@ -224,6 +224,11 @@ namespace engine::runtime
         {
             m_render = host.Subsystems().AddSubsystem<engine::render::RenderSubsystem>(
                 host.Subsystems().Allocator(), *gfx->Raw(), gfx->FramesInFlight(), *m_dataFileSystem);
+            // --mesh-scene: camera views draw plain meshes from retained mesh scenes, which see a
+            // reload through whichever resource manager the app has at the time.
+            m_render->SetMeshSceneResources(core::Function<const foundation::resource::ResourceManager*()>{
+                [this]() -> const foundation::resource::ResourceManager* { return Resources(); }});
+            m_render->SetMeshScenes(m_meshScenesAtStart);
             // Drives skeletal animation from the scene tick (injects the animation managers,
             // ticks players, feeds bone matrices to mesh components). Needs the render managers.
             m_animation = host.Subsystems().AddSubsystem<engine::animation::AnimationSubsystem>();
@@ -786,6 +791,10 @@ namespace engine::runtime
                 const core::Optional<core::i64> frames =
                     core::ParseInt(core::StringView(reinterpret_cast<const core::utf8char*>(argv[++i])));
                 m_measureFrames = frames.HasValue() && frames.Value() > 0 ? static_cast<core::u64>(frames.Value()) : 0;
+            }
+            else if (arg == core::StringView(u8"--mesh-scene"))
+            {
+                m_meshScenesAtStart = true; // compared against extraction under --measure
             }
             else if (arg == core::StringView(u8"--measure-out") && i + 1 < argc)
             {

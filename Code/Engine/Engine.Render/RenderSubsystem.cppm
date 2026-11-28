@@ -35,6 +35,8 @@ import foundation.render;          // MeshRenderer, RendererRegistry, RenderFram
 import foundation.script;           // IScriptContext (the DebugDraw facade's per-context service)
 import :components;
 import :extract;
+import :mesh_feed; // MeshSceneFeeder: a scene's retained meshes
+import foundation.resource; // ResourceManager: a mesh scene sees reloads through it
 import :scene_renderer;
 
 using namespace foundation::core;
@@ -258,6 +260,23 @@ export namespace engine::render
         void SetInstanceSharing(bool on) noexcept { m_instanceSharing = on; }
         [[nodiscard]] bool InstanceSharing() const noexcept { return m_instanceSharing; }
 
+        // Whether camera views draw their plain meshes from a retained mesh scene kept per scene
+        // (fed from what changed) instead of from the frame's extracted items. Off by default: both
+        // paths stay until they are measured against each other (`--mesh-scene` turns it on).
+        // `resources` names the manager the scenes' references resolve through, asked each frame
+        // (it may be replaced): a reload behind a reference is seen through it.
+        void SetMeshScenes(bool on);
+        [[nodiscard]] bool MeshScenes() const noexcept { return m_meshScenesOn; }
+        void SetMeshSceneResources(Function<const foundation::resource::ResourceManager*()> resources)
+        {
+            m_meshSceneResources = Move(resources);
+        }
+        // A scene's retained meshes, made on first use and brought up to date: RenderScene calls it
+        // on a scene's first view of a frame while mesh scenes are on.
+        MeshScene* SyncMeshScene(scene::Scene& scene);
+        // A scene's retained meshes as they stand, or null (off, or not drawn yet).
+        [[nodiscard]] const MeshScene* MeshSceneOf(const scene::Scene& scene) const;
+
         // View-frustum culling: skip renderables outside the camera frustum per view. On by default (a no-op
         // for benchmarks that frame everything; a win for real scenes with lots off-screen). Shadow casters are
         // sourced independently, so culling the camera view never drops a shadow.
@@ -438,6 +457,17 @@ export namespace engine::render
         HashMap<const void*, RenderQualitySettings> m_viewportQuality; // a viewport's own level
         SsrPass::Params m_ssrParams{};
         bool m_instanceSharing = true; // instance data shared from prepass to forward (A/B toggle)
+        // SetMeshScenes: a scene's retained meshes and what keeps them in step with it.
+        struct RetainedMeshes
+        {
+            UniquePtr<MeshScene> meshes;
+            UniquePtr<MeshSceneFeeder> feeder;
+            const foundation::resource::ResourceManager* resources = nullptr; // the feeder's
+        };
+        void ForgetMeshScenes();
+        bool m_meshScenesOn = false;
+        Function<const foundation::resource::ResourceManager*()> m_meshSceneResources;
+        HashMap<scene::Scene*, UniquePtr<RetainedMeshes>> m_meshScenes{m_allocator};
         bool m_viewCulling = true;     // view-frustum cull camera draw lists
         bool m_fxaaEnabled = false;    // FXAA off by default (TAA-off fallback)
         f32 m_fxaaSubpixel = 0.75f;

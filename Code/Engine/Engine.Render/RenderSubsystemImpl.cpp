@@ -123,6 +123,66 @@ namespace engine::render
         // mint entries freely (scene.debugDraw), so without this every level reload leaks one
         // entry, and a recycled Scene* address would silently adopt the dead scene's list.
         m_debugScenes.Remove(&scene);
+        // Its retained meshes: the feeder lets go of the scene's lists while the scene is still here.
+        if (UniquePtr<RetainedMeshes>* retained = m_meshScenes.Find(&scene))
+        {
+            if (m_meshRenderer.Get() != nullptr)
+            {
+                m_meshRenderer->ForgetMeshScene(*(*retained)->meshes);
+            }
+            (void)m_meshScenes.Remove(&scene);
+        }
+    }
+
+    void RenderSubsystem::SetMeshScenes(bool on)
+    {
+        if (!on && m_meshScenesOn)
+        {
+            ForgetMeshScenes(); // the scenes' meshes stop being kept; extraction draws them
+        }
+        m_meshScenesOn = on;
+    }
+
+    void RenderSubsystem::ForgetMeshScenes()
+    {
+        for (auto& entry : m_meshScenes)
+        {
+            if (m_meshRenderer.Get() != nullptr)
+            {
+                m_meshRenderer->ForgetMeshScene(*entry.value->meshes);
+            }
+        }
+        m_meshScenes.Clear();
+    }
+
+    const MeshScene* RenderSubsystem::MeshSceneOf(const scene::Scene& scene) const
+    {
+        const UniquePtr<RetainedMeshes>* found = m_meshScenes.Find(const_cast<scene::Scene*>(&scene));
+        return found != nullptr ? (*found)->meshes.Get() : nullptr;
+    }
+
+    MeshScene* RenderSubsystem::SyncMeshScene(scene::Scene& scene)
+    {
+        PROFILE_SCOPE("Render.MeshSceneSync");
+        const foundation::resource::ResourceManager* resources = m_meshSceneResources ? m_meshSceneResources() : nullptr;
+        UniquePtr<RetainedMeshes>* found = m_meshScenes.Find(&scene);
+        if (found == nullptr)
+        {
+            UniquePtr<RetainedMeshes> made = MakeUnique<RetainedMeshes>(m_allocator);
+            made->meshes = MakeUnique<MeshScene>(m_allocator, m_allocator);
+            made->feeder = MakeUnique<MeshSceneFeeder>(m_allocator, m_allocator, scene, *made->meshes, resources);
+            made->resources = resources;
+            found = &m_meshScenes.InsertOrAssign(&scene, Move(made));
+        }
+        RetainedMeshes& retained = **found;
+        if (retained.resources != resources)
+        {
+            retained.feeder->SetResources(resources);
+            retained.resources = resources;
+        }
+        retained.meshes->BeginFrame(); // last frame's changes went up with last frame
+        retained.feeder->Sync();
+        return retained.meshes.Get();
     }
 
     void RenderSubsystem::SetSkyEquirect(u32 w, u32 h, Span<const f32> rgba)
@@ -494,6 +554,10 @@ namespace engine::render
                              m_renderCtx); // parallel when the job system is up (resets snapshot)
             snapshot->SetViewOrigin(camera.position); // after the reset, before the providers
             snapshot->SetSceneSerial(scene.Serial()); // a new scene restarts the view's history
+            if (m_meshScenesOn)
+            {
+                (void)SyncMeshScene(scene); // once a frame, beside extraction
+            }
             ExtractInstancedMeshesInto(
                 scene, *snapshot); // instanced sets (MultiMesh): one item each, O(1) per frame
             if (m_spriteRenderer.Get() != nullptr)
@@ -612,9 +676,16 @@ namespace engine::render
             const void* viewDebug = (viewportKey != nullptr)
                                         ? static_cast<const void*>(m_debugViews.Find(viewportKey))
                                         : nullptr;
-            m_frame->AddView(*snapshot, camera, settings, target, targetFormat, width, height,
-                             sceneDebug,
-                             /*sceneKey*/ &scene, viewDebug);
+            RenderView* view = m_frame->AddView(*snapshot, camera, settings, target, targetFormat, width, height,
+                                                sceneDebug,
+                                                /*sceneKey*/ &scene, viewDebug);
+            if (view != nullptr && m_meshScenesOn)
+            {
+                if (UniquePtr<RetainedMeshes>* retained = m_meshScenes.Find(&scene))
+                {
+                    view->SetMeshScene((*retained)->meshes.Get());
+                }
+            }
         }
     }
 
@@ -1087,6 +1158,7 @@ namespace engine::render
             }
         }
         m_device->WaitIdle();     // GPU must finish before we free its buffers, PSOs and descriptors
+        ForgetMeshScenes();       // feeders let go of their scenes' lists; buffers before the renderer
         ReleaseOverlayDepth();
         m_frame.Reset();          // releases the forward pass's per-frame GPU resources
         m_pickSystem.Reset();     // pick readback buffers (device idle above)

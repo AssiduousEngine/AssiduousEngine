@@ -529,6 +529,7 @@ namespace foundation::render
         RetainedInstances& retained = **found;
         retained.stats = {};
         retained.gpu.Upload(encoder, m_frameIndex, scene.Records(), scene.ChangedSlots(), retained.stats);
+        m_sceneBytes += retained.stats.bytes;
         const rhi::BufferHandle buffer = retained.gpu.Buffer();
         const rhi::BufferHandle offsets = m_offsetsRing.Buffer();
         if (!buffer.IsValid() || !offsets.IsValid() ||
@@ -679,6 +680,7 @@ namespace foundation::render
                            materials::Material* mat = head.material != nullptr ? head.material : m_defaultMaterial.Get();
                            EmitInstanced(ctx, viewOffset, clusterBG, head, mesh, ConfigFor(head, ctx), mat,
                                          /*skinned*/ false, offs.byteOffset, count, instances, out);
+                           ++m_sceneDraws;
                        });
     }
 
@@ -722,6 +724,7 @@ namespace foundation::render
                            }
                            EmitDepthInstanced(ctx, sv.byteOffset, head, mesh, /*skinned*/ false, offs.byteOffset, count,
                                               instances, /*pick*/ false, out);
+                           ++m_sceneDraws;
                        });
     }
 
@@ -1679,6 +1682,8 @@ namespace foundation::render
             m_viewBytesCounter = profiler.RegisterCounter(u8"mesh.views bytes", CounterUnit::Bytes);
             m_lightBytesCounter = profiler.RegisterCounter(u8"mesh.lights bytes", CounterUnit::Bytes);
             m_boneBytesCounter = profiler.RegisterCounter(u8"mesh.bones bytes", CounterUnit::Bytes);
+            m_sceneBytesCounter = profiler.RegisterCounter(u8"mesh.scene bytes", CounterUnit::Bytes);
+            m_sceneDrawsCounter = profiler.RegisterCounter(u8"mesh.scene draws", CounterUnit::Count);
             m_frameBytesCounters = true;
         }
         const auto bytes = [](const DynamicUniformRing& ring)
@@ -1689,11 +1694,15 @@ namespace foundation::render
                                                     bytes(m_shadowViewRing));
         profiler.SetCounter(m_lightBytesCounter, bytes(m_lightRing) + bytes(m_localShadowRing));
         profiler.SetCounter(m_boneBytesCounter, bytes(m_boneRing));
+        profiler.SetCounter(m_sceneBytesCounter, static_cast<f64>(m_sceneBytes));
+        profiler.SetCounter(m_sceneDrawsCounter, static_cast<f64>(m_sceneDraws));
     }
 
     void MeshRenderer::FinishFrame()
     {
         PublishFrameBytes();
+        m_sceneBytes = 0;
+        m_sceneDraws = 0;
         m_viewRing.EndFrame();
         m_shadowViewRing.EndFrame();
         m_boneRing.EndFrame();

@@ -424,6 +424,7 @@ export namespace engine::runtime
         static constexpr core::u64 kMeasureWarmupFrames = 120;
         static constexpr core::u64 kMeasureGpuLagFrames = 4; // a frame's GPU passes arrive a few frames late
         core::u64 m_measureFrames = 0;
+        bool m_meshScenesAtStart = false; // --mesh-scene: RenderSubsystem::SetMeshScenes
         core::String m_measureOut;
         core::String m_measureLabel;
         core::u64 m_measureUpdates = 0;

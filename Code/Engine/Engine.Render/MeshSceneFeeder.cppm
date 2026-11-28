@@ -44,6 +44,14 @@ export namespace engine::render
         /// The first call, or the first after the scene gains a mesh manager, adds every mesh.
         void Sync();
 
+        /// Another resource manager (the editor replaces its own): every mesh is described again
+        /// at the next Sync, through the new one.
+        void SetResources(const foundation::resource::ResourceManager* resources) noexcept
+        {
+            m_resources = resources;
+            m_productGeneration = ~u64{0};
+        }
+
         /// The object the mesh scene holds for `entity`'s mesh, or an unassigned handle.
         [[nodiscard]] foundation::render::MeshObjectHandle ObjectOf(scene::EntityHandle entity) const noexcept;
 
