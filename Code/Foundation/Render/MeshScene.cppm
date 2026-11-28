@@ -58,9 +58,6 @@ export namespace foundation::render
         bool castShadows = true;
         // Material properties of its own: it draws alone, a batch of one.
         bool hasOverrides = false;
-        // Its slots draw in more than one category (a pane's glass blended, its frame opaque):
-        // extraction splits it into an item per category.
-        bool splitCategories = false;
         Color color{1.0f, 1.0f, 1.0f, 1.0f}; // linear
         f32 fade = 0.0f;
         f32 lodBias = 0.0f;
@@ -83,18 +80,51 @@ export namespace foundation::render
         u32 capacity = 0;
     };
 
-    /// Whether the mesh scene's batch path draws an object (the camera views' opaque and masked
-    /// plain meshes, faded or not): not skinned, no overrides of its own, in one category. The item
-    /// path draws everything else, and leaves out exactly the items DrawnFromMeshScene names, so
-    /// nothing is drawn twice or missed.
-    [[nodiscard]] inline bool BatchPathDraws(const MeshBatchView& batch, const MeshObjectDescription& object) noexcept
+    /// Whether any of a batch's slots draws in `category` (an unresolved slot draws as slot 0), as
+    /// extraction splits a mesh into an item per category its slots draw in.
+    [[nodiscard]] inline bool BatchDrawsIn(const MeshBatchView& batch, RenderCategory category) noexcept
     {
-        return (batch.category == RenderCategories::Opaque || batch.category == RenderCategories::Masked) &&
-               !batch.skinned && !batch.alone && !object.splitCategories;
+        const materials::Material* first = batch.materials.IsEmpty() ? nullptr : batch.materials[0].Get();
+        for (const RefPtr<materials::Material>& slot : batch.materials)
+        {
+            const materials::Material* m = slot.Get() != nullptr ? slot.Get() : first;
+            if (MeshSlotCategory(m, batch.faded ? 1.0f : 0.0f) == category)
+            {
+                return true;
+            }
+        }
+        return batch.materials.IsEmpty() && category == batch.category;
     }
 
-    /// The same, asked of an extracted item: a plain mesh, opaque or masked, not skinned, no
-    /// overrides, not split by category.
+    /// Whether a batch's slots draw in more than one category (a pane's glass blended, its frame
+    /// opaque): each category's draw then takes only its own slots' submeshes.
+    [[nodiscard]] inline bool BatchSplitsCategories(const MeshBatchView& batch) noexcept
+    {
+        const materials::Material* first = batch.materials.IsEmpty() ? nullptr : batch.materials[0].Get();
+        for (const RefPtr<materials::Material>& slot : batch.materials)
+        {
+            const materials::Material* m = slot.Get() != nullptr ? slot.Get() : first;
+            if (MeshSlotCategory(m, batch.faded ? 1.0f : 0.0f) != batch.category)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Whether the mesh scene's batch path draws a batch's members (the camera views' opaque and
+    /// masked plain meshes, faded or not, and the opaque and masked slots of a mesh split by
+    /// category): not skinned, no overrides of its own. The item path draws everything else (a
+    /// split mesh's blended slots among it), and leaves out exactly the items DrawnFromMeshScene
+    /// names, so nothing is drawn twice or missed.
+    [[nodiscard]] inline bool BatchPathDraws(const MeshBatchView& batch) noexcept
+    {
+        return !batch.skinned && !batch.alone &&
+               (BatchDrawsIn(batch, RenderCategories::Opaque) || BatchDrawsIn(batch, RenderCategories::Masked));
+    }
+
+    /// The same, asked of an extracted item: a plain mesh's item (or one category's item of a
+    /// split mesh) drawn opaque or masked, not skinned, no overrides.
     [[nodiscard]] inline bool DrawnFromMeshScene(const RenderData& item) noexcept
     {
         if (item.kind != RenderDataKind::Mesh)
@@ -104,7 +134,7 @@ export namespace foundation::render
         const auto& mesh = static_cast<const MeshRenderData&>(item);
         return !mesh.multiMesh &&
                (mesh.category == RenderCategories::Opaque || mesh.category == RenderCategories::Masked) &&
-               mesh.boneMatrices == nullptr && mesh.overrideCount == 0 && !mesh.categorySlots;
+               mesh.boneMatrices == nullptr && mesh.overrideCount == 0;
     }
 
     class MeshScene

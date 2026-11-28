@@ -2,7 +2,8 @@
 // Copyright (c) 2026-Present Robert Campbell
 
 // The mesh scene's batch path against the item path, on the GPU: a few cubes of two meshes and two
-// materials on a ground, some off the view, two half faded, under a sun that casts their shadows, drawn once from
+// materials on a ground, some off the view, two half faded, two split by category (a blended half
+// and an opaque one, an opaque half and a masked one), under a sun that casts their shadows, drawn once from
 // the view's items and once from a retained mesh scene holding the same meshes (the items it draws
 // left out of the opaque pass, the depth prepass, the shadow casters and the pick pass). The two
 // images are the same, shadows and all; the picks over a grid of pixels name the same entities;
@@ -40,7 +41,8 @@ namespace
     {
         Items,       // every cube drawn from the view's items
         MeshScene,   // the same cubes drawn from a mesh scene's batches
-        EmptyScene,  // a mesh scene with nothing in it: the cubes' items are still left out
+        EmptyScene,  // a mesh scene with nothing in it: the cubes' items are still left out (blended
+                     // halves, which stay items, are not added)
     };
 
     constexpr u32 kPickGrid = 8; // picks over an 8 x 8 grid of pixels
@@ -92,7 +94,18 @@ namespace
                 materials::Material* material;
                 Float3 at;
                 f32 fade = 0.0f; // > 0: dissolved by the screen-door dither, drawn masked
+                materials::Material* second = nullptr; // a second slot: the pane's other half
             };
+            // A cube of two submeshes, half each, for meshes whose slots draw in two categories.
+            RefPtr<geometry::StaticMesh> pane = geometry::Primitives::Cube(DefaultAllocator(), 0.9f);
+            pane->subMeshes.Clear();
+            pane->subMeshes.PushBack(geometry::SubMesh{0, 18, 0, geometry::PrimitiveType::Triangles});
+            pane->subMeshes.PushBack(geometry::SubMesh{18, 18, 1, geometry::PrimitiveType::Triangles});
+            RefPtr<materials::Material> glass = materials::CreatePBR(u8"scene.glass", Float4{0.3f, 0.9f, 0.4f, 0.5f}, 0, 0.3f);
+            glass->pipeline.blendMode = materials::BlendMode::AlphaBlend;
+            glass->pipeline.depthMode = materials::DepthMode::ReadOnly;
+            RefPtr<materials::Material> cutout = materials::CreatePBR(u8"scene.cutout", Float4{0.9f, 0.9f, 0.3f, 1}, 0, 0.6f);
+            cutout->pipeline.blendMode = materials::BlendMode::Masked;
             const Cube cubes[] = {
                 {small.Get(), warm.Get(), Float3{-2.0f, -1.0f, -6.0f}}, {small.Get(), warm.Get(), Float3{0.0f, -1.0f, -6.0f}},
                 {small.Get(), cool.Get(), Float3{2.0f, -1.0f, -6.0f}},  {large.Get(), warm.Get(), Float3{-1.5f, 1.2f, -8.0f}},
@@ -100,7 +113,10 @@ namespace
                 {ground.Get(), grey.Get(), Float3{0.0f, -1.6f, -8.0f}},
                 {small.Get(), cool.Get(), Float3{-0.6f, 0.6f, -5.0f}, 0.5f}, // half faded
                 {small.Get(), cool.Get(), Float3{0.9f, 0.4f, -5.0f}, 0.25f}, // the same batch, its own fade
+                {pane.Get(), glass.Get(), Float3{-2.4f, 0.8f, -6.0f}, 0.0f, warm.Get()},   // blended and opaque
+                {pane.Get(), cool.Get(), Float3{2.4f, 0.8f, -6.0f}, 0.0f, cutout.Get()},   // opaque and masked
             };
+            RefPtr<materials::Material> slotRefs[sizeof(cubes) / sizeof(cubes[0])][2];
 
             ExtractedScene scene{DefaultAllocator()};
             scene.SetAmbient(Float3{0.2f, 0.2f, 0.2f});
@@ -120,31 +136,57 @@ namespace
             }
             MeshScene meshes{DefaultAllocator()};
             u64 entity = 1;
-            for (const Cube& cube : cubes)
+            for (usize c = 0; c < sizeof(cubes) / sizeof(cubes[0]); ++c)
             {
+                const Cube& cube = cubes[c];
                 const Float4x4 world = Float4x4::Translation(cube.at);
-                MeshRenderData* rd = scene.Add<MeshRenderData>();
-                REQUIRE(rd != nullptr);
-                rd->world = world;
-                rd->mesh = cube.mesh;
-                rd->material = cube.material;
-                rd->rendererId = meshRenderer.RendererId();
-                rd->category = cube.fade > 0.0f ? RenderCategories::Masked : RenderCategories::Opaque;
-                rd->fade = cube.fade;
-                rd->worldCenter = TransformPoint(cube.mesh->bounds.Center(), world);
-                rd->worldRadius = Length(cube.mesh->bounds.Extents());
-                rd->worldBounds = TransformAABB(cube.mesh->bounds, world);
-                rd->sortBatchKey = BatchKey(cube.mesh, cube.material);
-                rd->entityId = EntityTag::Pack(static_cast<u32>(entity), 3u);
+                const u64 entityId = EntityTag::Pack(static_cast<u32>(entity), 3u);
+                slotRefs[c][0] = RefPtr<materials::Material>(cube.material);
+                slotRefs[c][1] = RefPtr<materials::Material>(cube.second);
+                const u32 slotCount = cube.second != nullptr ? 2u : 1u;
+                // An item per category its slots draw in, as extraction splits a mesh.
+                const RenderCategory first = MeshSlotCategory(cube.material, cube.fade);
+                RenderCategory categories[2] = {first, first};
+                u32 categoryCount = 1;
+                if (cube.second != nullptr && MeshSlotCategory(cube.second, cube.fade) != first)
+                {
+                    categories[categoryCount++] = MeshSlotCategory(cube.second, cube.fade);
+                }
+                for (u32 k = 0; k < categoryCount; ++k)
+                {
+                    if (path == Path::EmptyScene && categories[k] == RenderCategories::Transparent)
+                    {
+                        continue; // a blended half stays an item: only what the batches take is checked gone
+                    }
+                    MeshRenderData* rd = scene.Add<MeshRenderData>();
+                    REQUIRE(rd != nullptr);
+                    rd->world = world;
+                    rd->mesh = cube.mesh;
+                    rd->material = cube.material;
+                    if (slotCount > 1)
+                    {
+                        rd->submeshMaterials = slotRefs[c];
+                        rd->submeshMaterialCount = slotCount;
+                    }
+                    rd->categorySlots = categoryCount > 1;
+                    rd->rendererId = meshRenderer.RendererId();
+                    rd->category = categories[k];
+                    rd->fade = cube.fade;
+                    rd->worldCenter = TransformPoint(cube.mesh->bounds.Center(), world);
+                    rd->worldRadius = Length(cube.mesh->bounds.Extents());
+                    rd->worldBounds = TransformAABB(cube.mesh->bounds, world);
+                    rd->sortBatchKey = BatchKey(cube.mesh, cube.material, rd->submeshMaterials, rd->submeshMaterialCount);
+                    rd->entityId = entityId;
+                }
                 if (path == Path::MeshScene)
                 {
-                    materials::Material* slots[1] = {cube.material};
+                    materials::Material* slots[2] = {cube.material, cube.second};
                     MeshObjectDescription description;
                     description.mesh = cube.mesh;
-                    description.materials = Span<materials::Material* const>{slots, 1};
-                    description.entityId = rd->entityId;
+                    description.materials = Span<materials::Material* const>{slots, slotCount};
+                    description.entityId = entityId;
                     description.fade = cube.fade;
-                    description.category = rd->category;
+                    description.category = first;
                     REQUIRE(meshes.Add(description, world, cube.mesh->bounds).IsAssigned());
                 }
                 ++entity;

@@ -282,3 +282,42 @@ TEST_CASE("mesh scene: faded objects batch apart from unfaded ones, together wha
     CHECK(f.scene.BatchOf(b) == f.scene.BatchOf(plain));
     f.CheckPacked();
 }
+
+TEST_CASE("mesh scene: a batch names the categories its slots draw in, and the batch path takes its opaque and masked ones")
+{
+    Fixture f;
+    RefPtr<materials::Material> glass = materials::MaterialBuilder(u8"glass").Shader(u8"forward").Transparent().Build();
+    RefPtr<materials::Material> cutout = materials::MaterialBuilder(u8"cutout").Shader(u8"forward").Build();
+    cutout->pipeline.blendMode = materials::BlendMode::Masked;
+
+    const MeshObjectHandle plain = f.AddAt(0, f.box.Get(), f.redSlot);
+    const MeshBatchView plainBatch = f.scene.Batch(f.scene.BatchOf(plain));
+    CHECK_FALSE(BatchSplitsCategories(plainBatch));
+    CHECK(BatchDrawsIn(plainBatch, RenderCategories::Opaque));
+    CHECK(BatchPathDraws(plainBatch));
+
+    materials::Material* paneSlots[2] = {glass.Get(), f.red.Get()}; // blended first, opaque second
+    MeshObjectDescription pane = f.Describe(f.box.Get(), paneSlots, 2);
+    pane.category = RenderCategories::Transparent; // its first slot's
+    const MeshBatchView paneBatch = f.scene.Batch(f.scene.BatchOf(f.scene.Add(pane, Float4x4::Identity(), f.unit)));
+    CHECK(BatchSplitsCategories(paneBatch));
+    CHECK(BatchDrawsIn(paneBatch, RenderCategories::Transparent));
+    CHECK(BatchDrawsIn(paneBatch, RenderCategories::Opaque));
+    CHECK_FALSE(BatchDrawsIn(paneBatch, RenderCategories::Masked));
+    CHECK(BatchPathDraws(paneBatch)); // its opaque half; the blended half is the items'
+
+    const MeshBatchView glassBatch =
+        f.scene.Batch(f.scene.BatchOf(f.scene.Add(f.Describe(f.box.Get(), paneSlots, 1), Float4x4::Identity(), f.unit)));
+    CHECK_FALSE(BatchPathDraws(glassBatch)); // all blended: the items draw it
+
+    materials::Material* fenceSlots[2] = {f.red.Get(), cutout.Get()};
+    const MeshBatchView fenceBatch =
+        f.scene.Batch(f.scene.BatchOf(f.scene.Add(f.Describe(f.box.Get(), fenceSlots, 2), Float4x4::Identity(), f.unit)));
+    CHECK(BatchSplitsCategories(fenceBatch));
+    CHECK(BatchDrawsIn(fenceBatch, RenderCategories::Masked));
+    CHECK(BatchPathDraws(fenceBatch));
+
+    MeshObjectDescription skinned = f.Describe(f.box.Get(), f.redSlot);
+    skinned.skinned = true;
+    CHECK_FALSE(BatchPathDraws(f.scene.Batch(f.scene.BatchOf(f.scene.Add(skinned, Float4x4::Identity(), f.unit)))));
+}
