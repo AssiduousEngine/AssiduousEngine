@@ -34,6 +34,7 @@ import :pipeline;
 import :cluster_system;
 import :resources;
 import :instance_table; // GpuInstance
+import :mesh_scene;     // MeshScene: a retained scene's records (UploadMeshScene)
 import :bind_group_cache; // ViewSlots
 import :gpu_mesh;
 
@@ -278,6 +279,18 @@ export namespace foundation::render
         void UploadMultiMeshes(Span<const ExtractedScene* const> scenes);
         /// The instance table, the frame's per-object records (Instances[] at set 1).
         [[nodiscard]] const InstanceTable& InstanceRecords() const noexcept { return m_instanceTable; }
+
+        /// A retained mesh scene's instance records on the GPU, in a buffer of its own laid out as the
+        /// instance table is, with an instance bind group over it (set 1): its batches draw from it,
+        /// their offsets naming its slots. Called once a frame for each mesh scene the frame draws,
+        /// after the scene's sync; only the records it changed are copied.
+        void UploadMeshScene(const MeshScene& scene, rhi::CommandEncoder& encoder);
+        /// The instance bind group over a mesh scene's records: invalid before its first upload.
+        [[nodiscard]] rhi::BindGroupHandle MeshSceneInstances(const MeshScene& scene) const noexcept;
+        /// What the mesh scene's last upload did (for tests and measures).
+        [[nodiscard]] InstanceTableFrameStats MeshSceneUploadStats(const MeshScene& scene) const noexcept;
+        /// Lets go of a mesh scene's buffer and bind group: its scene is gone.
+        void ForgetMeshScene(const MeshScene& scene);
 
         // A MultiMesh set not extracted for this many upload frames releases its GPU buffers and
         // bind groups (destroyed through the device, which keeps them for frames in flight) and leaves
@@ -705,6 +718,20 @@ export namespace foundation::render
         // pass and only when it changed; its CPU mirror is the motion history. Every mesh draw reads
         // it by slot (GpuDrawOffsets::instanceIndex).
         InstanceTable m_instanceTable;
+        // Each retained mesh scene's records on the GPU (UploadMeshScene).
+        struct RetainedInstances
+        {
+            RetainedInstances(IAllocator& allocator, rhi::Device& device, u32 framesInFlight)
+                : gpu(allocator, device, framesInFlight, u8"mesh.scene.instances")
+            {
+            }
+            GpuInstanceBuffer gpu;
+            rhi::BindGroupHandle group{};
+            u32 groupGeneration = 0;
+            u32 groupOffsetsGeneration = 0; // the offsets ring's, which the group binds too
+            InstanceTableFrameStats stats;
+        };
+        HashMap<const MeshScene*, UniquePtr<RetainedInstances>> m_meshScenes{*m_allocator};
         // This frame's items whose records the table already held, refreshed across the job system,
         // and the slot each wrote (kNoSlot for none). Kept between frames for their capacity.
         static constexpr u32 kParallelRefreshItems = 4096;
