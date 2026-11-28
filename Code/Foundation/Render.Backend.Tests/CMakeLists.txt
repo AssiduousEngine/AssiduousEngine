@@ -5,6 +5,7 @@
 
 add_executable(Render.Backend.Tests
     TestsMain.cpp
+    MeshSceneProbeTests.cpp
     BackendOrientationTests.cpp
     MsaaProbeTests.cpp
     ReverseZProbeTests.cpp

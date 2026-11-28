@@ -439,8 +439,13 @@ namespace foundation::render
         // rendererId, not category, so blended meshes and sprites interleave by depth yet each run
         // still batches within one renderer). The list is category-sorted, so this-pass items are
         // contiguous; within the blended span, depth order mixes renderers as needed.
+        // A camera view that draws from a retained mesh scene leaves out the items its batches draw.
+        const MeshScene* meshScene = passAffinity == PassAffinity::Opaque ? view.MeshSceneToDraw() : nullptr;
         const auto inThisPass = [&](const DrawItem& it) noexcept
-        { return Categories().Affinity(it.data->category) == passAffinity; };
+        {
+            return Categories().Affinity(it.data->category) == passAffinity &&
+                   (meshScene == nullptr || !DrawnFromMeshScene(*it.data));
+        };
         m_resolved.Clear();
         const Span<const DrawItem> items = view.DrawList();
         usize i = 0;
@@ -462,6 +467,13 @@ namespace foundation::render
                 r->Resolve(ctx, Span<const DrawItem>{items.Data() + i, j - i}, m_resolved);
             }
             i = j;
+        }
+        if (meshScene != nullptr)
+        {
+            for (Renderer* r : registry.Unique())
+            {
+                r->ResolveMeshScene(ctx, *meshScene, m_resolved);
+            }
         }
 
         // Emit into bundles. The bundle records its viewport up front (Vulkan secondaries and DX12
@@ -774,6 +786,7 @@ namespace foundation::render
             view.Settings().post.needsMotion; // per view (resolved: TAA or temporal SSR)
 
         m_prepassResolved.Clear();
+        const MeshScene* meshScene = view.MeshSceneToDraw();
         const Span<const DrawItem> items = view.DrawList();
         usize i = 0;
         while (i < items.Size())
@@ -794,11 +807,33 @@ namespace foundation::render
             {
                 if (Renderer* r = registry.ById(rid))
                 {
-                    r->ResolveDepthOnly(ctx, Span<const DrawItem>{items.Data() + i, j - i},
-                                        m_prepassResolved);
+                    // Runs of the span the retained mesh scene does not draw (all of it without one).
+                    usize k = i;
+                    while (k < j)
+                    {
+                        if (meshScene != nullptr && DrawnFromMeshScene(*items[k].data))
+                        {
+                            ++k;
+                            continue;
+                        }
+                        usize end = k + 1;
+                        while (end < j && (meshScene == nullptr || !DrawnFromMeshScene(*items[end].data)))
+                        {
+                            ++end;
+                        }
+                        r->ResolveDepthOnly(ctx, Span<const DrawItem>{items.Data() + k, end - k}, m_prepassResolved);
+                        k = end;
+                    }
                 }
             }
             i = j;
+        }
+        if (meshScene != nullptr)
+        {
+            for (Renderer* r : registry.Unique())
+            {
+                r->ResolveMeshSceneDepth(ctx, *meshScene, m_prepassResolved);
+            }
         }
         for (const ResolvedDraw& d : m_prepassResolved)
         {
@@ -1511,6 +1546,24 @@ namespace foundation::render
                 for (Renderer* r : m_registry->Unique())
                 {
                     r->UploadSkinning(m_frameScenes.AsSpan(), *m_encoder);
+                }
+                // The retained mesh scenes the camera views draw from, each once.
+                InlineArray<const MeshScene*, 16> meshScenes; // a frame draws few scenes
+                for (usize v = 0; v < m_views.ActiveCount(); ++v)
+                {
+                    const MeshScene* meshScene = m_views.At(v)->MeshSceneToDraw();
+                    bool seen = meshScene == nullptr;
+                    for (const MeshScene* listed : meshScenes.AsSpan())
+                        seen = seen || listed == meshScene;
+                    if (!seen)
+                        meshScenes.Add(meshScene);
+                }
+                if (meshScenes.Size() > 0)
+                {
+                    for (Renderer* r : m_registry->Unique())
+                    {
+                        r->UploadMeshScenes(meshScenes.AsSpan(), *m_encoder);
+                    }
                 }
             }
             if (m_clusters != nullptr)

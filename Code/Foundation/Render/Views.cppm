@@ -25,6 +25,7 @@ export import foundation.render.api;
 import foundation.core;
 import foundation.rhi;
 import :data;
+import :mesh_scene; // MeshScene: what a camera view draws in batches
 
 using namespace foundation::core;
 namespace rhi = foundation::rhi;
@@ -121,7 +122,15 @@ export namespace foundation::render
                 m_viewportH = size.height;
             }
             m_drawList.Clear();
+            m_meshScene = nullptr; // each frame's binder says again whether it draws from one
         }
+
+        // The retained meshes this camera view draws in batches (null: every mesh from the items):
+        // the opaque pass and the depth prepass leave the items it draws out (DrawnFromMeshScene)
+        // and draw its batches. Set after Bind, for a camera view of a scene that keeps a mesh scene;
+        // a probe's capture views and the pick pass use the items.
+        void SetMeshScene(const MeshScene* scene) noexcept { m_meshScene = scene; }
+        [[nodiscard]] const MeshScene* MeshSceneToDraw() const noexcept { return m_meshScene; }
 
         // Build the per-view draw list from the bound scene: assign each renderable a category and
         // a view-dependent sort key (state bits and view-space depth), then radix-sort. When `cull` is set,
@@ -269,6 +278,7 @@ export namespace foundation::render
         bool m_scaled = false;
         const void* m_debugScene = nullptr; // opaque debug::DebugDraw* for this view's scene
         const void* m_debugView = nullptr;  // opaque debug::DebugDraw* for this view only
+        const MeshScene* m_meshScene = nullptr; // SetMeshScene
         const void* m_sceneKey = nullptr;   // opaque scene identity (overlay matching)
         Array<DrawItem> m_drawList;         // per-view, owned (pooled storage)
         u32 m_sceneItemCount = 0;           // items considered by the last BuildDrawList

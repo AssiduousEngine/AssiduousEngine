@@ -292,6 +292,10 @@ export namespace foundation::render
         /// Lets go of a mesh scene's buffer and bind group: its scene is gone.
         void ForgetMeshScene(const MeshScene& scene);
 
+        void UploadMeshScenes(Span<const MeshScene* const> scenes, rhi::CommandEncoder& encoder) override;
+        void ResolveMeshScene(const RenderRecordContext& ctx, const MeshScene& scene, Array<ResolvedDraw>& out) override;
+        void ResolveMeshSceneDepth(const RenderRecordContext& ctx, const MeshScene& scene, Array<ResolvedDraw>& out) override;
+
         // A MultiMesh set not extracted for this many upload frames releases its GPU buffers and
         // bind groups (destroyed through the device, which keeps them for frames in flight) and leaves
         // the pool: per-chunk vegetation sets come and go with the camera, and a set seen once must
@@ -492,10 +496,18 @@ export namespace foundation::render
         void ResolveDepthLike(const RenderRecordContext& ctx, Span<const DrawItem> items,
                               Array<ResolvedDraw>& out, bool pick);
 
+        // The forward's view state for a camera view (lights, clusters, the GpuView in the view
+        // ring): its slot and cluster bind group. False when it cannot be had.
+        bool PrepareForwardView(const RenderRecordContext& ctx, u32& viewOffset, rhi::BindGroupHandle& clusterBG);
+        // A mesh scene's batches the batch path draws, culled against `ctx`'s view: for each batch
+        // and level of detail with visible members, a stand-in head (the batch's mesh, materials and
+        // category, the level forced) and the members' slots.
+        void GroupMeshScene(const RenderRecordContext& ctx, const MeshScene& scene,
+                            const Function<void(const MeshRenderData& head, const GpuMesh& mesh, Span<const u32> slots)>& each);
         // The draws of an instanced run or batch, once its draw offsets are written at `offsByteOffset`
         // (`count` of them): its submeshes with their materials, at the LOD the head selects (a forced
         // level when the head says so), reading Instances from `instances` (the instance table's
-        // group, or another holder's).
+        // group, or a mesh scene's).
         void EmitInstanced(const RenderRecordContext& ctx, u32 viewOffset, rhi::BindGroupHandle clusterBG,
                            const MeshRenderData& head, const GpuMesh& mesh, const materials::PipelineConfig& config,
                            materials::Material* mat, bool skinned, u64 offsByteOffset, u32 count,
@@ -732,6 +744,12 @@ export namespace foundation::render
             InstanceTableFrameStats stats;
         };
         HashMap<const MeshScene*, UniquePtr<RetainedInstances>> m_meshScenes{*m_allocator};
+        // GroupMeshScene's scratch: a batch's visible members' slots, by level of detail.
+        static constexpr u32 kMaxSceneLods = 8;
+        Array<u32> m_sceneLodSlots[kMaxSceneLods] = {Array<u32>(*m_allocator), Array<u32>(*m_allocator),
+                                                     Array<u32>(*m_allocator), Array<u32>(*m_allocator),
+                                                     Array<u32>(*m_allocator), Array<u32>(*m_allocator),
+                                                     Array<u32>(*m_allocator), Array<u32>(*m_allocator)};
         // This frame's items whose records the table already held, refreshed across the job system,
         // and the slot each wrote (kNoSlot for none). Kept between frames for their capacity.
         static constexpr u32 kParallelRefreshItems = 4096;
