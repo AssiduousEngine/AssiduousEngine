@@ -292,6 +292,13 @@ export namespace foundation::render
         const Float4x4* prevBoneMatrices =
             nullptr; // previous-frame skinning matrices (motion vectors); null reuses current
         u32 boneCount = 0;
+        // Where the renderer put this item's palette in its bone pool this frame (current, then
+        // previous), written once per frame by the mesh renderer's skinning upload so the passes
+        // read it here, not from a map per instance per pass. `boneSlotted` is false for an item the
+        // pool could not take (it draws in its bind pose) and for every item before the upload.
+        u32 boneBase = 0;
+        u32 prevBoneBase = 0;
+        bool boneSlotted = false;
         // LOD knobs, copied from the component at extraction. Selection is
         // per view in the renderer (extraction is one snapshot shared by every view), from
         // projected-sphere coverage of worldCenter and worldRadius against the mesh's chain.

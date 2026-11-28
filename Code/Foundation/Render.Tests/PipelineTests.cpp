@@ -281,6 +281,13 @@ TEST_CASE("RenderFrame: the bone pool starts small and grows the frame that need
     smallFrame.End();
     CHECK(small.IsSkinUploaded(palettes[0].Data()));
     CHECK(small.IsSkinUploaded(otherPalette.Data()));
+    // Each item carries its slot from the upload, which the passes read in place of the map: its
+    // own palette's, the previous palette right after the current one.
+    CHECK(rd->boneSlotted);
+    CHECK(otherRd->boneSlotted);
+    CHECK(rd->boneBase != otherRd->boneBase);
+    CHECK(rd->prevBoneBase == rd->boneBase + kBones);
+    CHECK(otherRd->prevBoneBase == otherRd->boneBase + kBones);
 
     // And when the second scene is the one that makes the pool grow, the first is not lost with the
     // old pool: the pool is sized for both before either is written.

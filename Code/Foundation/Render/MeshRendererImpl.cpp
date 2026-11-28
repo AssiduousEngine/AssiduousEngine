@@ -699,6 +699,19 @@ namespace foundation::render
                                    block.byteOffset, static_cast<u64>(total) * sizeof(Float4x4));
         encoder.TransitionBuffer(m_boneDevice, rhi::ResourceState::CopyDst,
                                  rhi::ResourceState::ShaderRead);
+        // Each skinned item's slot, written into it once: the passes read it there, not from the map
+        // per instance per pass.
+        for (const ExtractedScene* scene : scenes)
+        for (RenderData* data : ItemsAt(scene->Items(), scene->SkinnedMeshItems()))
+        {
+            auto* md = static_cast<MeshRenderData*>(data);
+            if (const BoneSlot* slot = m_boneStart.Find(md->boneMatrices))
+            {
+                md->boneBase = slot->base;
+                md->prevBoneBase = slot->prevBase;
+                md->boneSlotted = true;
+            }
+        }
         for (const ExtractedScene* scene : scenes)
             FillSkinnedMultiMeshOffsets(*scene); // per-instance bone base into each skinned set's draw offsets
     }
@@ -1473,8 +1486,7 @@ namespace foundation::render
         // A skeleton the bone pool could not take (it overflowed) draws in its bind pose, not with
         // another skeleton's bones.
         const bool skinned = head.boneMatrices != nullptr && head.boneCount > 0 && head.mesh != nullptr &&
-                             head.mesh->IsSkinned() && mesh.skinBuffer.IsValid() &&
-                             m_boneStart.Find(head.boneMatrices) != nullptr;
+                             head.mesh->IsSkinned() && mesh.skinBuffer.IsValid() && head.boneSlotted;
         if (skinned)
         {
             config.vertexLayout = materials::VertexLayoutType::SkinnedMesh;
@@ -1509,13 +1521,10 @@ namespace foundation::render
             {
                 const auto* md = static_cast<const MeshRenderData*>(items[first + k].data);
                 u32 boneBase = 0, prevBase = 0;
-                if (skinned)
+                if (skinned && md->boneSlotted)
                 {
-                    if (const BoneSlot* s = m_boneStart.Find(md->boneMatrices))
-                    {
-                        boneBase = s->base;
-                        prevBase = s->prevBase;
-                    }
+                    boneBase = md->boneBase;
+                    prevBase = md->prevBoneBase;
                 }
                 od[k] = GpuDrawOffsets{md->instanceSlot, boneBase, prevBase, md->fade};
             }
@@ -1612,8 +1621,7 @@ namespace foundation::render
         // A skeleton the bone pool could not take (it overflowed) draws in its bind pose, not with
         // another skeleton's bones.
         const bool skinned = head.boneMatrices != nullptr && head.boneCount > 0 && head.mesh != nullptr &&
-                             head.mesh->IsSkinned() && mesh.skinBuffer.IsValid() &&
-                             m_boneStart.Find(head.boneMatrices) != nullptr;
+                             head.mesh->IsSkinned() && mesh.skinBuffer.IsValid() && head.boneSlotted;
         if (!RunHasSlots(items, first, count))
         {
             return;
@@ -1636,13 +1644,10 @@ namespace foundation::render
         {
             const auto* md = static_cast<const MeshRenderData*>(items[first + k].data);
             u32 boneBase = 0, prevBase = 0;
-            if (skinned)
+            if (skinned && md->boneSlotted)
             {
-                if (const BoneSlot* s = m_boneStart.Find(md->boneMatrices))
-                {
-                    boneBase = s->base;
-                    prevBase = s->prevBase;
-                }
+                boneBase = md->boneBase;
+                prevBase = md->prevBoneBase;
             }
             if (pick)
             {
