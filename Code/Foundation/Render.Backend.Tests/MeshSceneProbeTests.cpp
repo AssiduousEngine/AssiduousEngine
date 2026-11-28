@@ -2,7 +2,7 @@
 // Copyright (c) 2026-Present Robert Campbell
 
 // The mesh scene's batch path against the item path, on the GPU: a few cubes of two meshes and two
-// materials on a ground, some off the view, under a sun that casts their shadows, drawn once from
+// materials on a ground, some off the view, two half faded, under a sun that casts their shadows, drawn once from
 // the view's items and once from a retained mesh scene holding the same meshes (the items it draws
 // left out of the opaque pass, the depth prepass, the shadow casters and the pick pass). The two
 // images are the same, shadows and all; the picks over a grid of pixels name the same entities;
@@ -91,12 +91,15 @@ namespace
                 geometry::StaticMesh* mesh;
                 materials::Material* material;
                 Float3 at;
+                f32 fade = 0.0f; // > 0: dissolved by the screen-door dither, drawn masked
             };
             const Cube cubes[] = {
                 {small.Get(), warm.Get(), Float3{-2.0f, -1.0f, -6.0f}}, {small.Get(), warm.Get(), Float3{0.0f, -1.0f, -6.0f}},
                 {small.Get(), cool.Get(), Float3{2.0f, -1.0f, -6.0f}},  {large.Get(), warm.Get(), Float3{-1.5f, 1.2f, -8.0f}},
                 {large.Get(), cool.Get(), Float3{1.5f, 1.2f, -8.0f}},   {small.Get(), warm.Get(), Float3{0.0f, 0.0f, 20.0f}}, // behind
                 {ground.Get(), grey.Get(), Float3{0.0f, -1.6f, -8.0f}},
+                {small.Get(), cool.Get(), Float3{-0.6f, 0.6f, -5.0f}, 0.5f}, // half faded
+                {small.Get(), cool.Get(), Float3{0.9f, 0.4f, -5.0f}, 0.25f}, // the same batch, its own fade
             };
 
             ExtractedScene scene{DefaultAllocator()};
@@ -126,7 +129,8 @@ namespace
                 rd->mesh = cube.mesh;
                 rd->material = cube.material;
                 rd->rendererId = meshRenderer.RendererId();
-                rd->category = RenderCategories::Opaque;
+                rd->category = cube.fade > 0.0f ? RenderCategories::Masked : RenderCategories::Opaque;
+                rd->fade = cube.fade;
                 rd->worldCenter = TransformPoint(cube.mesh->bounds.Center(), world);
                 rd->worldRadius = Length(cube.mesh->bounds.Extents());
                 rd->worldBounds = TransformAABB(cube.mesh->bounds, world);
@@ -139,6 +143,8 @@ namespace
                     description.mesh = cube.mesh;
                     description.materials = Span<materials::Material* const>{slots, 1};
                     description.entityId = rd->entityId;
+                    description.fade = cube.fade;
+                    description.category = rd->category;
                     REQUIRE(meshes.Add(description, world, cube.mesh->bounds).IsAssigned());
                 }
                 ++entity;

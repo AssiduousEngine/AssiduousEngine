@@ -648,6 +648,7 @@ namespace foundation::render
                 head.submeshMaterialCount = batch.materials.Size() > 1 ? static_cast<u32>(batch.materials.Size()) : 0u;
                 head.category = batch.category;
                 head.forceLod = static_cast<i32>(level);
+                head.fade = batch.faded ? 1.0f : 0.0f; // a faded batch draws dithered (ConfigFor)
                 const Array<u32>& objects = m_sceneLodObjects[level];
                 each(head, *gpu, Span<const u32>{slots.Data(), slots.Size()},
                      Span<const u32>{objects.Data(), objects.Size()});
@@ -669,7 +670,7 @@ namespace foundation::render
             return;
         }
         GroupMeshScene(ctx, scene, /*castersOnly*/ false,
-                       [&](const MeshRenderData& head, const GpuMesh& mesh, Span<const u32> slots, Span<const u32>)
+                       [&](const MeshRenderData& head, const GpuMesh& mesh, Span<const u32> slots, Span<const u32> objects)
                        {
                            const u32 count = static_cast<u32>(slots.Size());
                            const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count, m_offsetsAlign);
@@ -681,7 +682,8 @@ namespace foundation::render
                            GpuDrawOffsets* od = static_cast<GpuDrawOffsets*>(offs.ptr);
                            for (u32 k = 0; k < count; ++k)
                            {
-                               od[k] = GpuDrawOffsets{slots[k], 0u, 0u, 0.0f};
+                               // Each member's own fade (0 in an unfaded batch), as an item's.
+                               od[k] = GpuDrawOffsets{slots[k], 0u, 0u, scene.Description(objects[k]).fade};
                            }
                            materials::Material* mat = head.material != nullptr ? head.material : m_defaultMaterial.Get();
                            EmitInstanced(ctx, viewOffset, clusterBG, head, mesh, ConfigFor(head, ctx), mat,
