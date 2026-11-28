@@ -204,6 +204,27 @@ apart:
 - `mesh.skinning`, the new scope, reads 3.0 ms with nothing skinned: it holds the instance
   table's upload (`UploadInstances`, its own `mesh.instances` scope), which E1 does not touch.
 
+## E2 results (2026-11-28)
+
+`c2ed6b2cb`, measured in `build/clang-reldbg` against E1 alone (`92d275927`, with AnimStressTest's
+`--characters` from `2db7c9bd6`), 3000 animated characters, `--measure 300`, three runs each,
+alternated, a minute apart:
+
+| | Frame | `Render` | `Compose.Execute` | `Compose.Prepare` |
+|---|---|---|---|---|
+| E1 alone | 19.5 to 19.9 ms | 5.63 to 5.70 | 1.05 to 1.06 | 1.83 to 1.84 |
+| E1 and E2 | 19.3 to 19.5 ms | 5.47 to 5.60 | 0.86 to 0.92 | 1.89 |
+
+- **The per-instance map lookups were 0.17 ms** of `Compose.Execute` (16% of it); writing the
+  slot into each item once costs 0.05 ms of `Compose.Prepare`. `Render` is about 0.1 ms faster; the
+  frame's difference is within the runs' spread.
+
+**Where this leaves step 0's stop.** E1 and E2 together took the 100000-sphere frame from about 32.5
+to 30.9 ms, the upload walks being nearly all of it. What is left per mesh is the work itself:
+extraction (4.6 ms there), the cull and sort (about 6 ms) and building runs. That is what the mesh
+scene removes, and only scenes far larger than the samples' 550 meshes pay it. Building the mesh
+scene is the user's call.
+
 ## The design
 
 ### The mesh scene
