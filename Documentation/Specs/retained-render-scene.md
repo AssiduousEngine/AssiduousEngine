@@ -223,7 +223,7 @@ alternated, a minute apart:
 to 30.9 ms, the upload walks being nearly all of it. What is left per mesh is the work itself:
 extraction (4.6 ms there), the cull and sort (about 6 ms) and building runs. That is what the mesh
 scene removes, and only scenes far larger than the samples' 550 meshes pay it. Building the mesh
-scene is the user's call.
+scene was the user's call: DECIDED 2026-11-28, it is built (steps 1 to 6).
 
 ## The design
 
