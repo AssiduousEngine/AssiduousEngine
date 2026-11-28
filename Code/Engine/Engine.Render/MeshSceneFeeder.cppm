@@ -60,6 +60,14 @@ export namespace engine::render
             return Span<const scene::EntityHandle>{m_itemMeshes.Data(), m_itemMeshes.Size()};
         }
 
+        /// Compares the mesh scene with `extracted`, a fresh extraction of the same scene
+        /// (ExtractSceneInto) after Sync: every item the mesh scene draws (DrawnFromMeshScene) has
+        /// its entity's object, at the same sphere, with the same mesh, first material, colour and
+        /// fade, in a batch that draws its category; and no more objects are visible than those
+        /// items' meshes. Returns how many differ, the first described in `first`. A missed change
+        /// is a stale mesh, which extraction cannot have: this finds one.
+        [[nodiscard]] u32 Compare(const foundation::render::ExtractedScene& extracted, String* first = nullptr) const;
+
         /// The object the mesh scene holds for `entity`'s mesh, or an unassigned handle.
         [[nodiscard]] foundation::render::MeshObjectHandle ObjectOf(scene::EntityHandle entity) const noexcept;
 

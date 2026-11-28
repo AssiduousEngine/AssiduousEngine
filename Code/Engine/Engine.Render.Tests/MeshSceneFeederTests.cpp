@@ -62,6 +62,9 @@ namespace
             feeder.Sync();
             ExtractedScene snapshot{DefaultAllocator()};
             ExtractSceneInto(scene, snapshot);
+            String first;
+            CHECK(feeder.Compare(snapshot, &first) == 0u); // the Debug check agrees
+            CAPTURE(first);
             u32 drawn = 0;
             for (RenderData* data : snapshot.Items())
             {
@@ -306,4 +309,33 @@ TEST_CASE("mesh scene feeder: meshes with a blended slot are listed for item ext
     w.feeder.Sync();
     CHECK(w.feeder.ItemMeshes().IsEmpty());
     (void)solid;
+}
+
+TEST_CASE("mesh scene feeder: the comparison with extraction finds a change the feeder never heard")
+{
+    World w;
+    const scene::EntityHandle a = w.Mesh(Float3{0, 0, 0}, w.cube.Get());
+    const scene::EntityHandle b = w.Mesh(Float3{3, 0, 0}, w.cube.Get());
+    w.Check("in step");
+
+    // Written past the manager (no mark): the mesh scene keeps the old colour and mesh.
+    const_cast<MeshComponent*>(w.meshes->Get(a))->color = Color{0.1f, 0.9f, 0.1f, 1.0f};
+    w.feeder.Sync();
+    ExtractedScene stale{DefaultAllocator()};
+    ExtractSceneInto(w.scene, stale);
+    String first;
+    CHECK(w.feeder.Compare(stale, &first) == 1u);
+    CHECK(first.AsView().Contains(StringView(u8"colour")));
+
+    const_cast<MeshComponent*>(w.meshes->Get(b))->mesh = w.tall; // a mesh swapped unheard
+    ExtractedScene staler{DefaultAllocator()};
+    ExtractSceneInto(w.scene, staler);
+    CHECK(w.feeder.Compare(staler) == 2u);
+
+    const_cast<MeshComponent*>(w.meshes->Get(b))->visible = false; // hidden unheard: shows one too many
+    ExtractedScene hidden{DefaultAllocator()};
+    ExtractSceneInto(w.scene, hidden);
+    first = String();
+    CHECK(w.feeder.Compare(hidden, &first) == 2u);
+    CHECK(first.AsView().Contains(StringView(u8"colour")));
 }

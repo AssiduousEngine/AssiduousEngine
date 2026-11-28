@@ -182,7 +182,30 @@ namespace engine::render
         }
         retained.meshes->BeginFrame(); // last frame's changes went up with last frame
         retained.feeder->Sync();
+#if BUILD_DEBUG
+        if (++retained.syncs % kMeshSceneCheckInterval == 0)
+        {
+            CheckMeshScene(scene, retained);
+        }
+#endif
         return retained.meshes.Get();
+    }
+
+    void RenderSubsystem::CheckMeshScene(scene::Scene& scene, RetainedMeshes& retained)
+    {
+        // A change the feeder missed is a stale mesh: extract the scene as the item path would and
+        // compare. Said once per scene, the first difference named.
+        PROFILE_SCOPE("Render.MeshSceneCheck");
+        ExtractedScene extracted{m_allocator};
+        ExtractSceneInto(scene, extracted);
+        String first;
+        const u32 differing = retained.feeder->Compare(extracted, &first);
+        if (differing > 0 && !retained.warned)
+        {
+            LOG_WARNING(u8"Render", u8"mesh scene of '{}' differs from extraction: {} meshes; {}", scene.Name(),
+                        differing, first);
+            retained.warned = true;
+        }
     }
 
     void RenderSubsystem::SetSkyEquirect(u32 w, u32 h, Span<const f32> rgba)

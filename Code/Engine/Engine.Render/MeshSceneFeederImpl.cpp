@@ -117,6 +117,88 @@ namespace engine::render
         m_scene->ClearActivityChanged(m_activity);
     }
 
+    u32 MeshSceneFeeder::Compare(const ExtractedScene& extracted, String* first) const
+    {
+        u32 differing = 0;
+        const auto differ = [&](scene::EntityHandle entity, const char8_t* what)
+        {
+            if (differing++ == 0 && first != nullptr)
+            {
+                *first = Format(u8"entity {}:{}: {}", entity.index, entity.generation, what);
+            }
+        };
+        const auto near = [](f32 a, f32 b) { return Abs(a - b) <= 1e-3f * Max(1.0f, Abs(a)); };
+        u32 drawn = 0;
+        u64 lastEntity = ~u64{0}; // a split mesh's items sit together: its object is checked once
+        for (const RenderData* data : extracted.Items())
+        {
+            if (data == nullptr || !DrawnFromMeshScene(*data))
+            {
+                continue;
+            }
+            const auto& item = static_cast<const MeshRenderData&>(*data);
+            const scene::EntityHandle entity{EntityTag::Index(item.entityId), EntityTag::Generation(item.entityId)};
+            const MeshObjectHandle object = ObjectOf(entity);
+            if (!m_meshes->IsValid(object))
+            {
+                differ(entity, u8"drawn by extraction, missing from the mesh scene");
+                continue;
+            }
+            if (item.entityId == lastEntity)
+            {
+                continue; // another item of the same split mesh
+            }
+            lastEntity = item.entityId;
+            ++drawn;
+            const Float4 sphere = m_meshes->Spheres()[object.index];
+            const MeshBatchView batch = m_meshes->Batch(m_meshes->BatchOf(object));
+            const GpuInstance& record = m_meshes->Records()[m_meshes->SlotOf(object)];
+            const MeshObjectDescription& description = m_meshes->Description(object.index);
+            if (sphere.w < 0.0f)
+            {
+                differ(entity, u8"drawn by extraction, hidden in the mesh scene");
+            }
+            else if (!near(sphere.x, item.worldCenter.x) || !near(sphere.y, item.worldCenter.y) ||
+                     !near(sphere.z, item.worldCenter.z) || !near(sphere.w, item.worldRadius))
+            {
+                differ(entity, u8"bounds differ");
+            }
+            else if (batch.mesh != item.mesh || batch.materials.IsEmpty() ||
+                     (batch.materials[0].Get() != nullptr && batch.materials[0].Get() != item.material))
+            {
+                differ(entity, u8"mesh or material differs");
+            }
+            else if (!BatchDrawsIn(batch, item.category))
+            {
+                differ(entity, u8"category differs");
+            }
+            else if (!near(record.tint.r, item.color.r) || !near(record.tint.g, item.color.g) ||
+                     !near(record.tint.b, item.color.b) || !near(record.tint.a, item.color.a) ||
+                     !near(description.fade, item.fade))
+            {
+                differ(entity, u8"colour or fade differs");
+            }
+        }
+        // Nothing drawn that extraction does not draw.
+        u32 visible = 0;
+        for (u32 b = 0; b < m_meshes->BatchIndexEnd(); ++b)
+        {
+            if (!m_meshes->IsBatch(b) || !BatchPathDraws(m_meshes->Batch(b)))
+            {
+                continue;
+            }
+            for (const u32 member : m_meshes->BatchMembers(b))
+            {
+                visible += m_meshes->Spheres()[member].w >= 0.0f ? 1u : 0u;
+            }
+        }
+        if (visible > drawn)
+        {
+            differ(scene::EntityHandle::Invalid(), u8"the mesh scene shows meshes extraction does not");
+        }
+        return differing;
+    }
+
     MeshObjectHandle MeshSceneFeeder::ObjectOf(scene::EntityHandle entity) const noexcept
     {
         if (entity.index >= m_held.Size() || m_held[entity.index].entity != entity)

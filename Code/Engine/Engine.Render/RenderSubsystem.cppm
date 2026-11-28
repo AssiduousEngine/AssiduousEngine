@@ -463,7 +463,12 @@ export namespace engine::render
             UniquePtr<MeshScene> meshes;
             UniquePtr<MeshSceneFeeder> feeder;
             const foundation::resource::ResourceManager* resources = nullptr; // the feeder's
+            u32 syncs = 0;       // Debug: every kMeshSceneCheckInterval-th is compared with extraction
+            bool warned = false; // Debug: a difference is said once per scene
         };
+        // Debug builds compare each mesh scene with a fresh extraction this often (in syncs).
+        static constexpr u32 kMeshSceneCheckInterval = 120;
+        void CheckMeshScene(scene::Scene& scene, RetainedMeshes& retained);
         void ForgetMeshScenes();
         bool m_meshScenesOn = false;
         Function<const foundation::resource::ResourceManager*()> m_meshSceneResources;
