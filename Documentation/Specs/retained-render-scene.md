@@ -184,6 +184,26 @@ the sort, building runs) is what the mesh scene removes.
   counts (550 at most in a scene file). Counting them needs the samples running; it is taken with
   E1's measures.
 
+## E1 results (2026-11-28)
+
+`92d275927`, measured in `build/clang-reldbg` against master at `e7f1da1d9` (the same
+RenderStressTest, 100000 spheres at rest, `--measure 300`), three runs each, alternated, a minute
+apart:
+
+| | Frame | `Render` | `Compose.Prepare` | `Render.AddView` | `Render.Extract` |
+|---|---|---|---|---|---|
+| Before | 32.1 to 32.8 ms | 31.5 to 32.1 | 5.17 to 5.25 | 6.21 to 6.37 | 4.64 to 4.71 |
+| After | 30.0 to 31.8 ms | 29.3 to 31.2 | 3.01 to 3.08 | 5.94 to 6.21 | 4.62 to 5.90 |
+
+- **The upload walks were 2.2 ms** of `Compose.Prepare`: visiting only the skinned and instanced
+  lists removed them.
+- **The cull gained little**, about 0.25 ms of `Render.AddView`: the view now pays for the index
+  (one pass over the items, on its first ask), which takes back most of what the flat cull saves.
+  It pays more with several views of a scene, each culling over the one index.
+- **The frame is about 1.6 ms faster** (5%), past the bar this spec set for E1 and E2 together.
+- `mesh.skinning`, the new scope, reads 3.0 ms with nothing skinned: it holds the instance
+  table's upload (`UploadInstances`, its own `mesh.instances` scope), which E1 does not touch.
+
 ## The design
 
 ### The mesh scene
