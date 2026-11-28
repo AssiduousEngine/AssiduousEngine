@@ -9,6 +9,7 @@ for every one.
 | Spec | Size | State |
 |---|---|---|
 | [online.md](online.md) | L | APPROVED 2026-11-22, not started: online services (achievements, stats, leaderboards, cloud saves, presence) behind a backend plugin, Steam's first, O0 to O7 |
+| [retained-render-scene.md](retained-render-scene.md) | L | APPROVED 2026-11-28, not started: a retained mesh scene the engine feeds with what changed (D's moved lists and marks, an activity list), batches drawn from contiguous instance ranges, both paths in one build; E1 and E2 first, then a stop at step 0 for the user |
 | [scene-storage.md](scene-storage.md) | L | APPROVED 2026-11-27, not started: the scene's storage and stepping (paged component index, a list of dirty transform tops, entity data in columns, change lists a consumer clears with `Get` const and `Edit`, concurrent systems in AsyncUpdate), measured first, steps 0 to 5 |
 | [terrain-improvements.md](terrain-improvements.md) | L | PROPOSED 2026-11-14: detiling, steep faces, distance scale, geomorphing, ground rules, authoring, T0 to T6 |
 | [2d-games.md](2d-games.md) | L | PROPOSED: 2D inside the 3D world, L0 to L7 |
