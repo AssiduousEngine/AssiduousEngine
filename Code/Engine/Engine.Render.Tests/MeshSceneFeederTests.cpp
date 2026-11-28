@@ -127,6 +127,20 @@ TEST_CASE("mesh scene feeder: the retained scene matches a fresh extraction afte
         static_cast<MeshComponent*>(instance.Pointer())->color = Color{1.0f, 0.5f, 0.25f, 1.0f};
     }
     w.Check("a reflected write (the inspector's)");
+    w.meshes->Edit(child)->SetMaterialProperty(0, u8"BaseColor", Float4{1, 0, 0, 1}, sizeof(Float4));
+    w.Check("a property of its own");
+    {
+        const MeshObjectHandle object = w.feeder.ObjectOf(child);
+        const MeshObjectDescription& kept = w.retained.Description(object.index);
+        REQUIRE(kept.overrides.Size() == 1u);
+        CHECK(kept.overrides[0].value.x == doctest::Approx(1.0f));
+        CHECK(kept.overrideVersion == w.meshes->Get(child)->materialOverrideVersion);
+        CHECK(kept.scene == w.scene.Serial());
+        CHECK(w.retained.Batch(w.retained.BatchOf(object)).alone);
+    }
+    (void)w.meshes->Edit(child)->ClearMaterialProperty(0, u8"BaseColor");
+    w.Check("and back to the material's");
+    CHECK_FALSE(w.retained.Batch(w.retained.BatchOf(w.feeder.ObjectOf(child))).alone);
     w.meshes->Edit(parent)->fade = 0.5f;
     w.Check("a fade puts it in the masked category");
 

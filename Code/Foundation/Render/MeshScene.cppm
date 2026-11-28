@@ -56,8 +56,12 @@ export namespace foundation::render
         RenderCategory category = RenderCategories::Opaque;
         bool skinned = false;
         bool castShadows = true;
-        // Material properties of its own: it draws alone, a batch of one.
-        bool hasOverrides = false;
+        // Material properties of its own (borrowed for the call: the scene keeps a copy), and their
+        // version: it draws alone, a batch of one, with material instances of its own, kept by
+        // `scene` (the scene's serial) and `entityId`.
+        Span<const MaterialPropertyOverride> overrides;
+        u32 overrideVersion = 0;
+        u64 scene = 0;
         Color color{1.0f, 1.0f, 1.0f, 1.0f}; // linear
         f32 fade = 0.0f;
         f32 lodBias = 0.0f;
@@ -113,18 +117,18 @@ export namespace foundation::render
     }
 
     /// Whether the mesh scene's batch path draws a batch's members (the camera views' opaque and
-    /// masked plain meshes, faded or not, and the opaque and masked slots of a mesh split by
-    /// category): not skinned, no overrides of its own. The item path draws everything else (a
+    /// masked plain meshes, faded or not, with overrides of their own or not, and the opaque and
+    /// masked slots of a mesh split by category): not skinned. The item path draws everything else (a
     /// split mesh's blended slots among it), and leaves out exactly the items DrawnFromMeshScene
     /// names, so nothing is drawn twice or missed.
     [[nodiscard]] inline bool BatchPathDraws(const MeshBatchView& batch) noexcept
     {
-        return !batch.skinned && !batch.alone &&
+        return !batch.skinned &&
                (BatchDrawsIn(batch, RenderCategories::Opaque) || BatchDrawsIn(batch, RenderCategories::Masked));
     }
 
     /// The same, asked of an extracted item: a plain mesh's item (or one category's item of a
-    /// split mesh) drawn opaque or masked, not skinned, no overrides.
+    /// split mesh) drawn opaque or masked, not skinned.
     [[nodiscard]] inline bool DrawnFromMeshScene(const RenderData& item) noexcept
     {
         if (item.kind != RenderDataKind::Mesh)
@@ -134,7 +138,7 @@ export namespace foundation::render
         const auto& mesh = static_cast<const MeshRenderData&>(item);
         return !mesh.multiMesh &&
                (mesh.category == RenderCategories::Opaque || mesh.category == RenderCategories::Masked) &&
-               mesh.boneMatrices == nullptr && mesh.overrideCount == 0;
+               mesh.boneMatrices == nullptr;
     }
 
     class MeshScene
@@ -213,7 +217,9 @@ export namespace foundation::render
             Float4x4 world = Float4x4::Identity();
             AABB localBounds;
             Color tint{1.0f, 1.0f, 1.0f, 1.0f};
-            MeshObjectDescription description; // its materials span is not kept: see BatchState
+            // Its materials span is not kept (see BatchState); its overrides span reads the scene's
+            // own copy (m_overrides).
+            MeshObjectDescription description;
         };
         struct BatchState
         {
@@ -246,6 +252,7 @@ export namespace foundation::render
         void WriteRecord(u32 objectIndex, const Float4x4& previousWorld);
         void MarkSlot(u32 slot);
         void UpdateSphere(u32 objectIndex);
+        void KeepDescription(u32 objectIndex, const MeshObjectDescription& description);
 
         IAllocator* m_allocator;
         Array<Object> m_objects;
@@ -262,6 +269,7 @@ export namespace foundation::render
         Array<u32> m_changed;
         Array<u32> m_movedThisFrame; // object indices whose previous world catches up next frame
         Array<u32> m_movedLastFrame;
+        HashMap<u32, Array<MaterialPropertyOverride>> m_overrides; // by object index: the few that have them
         u32 m_span = 0;
         u32 m_liveObjects = 0;
         u32 m_liveBatches = 0;

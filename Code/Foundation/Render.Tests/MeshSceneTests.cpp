@@ -81,7 +81,11 @@ TEST_CASE("mesh scene: objects of one key share a batch, a different material or
     const MeshObjectHandle c = f.AddAt(2, f.box.Get(), f.blueSlot);
     const MeshObjectHandle d = f.AddAt(3, f.ball.Get(), f.redSlot);
     MeshObjectDescription alone = f.Describe(f.box.Get(), f.redSlot);
-    alone.hasOverrides = true;
+    MaterialPropertyOverride tint;
+    tint.name = String(u8"BaseColor");
+    tint.size = sizeof(Float4);
+    tint.value = Float4{1, 0, 0, 1};
+    alone.overrides = Span<const MaterialPropertyOverride>{&tint, 1};
     const MeshObjectHandle e = f.scene.Add(alone, Float4x4::Identity(), f.unit);
 
     CHECK(f.scene.ObjectCount() == 5u);
@@ -320,4 +324,45 @@ TEST_CASE("mesh scene: a batch names the categories its slots draw in, and the b
     MeshObjectDescription skinned = f.Describe(f.box.Get(), f.redSlot);
     skinned.skinned = true;
     CHECK_FALSE(BatchPathDraws(f.scene.Batch(f.scene.BatchOf(f.scene.Add(skinned, Float4x4::Identity(), f.unit)))));
+}
+
+TEST_CASE("mesh scene: an object with overrides keeps a copy of them and its own batch while it has them")
+{
+    Fixture f;
+    const MeshObjectHandle shared = f.AddAt(0, f.box.Get(), f.redSlot);
+    MeshObjectHandle own;
+    {
+        Array<MaterialPropertyOverride> borrowed(DefaultAllocator());
+        MaterialPropertyOverride o;
+        o.name = String(u8"Roughness");
+        o.value = Float4{0.25f, 0, 0, 0};
+        borrowed.PushBack(o);
+        MeshObjectDescription d = f.Describe(f.box.Get(), f.redSlot);
+        d.overrides = Span<const MaterialPropertyOverride>{borrowed.Data(), borrowed.Size()};
+        d.overrideVersion = 4;
+        own = f.scene.Add(d, Float4x4::Identity(), f.unit);
+    } // the caller's array is gone: the scene reads its own copy
+    const MeshObjectDescription& kept = f.scene.Description(own.index);
+    REQUIRE(kept.overrides.Size() == 1u);
+    CHECK(kept.overrides[0].name == String(u8"Roughness"));
+    CHECK(kept.overrides[0].value.x == doctest::Approx(0.25f));
+    CHECK(kept.overrideVersion == 4u);
+    const u32 ownBatch = f.scene.BatchOf(own);
+    CHECK(ownBatch != f.scene.BatchOf(shared));
+    CHECK(f.scene.Batch(ownBatch).alone);
+
+    // New values: the same batch of its own. No overrides: back with the shared one.
+    MaterialPropertyOverride rougher;
+    rougher.name = String(u8"Roughness");
+    rougher.value = Float4{0.75f, 0, 0, 0};
+    MeshObjectDescription changed = f.Describe(f.box.Get(), f.redSlot);
+    changed.overrides = Span<const MaterialPropertyOverride>{&rougher, 1};
+    changed.overrideVersion = 5;
+    f.scene.Set(own, changed);
+    CHECK(f.scene.BatchOf(own) == ownBatch);
+    CHECK(f.scene.Description(own.index).overrides[0].value.x == doctest::Approx(0.75f));
+    f.scene.Set(own, f.Describe(f.box.Get(), f.redSlot));
+    CHECK(f.scene.BatchOf(own) == f.scene.BatchOf(shared));
+    CHECK(f.scene.Description(own.index).overrides.IsEmpty());
+    f.CheckPacked();
 }

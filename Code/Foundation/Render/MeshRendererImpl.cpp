@@ -652,6 +652,17 @@ namespace foundation::render
                 head.submeshMaterialCount = batch.materials.Size() > 1 ? static_cast<u32>(batch.materials.Size()) : 0u;
                 head.forceLod = static_cast<i32>(level);
                 head.fade = batch.faded ? 1.0f : 0.0f; // a faded batch draws dithered (ConfigFor)
+                if (batch.alone)
+                {
+                    // Its one member's own properties: the forward draws with instances of its own
+                    // (InstanceFor), kept by its scene and entity, as its item's would be.
+                    const MeshObjectDescription& only = scene.Description(members[0]);
+                    head.overrides = only.overrides.Data();
+                    head.overrideCount = static_cast<u32>(only.overrides.Size());
+                    head.overrideVersion = only.overrideVersion;
+                    head.scene = only.scene;
+                    head.entityId = only.entityId;
+                }
                 const Array<u32>& objects = m_sceneLodObjects[level];
                 // A mesh split by category draws once per opaque or masked category, each its own
                 // slots' submeshes (categorySlots), as extraction's items of it do; its blended

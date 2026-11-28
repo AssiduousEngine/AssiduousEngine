@@ -177,7 +177,10 @@ namespace engine::render
         description.fade = Clamp(component.fade, 0.0f, 1.0f);
         description.category = MeshSlotCategory(m_slots[0], description.fade);
         description.skinned = skinned;
-        description.hasOverrides = !component.materialOverrides.IsEmpty();
+        description.overrides = Span<const MaterialPropertyOverride>{component.materialOverrides.Data(),
+                                                                    component.materialOverrides.Size()};
+        description.overrideVersion = component.materialOverrideVersion;
+        description.scene = m_scene->Serial();
         description.color = ToLinear(component.color);
         description.lodBias = component.lodBias;
         description.forceLod = component.forceLod;
