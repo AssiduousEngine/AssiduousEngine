@@ -10,6 +10,7 @@ module engine.render;
 import foundation.core;
 import foundation.scene;
 import foundation.render;
+import foundation.resource; // ResourceManager: its product generation
 import foundation.materials;
 import foundation.geometry;
 
@@ -18,8 +19,10 @@ using namespace foundation::render;
 
 namespace engine::render
 {
-    MeshSceneFeeder::MeshSceneFeeder(IAllocator& allocator, scene::Scene& scene, MeshScene& meshes)
-        : m_allocator(&allocator), m_scene(&scene), m_meshes(&meshes), m_held(allocator), m_skinned(allocator),
+    MeshSceneFeeder::MeshSceneFeeder(IAllocator& allocator, scene::Scene& scene, MeshScene& meshes,
+                                     const foundation::resource::ResourceManager* resources)
+        : m_allocator(&allocator), m_scene(&scene), m_meshes(&meshes), m_resources(resources), m_held(allocator),
+          m_skinned(allocator),
           m_pending(allocator), m_slots(allocator)
     {
         m_moved = scene.AddMovedList();
@@ -47,6 +50,14 @@ namespace engine::render
         {
             Start(*manager);
             return;
+        }
+        // A product swapped behind a reference (a reload, a late load) marks no component: when the
+        // resources say any product changed, every mesh is described again, on that frame alone.
+        if (m_resources != nullptr && m_resources->ProductGeneration() != m_productGeneration)
+        {
+            m_productGeneration = m_resources->ProductGeneration();
+            manager->ForEach([&](const MeshComponent& component, scene::EntityHandle entity)
+                             { AddOrSet(entity, component); });
         }
         // Removals first: a component removed and added again is in both lists, dropped then added.
         for (const scene::EntityHandle entity : manager->Removed())
@@ -130,6 +141,7 @@ namespace engine::render
         m_skinned.Clear();
         m_pending.Clear();
         m_manager = &manager;
+        m_productGeneration = m_resources != nullptr ? m_resources->ProductGeneration() : 0;
         manager.SetMarking(true);
         manager.ForEach([&](const MeshComponent& component, scene::EntityHandle entity) { AddOrSet(entity, component); });
         manager.ClearMarked();

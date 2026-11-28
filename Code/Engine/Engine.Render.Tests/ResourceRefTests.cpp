@@ -123,6 +123,17 @@ TEST_CASE("resource-ref: scene round-trip resolves mesh refs through proxy handl
     const f32 sizeBefore = live->bounds.max.x - live->bounds.min.x;
     CHECK(sizeBefore == doctest::Approx(1.0f));
 
+    // A retained mesh scene fed from the scene holds the mesh the reference resolves to now.
+    MeshScene retained{DefaultAllocator()};
+    MeshSceneFeeder feeder{DefaultAllocator(), loaded, retained, &resources};
+    loaded.UpdateTransforms();
+    feeder.Sync();
+    const scene::EntityHandle box = meshes->Owners()[0];
+    REQUIRE(retained.IsValid(feeder.ObjectOf(box)));
+    CHECK(retained.Batch(retained.BatchOf(feeder.ObjectOf(box))).mesh == live);
+    const f32 radiusBefore = retained.Spheres()[feeder.ObjectOf(box).index].w;
+    const u64 generationBefore = resources.ProductGeneration();
+
     // Proxy semantics: rewrite the cooked source (a 2x cube), Reload, and the same ref sees
     // the new product through its handle, with no re-resolve pass. (Pointer equality is not a
     // valid signal: the allocator may reuse the freed block.)
@@ -137,6 +148,13 @@ TEST_CASE("resource-ref: scene round-trip resolves mesh refs through proxy handl
     REQUIRE(reloaded != nullptr);
     const f32 sizeAfter = reloaded->bounds.max.x - reloaded->bounds.min.x;
     CHECK(sizeAfter == doctest::Approx(2.0f));
+
+    // The reload marked no component, but moved the resources' product generation: the next sync
+    // gives the object the new mesh, and its bounds.
+    CHECK(resources.ProductGeneration() != generationBefore);
+    feeder.Sync();
+    CHECK(retained.Batch(retained.BatchOf(feeder.ObjectOf(box))).mesh == reloaded);
+    CHECK(retained.Spheres()[feeder.ObjectOf(box).index].w == doctest::Approx(radiusBefore * 2.0f));
 
     RemoveTree(dir);
 }
