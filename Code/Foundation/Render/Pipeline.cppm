@@ -408,7 +408,8 @@ export namespace foundation::render
         virtual void UploadSkinning(Span<const ExtractedScene* const> scenes, rhi::CommandEncoder& encoder);
 
         // The retained mesh scenes the frame's camera views draw from (RenderView::MeshSceneToDraw),
-        // each once: their changed records up to the GPU, after UploadSkinning. Default no-op.
+        // each once: their changed records up to the GPU, before UploadSkinning, which gives their
+        // skinned objects' palettes bones beside the items'. Default no-op.
         virtual void UploadMeshScenes(Span<const MeshScene* const> scenes, rhi::CommandEncoder& encoder)
         {
             (void)scenes;

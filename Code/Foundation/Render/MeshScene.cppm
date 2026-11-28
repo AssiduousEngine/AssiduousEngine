@@ -69,6 +69,15 @@ export namespace foundation::render
         u64 entityId = 0;
     };
 
+    /// A skinned object's pose this frame: its palette and last frame's (borrowed from its animator
+    /// for the frame, as an item's are), and how many bones each holds.
+    struct MeshPose
+    {
+        const Float4x4* current = nullptr;
+        const Float4x4* previous = nullptr;
+        u32 boneCount = 0;
+    };
+
     /// A batch, as a frame reads it: what it draws with, and the slots its members hold, at
     /// `firstSlot` and on (`memberCount` of them, inside `capacity`).
     struct MeshBatchView
@@ -118,17 +127,16 @@ export namespace foundation::render
 
     /// Whether the mesh scene's batch path draws a batch's members (the camera views' opaque and
     /// masked plain meshes, faded or not, with overrides of their own or not, and the opaque and
-    /// masked slots of a mesh split by category): not skinned. The item path draws everything else (a
+    /// masked slots of a mesh split by category), skinned or not. The item path draws everything else (a
     /// split mesh's blended slots among it), and leaves out exactly the items DrawnFromMeshScene
     /// names, so nothing is drawn twice or missed.
     [[nodiscard]] inline bool BatchPathDraws(const MeshBatchView& batch) noexcept
     {
-        return !batch.skinned &&
-               (BatchDrawsIn(batch, RenderCategories::Opaque) || BatchDrawsIn(batch, RenderCategories::Masked));
+        return (BatchDrawsIn(batch, RenderCategories::Opaque) || BatchDrawsIn(batch, RenderCategories::Masked));
     }
 
     /// The same, asked of an extracted item: a plain mesh's item (or one category's item of a
-    /// split mesh) drawn opaque or masked, not skinned.
+    /// split mesh) drawn opaque or masked.
     [[nodiscard]] inline bool DrawnFromMeshScene(const RenderData& item) noexcept
     {
         if (item.kind != RenderDataKind::Mesh)
@@ -137,8 +145,7 @@ export namespace foundation::render
         }
         const auto& mesh = static_cast<const MeshRenderData&>(item);
         return !mesh.multiMesh &&
-               (mesh.category == RenderCategories::Opaque || mesh.category == RenderCategories::Masked) &&
-               mesh.boneMatrices == nullptr;
+               (mesh.category == RenderCategories::Opaque || mesh.category == RenderCategories::Masked);
     }
 
     class MeshScene
@@ -184,6 +191,12 @@ export namespace foundation::render
         [[nodiscard]] u32 BatchOf(MeshObjectHandle object) const noexcept;
         [[nodiscard]] u32 SlotOf(MeshObjectHandle object) const noexcept;
         [[nodiscard]] bool IsBatch(u32 batch) const noexcept;
+        /// A skinned object's pose, given every frame it is drawn (its palettes are the frame's);
+        /// an empty pose takes it off the posed list.
+        void SetPose(MeshObjectHandle handle, const MeshPose& pose);
+        [[nodiscard]] const MeshPose& Pose(u32 objectIndex) const noexcept { return m_poses[objectIndex]; }
+        /// The objects with a pose, whose bones the frame uploads.
+        [[nodiscard]] Span<const u32> Posed() const noexcept { return Span<const u32>{m_posed.Data(), m_posed.Size()}; }
         /// One past the highest batch index (some below it may be free: IsBatch).
         [[nodiscard]] u32 BatchIndexEnd() const noexcept { return static_cast<u32>(m_batches.Size()); }
         /// What an object was described with (its materials span is not kept: see the batch).
@@ -270,6 +283,8 @@ export namespace foundation::render
         Array<u32> m_movedThisFrame; // object indices whose previous world catches up next frame
         Array<u32> m_movedLastFrame;
         HashMap<u32, Array<MaterialPropertyOverride>> m_overrides; // by object index: the few that have them
+        Array<MeshPose> m_poses; // by object index
+        Array<u32> m_posed;      // the object indices with a pose
         u32 m_span = 0;
         u32 m_liveObjects = 0;
         u32 m_liveBatches = 0;

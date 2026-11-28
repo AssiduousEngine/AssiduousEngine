@@ -186,3 +186,61 @@ TEST_CASE("mesh scene feeder: a scene at rest sends nothing")
     w.Check("a frame at rest");
     CHECK(w.retained.ChangedSlots().IsEmpty());
 }
+
+namespace
+{
+    // Poses one mesh with fixed palettes, as an animator would, until told to stop.
+    class FeederPose final : public scene::SceneSystem, public scene::ISkinningPaletteSource
+    {
+    public:
+        scene::EntityHandle mesh = scene::EntityHandle::Invalid();
+        Float4x4 current[1] = {Float4x4::Translation(Float3{0, 1, 0})};
+        Float4x4 previous[1] = {Float4x4::Identity()};
+        [[nodiscard]] scene::ISkinningPaletteSource* AsSkinningPaletteSource() noexcept override { return this; }
+        [[nodiscard]] bool SkinningPaletteOf(scene::EntityHandle entity, scene::SkinningPalette& out) override
+        {
+            if (entity != mesh)
+                return false;
+            out.current = current;
+            out.previous = previous;
+            out.boneCount = 1;
+            return true;
+        }
+    };
+}
+
+TEST_CASE("mesh scene feeder: a skinned mesh is posed each frame with its animator's palettes, and unposed when it stops")
+{
+    World w;
+    FeederPose* posing = w.scene.AddSystem<FeederPose>();
+    const scene::EntityHandle still = w.Mesh(Float3{0, 0, 0}, w.cube.Get());
+    const scene::EntityHandle walker = w.Mesh(Float3{3, 0, 0}, w.cube.Get());
+    posing->mesh = walker;
+    w.scene.UpdateTransforms();
+    w.feeder.Sync();
+
+    const MeshObjectHandle object = w.feeder.ObjectOf(walker);
+    REQUIRE(w.retained.IsValid(object));
+    CHECK(w.retained.Batch(w.retained.BatchOf(object)).skinned);
+    CHECK(w.retained.Pose(object.index).current == posing->current);
+    CHECK(w.retained.Pose(object.index).previous == posing->previous);
+    CHECK(w.retained.Pose(object.index).boneCount == 1u);
+    REQUIRE(w.retained.Posed().Size() == 1u);
+    CHECK(w.retained.Posed()[0] == object.index);
+    CHECK(w.retained.Pose(w.feeder.ObjectOf(still).index).current == nullptr);
+
+    // The animator stops posing it: the next frame's sync takes it off the posed list.
+    posing->mesh = scene::EntityHandle::Invalid();
+    w.feeder.Sync();
+    CHECK(w.retained.Posed().IsEmpty());
+    CHECK(w.retained.Pose(object.index).current == nullptr);
+
+    // Removed while posed: off the list too.
+    posing->mesh = walker;
+    w.meshes->Edit(walker)->color = Color{0.5f, 0.5f, 0.5f, 1.0f}; // described again: skinned once more
+    w.feeder.Sync();
+    CHECK(w.retained.Posed().Size() == 1u);
+    w.meshes->Remove(walker);
+    w.feeder.Sync();
+    CHECK(w.retained.Posed().IsEmpty());
+}

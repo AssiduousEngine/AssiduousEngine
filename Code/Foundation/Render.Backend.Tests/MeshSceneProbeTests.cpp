@@ -3,7 +3,8 @@
 
 // The mesh scene's batch path against the item path, on the GPU: a few cubes of two meshes and two
 // materials on a ground, some off the view, two half faded, two split by category (a blended half
-// and an opaque one, an opaque half and a masked one), two with a colour of their own, under a sun that casts their shadows, drawn once from
+// and an opaque one, an opaque half and a masked one), two with a colour of their own, two of one
+// skinned mesh in poses of their own, under a sun that casts their shadows, drawn once from
 // the view's items and once from a retained mesh scene holding the same meshes (the items it draws
 // left out of the opaque pass, the depth prepass, the shadow casters and the pick pass). The two
 // images are the same, shadows and all; the picks over a grid of pixels name the same entities;
@@ -58,6 +59,28 @@ namespace
         u32 picksAnswered = 0;
     };
 
+    // A cube whose every vertex follows bone 0: its palette moves it.
+    RefPtr<geometry::SkinnedMesh> SkinnedCube(f32 size)
+    {
+        RefPtr<geometry::SkinnedMesh> skinned = MakeRef<geometry::SkinnedMesh>(DefaultAllocator());
+        RefPtr<geometry::StaticMesh> cube = geometry::Primitives::Cube(DefaultAllocator(), size);
+        geometry::VertexSkinning one{};
+        one.weights = Float4{1, 0, 0, 0};
+        for (const geometry::StaticMeshVertex& v : cube->vertices)
+        {
+            skinned->vertices.PushBack(v);
+            skinned->skinning.PushBack(one);
+        }
+        skinned->indices.Resize(cube->indices.Count());
+        for (u32 k = 0; k < cube->indices.Count(); ++k)
+        {
+            skinned->indices.Add(cube->indices.Get(k));
+        }
+        skinned->bounds = cube->bounds;
+        skinned->subMeshes.PushBack(geometry::SubMesh{0, static_cast<i32>(cube->indices.Count()), 0, geometry::PrimitiveType::Triangles});
+        return skinned;
+    }
+
     Image Render(rhi::Device& device, Path path, bool sunShadows)
     {
         Image image;
@@ -96,7 +119,12 @@ namespace
                 f32 fade = 0.0f; // > 0: dissolved by the screen-door dither, drawn masked
                 materials::Material* second = nullptr; // a second slot: the pane's other half
                 const MaterialPropertyOverride* overrides = nullptr; // one property of its own
+                const Float4x4* pose = nullptr; // a skinned cube's palette (one bone), and the frame before's
             };
+            RefPtr<geometry::SkinnedMesh> skinnedCube = SkinnedCube(0.7f);
+            // Two poses of one skinned mesh: one lifted and turned, one pushed aside.
+            const Float4x4 poses[2] = {Float4x4::RotationY(0.6f) * Float4x4::Translation(Float3{0.0f, 0.5f, 0.0f}),
+                                       Float4x4::Translation(Float3{0.4f, 0.0f, 0.0f})};
             MaterialPropertyOverride reddish;
             reddish.size = sizeof(Float4);
             reddish.name = String(u8"BaseColor");
@@ -124,6 +152,8 @@ namespace
                 {pane.Get(), cool.Get(), Float3{2.4f, 0.8f, -6.0f}, 0.0f, cutout.Get()},   // opaque and masked
                 {small.Get(), warm.Get(), Float3{-1.0f, -0.2f, -4.5f}, 0.0f, nullptr, &reddish},  // its own colour
                 {small.Get(), warm.Get(), Float3{1.0f, -0.2f, -4.5f}, 0.0f, nullptr, &greenish}, // another
+                {skinnedCube.Get(), cool.Get(), Float3{-3.0f, -0.6f, -7.0f}, 0.0f, nullptr, nullptr, &poses[0]}, // skinned
+                {skinnedCube.Get(), cool.Get(), Float3{3.0f, -0.6f, -7.0f}, 0.0f, nullptr, nullptr, &poses[1]},  // its own pose
             };
             RefPtr<materials::Material> slotRefs[sizeof(cubes) / sizeof(cubes[0])][2];
 
@@ -186,6 +216,13 @@ namespace
                     rd->worldBounds = TransformAABB(cube.mesh->bounds, world);
                     rd->sortBatchKey = BatchKey(cube.mesh, cube.material, rd->submeshMaterials, rd->submeshMaterialCount);
                     rd->entityId = entityId;
+                    if (cube.pose != nullptr)
+                    {
+                        rd->boneMatrices = cube.pose;
+                        rd->prevBoneMatrices = cube.pose;
+                        rd->boneCount = 1;
+                        rd->worldRadius *= 2.0f; // room for the pose
+                    }
                     if (cube.overrides != nullptr)
                     {
                         rd->overrides = cube.overrides;
@@ -207,7 +244,15 @@ namespace
                         description.overrides = Span<const MaterialPropertyOverride>{cube.overrides, 1};
                         description.overrideVersion = 1;
                     }
-                    REQUIRE(meshes.Add(description, world, cube.mesh->bounds).IsAssigned());
+                    description.skinned = cube.pose != nullptr;
+                    const MeshObjectHandle object = meshes.Add(description, world, cube.mesh->bounds);
+                    REQUIRE(object.IsAssigned());
+                    if (cube.pose != nullptr)
+                    {
+                        meshes.SetPose(object, MeshPose{cube.pose, cube.pose, 1u});
+                        // Posed bounds, as the feeder gives a skinned mesh: room for the pose.
+                        meshes.SetTransform(object, world, AABB::FromCenterExtents(Float3{0, 0, 0}, Float3{1.4f, 1.4f, 1.4f}));
+                    }
                 }
                 ++entity;
             }
