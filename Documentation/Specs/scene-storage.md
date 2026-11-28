@@ -189,10 +189,10 @@ recompute sets the entity's moved bit for a consumer and appends it to that cons
 whatever calls `UpdateTransforms()` and however many updates pass before the consumer reads.
 
 ```
-MovedListId AddMovedList();                 // a consumer registers once
-void        RemoveMovedList(MovedListId);
-Span<const EntityHandle> Moved(MovedListId) const; // the entities, each once
-void        ClearMoved(MovedListId);
+ChangeListId AddMovedList();                // a consumer registers once
+void        RemoveMovedList(ChangeListId);
+Span<const EntityHandle> Moved(ChangeListId) const; // the entities, each once
+void        ClearMoved(ChangeListId);
 ```
 
 - **Handles, not indices.** Each entry is the handle of the entity that moved, so one destroyed

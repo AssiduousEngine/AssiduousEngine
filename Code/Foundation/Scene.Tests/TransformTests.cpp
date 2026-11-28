@@ -298,7 +298,7 @@ TEST_CASE("moved list: an entity moved in two updates before one read is listed 
     const EntityHandle still = scene.CreateEntity();
     scene.SetParent(child, parent);
     scene.UpdateTransforms(); // settled before the list exists: nothing to report
-    const Scene::MovedListId list = scene.AddMovedList();
+    const Scene::ChangeListId list = scene.AddMovedList();
     CHECK(list.IsValid());
     CHECK(scene.Moved(list).IsEmpty());
 
@@ -326,7 +326,7 @@ TEST_CASE("moved list: an update from outside the frame loses nothing a consumer
     Scene scene{DefaultAllocator()};
     const EntityHandle first = scene.CreateEntity();
     const EntityHandle second = scene.CreateEntity();
-    const Scene::MovedListId list = scene.AddMovedList();
+    const Scene::ChangeListId list = scene.AddMovedList();
     scene.SetLocalPosition(first, Float3{1, 0, 0});
     scene.UpdateTransforms(); // a tool's update between two frames
     scene.SetLocalPosition(second, Float3{1, 0, 0});
@@ -340,7 +340,7 @@ TEST_CASE("moved list: a destroyed entity's entry reads as invalid, and its slot
 {
     Scene scene{DefaultAllocator()};
     const EntityHandle gone = scene.CreateEntity();
-    const Scene::MovedListId list = scene.AddMovedList();
+    const Scene::ChangeListId list = scene.AddMovedList();
     scene.SetLocalPosition(gone, Float3{1, 0, 0});
     scene.UpdateTransforms();
     scene.DestroyEntity(gone);
@@ -357,8 +357,8 @@ TEST_CASE("moved list: lists are independent, a removed one is reused, and an un
 {
     Scene scene{DefaultAllocator()};
     const EntityHandle entity = scene.CreateEntity();
-    const Scene::MovedListId a = scene.AddMovedList();
-    const Scene::MovedListId b = scene.AddMovedList();
+    const Scene::ChangeListId a = scene.AddMovedList();
+    const Scene::ChangeListId b = scene.AddMovedList();
     CHECK(a != b);
     scene.SetLocalPosition(entity, Float3{1, 0, 0});
     scene.UpdateTransforms();
@@ -368,9 +368,60 @@ TEST_CASE("moved list: lists are independent, a removed one is reused, and an un
 
     scene.RemoveMovedList(a);
     CHECK(scene.Moved(a).IsEmpty());
-    const Scene::MovedListId again = scene.AddMovedList();
+    const Scene::ChangeListId again = scene.AddMovedList();
     CHECK(again == a); // the slot reused, starting empty
     CHECK(scene.Moved(again).IsEmpty());
-    CHECK(scene.Moved(Scene::MovedListId{}).IsEmpty());
-    scene.ClearMoved(Scene::MovedListId{}); // harmless
+    CHECK(scene.Moved(Scene::ChangeListId{}).IsEmpty());
+    scene.ClearMoved(Scene::ChangeListId{}); // harmless
+}
+
+TEST_CASE("activity list: an ancestor made inactive lists its subtree, each once, and one already inactive is not listed")
+{
+    Scene scene{DefaultAllocator()};
+    const EntityHandle root = scene.CreateEntity();
+    const EntityHandle child = scene.CreateEntity();
+    const EntityHandle grandchild = scene.CreateEntity();
+    const EntityHandle off = scene.CreateEntity();
+    scene.SetParent(child, root);
+    scene.SetParent(grandchild, child);
+    scene.SetParent(off, root);
+    scene.SetActive(off, false); // inactive on its own already
+    const Scene::ChangeListId list = scene.AddActivityList();
+    CHECK(scene.ActivityChanged(list).IsEmpty());
+
+    scene.SetActive(root, false);
+    CHECK(scene.ActivityChanged(list).Size() == 3u); // root, child, grandchild; not `off`
+    CHECK(Count(scene.ActivityChanged(list), grandchild) == 1u);
+    CHECK(Count(scene.ActivityChanged(list), off) == 0u);
+    scene.SetActive(root, true); // flipped back before the read: still listed once
+    CHECK(scene.ActivityChanged(list).Size() == 3u);
+    CHECK(scene.IsEffectivelyActive(grandchild));
+
+    scene.ClearActivityChanged(list);
+    scene.SetActive(root, true); // no change: nothing listed
+    CHECK(scene.ActivityChanged(list).IsEmpty());
+}
+
+TEST_CASE("activity list: a reparent under an inactive parent lists the entity, and out from under one lists it again")
+{
+    Scene scene{DefaultAllocator()};
+    const EntityHandle hidden = scene.CreateEntity();
+    const EntityHandle mover = scene.CreateEntity();
+    scene.SetActive(hidden, false);
+    const Scene::ChangeListId list = scene.AddActivityList();
+    scene.SetParent(mover, hidden); // no flag of its own changed: OnEntityActiveChanged says nothing
+    REQUIRE(scene.ActivityChanged(list).Size() == 1u);
+    CHECK(scene.ActivityChanged(list)[0] == mover);
+    CHECK_FALSE(scene.IsEffectivelyActive(mover));
+    scene.ClearActivityChanged(list);
+    scene.SetParent(mover, EntityHandle::Invalid());
+    REQUIRE(scene.ActivityChanged(list).Size() == 1u);
+    CHECK(scene.IsEffectivelyActive(mover));
+
+    scene.ClearActivityChanged(list);
+    scene.SetActive(hidden, true);
+    scene.SetActive(hidden, false);
+    scene.DestroyEntity(hidden); // listed, then destroyed: its entry reads as invalid
+    REQUIRE(scene.ActivityChanged(list).Size() == 1u);
+    CHECK_FALSE(scene.IsValid(scene.ActivityChanged(list)[0]));
 }
