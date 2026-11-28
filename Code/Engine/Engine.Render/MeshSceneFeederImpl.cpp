@@ -175,12 +175,6 @@ namespace engine::render
         description.materials = Span<materials::Material* const>{m_slots.Data(), m_slots.Size()};
         description.fade = Clamp(component.fade, 0.0f, 1.0f);
         description.category = MeshSlotCategory(m_slots[0], description.fade);
-        // Split as extraction splits it (SplitMeshByCategory): more than one material, and a slot
-        // drawing in another category than the first.
-        for (usize i = 1; m_slots.Size() > 1 && i < m_slots.Size() && !description.splitCategories; ++i)
-        {
-            description.splitCategories = MeshSlotCategory(m_slots[i], description.fade) != description.category;
-        }
         description.skinned = skinned;
         description.hasOverrides = !component.materialOverrides.IsEmpty();
         description.color = ToLinear(component.color);

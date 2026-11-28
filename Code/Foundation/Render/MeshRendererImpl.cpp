@@ -597,6 +597,10 @@ namespace foundation::render
                 continue;
             }
             const MeshBatchView batch = scene.Batch(b);
+            if (!BatchPathDraws(batch))
+            {
+                continue;
+            }
             const GpuMesh* gpu = batch.mesh != nullptr ? m_meshes.GetOrUpload(batch.mesh) : nullptr;
             if (gpu == nullptr)
             {
@@ -615,7 +619,7 @@ namespace foundation::render
                 const u32 object = members[k];
                 const MeshObjectDescription& description = scene.Description(object);
                 const Float4& sphere = spheres[object];
-                if (sphere.w < 0.0f || !BatchPathDraws(batch, description) ||
+                if (sphere.w < 0.0f ||
                     (castersOnly && !description.castShadows) ||
                     !Intersects(frustum, BoundingSphere{Float3{sphere.x, sphere.y, sphere.z}, sphere.w}))
                 {
@@ -646,12 +650,25 @@ namespace foundation::render
                 head.material = batch.materials.IsEmpty() ? nullptr : batch.materials[0].Get();
                 head.submeshMaterials = batch.materials.Size() > 1 ? batch.materials.Data() : nullptr;
                 head.submeshMaterialCount = batch.materials.Size() > 1 ? static_cast<u32>(batch.materials.Size()) : 0u;
-                head.category = batch.category;
                 head.forceLod = static_cast<i32>(level);
                 head.fade = batch.faded ? 1.0f : 0.0f; // a faded batch draws dithered (ConfigFor)
                 const Array<u32>& objects = m_sceneLodObjects[level];
-                each(head, *gpu, Span<const u32>{slots.Data(), slots.Size()},
-                     Span<const u32>{objects.Data(), objects.Size()});
+                // A mesh split by category draws once per opaque or masked category, each its own
+                // slots' submeshes (categorySlots), as extraction's items of it do; its blended
+                // slots are the items'.
+                const bool split = BatchSplitsCategories(batch);
+                const RenderCategory drawn[] = {RenderCategories::Opaque, RenderCategories::Masked};
+                for (const RenderCategory category : drawn)
+                {
+                    if (split ? !BatchDrawsIn(batch, category) : category != batch.category)
+                    {
+                        continue;
+                    }
+                    head.category = category;
+                    head.categorySlots = split;
+                    each(head, *gpu, Span<const u32>{slots.Data(), slots.Size()},
+                         Span<const u32>{objects.Data(), objects.Size()});
+                }
             }
         }
     }
