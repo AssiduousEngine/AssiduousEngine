@@ -146,37 +146,52 @@ export namespace foundation::render
                 frustum = BoundingFrustum{m_camera.ViewProjection()};
             }
 
-            for (RenderData* data : m_scene->Items())
+            // Over the snapshot's flat arrays (ExtractedScene::EnsureIndexed): the bounds and sort
+            // inputs are read in a run, and an item is reached only to be listed, not to be culled.
+            const Span<RenderData* const> items = m_scene->Items();
+            const Span<const Float4> bounds = m_scene->ItemBounds();
+            const Span<const ExtractedScene::ItemSortInput> inputs = m_scene->ItemSortInputs();
+            // Each category's sort mode, looked up once rather than per item.
+            SortMode modes[kMaxCategories];
+            bool known[kMaxCategories] = {};
+            for (usize i = 0; i < items.Size(); ++i)
             {
-                if (data == nullptr)
+                if (items[i] == nullptr)
                 {
                     continue;
                 }
                 ++m_sceneItemCount;
+                const Float4& sphere = bounds[i];
+                const Float3 center{sphere.x, sphere.y, sphere.z};
                 // View-frustum cull (category-generic): reject when the world bounding sphere is fully
                 // outside the frustum. Every producer sets worldCenter and worldRadius on the RenderData base.
-                if (cull &&
-                    !Intersects(frustum, BoundingSphere{data->worldCenter, data->worldRadius}))
+                if (cull && !Intersects(frustum, BoundingSphere{center, sphere.w}))
                 {
                     ++m_culledCount;
                     continue;
                 }
-                // Category-generic: read the base sort fields (worldCenter and sortBatchKey, set by the
+                // Category-generic: the base sort fields (worldCenter and sortBatchKey, set by the
                 // producer) and the category's sort mode from the dynamic registry, with no downcast,
                 // so any renderer's data (mesh, sprite, particle) sorts through this one path.
                 // view-space depth: forward is -z in RH view space, so distance ~ -z_view.
-                const Float3 vc = TransformPoint(data->worldCenter, viewMat);
+                const Float3 vc = TransformPoint(center, viewMat);
                 const f32 depth01 = (-vc.z) * invFar;
 
-                const bool backToFront =
-                    (Categories().Sort(data->category) == SortMode::BackToFront);
+                const ExtractedScene::ItemSortInput& input = inputs[i];
+                const usize slot = input.category < kMaxCategories ? input.category : 0;
+                if (!known[slot])
+                {
+                    modes[slot] = Categories().Sort(input.category);
+                    known[slot] = true;
+                }
+                const bool backToFront = modes[slot] == SortMode::BackToFront;
                 // Front-to-back categories cluster by the producer's batch key so identical draws stay
                 // contiguous (fusable); back-to-front zeroes it so depth wins (blend order intact).
-                const u32 stateBits = backToFront ? 0u : data->sortBatchKey;
+                const u32 stateBits = backToFront ? 0u : input.batchKey;
                 const u32 depthBits = QuantizeDepth(depth01, /*invert*/ backToFront);
-                const u64 key = MakeSortKey(data->category, stateBits, depthBits);
+                const u64 key = MakeSortKey(input.category, stateBits, depthBits);
 
-                m_drawList.PushBack(DrawItem{key, data});
+                m_drawList.PushBack(DrawItem{key, items[i]});
             }
 
             RadixSortDrawItems(m_drawList, sortScratch);

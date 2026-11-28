@@ -33,6 +33,30 @@ namespace rhi = foundation::rhi;
 
 namespace foundation::render
 {
+    namespace
+    {
+        // The items at `indices` (one of a snapshot's kind lists), walked as the items are.
+        struct ItemsAt
+        {
+            Span<RenderData* const> items;
+            Span<const u32> indices;
+            struct Iterator
+            {
+                const ItemsAt* range;
+                usize at;
+                RenderData* operator*() const { return range->items[range->indices[at]]; }
+                Iterator& operator++()
+                {
+                    ++at;
+                    return *this;
+                }
+                bool operator!=(const Iterator& other) const { return at != other.at; }
+            };
+            [[nodiscard]] Iterator begin() const { return Iterator{this, 0}; }
+            [[nodiscard]] Iterator end() const { return Iterator{this, indices.Size()}; }
+        };
+    }
+
     Status MeshRenderer::Initialize()
     {
         // set 0: per-view UBO (ViewProj, camera, light range), dynamic offset, Vertex|Fragment;
@@ -513,6 +537,7 @@ namespace foundation::render
 
     void MeshRenderer::UploadSkinning(Span<const ExtractedScene* const> scenes, rhi::CommandEncoder& encoder)
     {
+        PROFILE_SCOPE("mesh.skinning");
         // Once for the frame: every scene's skeletons share this lookup and this one block.
         m_boneStart.Clear();
         m_skinnedScratch.Clear();
@@ -560,7 +585,7 @@ namespace foundation::render
         // before this frame's one block is allocated, the only time it may.
         u32 total = 0;
         for (const ExtractedScene* scene : scenes)
-        for (RenderData* data : scene->Items())
+        for (RenderData* data : ItemsAt(scene->Items(), scene->SkinnedMeshItems()))
         {
             if (data == nullptr || data->rendererId != RendererId())
             {
@@ -589,7 +614,7 @@ namespace foundation::render
         // (no previous slab). Each set's per-instance bone base is filled
         // into its draw offsets buffer in FillSkinnedMultiMeshOffsets once the pool base is known.
         for (const ExtractedScene* scene : scenes)
-        for (RenderData* data : scene->Items())
+        for (RenderData* data : ItemsAt(scene->Items(), scene->MultiMeshItems()))
         {
             if (data == nullptr || data->rendererId != RendererId())
             {
@@ -719,12 +744,13 @@ namespace foundation::render
 
     void MeshRenderer::UploadMultiMeshes(Span<const ExtractedScene* const> scenes)
     {
+        PROFILE_SCOPE("mesh.multiMeshes");
         // One frame, however many scenes it draws: a set ages by frames, not by scenes.
         ++m_multiMeshFrame;
         EvictStaleMultiMeshSets(); // before the early return: a frame with no sets still ages them
         u32 maxCount = 0;
         for (const ExtractedScene* scene : scenes)
-        for (RenderData* data : scene->Items())
+        for (RenderData* data : ItemsAt(scene->Items(), scene->MultiMeshItems()))
         {
             if (data == nullptr || data->rendererId != RendererId())
             {
@@ -750,7 +776,7 @@ namespace foundation::render
             return;
         }
         for (const ExtractedScene* scene : scenes)
-        for (RenderData* data : scene->Items())
+        for (RenderData* data : ItemsAt(scene->Items(), scene->MultiMeshItems()))
         {
             if (data == nullptr || data->rendererId != RendererId())
             {

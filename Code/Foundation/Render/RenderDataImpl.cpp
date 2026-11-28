@@ -119,7 +119,70 @@ namespace foundation::render
         if (data != nullptr)
         {
             m_items.PushBack(data);
+            m_indexed = false;
         }
+    }
+
+    void ExtractedScene::EnsureIndexed() const
+    {
+        if (m_indexed)
+        {
+            return;
+        }
+        const usize count = m_items.Size();
+        m_itemBounds.Resize(count);
+        m_itemSortInputs.Resize(count);
+        m_skinnedMeshItems.Clear();
+        m_multiMeshItems.Clear();
+        for (usize i = 0; i < count; ++i)
+        {
+            const RenderData* data = m_items[i];
+            if (data == nullptr)
+            {
+                m_itemBounds[i] = Float4{0.0f, 0.0f, 0.0f, -1.0f}; // no item: never visible
+                m_itemSortInputs[i] = ItemSortInput{};
+                continue;
+            }
+            m_itemBounds[i] = Float4{data->worldCenter.x, data->worldCenter.y, data->worldCenter.z, data->worldRadius};
+            m_itemSortInputs[i] = ItemSortInput{data->category, data->sortBatchKey};
+            if (data->kind == RenderDataKind::Mesh)
+            {
+                const auto* mesh = static_cast<const MeshRenderData*>(data);
+                if (mesh->multiMesh)
+                {
+                    m_multiMeshItems.PushBack(static_cast<u32>(i));
+                }
+                else if (mesh->boneMatrices != nullptr && mesh->boneCount > 0)
+                {
+                    m_skinnedMeshItems.PushBack(static_cast<u32>(i));
+                }
+            }
+        }
+        m_indexed = true;
+    }
+
+    Span<const Float4> ExtractedScene::ItemBounds() const
+    {
+        EnsureIndexed();
+        return Span<const Float4>{m_itemBounds.Data(), m_itemBounds.Size()};
+    }
+
+    Span<const ExtractedScene::ItemSortInput> ExtractedScene::ItemSortInputs() const
+    {
+        EnsureIndexed();
+        return Span<const ItemSortInput>{m_itemSortInputs.Data(), m_itemSortInputs.Size()};
+    }
+
+    Span<const u32> ExtractedScene::SkinnedMeshItems() const
+    {
+        EnsureIndexed();
+        return Span<const u32>{m_skinnedMeshItems.Data(), m_skinnedMeshItems.Size()};
+    }
+
+    Span<const u32> ExtractedScene::MultiMeshItems() const
+    {
+        EnsureIndexed();
+        return Span<const u32>{m_multiMeshItems.Data(), m_multiMeshItems.Size()};
     }
 
     Span<const LocalShadowCaster> ExtractedScene::LocalShadowCasters() const noexcept
@@ -145,6 +208,7 @@ namespace foundation::render
     void ExtractedScene::Reset() noexcept
     {
         m_items.Clear();
+        m_indexed = false;
         m_lights.Clear();
         m_localCasters.Clear();
         m_decals.Clear();

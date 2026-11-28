@@ -800,3 +800,99 @@ TEST_CASE("ExtractedScene: within the budget, lights keep extraction order")
     scene.RankLights();
     CHECK(scene.Lights()[0].positionWS.x == 100.0f);
 }
+
+namespace
+{
+    // The draw list as it was built before the snapshot's index (each item reached through its
+    // pointer for its sphere, category and batch key): the reference the indexed build must match.
+    Array<DrawItem> DrawListByPointer(const ExtractedScene& scene, const ViewCamera& camera, bool cull)
+    {
+        Array<DrawItem> list;
+        const BoundingFrustum frustum{camera.ViewProjection()};
+        const f32 invFar = camera.farZ > 0.0f ? 1.0f / camera.farZ : 1.0f;
+        for (RenderData* data : scene.Items())
+        {
+            if (data == nullptr || (cull && !Intersects(frustum, BoundingSphere{data->worldCenter, data->worldRadius})))
+                continue;
+            const Float3 vc = TransformPoint(data->worldCenter, camera.view);
+            const bool backToFront = Categories().Sort(data->category) == SortMode::BackToFront;
+            const u64 key = MakeSortKey(data->category, backToFront ? 0u : data->sortBatchKey,
+                                        QuantizeDepth((-vc.z) * invFar, backToFront));
+            list.PushBack(DrawItem{key, data});
+        }
+        Array<DrawItem> scratch;
+        RadixSortDrawItems(list, scratch);
+        return list;
+    }
+}
+
+TEST_CASE("RenderView::BuildDrawList over the snapshot's index lists the same items, in the same order, as through each item")
+{
+    ExtractedScene scene{DefaultAllocator()};
+    Random random{7};
+    const RenderCategory categories[] = {RenderCategories::Opaque, RenderCategories::Masked, RenderCategories::Transparent};
+    for (u32 i = 0; i < 500; ++i)
+    {
+        MeshRenderData* rd = scene.Add<MeshRenderData>();
+        const auto unit = [&]() { return static_cast<f32>(random.NextU32() % 2001u) / 1000.0f - 1.0f; };
+        rd->worldCenter = Float3{unit() * 60.0f, unit() * 60.0f, unit() * 60.0f};
+        rd->worldRadius = 0.5f + static_cast<f32>(random.NextU32() % 300u) / 100.0f;
+        rd->category = categories[random.NextU32() % 3u];
+        rd->sortBatchKey = random.NextU32() % 16u;
+        rd->entityId = i;
+    }
+    ViewCamera camera;
+    camera.projection = Float4x4::PerspectiveFovRH(1.0472f, 1.0f, 0.1f, 100.0f);
+    camera.farZ = 100.0f;
+    ViewSettings settings;
+    Array<DrawItem> scratch;
+    const bool culls[] = {true, false};
+    for (const bool cull : culls)
+    {
+        CAPTURE(cull);
+        RenderView view;
+        view.Bind(scene, camera, settings, {}, rhi::TextureFormat::BGRA8Unorm, 64, 64);
+        view.BuildDrawList(scratch, cull);
+        const Array<DrawItem> expected = DrawListByPointer(scene, camera, cull);
+        REQUIRE(view.DrawList().Size() == expected.Size());
+        for (usize i = 0; i < expected.Size(); ++i)
+        {
+            CHECK(view.DrawList()[i].data == expected[i].data);
+            CHECK(view.DrawList()[i].key == expected[i].key);
+        }
+    }
+}
+
+TEST_CASE("ExtractedScene's index: bounds and sort inputs by item, the kind lists, and a rebuild after the items change")
+{
+    ExtractedScene scene{DefaultAllocator()};
+    MeshRenderData* plain = scene.Add<MeshRenderData>();
+    plain->worldCenter = Float3{1, 2, 3};
+    plain->worldRadius = 4.0f;
+    plain->category = RenderCategories::Masked;
+    plain->sortBatchKey = 9;
+    const Float4x4 palette[2] = {Float4x4::Identity(), Float4x4::Identity()};
+    MeshRenderData* skinned = scene.Add<MeshRenderData>();
+    skinned->boneMatrices = palette;
+    skinned->boneCount = 2;
+    MultiMeshRenderData* set = scene.Add<MultiMeshRenderData>();
+    set->multiMesh = true; // its producer marks it, as ExtractInstancedMeshesInto does
+    set->boneMatrices = palette; // a palette does not make an instanced set a skinned mesh
+    set->boneCount = 2;
+
+    REQUIRE(scene.ItemBounds().Size() == 3u);
+    CHECK(scene.ItemBounds()[0].x == 1.0f);
+    CHECK(scene.ItemBounds()[0].w == 4.0f);
+    CHECK(scene.ItemSortInputs()[0].category == RenderCategories::Masked);
+    CHECK(scene.ItemSortInputs()[0].batchKey == 9u);
+    REQUIRE(scene.SkinnedMeshItems().Size() == 1u);
+    CHECK(scene.SkinnedMeshItems()[0] == 1u);
+    REQUIRE(scene.MultiMeshItems().Size() == 1u);
+    CHECK(scene.MultiMeshItems()[0] == 2u); // an instanced set is not a skinned mesh, palette or not
+
+    (void)scene.Add<MeshRenderData>(); // a new item: the index is built again on the next ask
+    CHECK(scene.ItemBounds().Size() == 4u);
+    scene.Reset();
+    CHECK(scene.ItemBounds().IsEmpty());
+    CHECK(scene.SkinnedMeshItems().IsEmpty());
+}

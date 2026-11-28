@@ -953,9 +953,31 @@ export namespace foundation::render
             if (p != nullptr)
             {
                 m_items.PushBack(static_cast<RenderData*>(p));
+                m_indexed = false;
             }
             return p;
         }
+
+        // What a view sorts an item by, read from a flat array in place of the item.
+        struct ItemSortInput
+        {
+            RenderCategory category = 0;
+            u32 batchKey = 0;
+        };
+        // The items' arrays, in the order of Items(), built once on first use after the items last
+        // changed: the views cull over the bounds and sort over the sort inputs without following a
+        // pointer per item, and the mesh uploads visit their own kinds of item only. Built on the
+        // first ask, after every producer has filled its items, so whoever made the snapshot (the
+        // render subsystem, a thumbnail, a probe capture, a test) need not call anything; asked on
+        // the main thread only.
+        void EnsureIndexed() const;
+        // xyz the world centre, w the world radius, per item.
+        [[nodiscard]] Span<const Float4> ItemBounds() const;
+        [[nodiscard]] Span<const ItemSortInput> ItemSortInputs() const;
+        // Indices of the mesh items with a skinning palette (not instanced sets), and of the
+        // instanced sets (MultiMeshRenderData).
+        [[nodiscard]] Span<const u32> SkinnedMeshItems() const;
+        [[nodiscard]] Span<const u32> MultiMeshItems() const;
 
         // Copy a POD array into the snapshot's arena and return the frame-owned view. For render
         // data that must be self-contained: the snapshot is read at record time (RenderFrame::End),
@@ -1083,6 +1105,12 @@ export namespace foundation::render
     private:
         FrameArena m_arena;
         Array<RenderData*> m_items;
+        // The items' index (EnsureIndexed): mutable, as a const snapshot builds it on first use.
+        mutable Array<Float4> m_itemBounds;
+        mutable Array<ItemSortInput> m_itemSortInputs;
+        mutable Array<u32> m_skinnedMeshItems;
+        mutable Array<u32> m_multiMeshItems;
+        mutable bool m_indexed = false;
         Array<GpuLight> m_lights;
         Array<LocalShadowCaster> m_localCasters; // spot and point shadow casters
         Array<DecalInstance> m_decals;           // screen-space decals (consumed by DecalPass)
