@@ -323,7 +323,7 @@ TEST_CASE("mesh scene: a batch names the categories its slots draw in, and the b
 
     MeshObjectDescription skinned = f.Describe(f.box.Get(), f.redSlot);
     skinned.skinned = true;
-    CHECK_FALSE(BatchPathDraws(f.scene.Batch(f.scene.BatchOf(f.scene.Add(skinned, Float4x4::Identity(), f.unit)))));
+    CHECK(BatchPathDraws(f.scene.Batch(f.scene.BatchOf(f.scene.Add(skinned, Float4x4::Identity(), f.unit))))); // with its bones
 }
 
 TEST_CASE("mesh scene: an object with overrides keeps a copy of them and its own batch while it has them")
@@ -365,4 +365,27 @@ TEST_CASE("mesh scene: an object with overrides keeps a copy of them and its own
     CHECK(f.scene.BatchOf(own) == f.scene.BatchOf(shared));
     CHECK(f.scene.Description(own.index).overrides.IsEmpty());
     f.CheckPacked();
+}
+
+TEST_CASE("mesh scene: a posed object is listed once while it has a pose, and leaves the list when unposed or removed")
+{
+    Fixture f;
+    const Float4x4 palette[2] = {Float4x4::Identity(), Float4x4::Identity()};
+    const MeshObjectHandle a = f.AddAt(0, f.box.Get(), f.redSlot);
+    const MeshObjectHandle b = f.AddAt(1, f.box.Get(), f.redSlot);
+    CHECK(f.scene.Posed().IsEmpty());
+    f.scene.SetPose(a, MeshPose{palette, palette, 2});
+    f.scene.SetPose(a, MeshPose{palette, nullptr, 2}); // the next frame's: still listed once
+    f.scene.SetPose(b, MeshPose{palette, palette, 2});
+    REQUIRE(f.scene.Posed().Size() == 2u);
+    CHECK(f.scene.Pose(a.index).previous == nullptr);
+    CHECK(f.scene.Pose(a.index).boneCount == 2u);
+    f.scene.SetPose(a, MeshPose{}); // unposed
+    REQUIRE(f.scene.Posed().Size() == 1u);
+    CHECK(f.scene.Posed()[0] == b.index);
+    CHECK(f.scene.Pose(a.index).current == nullptr);
+    f.scene.Remove(b); // removed while posed
+    CHECK(f.scene.Posed().IsEmpty());
+    f.scene.SetPose(b, MeshPose{palette, palette, 2}); // a stale handle poses nothing
+    CHECK(f.scene.Posed().IsEmpty());
 }

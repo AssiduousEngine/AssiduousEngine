@@ -504,9 +504,10 @@ export namespace foundation::render
         // alone when `castersOnly`): for each batch and level of detail with visible members, a
         // stand-in head (the batch's mesh, materials and category, the level forced), the members'
         // slots and their objects.
+        // A skinned batch's members with bones this frame draw `skinned`, apart from any without.
         void GroupMeshScene(const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly,
-                            const Function<void(const MeshRenderData& head, const GpuMesh& mesh, Span<const u32> slots,
-                                                Span<const u32> objects)>& each);
+                            const Function<void(const MeshRenderData& head, const GpuMesh& mesh, bool skinned,
+                                                Span<const u32> slots, Span<const u32> objects)>& each);
         // The draws of an instanced run or batch, once its draw offsets are written at `offsByteOffset`
         // (`count` of them): its submeshes with their materials, at the LOD the head selects (a forced
         // level when the head says so), reading Instances from `instances` (the instance table's
@@ -737,7 +738,7 @@ export namespace foundation::render
         struct RetainedInstances
         {
             RetainedInstances(IAllocator& allocator, rhi::Device& device, u32 framesInFlight)
-                : gpu(allocator, device, framesInFlight, u8"mesh.scene.instances")
+                : gpu(allocator, device, framesInFlight, u8"mesh.scene.instances"), bones(allocator), bonesFrame(allocator)
             {
             }
             GpuInstanceBuffer gpu;
@@ -745,7 +746,24 @@ export namespace foundation::render
             u32 groupGeneration = 0;
             u32 groupOffsetsGeneration = 0; // the offsets ring's, which the group binds too
             InstanceTableFrameStats stats;
+            // A posed object's bone bases this frame, by object index, valid where `bonesFrame`
+            // holds this frame's serial (UploadSkinning).
+            Array<BoneSlot> bones;
+            Array<u64> bonesFrame;
         };
+        // The mesh scenes this frame uploads (UploadMeshScenes), whose poses UploadSkinning slots.
+        Array<const MeshScene*> m_frameMeshScenes{*m_allocator};
+        // A mesh scene object's bone slot this frame, or null (not posed, or the pool was full).
+        [[nodiscard]] const BoneSlot* SceneBones(const RetainedInstances* retained, u32 objectIndex) const noexcept
+        {
+            return retained != nullptr && objectIndex < retained->bonesFrame.Size() &&
+                           retained->bonesFrame[objectIndex] == m_frameSerial
+                       ? &retained->bones[objectIndex]
+                       : nullptr;
+        }
+        // GroupMeshScene's scratch for a skinned batch's level: the members with bones, and those without.
+        Array<u32> m_sceneSkinnedSlots{*m_allocator}, m_sceneSkinnedObjects{*m_allocator};
+        Array<u32> m_sceneBindSlots{*m_allocator}, m_sceneBindObjects{*m_allocator};
         HashMap<const MeshScene*, UniquePtr<RetainedInstances>> m_meshScenes{*m_allocator};
         // GroupMeshScene's scratch: a batch's visible members' slots and objects, by level of detail.
         static constexpr u32 kMaxSceneLods = 8;

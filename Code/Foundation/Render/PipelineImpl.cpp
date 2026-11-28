@@ -1124,7 +1124,10 @@ namespace foundation::render
                     ctx.animatedSpheres.PushBack(
                         Float4{md->worldCenter.x, md->worldCenter.y, md->worldCenter.z, md->worldRadius});
                     ++ctx.movingCasters;
-                    ctx.casters.PushBack(DrawItem{MakeSortKey(data->category, stateBits, 0u), data});
+                    if (!retained)
+                    {
+                        ctx.casters.PushBack(DrawItem{MakeSortKey(data->category, stateBits, 0u), data});
+                    }
                     continue;
                 }
             }
@@ -1580,11 +1583,8 @@ namespace foundation::render
                 m_frameScenes.Clear();
                 for (usize k = 0; k < sceneCount; ++k)
                     m_frameScenes.PushBack(m_sceneShadowPool[k]->scene);
-                for (Renderer* r : m_registry->Unique())
-                {
-                    r->UploadSkinning(m_frameScenes.AsSpan(), *m_encoder);
-                }
-                // The retained mesh scenes the camera views draw from, each once.
+                // The retained mesh scenes the camera views draw from, each once: their records, and what
+                // the skinning upload then gives bones (their skinned objects' palettes).
                 InlineArray<const MeshScene*, 16> meshScenes; // a frame draws few scenes
                 for (usize v = 0; v < m_views.ActiveCount(); ++v)
                 {
@@ -1601,6 +1601,10 @@ namespace foundation::render
                     {
                         r->UploadMeshScenes(meshScenes.AsSpan(), *m_encoder);
                     }
+                }
+                for (Renderer* r : m_registry->Unique())
+                {
+                    r->UploadSkinning(m_frameScenes.AsSpan(), *m_encoder);
                 }
             }
             if (m_clusters != nullptr)

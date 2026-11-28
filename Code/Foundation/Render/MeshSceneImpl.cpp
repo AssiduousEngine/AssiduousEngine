@@ -51,7 +51,7 @@ namespace foundation::render
         : m_allocator(&allocator), m_objects(allocator), m_freeObjects(allocator), m_spheres(allocator),
           m_batches(allocator), m_freeBatches(allocator), m_batchesByKey(allocator), m_freeRanges(allocator), m_records(allocator),
           m_slotChanged(allocator), m_changed(allocator), m_movedThisFrame(allocator), m_movedLastFrame(allocator),
-          m_overrides(allocator)
+          m_overrides(allocator), m_poses(allocator), m_posed(allocator)
     {
     }
 
@@ -75,6 +75,7 @@ namespace foundation::render
             index = static_cast<u32>(m_objects.Size());
             m_objects.PushBack(Object{});
             m_spheres.PushBack(Float4{0.0f, 0.0f, 0.0f, -1.0f});
+            m_poses.PushBack(MeshPose{});
         }
         Object& object = m_objects[index];
         object.alive = true;
@@ -133,6 +134,34 @@ namespace foundation::render
         }
     }
 
+    void MeshScene::SetPose(MeshObjectHandle handle, const MeshPose& pose)
+    {
+        if (handle.index >= m_poses.Size() || m_objects[handle.index].generation != handle.generation)
+        {
+            return;
+        }
+        MeshPose& kept = m_poses[handle.index];
+        const bool was = kept.current != nullptr;
+        const bool is = pose.current != nullptr && pose.boneCount > 0;
+        kept = is ? pose : MeshPose{};
+        if (is && !was)
+        {
+            m_posed.PushBack(handle.index);
+        }
+        else if (!is && was)
+        {
+            for (usize i = 0; i < m_posed.Size(); ++i)
+            {
+                if (m_posed[i] == handle.index)
+                {
+                    m_posed[i] = m_posed.Back();
+                    m_posed.PopBack();
+                    break;
+                }
+            }
+        }
+    }
+
     void MeshScene::KeepDescription(u32 objectIndex, const MeshObjectDescription& description)
     {
         Object& object = m_objects[objectIndex];
@@ -171,6 +200,7 @@ namespace foundation::render
             return;
         }
         Leave(handle.index);
+        SetPose(handle, MeshPose{}); // off the posed list, while the handle still names it
         Object& object = m_objects[handle.index];
         object.alive = false;
         ++object.generation;

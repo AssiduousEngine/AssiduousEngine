@@ -574,20 +574,24 @@ namespace foundation::render
 
     void MeshRenderer::UploadMeshScenes(Span<const MeshScene* const> scenes, rhi::CommandEncoder& encoder)
     {
+        m_frameMeshScenes.Clear();
         for (const MeshScene* scene : scenes)
         {
             if (scene != nullptr)
             {
                 UploadMeshScene(*scene, encoder);
+                m_frameMeshScenes.PushBack(scene); // its poses get bones in UploadSkinning
             }
         }
     }
 
     void MeshRenderer::GroupMeshScene(
         const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly,
-        const Function<void(const MeshRenderData& head, const GpuMesh& mesh, Span<const u32> slots,
+        const Function<void(const MeshRenderData& head, const GpuMesh& mesh, bool skinned, Span<const u32> slots,
                             Span<const u32> objects)>& each)
     {
+        const UniquePtr<RetainedInstances>* found = m_meshScenes.Find(&scene);
+        const RetainedInstances* retained = found != nullptr ? found->Get() : nullptr;
         const BoundingFrustum frustum{ctx.viewProj};
         const Span<const Float4> spheres = scene.Spheres();
         for (u32 b = 0; b < scene.BatchIndexEnd(); ++b)
@@ -677,8 +681,34 @@ namespace foundation::render
                     }
                     head.category = category;
                     head.categorySlots = split;
-                    each(head, *gpu, Span<const u32>{slots.Data(), slots.Size()},
-                         Span<const u32>{objects.Data(), objects.Size()});
+                    if (!batch.skinned || !gpu->skinBuffer.IsValid())
+                    {
+                        each(head, *gpu, false, Span<const u32>{slots.Data(), slots.Size()},
+                             Span<const u32>{objects.Data(), objects.Size()});
+                        continue;
+                    }
+                    // Skinned: the members with bones this frame draw skinned; any the bone pool
+                    // could not take draw in the bind pose, never with another skeleton's bones.
+                    m_sceneSkinnedSlots.Clear();
+                    m_sceneSkinnedObjects.Clear();
+                    m_sceneBindSlots.Clear();
+                    m_sceneBindObjects.Clear();
+                    for (usize k = 0; k < objects.Size(); ++k)
+                    {
+                        const bool boned = SceneBones(retained, objects[k]) != nullptr;
+                        (boned ? m_sceneSkinnedSlots : m_sceneBindSlots).PushBack(slots[k]);
+                        (boned ? m_sceneSkinnedObjects : m_sceneBindObjects).PushBack(objects[k]);
+                    }
+                    if (!m_sceneSkinnedSlots.IsEmpty())
+                    {
+                        each(head, *gpu, true, Span<const u32>{m_sceneSkinnedSlots.Data(), m_sceneSkinnedSlots.Size()},
+                             Span<const u32>{m_sceneSkinnedObjects.Data(), m_sceneSkinnedObjects.Size()});
+                    }
+                    if (!m_sceneBindSlots.IsEmpty())
+                    {
+                        each(head, *gpu, false, Span<const u32>{m_sceneBindSlots.Data(), m_sceneBindSlots.Size()},
+                             Span<const u32>{m_sceneBindObjects.Data(), m_sceneBindObjects.Size()});
+                    }
                 }
             }
         }
@@ -697,8 +727,11 @@ namespace foundation::render
         {
             return;
         }
+        const UniquePtr<RetainedInstances>* found = m_meshScenes.Find(&scene);
+        const RetainedInstances* retained = found != nullptr ? found->Get() : nullptr;
         GroupMeshScene(ctx, scene, /*castersOnly*/ false,
-                       [&](const MeshRenderData& head, const GpuMesh& mesh, Span<const u32> slots, Span<const u32> objects)
+                       [&](const MeshRenderData& head, const GpuMesh& mesh, bool skinned, Span<const u32> slots,
+                           Span<const u32> objects)
                        {
                            const u32 count = static_cast<u32>(slots.Size());
                            const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count, m_offsetsAlign);
@@ -710,12 +743,21 @@ namespace foundation::render
                            GpuDrawOffsets* od = static_cast<GpuDrawOffsets*>(offs.ptr);
                            for (u32 k = 0; k < count; ++k)
                            {
-                               // Each member's own fade (0 in an unfaded batch), as an item's.
-                               od[k] = GpuDrawOffsets{slots[k], 0u, 0u, scene.Description(objects[k]).fade};
+                               // Each member's own fade (0 in an unfaded batch) and bones, as an item's.
+                               const BoneSlot* bones = skinned ? SceneBones(retained, objects[k]) : nullptr;
+                               od[k] = GpuDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
+                                                      bones != nullptr ? bones->prevBase : 0u,
+                                                      scene.Description(objects[k]).fade};
                            }
                            materials::Material* mat = head.material != nullptr ? head.material : m_defaultMaterial.Get();
-                           EmitInstanced(ctx, viewOffset, clusterBG, head, mesh, ConfigFor(head, ctx), mat,
-                                         /*skinned*/ false, offs.byteOffset, count, instances, out);
+                           materials::PipelineConfig config = ConfigFor(head, ctx);
+                           if (skinned)
+                           {
+                               config.vertexLayout = materials::VertexLayoutType::SkinnedMesh;
+                               config.shaderFlags |= shaders::ShaderFlags::Skinned;
+                           }
+                           EmitInstanced(ctx, viewOffset, clusterBG, head, mesh, config, mat, skinned, offs.byteOffset,
+                                         count, instances, out);
                            ++m_sceneDraws;
                        });
     }
@@ -755,8 +797,10 @@ namespace foundation::render
         const char* label = pass == MeshSceneDepthPass::Prepass  ? "depth (mesh scene)"
                             : pass == MeshSceneDepthPass::Shadow ? "shadow (mesh scene)"
                                                                  : "pick (mesh scene)";
+        const UniquePtr<RetainedInstances>* found = m_meshScenes.Find(&scene);
+        const RetainedInstances* retained = found != nullptr ? found->Get() : nullptr;
         GroupMeshScene(ctx, scene, /*castersOnly*/ pass == MeshSceneDepthPass::Shadow,
-                       [&](const MeshRenderData& head, const GpuMesh& mesh, Span<const u32> slots,
+                       [&](const MeshRenderData& head, const GpuMesh& mesh, bool skinned, Span<const u32> slots,
                            Span<const u32> objects)
                        {
                            if (pass == MeshSceneDepthPass::Prepass && head.category != RenderCategories::Opaque)
@@ -777,8 +821,9 @@ namespace foundation::render
                                for (u32 k = 0; k < count; ++k)
                                {
                                    const u64 entity = scene.Description(objects[k]).entityId;
-                                   od[k] = GpuPickDrawOffsets{slots[k], 0u, EntityTag::Generation(entity),
-                                                              EntityTag::Index(entity) + 1u};
+                                   const BoneSlot* bones = skinned ? SceneBones(retained, objects[k]) : nullptr;
+                                   od[k] = GpuPickDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
+                                                              EntityTag::Generation(entity), EntityTag::Index(entity) + 1u};
                                }
                            }
                            else
@@ -786,10 +831,12 @@ namespace foundation::render
                                GpuDrawOffsets* od = static_cast<GpuDrawOffsets*>(offs.ptr);
                                for (u32 k = 0; k < count; ++k)
                                {
-                                   od[k] = GpuDrawOffsets{slots[k], 0u, 0u, 0.0f};
+                                   const BoneSlot* bones = skinned ? SceneBones(retained, objects[k]) : nullptr;
+                                   od[k] = GpuDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
+                                                          bones != nullptr ? bones->prevBase : 0u, 0.0f};
                                }
                            }
-                           EmitDepthInstanced(ctx, sv.byteOffset, head, mesh, /*skinned*/ false, offs.byteOffset, count,
+                           EmitDepthInstanced(ctx, sv.byteOffset, head, mesh, skinned, offs.byteOffset, count,
                                               instances, pick, out);
                            ++m_sceneDraws;
                        });
@@ -900,6 +947,22 @@ namespace foundation::render
         // Skinned-MultiMesh pose pools: M palettes (poseCount * boneCount matrices) per crowd, uploaded once
         // (no previous slab). Each set's per-instance bone base is filled
         // into its draw offsets buffer in FillSkinnedMultiMeshOffsets once the pool base is known.
+        // The mesh scenes' skinned objects, as the items: one palette pair each, shared by pointer.
+        for (const MeshScene* meshScene : m_frameMeshScenes)
+        {
+            for (const u32 object : meshScene->Posed())
+            {
+                const MeshPose& pose = meshScene->Pose(object);
+                const geometry::StaticMesh* mesh = meshScene->Description(object).mesh;
+                if (mesh == nullptr || !mesh->IsSkinned() || m_boneStart.Contains(pose.current))
+                {
+                    continue;
+                }
+                m_boneStart.InsertOrAssign(pose.current, BoneSlot{});
+                m_skinnedScratch.PushBack(SkinnedRef{pose.current, pose.previous, pose.boneCount});
+                total += pose.boneCount * 2u;
+            }
+        }
         for (const ExtractedScene* scene : scenes)
         for (RenderData* data : ItemsAt(scene->Items(), scene->MultiMeshItems()))
         {
@@ -997,6 +1060,31 @@ namespace foundation::render
                 md->boneBase = slot->base;
                 md->prevBoneBase = slot->prevBase;
                 md->boneSlotted = true;
+            }
+        }
+        // Each posed mesh scene object's bases, read by its batch's draws this frame.
+        for (const MeshScene* meshScene : m_frameMeshScenes)
+        {
+            UniquePtr<RetainedInstances>* retained = m_meshScenes.Find(meshScene);
+            if (retained == nullptr)
+            {
+                continue;
+            }
+            RetainedInstances& r = **retained;
+            for (const u32 object : meshScene->Posed())
+            {
+                const BoneSlot* slot = m_boneStart.Find(meshScene->Pose(object).current);
+                if (slot == nullptr)
+                {
+                    continue;
+                }
+                if (object >= r.bones.Size())
+                {
+                    r.bones.Resize(object + 1u);
+                    r.bonesFrame.Resize(object + 1u, 0u);
+                }
+                r.bones[object] = *slot;
+                r.bonesFrame[object] = m_frameSerial;
             }
         }
         for (const ExtractedScene* scene : scenes)
@@ -1768,6 +1856,7 @@ namespace foundation::render
     void MeshRenderer::FinishFrame()
     {
         PublishFrameBytes();
+        m_frameMeshScenes.Clear(); // a scene forgotten between frames is never read again
         m_sceneBytes = 0;
         m_sceneDraws = 0;
         m_viewRing.EndFrame();

@@ -211,6 +211,10 @@ namespace engine::render
             Place(entity, component); // its posed bounds, or a new mesh's, not those it was given
         }
         held.mesh = mesh;
+        if (!skinned)
+        {
+            m_meshes->SetPose(held.object, MeshPose{}); // no longer skinned: no bones to upload
+        }
         m_meshes->SetVisible(held.object, Visible(entity, component));
     }
 
@@ -236,11 +240,13 @@ namespace engine::render
         AABB bounds = mesh->bounds;
         scene::SkinningPalette palette;
         AABB posed;
-        if (held->skinned && scene::FindSkinningPalette(*m_scene, entity, palette) &&
-            mesh->PosedBounds(Span<const Float4x4>{palette.current, palette.boneCount}, posed))
+        const bool posedNow = held->skinned && scene::FindSkinningPalette(*m_scene, entity, palette);
+        if (posedNow && mesh->PosedBounds(Span<const Float4x4>{palette.current, palette.boneCount}, posed))
         {
             bounds = posed;
         }
+        // Its palettes are this frame's: the frame's bone upload reads them.
+        m_meshes->SetPose(held->object, posedNow ? MeshPose{palette.current, palette.previous, palette.boneCount} : MeshPose{});
         m_meshes->SetTransform(held->object, m_scene->GetWorldMatrix(entity), bounds);
     }
 
