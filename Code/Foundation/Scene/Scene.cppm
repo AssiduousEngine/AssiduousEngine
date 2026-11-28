@@ -405,28 +405,37 @@ export namespace foundation::scene
         // reads on IsValid(handle). Rewritten each UpdateTransforms.
         [[nodiscard]] Span<const u32> TransformsUpdatedThisFrame() const noexcept;
 
-        // ---- moved lists ----
+        // ---- change lists: moved, and activity ----
         //
-        // A consumer that mirrors entities' world matrices (a retained render scene, a spatial
-        // index) registers a list once, and every world-matrix recompute from then on appends the
-        // entity to it, once until the consumer clears it: whatever calls UpdateTransforms, and
-        // however many updates pass before it reads. A scene with no list pays nothing for them.
+        // A consumer that mirrors entities (a retained render scene, a spatial index) registers a
+        // list once, and from then on every change of its kind appends the entity to it, once until
+        // the consumer clears it: whatever calls UpdateTransforms or SetActive, and however many
+        // pass before it reads. Entries are handles of the entity that changed: one destroyed
+        // since reads as invalid (IsValid), never as the slot's next entity. A scene with no list of
+        // a kind pays nothing for it.
 
         // A registered list; the invalid id names none.
-        struct MovedListId
+        struct ChangeListId
         {
             static constexpr u32 kInvalid = ~0u;
             u32 value = kInvalid;
             [[nodiscard]] bool IsValid() const noexcept { return value != kInvalid; }
-            bool operator==(const MovedListId&) const noexcept = default;
+            bool operator==(const ChangeListId&) const noexcept = default;
         };
 
-        [[nodiscard]] MovedListId AddMovedList();
-        void RemoveMovedList(MovedListId list);
-        // The entities moved since the list was last cleared, each once, as handles of the entity
-        // that moved: one destroyed since reads as invalid (IsValid), never as the slot's next one.
-        [[nodiscard]] Span<const EntityHandle> Moved(MovedListId list) const noexcept;
-        void ClearMoved(MovedListId list);
+        // Moved: every world-matrix recompute.
+        [[nodiscard]] ChangeListId AddMovedList();
+        void RemoveMovedList(ChangeListId list);
+        [[nodiscard]] Span<const EntityHandle> Moved(ChangeListId list) const noexcept;
+        void ClearMoved(ChangeListId list);
+
+        // Activity: every entity whose effective activity flips (IsEffectivelyActive), whether its
+        // own flag changed, an ancestor's did, or a reparent put it under an inactive parent or out
+        // from under one. OnEntityActiveChanged tells only the entity whose own flag changed.
+        [[nodiscard]] ChangeListId AddActivityList();
+        void RemoveActivityList(ChangeListId list);
+        [[nodiscard]] Span<const EntityHandle> ActivityChanged(ChangeListId list) const noexcept;
+        void ClearActivityChanged(ChangeListId list);
 
         // ---- per-scene systems ----
 
@@ -808,17 +817,35 @@ export namespace foundation::scene
         Array<u32> m_freeList;               // free slot indices for reuse
         HashMap<Guid, EntityHandle> m_idMap; // persistent Guid -> live handle
         Array<u32> m_transformsUpdatedThisFrame;
-        // A consumer's moved list: the entities in order, and per entity index whether it is listed.
-        struct MovedList
+        // The registered lists of one kind of change.
+        class EntityChangeLists
         {
-            Array<EntityHandle> moved;
-            Array<bool> listed;
-            bool inUse = false;
+        public:
+            [[nodiscard]] ChangeListId Add();
+            void Remove(ChangeListId list);
+            [[nodiscard]] Span<const EntityHandle> Entries(ChangeListId list) const noexcept;
+            void Clear(ChangeListId list);
+            // Appends `entity` to every list that does not hold its index yet.
+            void Note(EntityHandle entity, usize entityCount);
+            // The index's next entity is a different one: it is listed afresh when it changes; a
+            // handle already listed stays, and reads as invalid.
+            void Unlist(u32 index);
+            [[nodiscard]] bool Any() const noexcept { return m_inUse > 0; }
+
+        private:
+            struct List
+            {
+                Array<EntityHandle> entities;
+                Array<bool> listed; // per entity index
+                bool inUse = false;
+            };
+            [[nodiscard]] List* Find(ChangeListId list) noexcept;
+            [[nodiscard]] const List* Find(ChangeListId list) const noexcept;
+            Array<List> m_lists; // by ChangeListId; a removed one is reused
+            u32 m_inUse = 0;
         };
-        Array<MovedList> m_movedLists; // by MovedListId; a removed one is reused
-        u32 m_movedListCount = 0;      // the lists in use, so a scene with none skips them
-        // Appends `index`'s entity to every moved list that does not hold it yet.
-        void NoteMoved(u32 index);
+        EntityChangeLists m_movedLists;
+        EntityChangeLists m_activityLists;
         EntityHandle m_firstRoot = EntityHandle::Invalid();
         EntityHandle m_lastRoot = EntityHandle::Invalid();
         // Mints entity ids. Seeded from the OS's entropy, so two edits of one scene (two branches,

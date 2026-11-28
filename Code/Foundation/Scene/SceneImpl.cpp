@@ -236,6 +236,10 @@ namespace foundation::scene
                 // (their chain runs through this node), so nothing below can change.
                 continue;
             }
+            if (slot.effectiveActive != effective && m_activityLists.Any())
+            {
+                m_activityLists.Note(EntityHandle{item.index, slot.generation}, m_entities.Size());
+            }
             slot.effectiveActive = effective;
             for (EntityHandle c = m_transforms[item.index].firstChild; c.IsAssigned();
                  c = m_transforms[c.index].nextSibling)
@@ -628,79 +632,109 @@ namespace foundation::scene
         return {m_transformsUpdatedThisFrame.Data(), m_transformsUpdatedThisFrame.Size()};
     }
 
-    Scene::MovedListId Scene::AddMovedList()
+    Scene::ChangeListId Scene::EntityChangeLists::Add()
     {
         u32 slot = 0;
-        while (slot < m_movedLists.Size() && m_movedLists[slot].inUse)
+        while (slot < m_lists.Size() && m_lists[slot].inUse)
         {
             ++slot;
         }
-        if (slot == m_movedLists.Size())
+        if (slot == m_lists.Size())
         {
-            m_movedLists.PushBack(MovedList{});
+            m_lists.PushBack(List{});
         }
-        m_movedLists[slot].inUse = true;
-        ++m_movedListCount;
-        return MovedListId{slot};
+        m_lists[slot].inUse = true;
+        ++m_inUse;
+        return ChangeListId{slot};
     }
 
-    void Scene::RemoveMovedList(MovedListId list)
+    void Scene::EntityChangeLists::Remove(ChangeListId list)
     {
-        if (!list.IsValid() || list.value >= m_movedLists.Size() || !m_movedLists[list.value].inUse)
+        if (Find(list) == nullptr)
         {
             return;
         }
-        m_movedLists[list.value] = MovedList{};
-        --m_movedListCount;
+        m_lists[list.value] = List{};
+        --m_inUse;
     }
 
-    Span<const EntityHandle> Scene::Moved(MovedListId list) const noexcept
+    Scene::EntityChangeLists::List* Scene::EntityChangeLists::Find(ChangeListId list) noexcept
     {
-        if (!list.IsValid() || list.value >= m_movedLists.Size() || !m_movedLists[list.value].inUse)
-        {
-            return {};
-        }
-        const Array<EntityHandle>& moved = m_movedLists[list.value].moved;
-        return {moved.Data(), moved.Size()};
+        return list.IsValid() && list.value < m_lists.Size() && m_lists[list.value].inUse ? &m_lists[list.value] : nullptr;
     }
 
-    void Scene::ClearMoved(MovedListId list)
+    const Scene::EntityChangeLists::List* Scene::EntityChangeLists::Find(ChangeListId list) const noexcept
     {
-        if (!list.IsValid() || list.value >= m_movedLists.Size() || !m_movedLists[list.value].inUse)
+        return list.IsValid() && list.value < m_lists.Size() && m_lists[list.value].inUse ? &m_lists[list.value] : nullptr;
+    }
+
+    Span<const EntityHandle> Scene::EntityChangeLists::Entries(ChangeListId list) const noexcept
+    {
+        const List* found = Find(list);
+        return found != nullptr ? Span<const EntityHandle>{found->entities.Data(), found->entities.Size()}
+                                : Span<const EntityHandle>{};
+    }
+
+    void Scene::EntityChangeLists::Clear(ChangeListId list)
+    {
+        List* found = Find(list);
+        if (found == nullptr)
         {
             return;
         }
-        MovedList& moved = m_movedLists[list.value];
-        for (const EntityHandle entity : moved.moved)
+        for (const EntityHandle entity : found->entities)
         {
-            if (entity.index < moved.listed.Size())
+            if (entity.index < found->listed.Size())
             {
-                moved.listed[entity.index] = false;
+                found->listed[entity.index] = false;
             }
         }
-        moved.moved.Clear();
+        found->entities.Clear();
     }
 
-    void Scene::NoteMoved(u32 index)
+    void Scene::EntityChangeLists::Note(EntityHandle entity, usize entityCount)
     {
-        const EntityHandle entity{index, m_entities[index].generation};
-        for (MovedList& list : m_movedLists)
+        for (List& list : m_lists)
         {
             if (!list.inUse)
             {
                 continue;
             }
-            if (index >= list.listed.Size())
+            if (entity.index >= list.listed.Size())
             {
-                list.listed.Resize(m_entities.Size(), false);
+                list.listed.Resize(entityCount, false);
             }
-            if (!list.listed[index])
+            if (!list.listed[entity.index])
             {
-                list.listed[index] = true;
-                list.moved.PushBack(entity);
+                list.listed[entity.index] = true;
+                list.entities.PushBack(entity);
             }
         }
     }
+
+    void Scene::EntityChangeLists::Unlist(u32 index)
+    {
+        for (List& list : m_lists)
+        {
+            if (index < list.listed.Size())
+            {
+                list.listed[index] = false;
+            }
+        }
+    }
+
+    Scene::ChangeListId Scene::AddMovedList() { return m_movedLists.Add(); }
+    void Scene::RemoveMovedList(ChangeListId list) { m_movedLists.Remove(list); }
+    Span<const EntityHandle> Scene::Moved(ChangeListId list) const noexcept { return m_movedLists.Entries(list); }
+    void Scene::ClearMoved(ChangeListId list) { m_movedLists.Clear(list); }
+
+    Scene::ChangeListId Scene::AddActivityList() { return m_activityLists.Add(); }
+    void Scene::RemoveActivityList(ChangeListId list) { m_activityLists.Remove(list); }
+    Span<const EntityHandle> Scene::ActivityChanged(ChangeListId list) const noexcept
+    {
+        return m_activityLists.Entries(list);
+    }
+    void Scene::ClearActivityChanged(ChangeListId list) { m_activityLists.Clear(list); }
 
     // ---- SceneModuleContributions (declared in :composition) --------------------------------------
     SceneModuleContributions& SceneModuleContributions::Global() noexcept
@@ -1068,15 +1102,8 @@ namespace foundation::scene
         ++m_revision;
 
         m_transforms[index] = TransformData{};
-        // The slot's next entity is a different one: it is listed afresh when it moves. The handle
-        // already listed stays, and reads as invalid.
-        for (MovedList& list : m_movedLists)
-        {
-            if (index < list.listed.Size())
-            {
-                list.listed[index] = false;
-            }
-        }
+        m_movedLists.Unlist(index);
+        m_activityLists.Unlist(index);
     }
 
     void Scene::MarkDirty(EntityHandle entity)
@@ -1140,9 +1167,9 @@ namespace foundation::scene
             d.updatedThisFrame = true;
         }
         m_transformsUpdatedThisFrame.PushBack(index);
-        if (m_movedListCount > 0)
+        if (m_movedLists.Any())
         {
-            NoteMoved(index);
+            m_movedLists.Note(EntityHandle{index, m_entities[index].generation}, m_entities.Size());
         }
 
         const Float4x4 myWorld = m_transforms[index].worldMatrix;
