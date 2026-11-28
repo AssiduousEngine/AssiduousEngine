@@ -41,6 +41,10 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 - The player (and every application on the default app) takes `--measure <frames>`: after a
   warm-up it averages that many frames from the profiler, every CPU scope and GPU pass, prints them
   (and writes them with `--measure-out <file>`), and exits, for numbers that compare across builds.
+- The player (and every application on the default app) takes `--mesh-scene`: camera views draw
+  their plain opaque and masked meshes from a mesh scene kept per scene and fed only what changed,
+  instead of from each frame's extraction. Off by default while the two are measured against each
+  other; `--measure` reports its draws and uploads as `mesh.scene draws` and `mesh.scene bytes`.
 - Sequences and property animation clips key a scene's own settings (the environment's ambient,
   image light and sky dimmer, the post-process), not only an entity's components: the sequence and
   clip panels offer them as `Scene:` tracks, played on no part. A plugin can add targets of its

@@ -2834,3 +2834,39 @@ TEST_CASE("extract: a light with a field that is not a number is left out, the o
     ExtractLightsInto(scene, out);
     CHECK(out.Lights().Size() == 1u);
 }
+
+TEST_CASE("render: a scene's retained meshes are kept while mesh scenes are on, and go with the scene")
+{
+    rhi::null::NullDevice device{DefaultAllocator()};
+    foundation::vfs::NativeFileSystem dataFs(foundation::vfs::FindDataRoot(), DefaultAllocator());
+    scene::Scene world(DefaultAllocator(), u8"retained");
+    engine::render::AddRenderSceneManagers(world);
+    auto* meshes = world.GetSystem<MeshComponentManager>();
+    REQUIRE(meshes != nullptr);
+    RefPtr<geometry::StaticMesh> cube = geometry::Primitives::Cube(DefaultAllocator(), 1.0f);
+    const scene::EntityHandle e = world.CreateEntity();
+    meshes->Add(e).mesh = cube;
+    world.UpdateTransforms();
+
+    RenderSubsystem sub{DefaultAllocator(), device, 2, dataFs};
+    CHECK_FALSE(sub.MeshScenes()); // off by default: views draw from extraction
+    sub.SetMeshScenes(true);
+    const MeshScene* kept = sub.SyncMeshScene(world);
+    REQUIRE(kept != nullptr);
+    CHECK(kept->ObjectCount() == 1u);
+    CHECK(sub.MeshSceneOf(world) == kept);
+    // A second mesh reaches it at the next sync, through the manager's marks.
+    const scene::EntityHandle f = world.CreateEntity();
+    meshes->Add(f).mesh = cube;
+    world.UpdateTransforms();
+    CHECK(sub.SyncMeshScene(world) == kept);
+    CHECK(kept->ObjectCount() == 2u);
+
+    // The scene going lets go of its meshes (and the feeder of the scene's lists).
+    sub.OnDestroying(world);
+    CHECK(sub.MeshSceneOf(world) == nullptr);
+    // Turned off, nothing is kept.
+    CHECK(sub.SyncMeshScene(world) != nullptr);
+    sub.SetMeshScenes(false);
+    CHECK(sub.MeshSceneOf(world) == nullptr);
+}

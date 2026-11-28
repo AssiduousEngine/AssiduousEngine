@@ -767,7 +767,9 @@ export namespace foundation::render
         void PublishFrameBytes();
         bool m_frameBytesCounters = false;
         u32 m_offsetsBytesCounter = 0, m_instanceBytesCounter = 0, m_viewBytesCounter = 0, m_lightBytesCounter = 0,
-            m_boneBytesCounter = 0;
+            m_boneBytesCounter = 0, m_sceneBytesCounter = 0, m_sceneDrawsCounter = 0;
+        u64 m_sceneBytes = 0; // the frame's mesh scene uploads
+        u32 m_sceneDraws = 0; // the frame's draws from mesh scenes' batches, every pass
 
         // Draw offsets shared from the camera depth prepass to the forward pass. The prepass fills each
         // opaque run's offsets (its records' table slots, bone bases) once and records the range here;
