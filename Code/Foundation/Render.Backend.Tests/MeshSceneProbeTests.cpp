@@ -8,7 +8,9 @@
 // the view's items and once from a retained mesh scene holding the same meshes (the items it draws
 // left out of the opaque pass, the depth prepass, the shadow casters and the pick pass). The two
 // images are the same, shadows and all; the picks over a grid of pixels name the same entities;
-// and an empty mesh scene draws nothing of those meshes, so the items really were left out.
+// and an empty mesh scene draws nothing of those meshes, so the items really were left out. A second
+// scene, the same cubes moved, draws in the same frames into a target of its own from a mesh scene of
+// its own, and matches its items too.
 
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
@@ -52,6 +54,7 @@ namespace
     {
         bool valid = false;
         Array<u8> rgba;
+        Array<u8> otherRgba; // the second scene's view, drawn in the same frames
         u32 lit = 0;
         // Each grid pixel's pick: the nearest entity's index + 1 (0 for none) and generation.
         u32 pickIndex[kPickGrid * kPickGrid] = {};
@@ -157,105 +160,114 @@ namespace
             };
             RefPtr<materials::Material> slotRefs[sizeof(cubes) / sizeof(cubes[0])][2];
 
+            // A scene of those cubes, moved by `shift`, its entities numbered from `entity`; its mesh
+            // scene holds the same meshes on the batch path.
+            const auto fill = [&](ExtractedScene& scene, MeshScene& meshes, Float3 shift, u64 entity)
+            {
+                scene.SetAmbient(Float3{0.2f, 0.2f, 0.2f});
+                GpuLight sun;
+                sun.type = 0.0f;
+                sun.directionWS = Normalized(Float3{0.6f, -1.0f, 0.3f});
+                sun.intensity = 3.0f;
+                sun.shadowIndex = sunShadows ? 0.0f : -1.0f;
+                sun.shadowStrength = 1.0f;
+                scene.AddLight(sun);
+                if (sunShadows)
+                {
+                    DirectionalShadow ds;
+                    ds.direction = sun.directionWS;
+                    ds.valid = true;
+                    scene.SetDirectionalShadow(ds);
+                }
+                for (usize c = 0; c < sizeof(cubes) / sizeof(cubes[0]); ++c)
+                {
+                    const Cube& cube = cubes[c];
+                    const Float4x4 world = Float4x4::Translation(cube.at + shift);
+                    const u64 entityId = EntityTag::Pack(static_cast<u32>(entity), 3u);
+                    slotRefs[c][0] = RefPtr<materials::Material>(cube.material);
+                    slotRefs[c][1] = RefPtr<materials::Material>(cube.second);
+                    const u32 slotCount = cube.second != nullptr ? 2u : 1u;
+                    // An item per category its slots draw in, as extraction splits a mesh.
+                    const RenderCategory first = MeshSlotCategory(cube.material, cube.fade);
+                    RenderCategory categories[2] = {first, first};
+                    u32 categoryCount = 1;
+                    if (cube.second != nullptr && MeshSlotCategory(cube.second, cube.fade) != first)
+                    {
+                        categories[categoryCount++] = MeshSlotCategory(cube.second, cube.fade);
+                    }
+                    for (u32 k = 0; k < categoryCount; ++k)
+                    {
+                        if (path == Path::EmptyScene && categories[k] == RenderCategories::Transparent)
+                        {
+                            continue; // a blended half stays an item: only what the batches take is checked gone
+                        }
+                        MeshRenderData* rd = scene.Add<MeshRenderData>();
+                        REQUIRE(rd != nullptr);
+                        rd->world = world;
+                        rd->mesh = cube.mesh;
+                        rd->material = cube.material;
+                        if (slotCount > 1)
+                        {
+                            rd->submeshMaterials = slotRefs[c];
+                            rd->submeshMaterialCount = slotCount;
+                        }
+                        rd->categorySlots = categoryCount > 1;
+                        rd->rendererId = meshRenderer.RendererId();
+                        rd->category = categories[k];
+                        rd->fade = cube.fade;
+                        rd->worldCenter = TransformPoint(cube.mesh->bounds.Center(), world);
+                        rd->worldRadius = Length(cube.mesh->bounds.Extents());
+                        rd->worldBounds = TransformAABB(cube.mesh->bounds, world);
+                        rd->sortBatchKey = BatchKey(cube.mesh, cube.material, rd->submeshMaterials, rd->submeshMaterialCount);
+                        rd->entityId = entityId;
+                        if (cube.pose != nullptr)
+                        {
+                            rd->boneMatrices = cube.pose;
+                            rd->prevBoneMatrices = cube.pose;
+                            rd->boneCount = 1;
+                            rd->worldRadius *= 2.0f; // room for the pose
+                        }
+                        if (cube.overrides != nullptr)
+                        {
+                            rd->overrides = cube.overrides;
+                            rd->overrideCount = 1;
+                            rd->overrideVersion = 1;
+                        }
+                    }
+                    if (path == Path::MeshScene)
+                    {
+                        materials::Material* slots[2] = {cube.material, cube.second};
+                        MeshObjectDescription description;
+                        description.mesh = cube.mesh;
+                        description.materials = Span<materials::Material* const>{slots, slotCount};
+                        description.entityId = entityId;
+                        description.fade = cube.fade;
+                        description.category = first;
+                        if (cube.overrides != nullptr)
+                        {
+                            description.overrides = Span<const MaterialPropertyOverride>{cube.overrides, 1};
+                            description.overrideVersion = 1;
+                        }
+                        description.skinned = cube.pose != nullptr;
+                        const MeshObjectHandle object = meshes.Add(description, world, cube.mesh->bounds);
+                        REQUIRE(object.IsAssigned());
+                        if (cube.pose != nullptr)
+                        {
+                            meshes.SetPose(object, MeshPose{cube.pose, cube.pose, 1u});
+                            // Posed bounds, as the feeder gives a skinned mesh: room for the pose.
+                            meshes.SetTransform(object, world, AABB::FromCenterExtents(Float3{0, 0, 0}, Float3{1.4f, 1.4f, 1.4f}));
+                        }
+                    }
+                    ++entity;
+                }
+            };
+            // Two scenes in one frame, each with its own mesh scene, drawn into targets of their own.
             ExtractedScene scene{DefaultAllocator()};
-            scene.SetAmbient(Float3{0.2f, 0.2f, 0.2f});
-            GpuLight sun;
-            sun.type = 0.0f;
-            sun.directionWS = Normalized(Float3{0.6f, -1.0f, 0.3f});
-            sun.intensity = 3.0f;
-            sun.shadowIndex = sunShadows ? 0.0f : -1.0f;
-            sun.shadowStrength = 1.0f;
-            scene.AddLight(sun);
-            if (sunShadows)
-            {
-                DirectionalShadow ds;
-                ds.direction = sun.directionWS;
-                ds.valid = true;
-                scene.SetDirectionalShadow(ds);
-            }
             MeshScene meshes{DefaultAllocator()};
-            u64 entity = 1;
-            for (usize c = 0; c < sizeof(cubes) / sizeof(cubes[0]); ++c)
-            {
-                const Cube& cube = cubes[c];
-                const Float4x4 world = Float4x4::Translation(cube.at);
-                const u64 entityId = EntityTag::Pack(static_cast<u32>(entity), 3u);
-                slotRefs[c][0] = RefPtr<materials::Material>(cube.material);
-                slotRefs[c][1] = RefPtr<materials::Material>(cube.second);
-                const u32 slotCount = cube.second != nullptr ? 2u : 1u;
-                // An item per category its slots draw in, as extraction splits a mesh.
-                const RenderCategory first = MeshSlotCategory(cube.material, cube.fade);
-                RenderCategory categories[2] = {first, first};
-                u32 categoryCount = 1;
-                if (cube.second != nullptr && MeshSlotCategory(cube.second, cube.fade) != first)
-                {
-                    categories[categoryCount++] = MeshSlotCategory(cube.second, cube.fade);
-                }
-                for (u32 k = 0; k < categoryCount; ++k)
-                {
-                    if (path == Path::EmptyScene && categories[k] == RenderCategories::Transparent)
-                    {
-                        continue; // a blended half stays an item: only what the batches take is checked gone
-                    }
-                    MeshRenderData* rd = scene.Add<MeshRenderData>();
-                    REQUIRE(rd != nullptr);
-                    rd->world = world;
-                    rd->mesh = cube.mesh;
-                    rd->material = cube.material;
-                    if (slotCount > 1)
-                    {
-                        rd->submeshMaterials = slotRefs[c];
-                        rd->submeshMaterialCount = slotCount;
-                    }
-                    rd->categorySlots = categoryCount > 1;
-                    rd->rendererId = meshRenderer.RendererId();
-                    rd->category = categories[k];
-                    rd->fade = cube.fade;
-                    rd->worldCenter = TransformPoint(cube.mesh->bounds.Center(), world);
-                    rd->worldRadius = Length(cube.mesh->bounds.Extents());
-                    rd->worldBounds = TransformAABB(cube.mesh->bounds, world);
-                    rd->sortBatchKey = BatchKey(cube.mesh, cube.material, rd->submeshMaterials, rd->submeshMaterialCount);
-                    rd->entityId = entityId;
-                    if (cube.pose != nullptr)
-                    {
-                        rd->boneMatrices = cube.pose;
-                        rd->prevBoneMatrices = cube.pose;
-                        rd->boneCount = 1;
-                        rd->worldRadius *= 2.0f; // room for the pose
-                    }
-                    if (cube.overrides != nullptr)
-                    {
-                        rd->overrides = cube.overrides;
-                        rd->overrideCount = 1;
-                        rd->overrideVersion = 1;
-                    }
-                }
-                if (path == Path::MeshScene)
-                {
-                    materials::Material* slots[2] = {cube.material, cube.second};
-                    MeshObjectDescription description;
-                    description.mesh = cube.mesh;
-                    description.materials = Span<materials::Material* const>{slots, slotCount};
-                    description.entityId = entityId;
-                    description.fade = cube.fade;
-                    description.category = first;
-                    if (cube.overrides != nullptr)
-                    {
-                        description.overrides = Span<const MaterialPropertyOverride>{cube.overrides, 1};
-                        description.overrideVersion = 1;
-                    }
-                    description.skinned = cube.pose != nullptr;
-                    const MeshObjectHandle object = meshes.Add(description, world, cube.mesh->bounds);
-                    REQUIRE(object.IsAssigned());
-                    if (cube.pose != nullptr)
-                    {
-                        meshes.SetPose(object, MeshPose{cube.pose, cube.pose, 1u});
-                        // Posed bounds, as the feeder gives a skinned mesh: room for the pose.
-                        meshes.SetTransform(object, world, AABB::FromCenterExtents(Float3{0, 0, 0}, Float3{1.4f, 1.4f, 1.4f}));
-                    }
-                }
-                ++entity;
-            }
+            fill(scene, meshes, Float3{0, 0, 0}, 1);
+            ExtractedScene otherScene{DefaultAllocator()};
+            MeshScene otherMeshes{DefaultAllocator()};
+            fill(otherScene, otherMeshes, Float3{0.7f, 0.3f, -1.0f}, 100);
 
             ViewCamera camera;
             camera.view = Float4x4::LookAtRH(Float3{0, 0, 0}, Float3{0, 0, -1}, Float3{0, 1, 0});
@@ -275,6 +287,11 @@ namespace
             vd.format = rhi::TextureFormat::RGBA8Unorm;
             rhi::TextureViewHandle targetView{};
             REQUIRE(device.CreateTextureView(target, vd, targetView).IsOk());
+            td.label = u8"meshscene.other";
+            rhi::TextureHandle otherTarget{};
+            REQUIRE(device.CreateTexture(td, otherTarget).IsOk());
+            rhi::TextureViewHandle otherView{};
+            REQUIRE(device.CreateTextureView(otherTarget, vd, otherView).IsOk());
             rhi::CommandPool* pool = nullptr;
             REQUIRE(device.CreateCommandPool(rhi::QueueType::Graphics, pool).IsOk());
             rhi::Fence* fence = nullptr;
@@ -290,6 +307,10 @@ namespace
             settings.targetFinalState = rhi::ResourceState::CopySrc;
             settings.post.taaEnabled = false;
             settings.post.bloomEnabled = false;
+            int otherKey = 0;
+            ViewSettings otherSettings = settings;
+            otherSettings.viewportKey = &otherKey;
+            otherSettings.targetTexture = otherTarget;
             PickRequestId picks[kPickGrid * kPickGrid] = {};
             bool answered[kPickGrid * kPickGrid] = {};
             for (u32 p = 0; p < kPickGrid * kPickGrid; ++p)
@@ -305,6 +326,7 @@ namespace
                 rhi::CommandEncoder* encoder = nullptr;
                 REQUIRE(pool->CreateEncoder(encoder).IsOk());
                 settings.targetCurrentState = (i == 0) ? rhi::ResourceState::Undefined : rhi::ResourceState::CopySrc;
+                otherSettings.targetCurrentState = settings.targetCurrentState;
                 frame.Begin(*encoder, i % 2);
                 for (u32 p = 0; p < kPickGrid * kPickGrid; ++p)
                 {
@@ -322,12 +344,16 @@ namespace
                 }
                 RenderView* view = frame.AddView(scene, camera, settings, targetView, rhi::TextureFormat::RGBA8Unorm, kSize, kSize);
                 REQUIRE(view != nullptr);
+                RenderView* other = frame.AddView(otherScene, camera, otherSettings, otherView, rhi::TextureFormat::RGBA8Unorm, kSize, kSize);
+                REQUIRE(other != nullptr);
                 if (path != Path::Items)
                 {
                     view->SetMeshScene(&meshes);
+                    other->SetMeshScene(&otherMeshes);
                 }
                 frame.End();
                 meshes.BeginFrame();
+                otherMeshes.BeginFrame();
                 rhi::CommandBuffer* commandBuffer = encoder->Finish();
                 REQUIRE(commandBuffer != nullptr);
                 rhi::CommandBuffer* commandBuffers[] = {commandBuffer};
@@ -335,6 +361,13 @@ namespace
                 REQUIRE(fence->Wait(i + 1, ~0ull));
                 pool->DestroyEncoder(encoder);
             }
+            const testsupport::CapturedImage otherImg = testsupport::Readback(device, otherTarget, kSize, kSize);
+            REQUIRE(otherImg.valid);
+            image.otherRgba.Resize(static_cast<usize>(kSize) * kSize * 4u);
+            for (u32 y = 0; y < kSize; ++y)
+                for (u32 x = 0; x < kSize; ++x)
+                    for (u32 c = 0; c < 4; ++c)
+                        image.otherRgba[(static_cast<usize>(y) * kSize + x) * 4u + c] = otherImg.At(x, y)[c];
             const testsupport::CapturedImage img = testsupport::Readback(device, target, kSize, kSize);
             REQUIRE(img.valid);
             image.rgba.Resize(static_cast<usize>(kSize) * kSize * 4u);
@@ -351,25 +384,29 @@ namespace
             }
             image.valid = true;
             meshRenderer.ForgetMeshScene(meshes);
+            meshRenderer.ForgetMeshScene(otherMeshes);
             device.WaitIdle();
             device.DestroyFence(fence);
             device.DestroyCommandPool(pool);
+            device.DestroyTextureView(otherView);
+            device.DestroyTexture(otherTarget);
             device.DestroyTextureView(targetView);
             device.DestroyTexture(target);
         }
         return image;
     }
 
-    u32 Differing(const Image& a, const Image& b)
+    u32 Differing(const Array<u8>& a, const Array<u8>& b)
     {
         u32 differing = 0;
-        for (usize i = 0; i < a.rgba.Size(); ++i)
+        for (usize i = 0; i < a.Size(); ++i)
         {
-            const i32 d = static_cast<i32>(a.rgba[i]) - static_cast<i32>(b.rgba[i]);
+            const i32 d = static_cast<i32>(a[i]) - static_cast<i32>(b[i]);
             differing += (d > 2 || d < -2) ? 1u : 0u;
         }
         return differing;
     }
+    u32 Differing(const Image& a, const Image& b) { return Differing(a.rgba, b.rgba); }
 
     void ProbeBackend(rhi::Device& device, const char* name)
     {
@@ -399,6 +436,9 @@ namespace
         CHECK(empty.pickIndex[0] == 0u);
         // The same image, pixel for pixel within a step of rounding, shadows included.
         CHECK(Differing(items, batched) == 0u);
+        // The second scene, drawn in the same frames from its own mesh scene: its own image, the same both ways.
+        CHECK(Differing(items.otherRgba, batched.otherRgba) == 0u);
+        CHECK(Differing(items.rgba, items.otherRgba) > 100u);
         CHECK(batched.lit == items.lit);
         CHECK(empty.lit == 0u); // the items the batch path draws were left out
         u32 emptyHits = 0;
