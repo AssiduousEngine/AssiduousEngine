@@ -832,7 +832,7 @@ namespace foundation::render
         {
             for (Renderer* r : registry.Unique())
             {
-                r->ResolveMeshSceneDepth(ctx, *meshScene, m_prepassResolved);
+                r->ResolveMeshSceneDepth(ctx, *meshScene, MeshSceneDepthPass::Prepass, m_prepassResolved);
             }
         }
         for (const ResolvedDraw& d : m_prepassResolved)
@@ -880,16 +880,25 @@ namespace foundation::render
         ctx.needsMotion = false;
 
         m_pickResolved.Clear();
+        // A view drawn from a retained mesh scene picks its batches' meshes there, not from the items.
+        const MeshScene* meshScene = view.MeshSceneToDraw();
+        const auto drawnHere = [&](const DrawItem& it) noexcept
+        { return meshScene == nullptr || !DrawnFromMeshScene(*it.data); };
         const Span<const DrawItem> items = view.DrawList();
         usize i = 0;
         while (i < items.Size())
         {
+            if (!drawnHere(items[i]))
+            {
+                ++i;
+                continue;
+            }
             // Group by (category, renderer), as the prepass does (a run never crosses renderers).
             const RenderCategory cat = items[i].data->category;
             const u16 rid = items[i].data->rendererId;
             usize j = i + 1;
             while (j < items.Size() && items[j].data->category == cat &&
-                   items[j].data->rendererId == rid)
+                   items[j].data->rendererId == rid && drawnHere(items[j]))
             {
                 ++j;
             }
@@ -899,6 +908,13 @@ namespace foundation::render
                                   m_pickResolved);
             }
             i = j;
+        }
+        if (meshScene != nullptr)
+        {
+            for (Renderer* r : registry.Unique())
+            {
+                r->ResolveMeshSceneDepth(ctx, *meshScene, MeshSceneDepthPass::Pick, m_pickResolved);
+            }
         }
         for (const ResolvedDraw& d : m_pickResolved)
         {
@@ -911,7 +927,8 @@ namespace foundation::render
                                           const Float4x4& lightViewProj, Float3 cullCenter,
                                           f32 cullRadius, bool frustumCull,
                                           Span<const Float4> cullBounds, const RenderView* lodView,
-                                          const ExtractedScene* scene, bool clampCasters)
+                                          const ExtractedScene* scene, bool clampCasters,
+                                          const MeshScene* meshScene)
     {
         RenderRecordContext ctx{};
         ctx.clampShadowCasters = clampCasters;
@@ -1027,6 +1044,13 @@ namespace foundation::render
             }
             i = j;
         }
+        if (meshScene != nullptr)
+        {
+            for (Renderer* r : registry.Unique())
+            {
+                r->ResolveMeshSceneDepth(ctx, *meshScene, MeshSceneDepthPass::Shadow, m_shadowResolved);
+            }
+        }
         for (const ResolvedDraw& d : m_shadowResolved)
         {
             EmitDraw(rp, d);
@@ -1079,6 +1103,9 @@ namespace foundation::render
             {
                 continue; // the producer opted out (vegetation fillers)
             }
+            // Drawn from the scene's retained meshes: kept out of the list, still tracked below for
+            // the cached tiles (a mesh that moved redraws the tiles it touches either way).
+            const bool retained = ctx.meshScene != nullptr && DrawnFromMeshScene(*data);
             // The caster list is heterogeneous: any renderer (terrain, an external one) can produce
             // Opaque or Masked casters. Read only the generic base fields (worldCenter, worldRadius and
             // sortBatchKey, which every producer sets at extraction with the same BatchKey the
@@ -1120,7 +1147,10 @@ namespace foundation::render
                     ++ctx.movingCasters;
                 }
             }
-            ctx.casters.PushBack(DrawItem{MakeSortKey(data->category, stateBits, 0u), data});
+            if (!retained)
+            {
+                ctx.casters.PushBack(DrawItem{MakeSortKey(data->category, stateBits, 0u), data});
+            }
         }
         if (cached)
         {
@@ -1252,6 +1282,7 @@ namespace foundation::render
                 }
                 SceneShadowCtx& ctx = *m_sceneShadowPool[slot];
                 ctx.scene = scene;
+                ctx.meshScene = nullptr;
                 ctx.casters.Clear();
                 ctx.casterBounds.Clear();
                 ctx.prevAnimatedSpheres.Clear(); // last frame's moving casters, kept to redraw what they left
@@ -1267,6 +1298,10 @@ namespace foundation::render
                 ++sceneCount;
             }
             m_viewSceneIndex[i] = static_cast<u32>(slot);
+            if (const MeshScene* meshScene = m_views.At(i)->MeshSceneToDraw())
+            {
+                m_sceneShadowPool[slot]->meshScene = meshScene; // the scene's views draw from it
+            }
         }
         // Stale pool slots must not alias a fresh frame's scene set.
         for (usize k = sceneCount; k < m_sceneShadowPool.Size(); ++k)
@@ -1491,8 +1526,10 @@ namespace foundation::render
             {
                 if (m_viewSceneIndex[i] != ~0u)
                 {
-                    casterDraws +=
-                        static_cast<u32>(m_sceneShadowPool[m_viewSceneIndex[i]]->casters.Size());
+                    const SceneShadowCtx& sctx = *m_sceneShadowPool[m_viewSceneIndex[i]];
+                    // The retained meshes' casters draw from its batches, at most one each per pass.
+                    casterDraws += static_cast<u32>(sctx.casters.Size()) +
+                                   (sctx.meshScene != nullptr ? sctx.meshScene->ObjectCount() : 0u);
                 }
             }
             for (Renderer* r : m_registry->Unique())
@@ -1661,7 +1698,8 @@ namespace foundation::render
                                         RecordShadowCasters(rp, casters, *reg, t.viewProj,
                                                             t.cullCenter, t.cullRadius,
                                                             /*frustumCull*/ false, {}, nullptr,
-                                                            d.ctx->scene);
+                                                            d.ctx->scene, /*clampCasters*/ false,
+                                                            d.ctx->meshScene);
                                     }
                                 });
                         });
@@ -1853,7 +1891,8 @@ namespace foundation::render
                                     // the shadow matches what the view draws.
                                     RecordShadowCasters(rp, casters, *reg, cascadeVP, {}, 0.0f,
                                                         /*frustumCull*/ true, bounds, v,
-                                                        sctx->scene, /*clampCasters*/ true);
+                                                        sctx->scene, /*clampCasters*/ true,
+                                                        sctx->meshScene);
                                 });
                         });
                 }
@@ -1901,11 +1940,13 @@ namespace foundation::render
                 // scene A's geometry) and lights with its own scene's IBL context, never another sky's.
                 const ExtractedScene* captureScene = task.scene;
                 IBLSystem::Context* capCtx = nullptr;
+                const MeshScene* captureMeshes = nullptr; // the scene's retained meshes, if its views draw them
                 for (usize k = 0; k < sceneCount; ++k)
                 {
                     if (m_sceneShadowPool[k]->scene == captureScene)
                     {
                         capCtx = m_sceneShadowPool[k]->ibl;
+                        captureMeshes = m_sceneShadowPool[k]->meshScene;
                         break;
                     }
                 }
@@ -1937,6 +1978,7 @@ namespace foundation::render
                         RenderView& cv = m_captureViews[face];
                         cv.Bind(*captureScene, fc, ViewSettings{}, {},
                                 ReflectionProbeSystem::kCubeFormat, res, res);
+                        cv.SetMeshScene(captureMeshes); // a face draws what the scene's cameras draw from
                         cv.BuildDrawList(m_sortScratch);
 
                         const rendergraph::RGHandle capDepth = m_graph.CreateTransient(

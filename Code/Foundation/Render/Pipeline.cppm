@@ -314,6 +314,14 @@ export namespace foundation::render
     // ResolvedDraws (single-threaded; this is where mesh upload, PSO build and ring allocation happen);
     // the ForwardPass then emits the resolved draws (serially or in parallel) with no shared mutation.
     // PrepareFrame/FinishFrame bracket the whole frame so a renderer sizes its transient buffers once.
+    // Which depth-only pass a mesh scene's batches are drawn into (Renderer::ResolveMeshSceneDepth).
+    enum class MeshSceneDepthPass : u8
+    {
+        Prepass,
+        Shadow,
+        Pick,
+    };
+
     class Renderer
     {
     public:
@@ -415,12 +423,15 @@ export namespace foundation::render
             (void)scene;
             (void)out;
         }
-        // The same for the camera's depth prepass (opaque only). Default no-op.
+        // A mesh scene's batches in a depth-only pass: the camera's prepass (opaque only), a shadow
+        // (opaque and masked casters, culled against the light's frustum) or the pick ids (opaque
+        // and masked, each instance writing its entity). Default no-op.
         virtual void ResolveMeshSceneDepth(const RenderRecordContext& ctx, const MeshScene& scene,
-                                           Array<ResolvedDraw>& out)
+                                           MeshSceneDepthPass pass, Array<ResolvedDraw>& out)
         {
             (void)ctx;
             (void)scene;
+            (void)pass;
             (void)out;
         }
 
@@ -648,6 +659,9 @@ export namespace foundation::render
         struct SceneShadowCtx
         {
             const ExtractedScene* scene = nullptr;
+            // The scene's retained meshes its camera views draw from (null: none): their casters
+            // draw from its batches, and the caster list leaves them out.
+            const MeshScene* meshScene = nullptr;
             Array<DrawItem> casters;            // camera-independent caster list (this scene)
             Array<Float4> casterBounds;         // aligned to casters: xyz worldCenter, w radius
             // The bounds of everything the scene draws (casters or not): where shadows can land, which
@@ -817,7 +831,8 @@ export namespace foundation::render
                                  Float3 cullCenter = {}, f32 cullRadius = 0.0f,
                                  bool frustumCull = false, Span<const Float4> cullBounds = {},
                                  const RenderView* lodView = nullptr,
-                                 const ExtractedScene* scene = nullptr, bool clampCasters = false);
+                                 const ExtractedScene* scene = nullptr, bool clampCasters = false,
+                                 const MeshScene* meshScene = nullptr);
 
         // Build the camera-independent shadow-caster list from a scene (opaque and masked meshes), grouped
         // by (mesh, material) so the depth pass batches them. Used by both the directional cascades and the

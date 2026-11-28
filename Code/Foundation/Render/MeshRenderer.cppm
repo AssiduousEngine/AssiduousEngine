@@ -294,7 +294,8 @@ export namespace foundation::render
 
         void UploadMeshScenes(Span<const MeshScene* const> scenes, rhi::CommandEncoder& encoder) override;
         void ResolveMeshScene(const RenderRecordContext& ctx, const MeshScene& scene, Array<ResolvedDraw>& out) override;
-        void ResolveMeshSceneDepth(const RenderRecordContext& ctx, const MeshScene& scene, Array<ResolvedDraw>& out) override;
+        void ResolveMeshSceneDepth(const RenderRecordContext& ctx, const MeshScene& scene, MeshSceneDepthPass pass,
+                                   Array<ResolvedDraw>& out) override;
 
         // A MultiMesh set not extracted for this many upload frames releases its GPU buffers and
         // bind groups (destroyed through the device, which keeps them for frames in flight) and leaves
@@ -499,11 +500,13 @@ export namespace foundation::render
         // The forward's view state for a camera view (lights, clusters, the GpuView in the view
         // ring): its slot and cluster bind group. False when it cannot be had.
         bool PrepareForwardView(const RenderRecordContext& ctx, u32& viewOffset, rhi::BindGroupHandle& clusterBG);
-        // A mesh scene's batches the batch path draws, culled against `ctx`'s view: for each batch
-        // and level of detail with visible members, a stand-in head (the batch's mesh, materials and
-        // category, the level forced) and the members' slots.
-        void GroupMeshScene(const RenderRecordContext& ctx, const MeshScene& scene,
-                            const Function<void(const MeshRenderData& head, const GpuMesh& mesh, Span<const u32> slots)>& each);
+        // A mesh scene's batches the batch path draws, culled against `ctx`'s view (shadow casters
+        // alone when `castersOnly`): for each batch and level of detail with visible members, a
+        // stand-in head (the batch's mesh, materials and category, the level forced), the members'
+        // slots and their objects.
+        void GroupMeshScene(const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly,
+                            const Function<void(const MeshRenderData& head, const GpuMesh& mesh, Span<const u32> slots,
+                                                Span<const u32> objects)>& each);
         // The draws of an instanced run or batch, once its draw offsets are written at `offsByteOffset`
         // (`count` of them): its submeshes with their materials, at the LOD the head selects (a forced
         // level when the head says so), reading Instances from `instances` (the instance table's
@@ -744,12 +747,16 @@ export namespace foundation::render
             InstanceTableFrameStats stats;
         };
         HashMap<const MeshScene*, UniquePtr<RetainedInstances>> m_meshScenes{*m_allocator};
-        // GroupMeshScene's scratch: a batch's visible members' slots, by level of detail.
+        // GroupMeshScene's scratch: a batch's visible members' slots and objects, by level of detail.
         static constexpr u32 kMaxSceneLods = 8;
         Array<u32> m_sceneLodSlots[kMaxSceneLods] = {Array<u32>(*m_allocator), Array<u32>(*m_allocator),
                                                      Array<u32>(*m_allocator), Array<u32>(*m_allocator),
                                                      Array<u32>(*m_allocator), Array<u32>(*m_allocator),
                                                      Array<u32>(*m_allocator), Array<u32>(*m_allocator)};
+        Array<u32> m_sceneLodObjects[kMaxSceneLods] = {Array<u32>(*m_allocator), Array<u32>(*m_allocator),
+                                                       Array<u32>(*m_allocator), Array<u32>(*m_allocator),
+                                                       Array<u32>(*m_allocator), Array<u32>(*m_allocator),
+                                                       Array<u32>(*m_allocator), Array<u32>(*m_allocator)};
         // This frame's items whose records the table already held, refreshed across the job system,
         // and the slot each wrote (kNoSlot for none). Kept between frames for their capacity.
         static constexpr u32 kParallelRefreshItems = 4096;
