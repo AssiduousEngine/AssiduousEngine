@@ -417,7 +417,7 @@ inside a batch. To be measured on the GPU.
    **the feeder**, and the test that guards everything after it: build a scene, mutate it every
    way the table above lists, and compare the mesh scene against a fresh extraction of the same
    scene (entity, world, mesh, materials, category, colour, fade). The same comparison runs in
-   Debug builds every N frames while both paths exist.
+   Debug builds every N frames while both paths exist (built in step 5: 62e26c16d, every 120 syncs).
 3. **Camera views draw from it**, behind the setting: opaque and masked meshes, LOD, the prepass. Built
    (b428ef820, 7bc0e267e): `--mesh-scene` on the default app; extraction still makes the items the
    batch path skips.
@@ -426,7 +426,11 @@ inside a batch. To be measured on the GPU.
    than the item path's reach test keeps. Probe capture faces draw from the scene's mesh scene;
    no GPU test captures a probe yet.
 5. **The rest of what meshes do today**: skinning, overrides, fade, category splits, blended
-   meshes, several scenes in one frame. The sample tour is the user's.
+   meshes, several scenes in one frame. The sample tour is the user's. Built: fade (2416d7fb0),
+   category splits (931903d8b), overrides (c9b3b1139), skinning (fff25d453, f1b703c0f), two scenes
+   in one frame (3196a08db), and the setting now choosing fed over extracted (a67ea54c4): blended
+   slots are the only mesh items left, the cascades fit to the mesh scene's world boxes and the
+   cached tiles redraw from its caster changes. The Debug comparison (62e26c16d).
 6. **Measure**, interleaved in one build and uncapped (the native samples ask for it; the player takes
    `--present-mode immediate`): the stress scenes at rest and moving, the unique material scenes,
    the forest, and the largest sample. Then decide whether extraction of meshes
