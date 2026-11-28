@@ -14,6 +14,7 @@ target_sources(Engine.Render
         RenderComponentsImpl.cpp   # REFLECT_* bodies (see RenderComponents.cppm)
         RenderSubsystemImpl.cpp    # out-of-line RenderSubsystem defs (see RenderSubsystem.cppm)
         ExtractImpl.cpp            # out-of-line scene-extraction defs (see Extract.cppm)
+        MeshSceneFeederImpl.cpp    # out-of-line MeshSceneFeeder defs (see MeshSceneFeeder.cppm)
         RenderSequenceImpl.cpp     # the camera cut track (see RenderSequence.cppm)
     PUBLIC
         FILE_SET render_subsystem_modules TYPE CXX_MODULES FILES
@@ -21,6 +22,7 @@ target_sources(Engine.Render
             RenderProfiles.cppm
             SceneRenderer.cppm
             Extract.cppm
+            MeshSceneFeeder.cppm
             RenderSequence.cppm
             RenderSubsystem.cppm
             SubsystemModule.cppm)

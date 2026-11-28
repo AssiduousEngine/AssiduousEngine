@@ -8,7 +8,8 @@ add_executable(Engine.Render.Tests
     RenderProfileTests.cpp
     SurfaceQueryTests.cpp
     CameraCutTests.cpp
-    FadeTests.cpp)
+    FadeTests.cpp
+    MeshSceneFeederTests.cpp)
 
 target_link_libraries(Engine.Render.Tests PRIVATE
     Engine::Render Foundation::Geometry.Resource Foundation::Materials.Resource Foundation::Scene.Resource

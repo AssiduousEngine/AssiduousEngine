@@ -15,5 +15,6 @@ export import :components;
 export import :profiles;
 export import :scene_renderer;
 export import :extract;
+export import :mesh_feed;
 export import :sequence;
 export import :subsystem;
