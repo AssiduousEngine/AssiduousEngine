@@ -229,7 +229,8 @@ namespace
             {
                 return;
             }
-            RebuildToCount(kAutoProfile ? kProfileCount : (kAutoRamp ? 100u : kBatchSize));
+            RebuildToCount(m_startCharacters > 0 ? m_startCharacters
+                                                 : (kAutoProfile ? kProfileCount : (kAutoRamp ? 100u : kBatchSize)));
             if (kAutoProfile)
             {
                 foundation::profiler::Profiler::Get().Arm(); // the report at the end needs frames
@@ -698,6 +699,23 @@ namespace
         static constexpr bool kAutoProfile = false;
         static constexpr core::u32 kProfileCount = 1000;
         core::f32 m_profileElapsed = 0.0f;
+        core::u32 m_startCharacters = 0; // --characters N: start with N in place of one batch
+
+    public:
+        // `--characters N` starts with N characters, for measures that compare across builds (with the
+        // base app's --measure).
+        void ReadSceneArguments(int argc, char** argv)
+        {
+            for (int i = 1; i + 1 < argc; ++i)
+            {
+                if (core::StringView(reinterpret_cast<const core::utf8char*>(argv[i])) == core::StringView(u8"--characters"))
+                {
+                    const core::Optional<core::i64> value =
+                        core::ParseInt(core::StringView(reinterpret_cast<const core::utf8char*>(argv[i + 1])));
+                    m_startCharacters = value.HasValue() && value.Value() > 0 ? static_cast<core::u32>(value.Value()) : 0u;
+                }
+            }
+        }
     };
 }
 
@@ -713,5 +731,6 @@ int main(int argc, char** argv)
     AnimStressTestApp app;
     app.SetDataRoot(foundation::vfs::DataRootFromArguments(argc, argv).AsView());
     app.OnCommandLine(argc, argv); // --screenshot and whatever else the base app reads
+    app.ReadSceneArguments(argc, argv); // --characters
     return runtime::RunApplication(app, *shell, device);
 }
