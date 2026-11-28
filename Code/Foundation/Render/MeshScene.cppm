@@ -7,7 +7,7 @@
 // It holds objects and batches. An object is one mesh at one transform, reached by a handle (index
 // and generation) its feeder keeps; its culling data sits in flat arrays by index, apart from the
 // rest. A batch is every object drawing with the same mesh, the same materials, the same category
-// and the same skinned flag, compared exactly; it holds a reference on its mesh and materials, so
+// and the same skinned and faded flags, compared exactly; it holds a reference on its mesh and materials, so
 // nothing it draws is freed between a sync and the frame's recording. An object with material
 // overrides is a batch of one.
 //
@@ -76,6 +76,7 @@ export namespace foundation::render
         Span<const RefPtr<materials::Material>> materials;
         RenderCategory category = RenderCategories::Opaque;
         bool skinned = false;
+        bool faded = false; // its members fade (the dithered forward), each by its own amount
         bool alone = false; // an object with overrides, drawn alone
         u32 firstSlot = 0;
         u32 memberCount = 0;
@@ -83,17 +84,17 @@ export namespace foundation::render
     };
 
     /// Whether the mesh scene's batch path draws an object (the camera views' opaque and masked
-    /// plain meshes): not skinned, not faded, no overrides of its own, in one category. The item
+    /// plain meshes, faded or not): not skinned, no overrides of its own, in one category. The item
     /// path draws everything else, and leaves out exactly the items DrawnFromMeshScene names, so
     /// nothing is drawn twice or missed.
     [[nodiscard]] inline bool BatchPathDraws(const MeshBatchView& batch, const MeshObjectDescription& object) noexcept
     {
         return (batch.category == RenderCategories::Opaque || batch.category == RenderCategories::Masked) &&
-               !batch.skinned && !batch.alone && object.fade <= 0.0f && !object.splitCategories;
+               !batch.skinned && !batch.alone && !object.splitCategories;
     }
 
-    /// The same, asked of an extracted item: a plain mesh, opaque or masked, not skinned, not
-    /// faded, no overrides, not split by category.
+    /// The same, asked of an extracted item: a plain mesh, opaque or masked, not skinned, no
+    /// overrides, not split by category.
     [[nodiscard]] inline bool DrawnFromMeshScene(const RenderData& item) noexcept
     {
         if (item.kind != RenderDataKind::Mesh)
@@ -103,7 +104,7 @@ export namespace foundation::render
         const auto& mesh = static_cast<const MeshRenderData&>(item);
         return !mesh.multiMesh &&
                (mesh.category == RenderCategories::Opaque || mesh.category == RenderCategories::Masked) &&
-               mesh.boneMatrices == nullptr && mesh.fade <= 0.0f && mesh.overrideCount == 0 && !mesh.categorySlots;
+               mesh.boneMatrices == nullptr && mesh.overrideCount == 0 && !mesh.categorySlots;
     }
 
     class MeshScene
@@ -191,6 +192,7 @@ export namespace foundation::render
             Array<RefPtr<materials::Material>> materials;
             RenderCategory category = RenderCategories::Opaque;
             bool skinned = false;
+            bool faded = false;
             u32 alone = MeshObjectHandle::kNone; // an object with overrides: its batch alone
             u32 firstSlot = 0;
             u32 capacity = 0;

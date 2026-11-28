@@ -257,3 +257,28 @@ TEST_CASE("mesh scene: a batch holds its mesh and materials while it has members
     f.scene.Remove(b);
     CHECK(f.red->RefCount() == before);
 }
+
+TEST_CASE("mesh scene: faded objects batch apart from unfaded ones, together whatever their amounts, and back when unfaded")
+{
+    Fixture f;
+    const MeshObjectHandle plain = f.AddAt(0, f.box.Get(), f.redSlot);
+    MeshObjectDescription half = f.Describe(f.box.Get(), f.redSlot);
+    half.fade = 0.5f;
+    const MeshObjectHandle a = f.scene.Add(half, Float4x4::Identity(), f.unit);
+    MeshObjectDescription quarter = half;
+    quarter.fade = 0.25f;
+    const MeshObjectHandle b = f.scene.Add(quarter, Float4x4::Identity(), f.unit);
+    CHECK(f.scene.BatchOf(a) != f.scene.BatchOf(plain)); // the dithered forward is another pipeline
+    CHECK(f.scene.BatchOf(a) == f.scene.BatchOf(b));     // each draws its own amount
+    CHECK(f.scene.Batch(f.scene.BatchOf(a)).faded);
+    CHECK_FALSE(f.scene.Batch(f.scene.BatchOf(plain)).faded);
+    CHECK(f.scene.Description(b.index).fade == doctest::Approx(0.25f));
+
+    quarter.fade = 0.75f; // another amount: the same batch, the description kept
+    f.scene.Set(b, quarter);
+    CHECK(f.scene.BatchOf(b) == f.scene.BatchOf(a));
+    CHECK(f.scene.Description(b.index).fade == doctest::Approx(0.75f));
+    f.scene.Set(b, f.Describe(f.box.Get(), f.redSlot)); // unfaded: back with the plain one
+    CHECK(f.scene.BatchOf(b) == f.scene.BatchOf(plain));
+    f.CheckPacked();
+}

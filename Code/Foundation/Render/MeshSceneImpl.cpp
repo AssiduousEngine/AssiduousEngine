@@ -29,11 +29,11 @@ namespace foundation::render
         }
 
         // Whether `a` and `b` draw in one batch: the same mesh, the same material in every slot, the
-        // same category and the same skinned flag, compared exactly.
+        // same category and the same skinned and faded flags, compared exactly.
         [[nodiscard]] bool SameKey(const geometry::StaticMesh* meshA, Span<const RefPtr<materials::Material>> materialsA,
-                                   RenderCategory categoryA, bool skinnedA, const MeshObjectDescription& b)
+                                   RenderCategory categoryA, bool skinnedA, bool fadedA, const MeshObjectDescription& b)
         {
-            if (meshA != b.mesh || categoryA != b.category || skinnedA != b.skinned ||
+            if (meshA != b.mesh || categoryA != b.category || skinnedA != b.skinned || fadedA != (b.fade > 0.0f) ||
                 materialsA.Size() != b.materials.Size())
             {
                 return false;
@@ -116,7 +116,7 @@ namespace foundation::render
         const BatchState& current = m_batches[object.batch];
         const bool sameBatch = !description.hasOverrides && current.alone == MeshObjectHandle::kNone &&
                                SameKey(current.mesh.Get(), Span<const RefPtr<materials::Material>>{current.materials.Data(), current.materials.Size()},
-                                       current.category, current.skinned, description);
+                                       current.category, current.skinned, current.faded, description);
         const bool sameRecord = object.tint == description.color;
         object.description = description;
         object.description.materials = {};
@@ -219,7 +219,7 @@ namespace foundation::render
         }
         const BatchState& b = m_batches[batch];
         return MeshBatchView{b.mesh.Get(), Span<const RefPtr<materials::Material>>{b.materials.Data(), b.materials.Size()},
-                             b.category, b.skinned, b.alone != MeshObjectHandle::kNone, b.firstSlot,
+                             b.category, b.skinned, b.faded, b.alone != MeshObjectHandle::kNone, b.firstSlot,
                              static_cast<u32>(b.members.Size()), b.capacity};
     }
 
@@ -331,7 +331,7 @@ namespace foundation::render
                 {
                     const BatchState& batch = m_batches[b];
                     if (SameKey(batch.mesh.Get(), Span<const RefPtr<materials::Material>>{batch.materials.Data(), batch.materials.Size()},
-                                batch.category, batch.skinned, description))
+                                batch.category, batch.skinned, batch.faded, description))
                     {
                         return b;
                     }
@@ -359,6 +359,7 @@ namespace foundation::render
         }
         batch.category = description.category;
         batch.skinned = description.skinned;
+        batch.faded = description.fade > 0.0f;
         batch.alone = description.hasOverrides ? objectIndex : MeshObjectHandle::kNone;
         batch.firstSlot = 0;
         batch.capacity = 0;
@@ -383,7 +384,8 @@ namespace foundation::render
     u64 MeshScene::KeyHash(const MeshObjectDescription& description)
     {
         u64 hash = HashBytes(&description.mesh, sizeof(description.mesh));
-        const u64 rest[2] = {static_cast<u64>(description.category), description.skinned ? 1u : 0u};
+        const u64 rest[3] = {static_cast<u64>(description.category), description.skinned ? 1u : 0u,
+                             description.fade > 0.0f ? 1u : 0u};
         hash = HashBytes(rest, sizeof(rest), hash);
         for (materials::Material* material : description.materials)
         {
@@ -396,7 +398,7 @@ namespace foundation::render
     {
         const geometry::StaticMesh* mesh = batch.mesh.Get();
         u64 hash = HashBytes(&mesh, sizeof(mesh));
-        const u64 rest[2] = {static_cast<u64>(batch.category), batch.skinned ? 1u : 0u};
+        const u64 rest[3] = {static_cast<u64>(batch.category), batch.skinned ? 1u : 0u, batch.faded ? 1u : 0u};
         hash = HashBytes(rest, sizeof(rest), hash);
         for (const RefPtr<materials::Material>& material : batch.materials)
         {
