@@ -164,6 +164,26 @@ spheres it should measure as nothing, so it is measured on an animated scene.
 Results say so: reaching the data is not where the time goes, and the work itself (extraction,
 the sort, building runs) is what the mesh scene removes.
 
+## Step 0, the reads (2026-11-28)
+
+- **A reload or a late resolve reaches a holder through its handle, silently.** A reference holds
+  a shared `ResourceHandle`; a reload rebuilds the product into it (`ReloadRecursive`, then
+  `BuildInto`, `ResourceModule.cppm:1169`) and every holder sees the new one at its next `Get`.
+  Nothing tells a holder: the one callback is `OnReady`, fired once when an async load lands, a
+  single slot cleared after it fires. This does not end the design: the mesh scene's **batches**
+  hold the handles, so a per-handle generation, bumped wherever a handle's product is replaced or
+  flushed, lets the sync compare each batch's handles once a frame. That is a walk of batches,
+  not of meshes. The generation is a small change in `foundation.resource`, made with step 2.
+  A component whose reference has not resolved stays on the pending list (Feeding it).
+- **The upload walks are inside `Compose.Prepare`.** `UploadSkinning` (which runs
+  `UploadMultiMeshes`) is called from the `Compose.Prepare` scope (`PipelineImpl.cpp:1422`), beside
+  each renderer's `PrepareFrame`, the shadow and probe uploads and the light lists. So the 2.1 ms
+  includes the walks of every item; no narrower scope splits them out, and E1 adds one each for
+  the skinning and multi-mesh uploads so its effect on them is measured.
+- **Still open:** the meshes that prefab instances and run-time spawns add to the samples' scene
+  counts (550 at most in a scene file). Counting them needs the samples running; it is taken with
+  E1's measures.
+
 ## The design
 
 ### The mesh scene
