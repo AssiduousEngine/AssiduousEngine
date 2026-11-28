@@ -421,7 +421,10 @@ inside a batch. To be measured on the GPU.
 3. **Camera views draw from it**, behind the setting: opaque and masked meshes, LOD, the prepass. Built
    (b428ef820, 7bc0e267e): `--mesh-scene` on the default app; extraction still makes the items the
    batch path skips.
-4. **Shadows, picking, probe capture.**
+4. **Shadows, picking, probe capture.** Built (5eb85ceef): one depth resolve for the prepass, shadows and
+   picks; a batch caster is culled by the cascade's frustum alone, so a cascade can draw a few more
+   than the item path's reach test keeps. Probe capture faces draw from the scene's mesh scene;
+   no GPU test captures a probe yet.
 5. **The rest of what meshes do today**: skinning, overrides, fade, category splits, blended
    meshes, several scenes in one frame. The sample tour is the user's.
 6. **Measure**, interleaved in one build and uncapped (the native samples ask for it; the player takes
