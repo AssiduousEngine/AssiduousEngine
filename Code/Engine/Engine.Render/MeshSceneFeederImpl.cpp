@@ -23,7 +23,7 @@ namespace engine::render
                                      const foundation::resource::ResourceManager* resources)
         : m_allocator(&allocator), m_scene(&scene), m_meshes(&meshes), m_resources(resources), m_held(allocator),
           m_skinned(allocator),
-          m_pending(allocator), m_slots(allocator)
+          m_pending(allocator), m_itemMeshes(allocator), m_slots(allocator)
     {
         m_moved = scene.AddMovedList();
         m_activity = scene.AddActivityList();
@@ -140,6 +140,7 @@ namespace engine::render
         m_held.Clear();
         m_skinned.Clear();
         m_pending.Clear();
+        m_itemMeshes.Clear();
         m_manager = &manager;
         m_productGeneration = m_resources != nullptr ? m_resources->ProductGeneration() : 0;
         manager.SetMarking(true);
@@ -193,6 +194,7 @@ namespace engine::render
         Held& held = m_held[entity.index];
         if (held.entity != entity || !m_meshes->IsValid(held.object))
         {
+            ListItems(held, false); // a stale holder of the index (never dropped) leaves the list
             held = Held{};
             held.entity = entity;
             held.object = m_meshes->Add(description, m_scene->GetWorldMatrix(entity), mesh->bounds);
@@ -212,6 +214,14 @@ namespace engine::render
             Place(entity, component); // its posed bounds, or a new mesh's, not those it was given
         }
         held.mesh = mesh;
+        // A slot drawn in neither opaque nor masked (blended) stays an extracted item.
+        bool items = false;
+        for (materials::Material* slot : m_slots)
+        {
+            const RenderCategory category = MeshSlotCategory(slot != nullptr ? slot : m_slots[0], description.fade);
+            items = items || (category != RenderCategories::Opaque && category != RenderCategories::Masked);
+        }
+        ListItems(held, items);
         if (!skinned)
         {
             m_meshes->SetPose(held.object, MeshPose{}); // no longer skinned: no bones to upload
@@ -226,7 +236,31 @@ namespace engine::render
             return;
         }
         m_meshes->Remove(m_held[entity.index].object);
+        ListItems(m_held[entity.index], false);
         m_held[entity.index] = Held{};
+    }
+
+    void MeshSceneFeeder::ListItems(Held& held, bool items)
+    {
+        if (held.items == items)
+        {
+            return;
+        }
+        held.items = items;
+        if (items)
+        {
+            m_itemMeshes.PushBack(held.entity);
+            return;
+        }
+        for (usize i = 0; i < m_itemMeshes.Size(); ++i)
+        {
+            if (m_itemMeshes[i] == held.entity)
+            {
+                m_itemMeshes[i] = m_itemMeshes.Back();
+                m_itemMeshes.PopBack();
+                return;
+            }
+        }
     }
 
     void MeshSceneFeeder::Place(scene::EntityHandle entity, const MeshComponent& component)

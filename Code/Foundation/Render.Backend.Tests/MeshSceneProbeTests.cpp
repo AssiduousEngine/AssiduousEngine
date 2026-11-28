@@ -62,6 +62,15 @@ namespace
         u32 picksAnswered = 0;
     };
 
+    // A box's world sphere radius, as extraction and the mesh scene measure it.
+    f32 WorldBoundsRadiusOf(const AABB& local, const Float4x4& world)
+    {
+        const f32 sx = Length(Float3{world.m[0][0], world.m[0][1], world.m[0][2]});
+        const f32 sy = Length(Float3{world.m[1][0], world.m[1][1], world.m[1][2]});
+        const f32 sz = Length(Float3{world.m[2][0], world.m[2][1], world.m[2][2]});
+        return Length(local.Extents()) * Max(sx, Max(sy, sz));
+    }
+
     // A cube whose every vertex follows bone 0: its palette moves it.
     RefPtr<geometry::SkinnedMesh> SkinnedCube(f32 size)
     {
@@ -125,6 +134,7 @@ namespace
                 const Float4x4* pose = nullptr; // a skinned cube's palette (one bone), and the frame before's
             };
             RefPtr<geometry::SkinnedMesh> skinnedCube = SkinnedCube(0.7f);
+            const AABB posedBox = AABB::FromCenterExtents(Float3{0, 0, 0}, Float3{1.4f, 1.4f, 1.4f});
             // Two poses of one skinned mesh: one lifted and turned, one pushed aside.
             const Float4x4 poses[2] = {Float4x4::RotationY(0.6f) * Float4x4::Translation(Float3{0.0f, 0.5f, 0.0f}),
                                        Float4x4::Translation(Float3{0.4f, 0.0f, 0.0f})};
@@ -201,6 +211,12 @@ namespace
                         {
                             continue; // a blended half stays an item: only what the batches take is checked gone
                         }
+                        // On the batch path, as extraction does with a mesh scene, only the items it does
+                        // not draw (a blended half) are made: nothing may lean on the others.
+                        if (path == Path::MeshScene && categories[k] != RenderCategories::Transparent)
+                        {
+                            continue;
+                        }
                         MeshRenderData* rd = scene.Add<MeshRenderData>();
                         REQUIRE(rd != nullptr);
                         rd->world = world;
@@ -225,7 +241,9 @@ namespace
                             rd->boneMatrices = cube.pose;
                             rd->prevBoneMatrices = cube.pose;
                             rd->boneCount = 1;
-                            rd->worldRadius *= 2.0f; // room for the pose
+                            // Posed bounds, as extraction gives a skinned mesh: room for the pose.
+                            rd->worldRadius = WorldBoundsRadiusOf(posedBox, world);
+                            rd->worldBounds = TransformAABB(posedBox, world);
                         }
                         if (cube.overrides != nullptr)
                         {
@@ -255,7 +273,7 @@ namespace
                         {
                             meshes.SetPose(object, MeshPose{cube.pose, cube.pose, 1u});
                             // Posed bounds, as the feeder gives a skinned mesh: room for the pose.
-                            meshes.SetTransform(object, world, AABB::FromCenterExtents(Float3{0, 0, 0}, Float3{1.4f, 1.4f, 1.4f}));
+                            meshes.SetTransform(object, world, posedBox);
                         }
                     }
                     ++entity;

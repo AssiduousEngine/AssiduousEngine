@@ -389,3 +389,51 @@ TEST_CASE("mesh scene: a posed object is listed once while it has a pose, and le
     f.scene.SetPose(b, MeshPose{palette, palette, 2}); // a stale handle poses nothing
     CHECK(f.scene.Posed().IsEmpty());
 }
+
+TEST_CASE("mesh scene: casters that appear, move, hide, go or stop casting are listed with where they were and are, until the next frame")
+{
+    Fixture f;
+    RefPtr<materials::Material> glass = materials::MaterialBuilder(u8"glass").Shader(u8"forward").Transparent().Build();
+    materials::Material* glassSlot[1] = {glass.Get()};
+    const MeshObjectHandle a = f.AddAt(0, f.box.Get(), f.redSlot);
+    CHECK(f.scene.CasterChanges().Size() == 1u); // appeared: where it is
+    (void)f.scene.Add(f.Describe(f.box.Get(), glassSlot), Float4x4::Identity(), f.unit);
+    CHECK(f.scene.CasterChanges().Size() == 1u); // a blended mesh casts nothing
+    f.scene.BeginFrame();
+    CHECK(f.scene.CasterChanges().IsEmpty());
+
+    f.scene.SetTransform(a, Float4x4::Translation(Float3{5, 0, 0}), f.unit);
+    REQUIRE(f.scene.CasterChanges().Size() == 2u); // where it was, where it is
+    CHECK(f.scene.CasterChanges()[0].x == doctest::Approx(0.0f));
+    CHECK(f.scene.CasterChanges()[1].x == doctest::Approx(5.0f));
+    f.scene.BeginFrame();
+    f.scene.SetTransform(a, Float4x4::Translation(Float3{5, 0, 0}), f.unit);
+    CHECK(f.scene.CasterChanges().IsEmpty()); // placed where it was: nothing moved
+
+    f.scene.SetVisible(a, false);
+    CHECK(f.scene.CasterChanges().Size() == 1u); // hidden: where it was
+    f.scene.SetVisible(a, true);
+    CHECK(f.scene.CasterChanges().Size() == 2u);
+    f.scene.BeginFrame();
+
+    f.scene.Set(a, f.Describe(f.box.Get(), glassSlot)); // gone to glass: its shadow leaves
+    CHECK(f.scene.CasterChanges().Size() == 1u);
+    f.scene.Set(a, f.Describe(f.box.Get(), f.redSlot)); // and comes back
+    CHECK(f.scene.CasterChanges().Size() == 2u);
+    f.scene.BeginFrame();
+    f.scene.Remove(a);
+    CHECK(f.scene.CasterChanges().Size() == 1u); // gone: where it was
+    CHECK(f.scene.WorldBoxes()[a.index].IsValid() == false);
+}
+
+TEST_CASE("mesh scene: each object's world box is its bounds where it stands, empty when hidden")
+{
+    Fixture f;
+    const MeshObjectHandle a = f.AddAt(3, f.box.Get(), f.redSlot);
+    const AABB box = f.scene.WorldBoxes()[a.index];
+    REQUIRE(box.IsValid());
+    CHECK(box.min.x == doctest::Approx(2.0f));
+    CHECK(box.max.x == doctest::Approx(4.0f));
+    f.scene.SetVisible(a, false);
+    CHECK_FALSE(f.scene.WorldBoxes()[a.index].IsValid());
+}

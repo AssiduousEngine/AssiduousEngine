@@ -222,6 +222,39 @@ namespace engine::render
         ctx.MergeInto(out);
     }
 
+    void ExtractMeshItemsInto(scene::Scene& scene, Span<const scene::EntityHandle> entities, ExtractedScene& out)
+    {
+        auto* meshes = scene.GetSystem<MeshComponentManager>();
+        if (meshes == nullptr)
+        {
+            return;
+        }
+        for (const scene::EntityHandle e : entities)
+        {
+            const MeshComponent* mc = scene.IsValid(e) ? meshes->Get(e) : nullptr;
+            if (mc == nullptr || !scene.IsEffectivelyActive(e) || !mc->visible || mc->mesh.Get() == nullptr)
+            {
+                continue;
+            }
+            // The mesh's items as extraction splits them, kept only where the mesh scene does not draw.
+            MeshRenderData made[5];
+            u32 count = 1;
+            FillMeshRenderData(scene, *mc, e, made[0]);
+            (void)SplitMeshByCategory(made[0], [&]() -> MeshRenderData* { return count < 5 ? &made[count++] : nullptr; });
+            for (u32 i = 0; i < count; ++i)
+            {
+                if (DrawnFromMeshScene(made[i]))
+                {
+                    continue;
+                }
+                if (MeshRenderData* item = out.Add<MeshRenderData>())
+                {
+                    *item = made[i];
+                }
+            }
+        }
+    }
+
     void ExtractInstancedMeshesInto(scene::Scene& scene, ExtractedScene& out)
     {
         auto* mgr = scene.GetSystem<InstancedMeshComponentManager>();

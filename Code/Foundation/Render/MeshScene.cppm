@@ -195,6 +195,15 @@ export namespace foundation::render
         /// an empty pose takes it off the posed list.
         void SetPose(MeshObjectHandle handle, const MeshPose& pose);
         [[nodiscard]] const MeshPose& Pose(u32 objectIndex) const noexcept { return m_poses[objectIndex]; }
+        /// Each object's world box by index, as extraction gives an item (empty when hidden or none):
+        /// what shadows land on, which the cascades fit to.
+        [[nodiscard]] Span<const AABB> WorldBoxes() const noexcept { return Span<const AABB>{m_boxes.Data(), m_boxes.Size()}; }
+        /// This frame's shadow casters that appeared, moved or went (since BeginFrame): each one's
+        /// sphere before and after, whichever it had. Cached shadows redraw what these touch.
+        [[nodiscard]] Span<const Float4> CasterChanges() const noexcept
+        {
+            return Span<const Float4>{m_casterChanges.Data(), m_casterChanges.Size()};
+        }
         /// The objects with a pose, whose bones the frame uploads.
         [[nodiscard]] Span<const u32> Posed() const noexcept { return Span<const u32>{m_posed.Data(), m_posed.Size()}; }
         /// One past the highest batch index (some below it may be free: IsBatch).
@@ -266,6 +275,8 @@ export namespace foundation::render
         void MarkSlot(u32 slot);
         void UpdateSphere(u32 objectIndex);
         void KeepDescription(u32 objectIndex, const MeshObjectDescription& description);
+        [[nodiscard]] bool CastsFromBatches(u32 objectIndex) const noexcept;
+        void NoteCasterChange(bool caster, const Float4& before, const Float4& after);
 
         IAllocator* m_allocator;
         Array<Object> m_objects;
@@ -285,6 +296,8 @@ export namespace foundation::render
         HashMap<u32, Array<MaterialPropertyOverride>> m_overrides; // by object index: the few that have them
         Array<MeshPose> m_poses; // by object index
         Array<u32> m_posed;      // the object indices with a pose
+        Array<Float4> m_casterChanges; // CasterChanges
+        Array<AABB> m_boxes;           // WorldBoxes
         u32 m_span = 0;
         u32 m_liveObjects = 0;
         u32 m_liveBatches = 0;

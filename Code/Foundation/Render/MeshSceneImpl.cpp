@@ -53,7 +53,8 @@ namespace foundation::render
         : m_allocator(&allocator), m_objects(allocator), m_freeObjects(allocator), m_spheres(allocator),
           m_batches(allocator), m_freeBatches(allocator), m_batchesByKey(allocator), m_freeRanges(allocator), m_records(allocator),
           m_slotChanged(allocator), m_changed(allocator), m_movedThisFrame(allocator), m_movedLastFrame(allocator),
-          m_overrides(allocator), m_poses(allocator), m_posed(allocator)
+          m_overrides(allocator), m_poses(allocator), m_posed(allocator),
+          m_casterChanges(allocator), m_boxes(allocator)
     {
     }
 
@@ -78,6 +79,7 @@ namespace foundation::render
             m_objects.PushBack(Object{});
             m_spheres.PushBack(Float4{0.0f, 0.0f, 0.0f, -1.0f});
             m_poses.PushBack(MeshPose{});
+            m_boxes.PushBack(AABB::Empty());
         }
         Object& object = m_objects[index];
         object.alive = true;
@@ -122,17 +124,25 @@ namespace foundation::render
                                SameKey(current.mesh.Get(), Span<const RefPtr<materials::Material>>{current.materials.Data(), current.materials.Size()},
                                        current.category, current.skinned, current.faded, description);
         const bool sameRecord = object.tint == description.color;
+        const bool wasCaster = CastsFromBatches(handle.index);
         KeepDescription(handle.index, description);
         object.tint = description.color;
         if (!sameBatch)
         {
             Leave(handle.index);
-            Join(handle.index, FindOrMakeBatch(description, handle.index));
-            return; // Join wrote its record in its new slot
+            Join(handle.index, FindOrMakeBatch(description, handle.index)); // writes its record in its new slot
         }
-        if (!sameRecord)
+        else if (!sameRecord)
         {
             WriteRecord(handle.index, m_records[current.firstSlot + object.member].prevWorld);
+        }
+        // A caster no longer (a material gone to glass, shadows turned off), or newly one: its
+        // shadow leaves or comes.
+        const bool isCaster = CastsFromBatches(handle.index);
+        if (wasCaster != isCaster)
+        {
+            const Float4 none{0.0f, 0.0f, 0.0f, -1.0f};
+            NoteCasterChange(true, wasCaster ? m_spheres[handle.index] : none, isCaster ? m_spheres[handle.index] : none);
         }
     }
 
@@ -201,6 +211,8 @@ namespace foundation::render
         {
             return;
         }
+        const bool caster = CastsFromBatches(handle.index);
+        const Float4 before = m_spheres[handle.index];
         Leave(handle.index);
         SetPose(handle, MeshPose{}); // off the posed list, while the handle still names it
         Object& object = m_objects[handle.index];
@@ -209,12 +221,15 @@ namespace foundation::render
         object.description = {};
         (void)m_overrides.Remove(handle.index);
         m_spheres[handle.index] = Float4{0.0f, 0.0f, 0.0f, -1.0f};
+        m_boxes[handle.index] = AABB::Empty();
+        NoteCasterChange(caster, before, m_spheres[handle.index]); // its shadow leaves
         m_freeObjects.PushBack(handle.index);
         --m_liveObjects;
     }
 
     void MeshScene::BeginFrame()
     {
+        m_casterChanges.Clear(); // last frame's, read by last frame's shadows
         for (const u32 slot : m_changed)
         {
             if (slot < m_slotChanged.Size())
@@ -616,12 +631,41 @@ namespace foundation::render
     void MeshScene::UpdateSphere(u32 objectIndex)
     {
         const Object& object = m_objects[objectIndex];
+        const Float4 before = m_spheres[objectIndex];
         if (!object.alive || !object.visible)
         {
             m_spheres[objectIndex] = Float4{0.0f, 0.0f, 0.0f, -1.0f};
+            m_boxes[objectIndex] = AABB::Empty();
+        }
+        else
+        {
+            const Float3 center = TransformPoint(object.localBounds.Center(), object.world);
+            m_spheres[objectIndex] = Float4{center.x, center.y, center.z, SphereRadius(object.localBounds, object.world)};
+            m_boxes[objectIndex] = TransformAABB(object.localBounds, object.world);
+        }
+        NoteCasterChange(CastsFromBatches(objectIndex), before, m_spheres[objectIndex]);
+    }
+
+    bool MeshScene::CastsFromBatches(u32 objectIndex) const noexcept
+    {
+        const Object& object = m_objects[objectIndex];
+        return object.alive && object.batch != kNoBatch && object.description.castShadows &&
+               BatchPathDraws(Batch(object.batch));
+    }
+
+    void MeshScene::NoteCasterChange(bool caster, const Float4& before, const Float4& after)
+    {
+        if (!caster || (before.x == after.x && before.y == after.y && before.z == after.z && before.w == after.w))
+        {
             return;
         }
-        const Float3 center = TransformPoint(object.localBounds.Center(), object.world);
-        m_spheres[objectIndex] = Float4{center.x, center.y, center.z, SphereRadius(object.localBounds, object.world)};
+        if (before.w >= 0.0f)
+        {
+            m_casterChanges.PushBack(before); // where it was: its old shadow leaves the cache
+        }
+        if (after.w >= 0.0f)
+        {
+            m_casterChanges.PushBack(after);
+        }
     }
 }

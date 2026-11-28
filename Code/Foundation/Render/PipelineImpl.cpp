@@ -1166,6 +1166,28 @@ namespace foundation::render
                 }
             }
         }
+        if (ctx.meshScene != nullptr)
+        {
+            // The retained meshes receive shadows too, wherever they are drawn; and the casters among
+            // them that appeared, moved or went this frame redraw the cached tiles they touch (where
+            // they were and where they are), from the mesh scene's own list, not a map by entity.
+            for (const AABB& box : ctx.meshScene->WorldBoxes())
+            {
+                if (box.IsValid())
+                {
+                    ctx.receiverBounds.Expand(box.min);
+                    ctx.receiverBounds.Expand(box.max);
+                }
+            }
+            if (cached)
+            {
+                for (const Float4& sphere : ctx.meshScene->CasterChanges())
+                {
+                    ctx.animatedSpheres.PushBack(sphere);
+                }
+                ctx.movingCasters += ctx.meshScene->CasterChanges().Size();
+            }
+        }
         RadixSortDrawItems(ctx.casters, m_sortScratch);
         // Compact bounds SoA (xyz worldCenter, w worldRadius) aligned to the sorted caster order, so the
         // per-cascade frustum cull streams 16B per item linearly (4 per cache line) instead of chasing
@@ -1247,6 +1269,11 @@ namespace foundation::render
         for (usize i = 0; i < m_views.ActiveCount(); ++i)
         {
             totalDraws += static_cast<u32>(m_views.At(i)->DrawList().Size());
+            // A view drawn from a mesh scene draws at most each of its objects once a pass.
+            if (const MeshScene* meshScene = m_views.At(i)->MeshSceneToDraw())
+            {
+                totalDraws += meshScene->ObjectCount();
+            }
         }
 
         // ---- Per-scene shadow composition -------------------------------------------------------

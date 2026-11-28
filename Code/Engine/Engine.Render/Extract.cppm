@@ -100,6 +100,12 @@ export namespace engine::render
     // across the frame (the caller BeginFrame's it once per frame).
     void ExtractSceneInto(scene::Scene& scene, ExtractedScene& out, RenderContext& ctx);
 
+    // For a scene whose plain meshes a retained mesh scene draws (MeshSceneFeeder): fills `out` with
+    // the items of `entities`' meshes that the mesh scene does not draw (DrawnFromMeshScene: a mesh's
+    // blended slots), made as ExtractSceneInto makes them, the hidden and inactive skipped. Does not
+    // Reset `out`.
+    void ExtractMeshItemsInto(scene::Scene& scene, Span<const scene::EntityHandle> entities, ExtractedScene& out);
+
     // Fills `out` with one MultiMeshRenderData per visible InstancedMeshComponent: the set, not the
     // instances (per-frame CPU is O(1) in the instance count; the renderer holds the transforms in a
     // persistent GPU buffer keyed by the entity). The merged world bounds (center and sphere radius)

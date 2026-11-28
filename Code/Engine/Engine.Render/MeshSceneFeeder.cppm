@@ -52,6 +52,14 @@ export namespace engine::render
             m_productGeneration = ~u64{0};
         }
 
+        /// The meshes with a slot the mesh scene does not draw (a blended one): their items are
+        /// still extracted each frame (ExtractMeshItemsInto), for depth order against sprites and
+        /// particles.
+        [[nodiscard]] Span<const scene::EntityHandle> ItemMeshes() const noexcept
+        {
+            return Span<const scene::EntityHandle>{m_itemMeshes.Data(), m_itemMeshes.Size()};
+        }
+
         /// The object the mesh scene holds for `entity`'s mesh, or an unassigned handle.
         [[nodiscard]] foundation::render::MeshObjectHandle ObjectOf(scene::EntityHandle entity) const noexcept;
 
@@ -62,7 +70,9 @@ export namespace engine::render
             foundation::render::MeshObjectHandle object;
             const void* mesh = nullptr; // the mesh it was placed with: another one's bounds differ
             bool skinned = false;
+            bool items = false; // listed in m_itemMeshes
         };
+        void ListItems(Held& held, bool items);
 
         void Start(MeshComponentManager& manager);
         void AddOrSet(scene::EntityHandle entity, const MeshComponent& component);
@@ -82,6 +92,7 @@ export namespace engine::render
         Array<Held> m_held;                     // by entity index
         Array<scene::EntityHandle> m_skinned;   // their posed bounds change every frame
         Array<scene::EntityHandle> m_pending;   // a mesh not resolved yet: tried again each frame
+        Array<scene::EntityHandle> m_itemMeshes; // ItemMeshes
         Array<materials::Material*> m_slots;    // scratch: a description's materials
     };
 }
