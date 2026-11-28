@@ -517,6 +517,69 @@ namespace foundation::render
         return true;
     }
 
+    void MeshRenderer::UploadMeshScene(const MeshScene& scene, rhi::CommandEncoder& encoder)
+    {
+        PROFILE_SCOPE("mesh.scene.upload");
+        UniquePtr<RetainedInstances>* found = m_meshScenes.Find(&scene);
+        if (found == nullptr)
+        {
+            found = &m_meshScenes.InsertOrAssign(
+                &scene, MakeUnique<RetainedInstances>(*m_allocator, *m_allocator, *m_device, m_framesInFlight));
+        }
+        RetainedInstances& retained = **found;
+        retained.stats = {};
+        retained.gpu.Upload(encoder, m_frameIndex, scene.Records(), scene.ChangedSlots(), retained.stats);
+        const rhi::BufferHandle buffer = retained.gpu.Buffer();
+        const rhi::BufferHandle offsets = m_offsetsRing.Buffer();
+        if (!buffer.IsValid() || !offsets.IsValid() ||
+            (retained.group.IsValid() && retained.groupGeneration == retained.gpu.Generation() &&
+             retained.groupOffsetsGeneration == m_offsetsRing.Generation()))
+        {
+            return;
+        }
+        // The same layout as the instance table's group: the shaders index Instances by the
+        // offsets' slot, here a slot of the mesh scene, and read the offsets from the shared ring
+        // at each draw's own run (the dynamic offset).
+        ReleaseBindGroup(retained.group);
+        retained.group = {};
+        const rhi::BindGroupEntry entries[] = {
+            rhi::BindGroupEntry::BufferEntry(buffer, 0, static_cast<u64>(retained.gpu.Capacity()) * sizeof(GpuInstance)),
+            rhi::BindGroupEntry::BufferEntry(m_noFadeSetBuf, 0, m_device->Describe(m_noFadeSetBuf)->size),
+            rhi::BindGroupEntry::BufferEntry(offsets, 0, m_offsetsRing.RegionBytes()),
+        };
+        rhi::BindGroupDesc desc{};
+        desc.layout = m_instanceLayout;
+        desc.entries = Span<const rhi::BindGroupEntry>{entries, 3u};
+        if (!m_device->CreateBindGroup(desc, retained.group).IsOk())
+        {
+            retained.group = {};
+            return;
+        }
+        retained.groupGeneration = retained.gpu.Generation();
+        retained.groupOffsetsGeneration = m_offsetsRing.Generation();
+    }
+
+    rhi::BindGroupHandle MeshRenderer::MeshSceneInstances(const MeshScene& scene) const noexcept
+    {
+        const UniquePtr<RetainedInstances>* found = m_meshScenes.Find(&scene);
+        return found != nullptr ? (*found)->group : rhi::BindGroupHandle{};
+    }
+
+    InstanceTableFrameStats MeshRenderer::MeshSceneUploadStats(const MeshScene& scene) const noexcept
+    {
+        const UniquePtr<RetainedInstances>* found = m_meshScenes.Find(&scene);
+        return found != nullptr ? (*found)->stats : InstanceTableFrameStats{};
+    }
+
+    void MeshRenderer::ForgetMeshScene(const MeshScene& scene)
+    {
+        if (UniquePtr<RetainedInstances>* found = m_meshScenes.Find(&scene))
+        {
+            ReleaseBindGroup((*found)->group);
+            (void)m_meshScenes.Remove(&scene); // its buffer goes through the device, kept for frames in flight
+        }
+    }
+
     bool MeshRenderer::RunHasSlots(Span<const DrawItem> items, usize first, u32 count)
     {
         for (u32 k = 0; k < count; ++k)
@@ -2898,6 +2961,14 @@ namespace foundation::render
         m_instanceStorage.Clear();
         m_defaultMaterial.Reset();
         m_meshes.Clear();
+        for (auto& entry : m_meshScenes)
+        {
+            if (entry.value->group.IsValid())
+            {
+                m_device->DestroyBindGroup(entry.value->group);
+            }
+        }
+        m_meshScenes.Clear(); // their buffers go with them
         for (ViewBGSlot& slot : m_viewBGs)
         {
             if (slot.bg.IsValid())

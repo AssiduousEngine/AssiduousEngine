@@ -2499,3 +2499,56 @@ TEST_CASE("bloom: the pyramid takes the view's level budget, at most the pass's 
     CHECK(downs(4) == 4u);  // Low
     CHECK(downs(12) == 7u); // never past the pass's own
 }
+
+TEST_CASE("MeshRenderer: a mesh scene's records go to a buffer of its own, only what changed after the first frame")
+{
+    RenderHarness h;
+    if (!h.Init(64, 64))
+    {
+        return;
+    }
+    shaders::ShaderSystem shaderSystem(*h.compiler, h.device);
+    WireEngineShaders(shaderSystem);
+    materials::PipelineStateCache psoCache(shaderSystem, h.device);
+    materials::MaterialSystem materialSystem;
+    REQUIRE(materialSystem.Initialize(h.device).IsOk());
+    MeshRenderer meshRenderer(DefaultAllocator(), h.device, shaderSystem, psoCache, materialSystem,
+                              /*framesInFlight*/ 2);
+    REQUIRE(meshRenderer.Initialize().IsOk());
+
+    RefPtr<geometry::StaticMesh> cube = geometry::Primitives::Cube(DefaultAllocator(), 1.0f);
+    RefPtr<materials::Material> material = materials::MaterialBuilder(u8"lit").Shader(u8"forward").Build();
+    materials::Material* slots[1] = {material.Get()};
+    MeshScene meshes{DefaultAllocator()};
+    MeshObjectDescription description;
+    description.mesh = cube.Get();
+    description.materials = Span<materials::Material* const>{slots, 1};
+    MeshObjectHandle objects[3];
+    for (u32 i = 0; i < 3; ++i)
+        objects[i] = meshes.Add(description, Float4x4::Translation(Float3{static_cast<f32>(i), 0, 0}), cube->bounds);
+
+    CHECK_FALSE(meshRenderer.MeshSceneInstances(meshes).IsValid()); // nothing before its first upload
+    meshRenderer.PrepareFrame(1, 0);
+    meshRenderer.UploadMeshScene(meshes, *h.encoder);
+    CHECK(meshRenderer.MeshSceneInstances(meshes).IsValid());
+    CHECK(meshRenderer.MeshSceneUploadStats(meshes).grew); // made, and filled whole
+    CHECK(meshRenderer.MeshSceneUploadStats(meshes).bytes == meshes.SlotSpan() * sizeof(GpuInstance));
+    const rhi::BindGroupHandle first = meshRenderer.MeshSceneInstances(meshes);
+
+    meshes.BeginFrame();
+    meshRenderer.PrepareFrame(1, 1);
+    meshRenderer.UploadMeshScene(meshes, *h.encoder);
+    CHECK(meshRenderer.MeshSceneUploadStats(meshes).copies == 0u); // at rest: nothing copied
+    CHECK(meshRenderer.MeshSceneInstances(meshes) == first); // the same buffer, the same group
+
+    meshes.BeginFrame();
+    meshes.SetTransform(objects[1], Float4x4::Translation(Float3{9, 0, 0}), cube->bounds);
+    meshRenderer.PrepareFrame(1, 0);
+    meshRenderer.UploadMeshScene(meshes, *h.encoder);
+    CHECK(meshRenderer.MeshSceneUploadStats(meshes).copies == 1u); // the one moved record
+    CHECK(meshRenderer.MeshSceneUploadStats(meshes).bytes == sizeof(GpuInstance));
+
+    meshRenderer.ForgetMeshScene(meshes);
+    CHECK_FALSE(meshRenderer.MeshSceneInstances(meshes).IsValid());
+    meshRenderer.FinishFrame();
+}
