@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026-Present Robert Campbell
+
+// The mesh scene's feeder against extraction: a scene is changed every way its meshes change (a
+// move, a parent's move, a write, a reflected write, a read-in, a component added or removed, an
+// entity destroyed, an ancestor hidden, a reparent under a hidden parent, a mesh shown and hidden,
+// a mesh resolved late, a fade), and after each the mesh scene is compared with a fresh extraction
+// of the same scene: every drawn mesh's object, at the same sphere and world, with the same mesh,
+// material, category and colour, and nothing more visible.
+
+#include <doctest/doctest.h>
+#include "Core/Prelude.h"
+
+import foundation.core;
+import foundation.scene;
+import foundation.geometry;
+import foundation.materials;
+import foundation.render;
+import engine.render;
+
+using namespace foundation::core;
+using namespace engine::render;
+using namespace foundation::render;
+namespace scene = foundation::scene;
+namespace geometry = foundation::geometry;
+namespace materials = foundation::materials;
+
+namespace
+{
+    bool Near(f32 a, f32 b) { return Abs(a - b) < 1e-4f; }
+
+    struct World
+    {
+        scene::Scene scene{DefaultAllocator(), u8"feeder"};
+        MeshComponentManager* meshes = scene.AddSystem<MeshComponentManager>();
+        MeshScene retained{DefaultAllocator()};
+        MeshSceneFeeder feeder{DefaultAllocator(), scene, retained};
+        RefPtr<geometry::StaticMesh> cube = geometry::Primitives::Cube(DefaultAllocator(), 1.0f);
+        RefPtr<geometry::StaticMesh> tall = geometry::Primitives::Cube(DefaultAllocator(), 3.0f);
+        RefPtr<materials::Material> lit = materials::MaterialBuilder(u8"lit").Shader(u8"forward").Build();
+        RefPtr<materials::Material> other = materials::MaterialBuilder(u8"other").Shader(u8"forward").Build();
+        Array<scene::EntityHandle> entities;
+
+        scene::EntityHandle Mesh(Float3 at, geometry::StaticMesh* mesh, scene::EntityHandle parent = scene::EntityHandle::Invalid())
+        {
+            const scene::EntityHandle e = scene.CreateEntity();
+            scene.SetLocalPosition(e, at);
+            if (parent.IsAssigned())
+                scene.SetParent(e, parent);
+            MeshComponent& m = meshes->Add(e);
+            m.mesh = RefPtr<geometry::StaticMesh>(mesh);
+            m.SetMaterial(lit);
+            entities.PushBack(e);
+            return e;
+        }
+
+        // A frame's sync, then the comparison with a fresh extraction.
+        void Check(const char* step)
+        {
+            CAPTURE(step);
+            scene.UpdateTransforms();
+            feeder.Sync();
+            ExtractedScene snapshot{DefaultAllocator()};
+            ExtractSceneInto(scene, snapshot);
+            u32 drawn = 0;
+            for (RenderData* data : snapshot.Items())
+            {
+                if (data == nullptr || data->kind != RenderDataKind::Mesh)
+                    continue;
+                const auto& item = *static_cast<const MeshRenderData*>(data);
+                if (item.multiMesh)
+                    continue;
+                ++drawn;
+                scene::EntityHandle entity = scene::EntityHandle::Invalid();
+                for (const scene::EntityHandle e : entities)
+                    if (scene.IsValid(e) && PackEntity(e) == item.entityId)
+                        entity = e;
+                REQUIRE(entity.IsAssigned());
+                const MeshObjectHandle object = feeder.ObjectOf(entity);
+                REQUIRE(retained.IsValid(object));
+                const Float4 sphere = retained.Spheres()[object.index];
+                CHECK(Near(sphere.x, item.worldCenter.x));
+                CHECK(Near(sphere.y, item.worldCenter.y));
+                CHECK(Near(sphere.z, item.worldCenter.z));
+                CHECK(Near(sphere.w, item.worldRadius));
+                const MeshBatchView batch = retained.Batch(retained.BatchOf(object));
+                CHECK(batch.mesh == item.mesh);
+                REQUIRE_FALSE(batch.materials.IsEmpty());
+                CHECK(batch.materials[0].Get() == item.material);
+                CHECK(batch.category == item.category);
+                const GpuInstance& record = retained.Records()[retained.SlotOf(object)];
+                CHECK(Near(record.world.m[3][0], item.world.m[3][0]));
+                CHECK(Near(record.world.m[3][1], item.world.m[3][1]));
+                CHECK(Near(record.tint.r, item.color.r));
+                CHECK(Near(record.tint.g, item.color.g));
+            }
+            // Nothing more visible than extraction draws.
+            u32 visible = 0;
+            for (const Float4& sphere : retained.Spheres())
+                visible += sphere.w >= 0.0f ? 1u : 0u;
+            CHECK(visible == drawn);
+        }
+    };
+}
+
+TEST_CASE("mesh scene feeder: the retained scene matches a fresh extraction after every kind of change")
+{
+    World w;
+    const scene::EntityHandle parent = w.Mesh(Float3{0, 0, 0}, w.cube.Get());
+    const scene::EntityHandle child = w.Mesh(Float3{2, 0, 0}, w.cube.Get(), parent);
+    const scene::EntityHandle loose = w.Mesh(Float3{-4, 1, 0}, w.tall.Get());
+    w.Check("the first sync adds every mesh");
+    CHECK(w.retained.ObjectCount() == 3u);
+    CHECK(w.retained.BatchCount() == 2u); // two meshes, one material
+
+    w.scene.SetLocalPosition(loose, Float3{-6, 2, 1});
+    w.Check("a move");
+    w.scene.SetLocalPosition(parent, Float3{0, 3, 0});
+    w.Check("a parent's move carries its child");
+
+    w.meshes->Edit(child)->color = Color{0.2f, 0.4f, 0.8f, 1.0f};
+    w.Check("a write");
+    w.meshes->Edit(loose)->SetMaterial(w.other);
+    w.Check("a material write moves batch");
+    {
+        const Instance instance = w.meshes->EditComponentInstance(parent);
+        static_cast<MeshComponent*>(instance.Pointer())->color = Color{1.0f, 0.5f, 0.25f, 1.0f};
+    }
+    w.Check("a reflected write (the inspector's)");
+    w.meshes->Edit(parent)->fade = 0.5f;
+    w.Check("a fade puts it in the masked category");
+
+    w.scene.SetActive(parent, false);
+    w.Check("an ancestor hidden hides its subtree");
+    w.scene.SetActive(parent, true);
+    w.Check("and shown again");
+    w.meshes->Edit(loose)->visible = false;
+    w.Check("a mesh hidden");
+    w.meshes->Edit(loose)->visible = true;
+    w.Check("and shown");
+
+    const scene::EntityHandle hider = w.scene.CreateEntity();
+    w.scene.SetActive(hider, false);
+    w.scene.SetParent(loose, hider);
+    w.Check("a reparent under a hidden parent");
+    w.scene.SetParent(loose, scene::EntityHandle::Invalid());
+    w.Check("and out from under it");
+
+    w.meshes->Remove(child);
+    w.Check("a component removed");
+    const scene::EntityHandle late = w.scene.CreateEntity();
+    w.entities.PushBack(late);
+    (void)w.meshes->Add(late); // no mesh yet: extraction draws nothing for it
+    w.Check("a mesh not resolved");
+    w.meshes->Edit(late)->mesh = w.cube;
+    w.meshes->Edit(late)->SetMaterial(w.lit);
+    w.Check("resolved late");
+    w.scene.DestroyEntity(parent);
+    w.Check("an entity destroyed");
+    const scene::EntityHandle fresh = w.Mesh(Float3{5, 5, 5}, w.tall.Get());
+    (void)fresh;
+    w.Check("a mesh added after the first sync");
+}
+
+TEST_CASE("mesh scene feeder: a scene at rest sends nothing")
+{
+    World w;
+    for (u32 i = 0; i < 50; ++i)
+        (void)w.Mesh(Float3{static_cast<f32>(i), 0, 0}, w.cube.Get());
+    w.Check("the first sync");
+    w.retained.BeginFrame();
+    w.Check("a frame at rest");
+    CHECK(w.retained.ChangedSlots().IsEmpty());
+}

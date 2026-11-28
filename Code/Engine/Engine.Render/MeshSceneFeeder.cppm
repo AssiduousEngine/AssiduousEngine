@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026-Present Robert Campbell
+
+/// Engine::Render - the `:mesh_feed` partition.
+///
+/// MeshSceneFeeder keeps a render::MeshScene in step with a scene's mesh components
+/// (Documentation/Specs/retained-render-scene.md, "Feeding it"). Once a frame, where extraction
+/// runs, it turns what changed into calls: the mesh manager's marks (a component added, written,
+/// read in or set by a script) and removals, the scene's moved list and its activity list, and
+/// the few meshes that change every frame (a skinned mesh's posed bounds). A mesh at rest costs it
+/// nothing. What it gives an object is what extraction gives the mesh's item: the same world
+/// sphere, mesh, materials, category, colour and fade.
+module;
+#include "Core/Prelude.h"
+
+export module engine.render:mesh_feed;
+
+import foundation.core;
+import foundation.scene;
+import foundation.render;
+import foundation.materials;
+import :components;
+
+using namespace foundation::core;
+
+export namespace engine::render
+{
+    namespace scene = foundation::scene;
+
+    class MeshSceneFeeder
+    {
+    public:
+        MeshSceneFeeder(IAllocator& allocator, scene::Scene& scene, foundation::render::MeshScene& meshes);
+        ~MeshSceneFeeder();
+        MeshSceneFeeder(const MeshSceneFeeder&) = delete;
+        MeshSceneFeeder& operator=(const MeshSceneFeeder&) = delete;
+
+        /// Brings the mesh scene up to date, once a frame after the scene's transforms are current.
+        /// The first call, or the first after the scene gains a mesh manager, adds every mesh.
+        void Sync();
+
+        /// The object the mesh scene holds for `entity`'s mesh, or an unassigned handle.
+        [[nodiscard]] foundation::render::MeshObjectHandle ObjectOf(scene::EntityHandle entity) const noexcept;
+
+    private:
+        struct Held
+        {
+            scene::EntityHandle entity = scene::EntityHandle::Invalid();
+            foundation::render::MeshObjectHandle object;
+            const void* mesh = nullptr; // the mesh it was placed with: another one's bounds differ
+            bool skinned = false;
+        };
+
+        void Start(MeshComponentManager& manager);
+        void AddOrSet(scene::EntityHandle entity, const MeshComponent& component);
+        void Drop(scene::EntityHandle entity);
+        void Place(scene::EntityHandle entity, const MeshComponent& component);
+        [[nodiscard]] bool Visible(scene::EntityHandle entity, const MeshComponent& component) const;
+        [[nodiscard]] Held* Find(scene::EntityHandle entity) noexcept;
+
+        IAllocator* m_allocator;
+        scene::Scene* m_scene;
+        foundation::render::MeshScene* m_meshes;
+        MeshComponentManager* m_manager = nullptr;
+        scene::Scene::ChangeListId m_moved;
+        scene::Scene::ChangeListId m_activity;
+        Array<Held> m_held;                     // by entity index
+        Array<scene::EntityHandle> m_skinned;   // their posed bounds change every frame
+        Array<scene::EntityHandle> m_pending;   // a mesh not resolved yet: tried again each frame
+        Array<materials::Material*> m_slots;    // scratch: a description's materials
+    };
+}
