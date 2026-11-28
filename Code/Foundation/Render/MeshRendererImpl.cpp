@@ -571,6 +571,160 @@ namespace foundation::render
         return found != nullptr ? (*found)->stats : InstanceTableFrameStats{};
     }
 
+    void MeshRenderer::UploadMeshScenes(Span<const MeshScene* const> scenes, rhi::CommandEncoder& encoder)
+    {
+        for (const MeshScene* scene : scenes)
+        {
+            if (scene != nullptr)
+            {
+                UploadMeshScene(*scene, encoder);
+            }
+        }
+    }
+
+    void MeshRenderer::GroupMeshScene(
+        const RenderRecordContext& ctx, const MeshScene& scene,
+        const Function<void(const MeshRenderData& head, const GpuMesh& mesh, Span<const u32> slots)>& each)
+    {
+        const BoundingFrustum frustum{ctx.viewProj};
+        const Span<const Float4> spheres = scene.Spheres();
+        for (u32 b = 0; b < scene.BatchIndexEnd(); ++b)
+        {
+            if (!scene.IsBatch(b))
+            {
+                continue;
+            }
+            const MeshBatchView batch = scene.Batch(b);
+            const GpuMesh* gpu = batch.mesh != nullptr ? m_meshes.GetOrUpload(batch.mesh) : nullptr;
+            if (gpu == nullptr)
+            {
+                continue;
+            }
+            for (Array<u32>& level : m_sceneLodSlots)
+            {
+                level.Clear();
+            }
+            // Each visible member at its own level of detail, chosen as an item's is (by the view's
+            // coverage of its sphere, with the same hysteresis, keyed by its entity).
+            const Span<const u32> members = scene.BatchMembers(b);
+            for (u32 k = 0; k < members.Size(); ++k)
+            {
+                const u32 object = members[k];
+                const MeshObjectDescription& description = scene.Description(object);
+                const Float4& sphere = spheres[object];
+                if (sphere.w < 0.0f || !BatchPathDraws(batch, description) ||
+                    !Intersects(frustum, BoundingSphere{Float3{sphere.x, sphere.y, sphere.z}, sphere.w}))
+                {
+                    continue;
+                }
+                MeshRenderData lodItem;
+                lodItem.mesh = batch.mesh;
+                lodItem.worldCenter = Float3{sphere.x, sphere.y, sphere.z};
+                lodItem.worldRadius = sphere.w;
+                lodItem.lodBias = description.lodBias;
+                lodItem.forceLod = description.forceLod;
+                lodItem.entityId = description.entityId;
+                const u32 level = Min(SelectLod(ctx, lodItem), kMaxSceneLods - 1u);
+                m_sceneLodSlots[level].PushBack(batch.firstSlot + k);
+            }
+            for (u32 level = 0; level < kMaxSceneLods; ++level)
+            {
+                const Array<u32>& slots = m_sceneLodSlots[level];
+                if (slots.IsEmpty())
+                {
+                    continue;
+                }
+                // What every member shares: the batch's mesh, materials and category, the level forced.
+                MeshRenderData head;
+                head.rendererId = RendererId();
+                head.mesh = batch.mesh;
+                head.material = batch.materials.IsEmpty() ? nullptr : batch.materials[0].Get();
+                head.submeshMaterials = batch.materials.Size() > 1 ? batch.materials.Data() : nullptr;
+                head.submeshMaterialCount = batch.materials.Size() > 1 ? static_cast<u32>(batch.materials.Size()) : 0u;
+                head.category = batch.category;
+                head.forceLod = static_cast<i32>(level);
+                each(head, *gpu, Span<const u32>{slots.Data(), slots.Size()});
+            }
+        }
+    }
+
+    void MeshRenderer::ResolveMeshScene(const RenderRecordContext& ctx, const MeshScene& scene, Array<ResolvedDraw>& out)
+    {
+        const rhi::BindGroupHandle instances = MeshSceneInstances(scene);
+        if (!m_ready || !instances.IsValid())
+        {
+            return;
+        }
+        u32 viewOffset = 0;
+        rhi::BindGroupHandle clusterBG{};
+        if (!PrepareForwardView(ctx, viewOffset, clusterBG))
+        {
+            return;
+        }
+        GroupMeshScene(ctx, scene,
+                       [&](const MeshRenderData& head, const GpuMesh& mesh, Span<const u32> slots)
+                       {
+                           const u32 count = static_cast<u32>(slots.Size());
+                           const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count, m_offsetsAlign);
+                           if (!offs.ok)
+                           {
+                               WarnInstanceRingFull("forward (mesh scene)", count, m_offsetsRing.FrameAllocatedSlots());
+                               return;
+                           }
+                           GpuDrawOffsets* od = static_cast<GpuDrawOffsets*>(offs.ptr);
+                           for (u32 k = 0; k < count; ++k)
+                           {
+                               od[k] = GpuDrawOffsets{slots[k], 0u, 0u, 0.0f};
+                           }
+                           materials::Material* mat = head.material != nullptr ? head.material : m_defaultMaterial.Get();
+                           EmitInstanced(ctx, viewOffset, clusterBG, head, mesh, ConfigFor(head, ctx), mat,
+                                         /*skinned*/ false, offs.byteOffset, count, instances, out);
+                       });
+    }
+
+    void MeshRenderer::ResolveMeshSceneDepth(const RenderRecordContext& ctx, const MeshScene& scene,
+                                             Array<ResolvedDraw>& out)
+    {
+        const rhi::BindGroupHandle instances = MeshSceneInstances(scene);
+        if (!m_ready || !instances.IsValid())
+        {
+            return;
+        }
+        const DynamicUniformRing::Range sv = m_shadowViewRing.Allocate();
+        if (!sv.ok)
+        {
+            return;
+        }
+        GpuShadowView svd{};
+        svd.lightViewProj = ctx.viewProj;
+        svd.sceneTime = ctx.timeSeconds;
+        svd.camera = ctx.cameraPos;
+        svd.fadeFromCamera = ctx.view != nullptr ? 1u : 0u;
+        *static_cast<GpuShadowView*>(sv.ptr) = svd;
+        GroupMeshScene(ctx, scene,
+                       [&](const MeshRenderData& head, const GpuMesh& mesh, Span<const u32> slots)
+                       {
+                           if (head.category != RenderCategories::Opaque)
+                           {
+                               return; // the prepass draws opaque meshes only, as for items
+                           }
+                           const u32 count = static_cast<u32>(slots.Size());
+                           const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count, m_offsetsAlign);
+                           if (!offs.ok)
+                           {
+                               WarnInstanceRingFull("depth (mesh scene)", count, m_offsetsRing.FrameAllocatedSlots());
+                               return;
+                           }
+                           GpuDrawOffsets* od = static_cast<GpuDrawOffsets*>(offs.ptr);
+                           for (u32 k = 0; k < count; ++k)
+                           {
+                               od[k] = GpuDrawOffsets{slots[k], 0u, 0u, 0.0f};
+                           }
+                           EmitDepthInstanced(ctx, sv.byteOffset, head, mesh, /*skinned*/ false, offs.byteOffset, count,
+                                              instances, /*pick*/ false, out);
+                       });
+    }
+
     void MeshRenderer::ForgetMeshScene(const MeshScene& scene)
     {
         if (UniquePtr<RetainedInstances>* found = m_meshScenes.Find(&scene))
@@ -1201,17 +1355,11 @@ namespace foundation::render
         }
     }
 
-    void MeshRenderer::Resolve(const RenderRecordContext& ctx, Span<const DrawItem> items,
-                               Array<ResolvedDraw>& out)
+    bool MeshRenderer::PrepareForwardView(const RenderRecordContext& ctx, u32& viewOffset, rhi::BindGroupHandle& clusterBG)
     {
-        if (!m_ready || items.IsEmpty())
-        {
-            return;
-        }
-        // This view's set-0 group (its scene's IBL products; per-view slots, see EnsureViewBindGroup).
         if (!EnsureViewBindGroup(ctx))
         {
-            return;
+            return false;
         }
 
         // Upload this view's lights into the light ring (bound whole at set 0; the shader reads
@@ -1256,7 +1404,7 @@ namespace foundation::render
         // two pipeline layouts share set 0 (m_viewLayout), so the resolved binding is the same.
         // The clustered light lists for this view (set 3). An empty binding gets the dummy and
         // ClusterGridX=0, which makes the shader fall back to looping all lights.
-        rhi::BindGroupHandle clusterBG = m_dummyClusterBG;
+        clusterBG = m_dummyClusterBG;
         if (ctx.cluster.Valid() && lightCount > 0) // no lights uploaded: the binned indices name none
         {
             // Per-(view, frame) slot: two views in one frame have different cluster buffers and
@@ -1337,8 +1485,25 @@ namespace foundation::render
         }
         m_passView = vd; // a faded instanced set copies this with its window (ResolveMultiMesh)
         // Every run of a pass, and every pass of a view, writes the same block: one slot for all.
-        u32 viewOffset = 0;
         if (!m_viewRing.SlotFor(&vd, sizeof(vd), viewOffset))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    void MeshRenderer::Resolve(const RenderRecordContext& ctx, Span<const DrawItem> items,
+                               Array<ResolvedDraw>& out)
+    {
+        if (!m_ready || items.IsEmpty())
+        {
+            return;
+        }
+        // This view's set-0 group (its scene's IBL products; per-view slots, see EnsureViewBindGroup).
+        u32 viewOffset = 0;
+        rhi::BindGroupHandle clusterBG{};
+        if (!PrepareForwardView(ctx, viewOffset, clusterBG))
         {
             return;
         }

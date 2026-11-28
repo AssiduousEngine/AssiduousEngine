@@ -26,6 +26,7 @@ import foundation.rendergraph;
 import foundation.profiler;
 import :data;
 import :views;
+import :mesh_scene; // MeshScene: a camera view's retained meshes
 import :cluster_system;
 import :tonemap;
 import :shadows;
@@ -397,6 +398,31 @@ export namespace foundation::render
         // and filled for all of them together, and what one scene uploaded is never lost to the next.
         // Default no-op.
         virtual void UploadSkinning(Span<const ExtractedScene* const> scenes, rhi::CommandEncoder& encoder);
+
+        // The retained mesh scenes the frame's camera views draw from (RenderView::MeshSceneToDraw),
+        // each once: their changed records up to the GPU, after UploadSkinning. Default no-op.
+        virtual void UploadMeshScenes(Span<const MeshScene* const> scenes, rhi::CommandEncoder& encoder)
+        {
+            (void)scenes;
+            (void)encoder;
+        }
+        // A camera view's retained meshes the batch path draws (BatchPathDraws), culled against the
+        // view and drawn a batch and level of detail at a time: in the opaque pass, after the view's
+        // items, which leave those meshes out (DrawnFromMeshScene). Default no-op.
+        virtual void ResolveMeshScene(const RenderRecordContext& ctx, const MeshScene& scene, Array<ResolvedDraw>& out)
+        {
+            (void)ctx;
+            (void)scene;
+            (void)out;
+        }
+        // The same for the camera's depth prepass (opaque only). Default no-op.
+        virtual void ResolveMeshSceneDepth(const RenderRecordContext& ctx, const MeshScene& scene,
+                                           Array<ResolvedDraw>& out)
+        {
+            (void)ctx;
+            (void)scene;
+            (void)out;
+        }
 
         virtual void FinishFrame() {}
 

@@ -219,7 +219,8 @@ namespace foundation::render
         }
         const BatchState& b = m_batches[batch];
         return MeshBatchView{b.mesh.Get(), Span<const RefPtr<materials::Material>>{b.materials.Data(), b.materials.Size()},
-                             b.category, b.skinned, b.firstSlot, static_cast<u32>(b.members.Size()), b.capacity};
+                             b.category, b.skinned, b.alone != MeshObjectHandle::kNone, b.firstSlot,
+                             static_cast<u32>(b.members.Size()), b.capacity};
     }
 
     Span<const u32> MeshScene::BatchMembers(u32 batch) const noexcept

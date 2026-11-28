@@ -58,6 +58,9 @@ export namespace foundation::render
         bool castShadows = true;
         // Material properties of its own: it draws alone, a batch of one.
         bool hasOverrides = false;
+        // Its slots draw in more than one category (a pane's glass blended, its frame opaque):
+        // extraction splits it into an item per category.
+        bool splitCategories = false;
         Color color{1.0f, 1.0f, 1.0f, 1.0f}; // linear
         f32 fade = 0.0f;
         f32 lodBias = 0.0f;
@@ -73,10 +76,35 @@ export namespace foundation::render
         Span<const RefPtr<materials::Material>> materials;
         RenderCategory category = RenderCategories::Opaque;
         bool skinned = false;
+        bool alone = false; // an object with overrides, drawn alone
         u32 firstSlot = 0;
         u32 memberCount = 0;
         u32 capacity = 0;
     };
+
+    /// Whether the mesh scene's batch path draws an object (the camera views' opaque and masked
+    /// plain meshes): not skinned, not faded, no overrides of its own, in one category. The item
+    /// path draws everything else, and leaves out exactly the items DrawnFromMeshScene names, so
+    /// nothing is drawn twice or missed.
+    [[nodiscard]] inline bool BatchPathDraws(const MeshBatchView& batch, const MeshObjectDescription& object) noexcept
+    {
+        return (batch.category == RenderCategories::Opaque || batch.category == RenderCategories::Masked) &&
+               !batch.skinned && !batch.alone && object.fade <= 0.0f && !object.splitCategories;
+    }
+
+    /// The same, asked of an extracted item: a plain mesh, opaque or masked, not skinned, not
+    /// faded, no overrides, not split by category.
+    [[nodiscard]] inline bool DrawnFromMeshScene(const RenderData& item) noexcept
+    {
+        if (item.kind != RenderDataKind::Mesh)
+        {
+            return false;
+        }
+        const auto& mesh = static_cast<const MeshRenderData&>(item);
+        return !mesh.multiMesh &&
+               (mesh.category == RenderCategories::Opaque || mesh.category == RenderCategories::Masked) &&
+               mesh.boneMatrices == nullptr && mesh.fade <= 0.0f && mesh.overrideCount == 0 && !mesh.categorySlots;
+    }
 
     class MeshScene
     {
@@ -121,6 +149,13 @@ export namespace foundation::render
         [[nodiscard]] u32 BatchOf(MeshObjectHandle object) const noexcept;
         [[nodiscard]] u32 SlotOf(MeshObjectHandle object) const noexcept;
         [[nodiscard]] bool IsBatch(u32 batch) const noexcept;
+        /// One past the highest batch index (some below it may be free: IsBatch).
+        [[nodiscard]] u32 BatchIndexEnd() const noexcept { return static_cast<u32>(m_batches.Size()); }
+        /// What an object was described with (its materials span is not kept: see the batch).
+        [[nodiscard]] const MeshObjectDescription& Description(u32 objectIndex) const noexcept
+        {
+            return m_objects[objectIndex].description;
+        }
         [[nodiscard]] MeshBatchView Batch(u32 batch) const noexcept;
         /// The object index at each of a batch's member slots, in slot order.
         [[nodiscard]] Span<const u32> BatchMembers(u32 batch) const noexcept;
