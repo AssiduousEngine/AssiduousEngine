@@ -19,6 +19,7 @@ import foundation.core;
 import foundation.scene;
 import foundation.render;
 import foundation.materials;
+import foundation.resource; // ResourceManager: a reload or a late load is seen through its product generation
 import :components;
 
 using namespace foundation::core;
@@ -30,7 +31,11 @@ export namespace engine::render
     class MeshSceneFeeder
     {
     public:
-        MeshSceneFeeder(IAllocator& allocator, scene::Scene& scene, foundation::render::MeshScene& meshes);
+        /// `resources` (optional) is what the scene's references resolve through: when its product
+        /// generation moves (a reload, a late load, an eviction), the next Sync describes every mesh
+        /// again, since a product swapped behind a reference marks no component.
+        MeshSceneFeeder(IAllocator& allocator, scene::Scene& scene, foundation::render::MeshScene& meshes,
+                        const foundation::resource::ResourceManager* resources = nullptr);
         ~MeshSceneFeeder();
         MeshSceneFeeder(const MeshSceneFeeder&) = delete;
         MeshSceneFeeder& operator=(const MeshSceneFeeder&) = delete;
@@ -61,6 +66,8 @@ export namespace engine::render
         IAllocator* m_allocator;
         scene::Scene* m_scene;
         foundation::render::MeshScene* m_meshes;
+        const foundation::resource::ResourceManager* m_resources;
+        u64 m_productGeneration = 0; // the resources' generation the meshes were last described at
         MeshComponentManager* m_manager = nullptr;
         scene::Scene::ChangeListId m_moved;
         scene::Scene::ChangeListId m_activity;

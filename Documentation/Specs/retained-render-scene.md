@@ -170,10 +170,12 @@ the sort, building runs) is what the mesh scene removes.
   a shared `ResourceHandle`; a reload rebuilds the product into it (`ReloadRecursive`, then
   `BuildInto`, `ResourceModule.cppm:1169`) and every holder sees the new one at its next `Get`.
   Nothing tells a holder: the one callback is `OnReady`, fired once when an async load lands, a
-  single slot cleared after it fires. This does not end the design: the mesh scene's **batches**
-  hold the handles, so a per-handle generation, bumped wherever a handle's product is replaced or
-  flushed, lets the sync compare each batch's handles once a frame. That is a walk of batches,
-  not of meshes. The generation is a small change in `foundation.resource`, made with step 2.
+  single slot cleared after it fires. This does not end the design. As built (step 2): the
+  resource manager keeps one product generation, raised wherever a handle's product is built,
+  rebuilt, loaded, evicted or unloaded (`ProductGeneration`); the feeder compares it once a frame
+  and, on the rare frame it moved, describes every mesh again. Ordinary frames pay one compare;
+  only a reload's or a load's frame pays a walk. (The per-handle generation checked per batch,
+  first proposed here, was not needed: the manager's one counter says the same for less.)
   A component whose reference has not resolved stays on the pending list (Feeding it).
 - **The upload walks are inside `Compose.Prepare`.** `UploadSkinning` (which runs
   `UploadMultiMeshes`) is called from the `Compose.Prepare` scope (`PipelineImpl.cpp:1422`), beside
