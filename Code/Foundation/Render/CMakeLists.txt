@@ -19,6 +19,7 @@ target_sources(Render
         MsaaResolvePassImpl.cpp
         PickSystemImpl.cpp      # out-of-line PickSystem defs (see PickSystem.cppm)
         RenderDataImpl.cpp
+        MeshSceneImpl.cpp       # out-of-line MeshScene defs (see MeshScene.cppm)
         ShadowSystemImpl.cpp
         ClusterSystemImpl.cpp
         SpriteRendererImpl.cpp
@@ -35,6 +36,7 @@ target_sources(Render
             ExtractContext.cppm
             Resources.cppm
             InstanceTable.cppm
+            MeshScene.cppm
             Pipeline.cppm
             GpuMesh.cppm
             MeshRenderer.cppm

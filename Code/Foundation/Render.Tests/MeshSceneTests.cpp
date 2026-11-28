@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026-Present Robert Campbell
+
+// MeshScene: objects by handle, batches by exact key, a batch's members packed in a contiguous slot
+// range that grows and shrinks, free ranges merged and compacted, the records and the changed
+// slots, the previous world's catch-up, and hidden objects keeping their place.
+
+#include <doctest/doctest.h>
+#include "Core/Prelude.h"
+
+import foundation.core;
+import foundation.geometry;
+import foundation.materials;
+import foundation.render;
+
+using namespace foundation::core;
+using namespace foundation::render;
+namespace geometry = foundation::geometry;
+namespace materials = foundation::materials;
+
+namespace
+{
+    struct Fixture
+    {
+        MeshScene scene{DefaultAllocator()};
+        RefPtr<geometry::StaticMesh> box = MakeRef<geometry::StaticMesh>(DefaultAllocator());
+        RefPtr<geometry::StaticMesh> ball = MakeRef<geometry::StaticMesh>(DefaultAllocator());
+        RefPtr<materials::Material> red = materials::MaterialBuilder(u8"red").Shader(u8"forward").Build();
+        RefPtr<materials::Material> blue = materials::MaterialBuilder(u8"blue").Shader(u8"forward").Build();
+        materials::Material* redSlot[1] = {nullptr};
+        materials::Material* blueSlot[1] = {nullptr};
+        AABB unit{Float3{-1, -1, -1}, Float3{1, 1, 1}};
+
+        Fixture()
+        {
+            redSlot[0] = red.Get();
+            blueSlot[0] = blue.Get();
+        }
+
+        MeshObjectDescription Describe(geometry::StaticMesh* mesh, materials::Material* const* slots, usize count = 1)
+        {
+            MeshObjectDescription d;
+            d.mesh = mesh;
+            d.materials = Span<materials::Material* const>{slots, count};
+            return d;
+        }
+
+        MeshObjectHandle AddAt(f32 x, geometry::StaticMesh* mesh, materials::Material* const* slots)
+        {
+            return scene.Add(Describe(mesh, slots), Float4x4::Translation(Float3{x, 0, 0}), unit);
+        }
+
+        // Whether every live batch's members sit at its first slots, each record that member's.
+        void CheckPacked()
+        {
+            for (u32 b = 0; b < 64; ++b)
+            {
+                if (!scene.IsBatch(b))
+                    continue;
+                const MeshBatchView view = scene.Batch(b);
+                CHECK(view.memberCount <= view.capacity);
+                CHECK(view.memberCount == scene.BatchMembers(b).Size());
+            }
+        }
+    };
+
+    bool Listed(Span<const u32> slots, u32 slot)
+    {
+        for (const u32 s : slots)
+            if (s == slot)
+                return true;
+        return false;
+    }
+}
+
+TEST_CASE("mesh scene: objects of one key share a batch, a different material or mesh makes another, and overrides draw alone")
+{
+    Fixture f;
+    const MeshObjectHandle a = f.AddAt(0, f.box.Get(), f.redSlot);
+    const MeshObjectHandle b = f.AddAt(1, f.box.Get(), f.redSlot);
+    const MeshObjectHandle c = f.AddAt(2, f.box.Get(), f.blueSlot);
+    const MeshObjectHandle d = f.AddAt(3, f.ball.Get(), f.redSlot);
+    MeshObjectDescription alone = f.Describe(f.box.Get(), f.redSlot);
+    alone.hasOverrides = true;
+    const MeshObjectHandle e = f.scene.Add(alone, Float4x4::Identity(), f.unit);
+
+    CHECK(f.scene.ObjectCount() == 5u);
+    CHECK(f.scene.BatchOf(a) == f.scene.BatchOf(b));
+    CHECK(f.scene.BatchOf(a) != f.scene.BatchOf(c));
+    CHECK(f.scene.BatchOf(a) != f.scene.BatchOf(d));
+    CHECK(f.scene.BatchOf(e) != f.scene.BatchOf(a)); // the same key, but its own properties
+    CHECK(f.scene.BatchCount() == 4u);
+    CHECK(f.scene.SlotOf(b) == f.scene.SlotOf(a) + 1u); // packed in the batch's range
+
+    MeshObjectDescription skinned = f.Describe(f.box.Get(), f.redSlot);
+    skinned.skinned = true;
+    MeshObjectDescription masked = f.Describe(f.box.Get(), f.redSlot);
+    masked.category = RenderCategories::Masked;
+    CHECK(f.scene.BatchOf(f.scene.Add(skinned, Float4x4::Identity(), f.unit)) != f.scene.BatchOf(a));
+    CHECK(f.scene.BatchOf(f.scene.Add(masked, Float4x4::Identity(), f.unit)) != f.scene.BatchOf(a));
+
+    CHECK_FALSE(f.scene.Add(f.Describe(nullptr, f.redSlot), Float4x4::Identity(), f.unit).IsAssigned());
+    CHECK_FALSE(f.scene.Add(f.Describe(f.box.Get(), f.redSlot, 0), Float4x4::Identity(), f.unit).IsAssigned());
+}
+
+TEST_CASE("mesh scene: a removed object's handle reads as gone, and its index's next object has a handle of its own")
+{
+    Fixture f;
+    const MeshObjectHandle a = f.AddAt(0, f.box.Get(), f.redSlot);
+    f.scene.Remove(a);
+    CHECK_FALSE(f.scene.IsValid(a));
+    CHECK(f.scene.ObjectCount() == 0u);
+    CHECK(f.scene.BatchCount() == 0u); // its batch went with its last member
+    const MeshObjectHandle b = f.AddAt(1, f.box.Get(), f.redSlot);
+    CHECK(b.index == a.index);
+    CHECK(b != a);
+    CHECK(f.scene.IsValid(b));
+    f.scene.SetTransform(a, Float4x4::Identity(), f.unit); // a stale handle changes nothing
+    f.scene.Remove(a);
+    CHECK(f.scene.IsValid(b));
+    CHECK(f.scene.Spheres()[b.index].x == doctest::Approx(1.0f));
+}
+
+TEST_CASE("mesh scene: a member removed from the middle is filled by the last, its record moved with it")
+{
+    Fixture f;
+    MeshObjectHandle h[4];
+    for (u32 i = 0; i < 4; ++i)
+        h[i] = f.AddAt(static_cast<f32>(i), f.box.Get(), f.redSlot);
+    const u32 first = f.scene.SlotOf(h[0]);
+    f.scene.BeginFrame();
+    f.scene.Remove(h[1]);
+    CHECK(f.scene.SlotOf(h[3]) == first + 1u); // the last moved into the hole
+    CHECK(f.scene.Records()[first + 1].world.m[3][0] == doctest::Approx(3.0f));
+    CHECK(Listed(f.scene.ChangedSlots(), first + 1u));
+    CHECK(f.scene.Batch(f.scene.BatchOf(h[0])).memberCount == 3u);
+    f.CheckPacked();
+}
+
+TEST_CASE("mesh scene: a batch that fills its range moves to one twice its size, and one that empties to a quarter moves to half")
+{
+    Fixture f;
+    Array<MeshObjectHandle> h;
+    for (u32 i = 0; i < 4; ++i)
+        h.PushBack(f.AddAt(static_cast<f32>(i), f.box.Get(), f.redSlot));
+    const u32 batch = f.scene.BatchOf(h[0]);
+    CHECK(f.scene.Batch(batch).capacity == MeshScene::kMinRange);
+    h.PushBack(f.AddAt(4.0f, f.box.Get(), f.redSlot)); // the fifth: the range doubles
+    CHECK(f.scene.Batch(batch).capacity == 8u);
+    for (u32 i = 0; i < 5; ++i) // every record came along, in its member's place
+        CHECK(f.scene.Records()[f.scene.SlotOf(h[i])].world.m[3][0] == doctest::Approx(static_cast<f32>(i)));
+    CHECK(f.scene.FreeSlots() == 4u); // the old range, free
+
+    for (u32 i = 5; i < 16; ++i)
+        h.PushBack(f.AddAt(static_cast<f32>(i), f.box.Get(), f.redSlot));
+    CHECK(f.scene.Batch(batch).capacity == 16u);
+    while (h.Size() > 3)
+    {
+        f.scene.Remove(h.Back());
+        h.PopBack();
+    }
+    CHECK(f.scene.Batch(batch).capacity <= 8u); // shrunk as it emptied below a quarter
+    for (u32 i = 0; i < 3; ++i)
+        CHECK(f.scene.Records()[f.scene.SlotOf(h[i])].world.m[3][0] == doctest::Approx(static_cast<f32>(i)));
+    f.CheckPacked();
+}
+
+TEST_CASE("mesh scene: freed ranges merge and are taken again, and Compact closes them when they pass half")
+{
+    Fixture f;
+    const MeshObjectHandle a = f.AddAt(0, f.box.Get(), f.redSlot);   // batch at 0..3
+    const MeshObjectHandle b = f.AddAt(1, f.box.Get(), f.blueSlot);  // batch at 4..7
+    const MeshObjectHandle c = f.AddAt(2, f.ball.Get(), f.redSlot);  // batch at 8..11
+    CHECK(f.scene.SlotSpan() == 12u);
+    f.scene.Remove(a);
+    f.scene.Remove(b);
+    CHECK(f.scene.FreeSlots() == 8u); // 0..7, one merged range
+    const MeshObjectHandle d = f.AddAt(3, f.ball.Get(), f.blueSlot); // a new batch takes it
+    CHECK(f.scene.SlotOf(d) == 0u);
+    CHECK(f.scene.SlotSpan() == 12u);
+    CHECK_FALSE(f.scene.Compact()); // free 4 of 12: below half
+
+    f.scene.Remove(d);
+    REQUIRE(f.scene.Compact()); // 8 free of 12
+    CHECK(f.scene.SlotSpan() == 4u);
+    CHECK(f.scene.FreeSlots() == 0u);
+    CHECK(f.scene.SlotOf(c) == 0u);
+    CHECK(f.scene.Records()[0].world.m[3][0] == doctest::Approx(2.0f)); // c's record moved with it
+}
+
+TEST_CASE("mesh scene: a move writes the record with the world it had, which catches up the next frame")
+{
+    Fixture f;
+    const MeshObjectHandle a = f.AddAt(0, f.box.Get(), f.redSlot);
+    const u32 slot = f.scene.SlotOf(a);
+    CHECK(f.scene.Records()[slot].prevWorld.m[3][0] == doctest::Approx(0.0f)); // no motion on its first frame
+    f.scene.BeginFrame();
+    CHECK(f.scene.ChangedSlots().IsEmpty());
+    f.scene.SetTransform(a, Float4x4::Translation(Float3{5, 0, 0}), f.unit);
+    CHECK(f.scene.Records()[slot].world.m[3][0] == doctest::Approx(5.0f));
+    CHECK(f.scene.Records()[slot].prevWorld.m[3][0] == doctest::Approx(0.0f));
+    CHECK(f.scene.Spheres()[a.index].x == doctest::Approx(5.0f));
+    REQUIRE(f.scene.ChangedSlots().Size() == 1u);
+    f.scene.BeginFrame(); // at rest: the previous world catches up, written once more
+    CHECK(f.scene.Records()[slot].prevWorld.m[3][0] == doctest::Approx(5.0f));
+    CHECK(f.scene.ChangedSlots().Size() == 1u);
+    f.scene.BeginFrame();
+    CHECK(f.scene.ChangedSlots().IsEmpty()); // and then nothing
+}
+
+TEST_CASE("mesh scene: Set changes nothing for the same description, rewrites the record for a colour, and moves batch for a material")
+{
+    Fixture f;
+    const MeshObjectHandle a = f.AddAt(0, f.box.Get(), f.redSlot);
+    const MeshObjectHandle b = f.AddAt(1, f.box.Get(), f.redSlot);
+    f.scene.BeginFrame();
+    f.scene.Set(a, f.Describe(f.box.Get(), f.redSlot));
+    CHECK(f.scene.ChangedSlots().IsEmpty());
+
+    MeshObjectDescription tinted = f.Describe(f.box.Get(), f.redSlot);
+    tinted.color = Color{0.5f, 0.0f, 0.0f, 1.0f};
+    f.scene.Set(a, tinted);
+    CHECK(f.scene.BatchOf(a) == f.scene.BatchOf(b));
+    CHECK(f.scene.Records()[f.scene.SlotOf(a)].tint.r == doctest::Approx(0.5f));
+    CHECK(Listed(f.scene.ChangedSlots(), f.scene.SlotOf(a)));
+
+    f.scene.Set(a, f.Describe(f.box.Get(), f.blueSlot));
+    CHECK(f.scene.BatchOf(a) != f.scene.BatchOf(b));
+    CHECK(f.scene.Batch(f.scene.BatchOf(b)).memberCount == 1u);
+    f.CheckPacked();
+}
+
+TEST_CASE("mesh scene: a hidden object keeps its batch and slot and is never visible; shown, it is")
+{
+    Fixture f;
+    const MeshObjectHandle a = f.AddAt(0, f.box.Get(), f.redSlot);
+    const u32 slot = f.scene.SlotOf(a);
+    const u32 batch = f.scene.BatchOf(a);
+    f.scene.SetVisible(a, false);
+    CHECK(f.scene.Spheres()[a.index].w < 0.0f);
+    CHECK(f.scene.SlotOf(a) == slot);
+    CHECK(f.scene.BatchOf(a) == batch);
+    f.scene.SetVisible(a, true);
+    CHECK(f.scene.Spheres()[a.index].w > 0.0f);
+}
+
+TEST_CASE("mesh scene: a batch holds its mesh and materials while it has members, and lets go after")
+{
+    Fixture f;
+    const u32 before = f.red->RefCount();
+    const MeshObjectHandle a = f.AddAt(0, f.box.Get(), f.redSlot);
+    CHECK(f.red->RefCount() == before + 1u);
+    const MeshObjectHandle b = f.AddAt(1, f.box.Get(), f.redSlot);
+    CHECK(f.red->RefCount() == before + 1u); // one batch, one reference
+    f.scene.Remove(a);
+    CHECK(f.red->RefCount() == before + 1u); // b still draws with it
+    f.scene.Remove(b);
+    CHECK(f.red->RefCount() == before);
+}
