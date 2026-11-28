@@ -50,7 +50,8 @@ namespace foundation::render
     MeshScene::MeshScene(IAllocator& allocator)
         : m_allocator(&allocator), m_objects(allocator), m_freeObjects(allocator), m_spheres(allocator),
           m_batches(allocator), m_freeBatches(allocator), m_batchesByKey(allocator), m_freeRanges(allocator), m_records(allocator),
-          m_slotChanged(allocator), m_changed(allocator), m_movedThisFrame(allocator), m_movedLastFrame(allocator)
+          m_slotChanged(allocator), m_changed(allocator), m_movedThisFrame(allocator), m_movedLastFrame(allocator),
+          m_overrides(allocator)
     {
     }
 
@@ -80,8 +81,7 @@ namespace foundation::render
         object.visible = true;
         object.world = world;
         object.localBounds = localBounds;
-        object.description = description;
-        object.description.materials = {}; // a borrowed span: the batch keeps the materials
+        KeepDescription(index, description);
         object.tint = description.color;
         ++m_liveObjects;
         Join(index, FindOrMakeBatch(description, index));
@@ -112,12 +112,14 @@ namespace foundation::render
         }
         Object& object = m_objects[handle.index];
         const BatchState& current = m_batches[object.batch];
-        const bool sameBatch = !description.hasOverrides && current.alone == MeshObjectHandle::kNone &&
+        // An object with overrides stays in its own batch while it keeps them; one without stays
+        // in its shared one.
+        const bool alone = !description.overrides.IsEmpty();
+        const bool sameBatch = (alone ? current.alone == handle.index : current.alone == MeshObjectHandle::kNone) &&
                                SameKey(current.mesh.Get(), Span<const RefPtr<materials::Material>>{current.materials.Data(), current.materials.Size()},
                                        current.category, current.skinned, current.faded, description);
         const bool sameRecord = object.tint == description.color;
-        object.description = description;
-        object.description.materials = {};
+        KeepDescription(handle.index, description);
         object.tint = description.color;
         if (!sameBatch)
         {
@@ -129,6 +131,27 @@ namespace foundation::render
         {
             WriteRecord(handle.index, m_records[current.firstSlot + object.member].prevWorld);
         }
+    }
+
+    void MeshScene::KeepDescription(u32 objectIndex, const MeshObjectDescription& description)
+    {
+        Object& object = m_objects[objectIndex];
+        object.description = description;
+        object.description.materials = {}; // a borrowed span: the batch keeps the materials
+        if (description.overrides.IsEmpty())
+        {
+            (void)m_overrides.Remove(objectIndex);
+            object.description.overrides = {};
+            return;
+        }
+        // A copy of its own: the caller's span is borrowed (a component's array may move).
+        Array<MaterialPropertyOverride> copy(*m_allocator);
+        for (const MaterialPropertyOverride& o : description.overrides)
+        {
+            copy.PushBack(o);
+        }
+        Array<MaterialPropertyOverride>& kept = m_overrides.InsertOrAssign(objectIndex, Move(copy));
+        object.description.overrides = Span<const MaterialPropertyOverride>{kept.Data(), kept.Size()};
     }
 
     void MeshScene::SetVisible(MeshObjectHandle handle, bool visible)
@@ -152,6 +175,7 @@ namespace foundation::render
         object.alive = false;
         ++object.generation;
         object.description = {};
+        (void)m_overrides.Remove(handle.index);
         m_spheres[handle.index] = Float4{0.0f, 0.0f, 0.0f, -1.0f};
         m_freeObjects.PushBack(handle.index);
         --m_liveObjects;
@@ -321,7 +345,7 @@ namespace foundation::render
     u32 MeshScene::FindOrMakeBatch(const MeshObjectDescription& description, u32 objectIndex)
     {
         const u64 hash = KeyHash(description);
-        if (!description.hasOverrides)
+        if (description.overrides.IsEmpty())
         {
             if (const Array<u32>* candidates = m_batchesByKey.Find(hash))
             {
@@ -358,7 +382,7 @@ namespace foundation::render
         batch.category = description.category;
         batch.skinned = description.skinned;
         batch.faded = description.fade > 0.0f;
-        batch.alone = description.hasOverrides ? objectIndex : MeshObjectHandle::kNone;
+        batch.alone = !description.overrides.IsEmpty() ? objectIndex : MeshObjectHandle::kNone;
         batch.firstSlot = 0;
         batch.capacity = 0;
         batch.members = Array<u32>(*m_allocator);

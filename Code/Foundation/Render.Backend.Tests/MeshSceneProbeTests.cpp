@@ -3,7 +3,7 @@
 
 // The mesh scene's batch path against the item path, on the GPU: a few cubes of two meshes and two
 // materials on a ground, some off the view, two half faded, two split by category (a blended half
-// and an opaque one, an opaque half and a masked one), under a sun that casts their shadows, drawn once from
+// and an opaque one, an opaque half and a masked one), two with a colour of their own, under a sun that casts their shadows, drawn once from
 // the view's items and once from a retained mesh scene holding the same meshes (the items it draws
 // left out of the opaque pass, the depth prepass, the shadow casters and the pick pass). The two
 // images are the same, shadows and all; the picks over a grid of pixels name the same entities;
@@ -95,7 +95,14 @@ namespace
                 Float3 at;
                 f32 fade = 0.0f; // > 0: dissolved by the screen-door dither, drawn masked
                 materials::Material* second = nullptr; // a second slot: the pane's other half
+                const MaterialPropertyOverride* overrides = nullptr; // one property of its own
             };
+            MaterialPropertyOverride reddish;
+            reddish.size = sizeof(Float4);
+            reddish.name = String(u8"BaseColor");
+            reddish.value = Float4{0.9f, 0.1f, 0.1f, 1.0f};
+            MaterialPropertyOverride greenish = reddish;
+            greenish.value = Float4{0.1f, 0.9f, 0.1f, 1.0f};
             // A cube of two submeshes, half each, for meshes whose slots draw in two categories.
             RefPtr<geometry::StaticMesh> pane = geometry::Primitives::Cube(DefaultAllocator(), 0.9f);
             pane->subMeshes.Clear();
@@ -115,6 +122,8 @@ namespace
                 {small.Get(), cool.Get(), Float3{0.9f, 0.4f, -5.0f}, 0.25f}, // the same batch, its own fade
                 {pane.Get(), glass.Get(), Float3{-2.4f, 0.8f, -6.0f}, 0.0f, warm.Get()},   // blended and opaque
                 {pane.Get(), cool.Get(), Float3{2.4f, 0.8f, -6.0f}, 0.0f, cutout.Get()},   // opaque and masked
+                {small.Get(), warm.Get(), Float3{-1.0f, -0.2f, -4.5f}, 0.0f, nullptr, &reddish},  // its own colour
+                {small.Get(), warm.Get(), Float3{1.0f, -0.2f, -4.5f}, 0.0f, nullptr, &greenish}, // another
             };
             RefPtr<materials::Material> slotRefs[sizeof(cubes) / sizeof(cubes[0])][2];
 
@@ -177,6 +186,12 @@ namespace
                     rd->worldBounds = TransformAABB(cube.mesh->bounds, world);
                     rd->sortBatchKey = BatchKey(cube.mesh, cube.material, rd->submeshMaterials, rd->submeshMaterialCount);
                     rd->entityId = entityId;
+                    if (cube.overrides != nullptr)
+                    {
+                        rd->overrides = cube.overrides;
+                        rd->overrideCount = 1;
+                        rd->overrideVersion = 1;
+                    }
                 }
                 if (path == Path::MeshScene)
                 {
@@ -187,6 +202,11 @@ namespace
                     description.entityId = entityId;
                     description.fade = cube.fade;
                     description.category = first;
+                    if (cube.overrides != nullptr)
+                    {
+                        description.overrides = Span<const MaterialPropertyOverride>{cube.overrides, 1};
+                        description.overrideVersion = 1;
+                    }
                     REQUIRE(meshes.Add(description, world, cube.mesh->bounds).IsAssigned());
                 }
                 ++entity;
