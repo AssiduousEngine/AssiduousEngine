@@ -93,6 +93,9 @@ export namespace foundation::scene
         // The entities whose component was written since the last ClearMarked, each once; one
         // removed since is left out.
         [[nodiscard]] virtual Span<const EntityHandle> Marked() { return {}; }
+        // The entities whose component was removed since the last ClearMarked (with marking on): a
+        // consumer drops what it holds for them. One removed and added again is in both lists.
+        [[nodiscard]] virtual Span<const EntityHandle> Removed() const noexcept { return {}; }
         virtual void ClearMarked() {}
     };
 
@@ -209,6 +212,10 @@ export namespace foundation::scene
             m_dense.PopBack();
             m_owners.PopBack();
             m_markBits.PopBack(); // a listed entry for the removed one is dropped at the next Marked()
+            if (m_marking)
+            {
+                m_removed.PushBack(entity);
+            }
             m_sparse.Remove(entity.index);
             OnComponentDestroyed(removed, entity);
         }
@@ -322,8 +329,13 @@ export namespace foundation::scene
 #endif
             return {m_marked.Data(), m_marked.Size()};
         }
+        [[nodiscard]] Span<const EntityHandle> Removed() const noexcept override
+        {
+            return {m_removed.Data(), m_removed.Size()};
+        }
         void ClearMarked() override
         {
+            m_removed.Clear();
             for (const EntityHandle entity : m_marked)
             {
                 const u32 i = RawIndex(entity);
@@ -483,6 +495,7 @@ export namespace foundation::scene
         Array<EntityHandle> m_leaving;     // components marked leaving (MarkLeaving), removed by RemoveLeaving
         Array<bool> m_markBits;            // per dense slot: listed in m_marked (moves with its component)
         Array<EntityHandle> m_marked;      // written since ClearMarked, for the consumer
+        Array<EntityHandle> m_removed;     // removed since ClearMarked, for the consumer
         bool m_marking = false;
         Function<bool(const T&, EntityHandle)> m_markCheck; // the consumer's Debug check (SetMarkCheck)
         usize m_checkCursor = 0;

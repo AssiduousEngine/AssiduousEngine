@@ -520,3 +520,21 @@ TEST_CASE("marking: in Debug, a component written round Edit is caught by the co
     CHECK(mismatches == 0); // the check runs in Debug builds only
 #endif
 }
+
+TEST_CASE("marking: a removed component is listed as removed until ClearMarked, and nothing is listed with marking off")
+{
+    HealthManager mgr;
+    (void)mgr.Add(E(0));
+    (void)mgr.Add(E(1));
+    mgr.Remove(E(0));
+    CHECK(mgr.Removed().IsEmpty()); // off: no list
+    mgr.SetMarking(true);
+    mgr.Remove(E(1));
+    REQUIRE(mgr.Removed().Size() == 1u);
+    CHECK(mgr.Removed()[0] == E(1));
+    (void)mgr.Add(E(1)); // back again: in both lists, the consumer drops then adds
+    CHECK(Listed(mgr.Marked(), E(1)));
+    CHECK(mgr.Removed().Size() == 1u);
+    mgr.ClearMarked();
+    CHECK(mgr.Removed().IsEmpty());
+}
