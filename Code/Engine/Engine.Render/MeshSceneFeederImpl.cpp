@@ -246,8 +246,11 @@ namespace engine::render
         {
             bounds = posed;
         }
-        // Its palettes are this frame's: the frame's bone upload reads them.
-        m_meshes->SetPose(held->object, posedNow ? MeshPose{palette.current, palette.previous, palette.boneCount} : MeshPose{});
+        // Its palettes are this frame's: the frame's bone upload reads them. A scene not simulating
+        // (a paused Game tab) keeps no previous pose, as extraction does: the animator's last two
+        // poses stay a step apart, and drawn as motion they would shimmer under TAA.
+        const Float4x4* previous = m_scene->SimulationEnabled() ? palette.previous : nullptr;
+        m_meshes->SetPose(held->object, posedNow ? MeshPose{palette.current, previous, palette.boneCount} : MeshPose{});
         m_meshes->SetTransform(held->object, m_scene->GetWorldMatrix(entity), bounds);
     }
 
