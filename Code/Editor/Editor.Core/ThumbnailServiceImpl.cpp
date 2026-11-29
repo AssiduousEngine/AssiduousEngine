@@ -75,7 +75,7 @@ namespace editor
         {
             if (!diskHit)
             {
-                editor::EditorRootAllocator().Delete(slot);
+                DiscardSlot(slot);
                 if (hash == 0)
                 {
                     // Not cooked yet (a new project's first cook is still running): the stage would
@@ -114,7 +114,7 @@ namespace editor
                             instance->Name(), instance->TypeName(),
                             static_cast<u32>(prepared.Code()));
                 m_entries.InsertOrAssign(id, Entry{});
-                editor::EditorRootAllocator().Delete(slot);
+                DiscardSlot(slot);
                 return;
             }
         }
@@ -227,15 +227,7 @@ namespace editor
                 m_entries.InsertOrAssign(slot->id, Entry{}); // negative: stop rescheduling
             }
         }
-        for (usize i = 0; i < m_liveSlots.Size(); ++i)
-        {
-            if (m_liveSlots[i] == slot)
-            {
-                m_liveSlots.RemoveAt(i);
-                break;
-            }
-        }
-        editor::EditorRootAllocator().Delete(slot);
+        DiscardSlot(slot);
         FreeRetiredGenerators();
     }
 
@@ -283,6 +275,24 @@ namespace editor
         }
         m_entries.Clear();
         FreeRetiredGenerators();
+    }
+
+    // A slot is listed in m_liveSlots the moment it is made, so a retiring generator can see
+    // whether a load still holds it. Freeing one therefore unlists it in the same breath: a
+    // pointer left behind outlives its slot, and the next generator to retire reads freed
+    // memory (closing a project did exactly that, the plugins' generators going while the
+    // scene thumbnails browsed before them had each left a dead slot listed).
+    void ThumbnailService::DiscardSlot(JobSlot* slot)
+    {
+        for (usize i = 0; i < m_liveSlots.Size(); ++i)
+        {
+            if (m_liveSlots[i] == slot)
+            {
+                m_liveSlots.RemoveAt(i);
+                break;
+            }
+        }
+        editor::EditorRootAllocator().Delete(slot);
     }
 
     void ThumbnailService::FreeRetiredGenerators()

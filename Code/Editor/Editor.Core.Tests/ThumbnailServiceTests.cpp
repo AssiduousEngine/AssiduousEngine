@@ -708,3 +708,26 @@ TEST_CASE("thumbnails: a removed GPU generator's queued jobs go, and a taken job
     CHECK(fx.service.CachedCount() == 0u); // dropped, not published
     fx.service.Reset();
 }
+
+TEST_CASE("thumbnails: a slot freed before it reaches a lane is not left among the live ones")
+{
+    // Closing a project crashed here. A scene-generated miss frees its light-lane slot the
+    // moment the job goes to the GPU queue instead, and a slot left listed as live outlives
+    // itself: the next generator to retire walks the list to see whether a load still holds
+    // it, and reads a slot that was freed browsing the project (the plugins' generators go as
+    // the project closes, long after). Both lanes together, as an editor has them.
+    (void)RemoveDirectoryRecursive(u8"thumbs_live_slots");
+    GpuFixture fx(u8"thumbs_live_slots");
+    auto light = MakeUnique<StubGenerator>(DefaultAllocator());
+    const IThumbnailGenerator* lightGenerator = light.Get();
+    fx.service.RegisterGenerator(Move(light));
+
+    CHECK(fx.service.Get(fx.known).Get() == nullptr); // a GPU miss: queued, and its slot freed
+    CHECK(fx.service.QueuedSceneJobs() == 1u);
+    CHECK(fx.service.LiveLoadCount() == 0u); // nothing holds a slot: the freed one is unlisted
+
+    fx.service.RemoveGenerator(lightGenerator); // reads every live slot to free the retired one
+    CHECK(fx.service.GeneratorCount() == 0u);
+    CHECK(fx.service.QueuedSceneJobs() == 1u); // the GPU job is untouched by the other lane
+    fx.service.Reset();
+}

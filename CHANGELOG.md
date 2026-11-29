@@ -285,6 +285,12 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- Editor: closing a project no longer crashes. A thumbnail the GPU draws (a scene, a prefab)
+  frees its light-lane slot the moment the job moves to the GPU queue, but left it listed among
+  the loads still running; the plugins' own thumbnail generators go as the project closes, and
+  each looks down that list for a load still holding it, reading slots freed while the project
+  was browsed.
+
 - Profiler: on a device whose clocks the engine cannot read together (WebGPU), a frame's GPU
   passes no longer land outside the frame that drew them, their timings placed milliseconds from
   where the CPU scopes beside them sit. The one sync that maps the GPU clock onto the CPU's is

@@ -249,6 +249,10 @@ export namespace editor
         {
             return m_sceneQueue.Size() + (m_sceneJobActive ? 1u : 0u);
         }
+        /// Loads whose slot is still allocated: what a retiring generator waits on. A slot freed
+        /// before it reaches a lane counts for nothing, so this is the invariant to assert
+        /// against, a dead slot among the live ones being invisible until one of them is read.
+        [[nodiscard]] usize LiveLoadCount() const noexcept { return m_liveSlots.Size(); }
 
         /// Set up on project open: where the cache lives, how to resolve instances, the pool and lane
         /// its work runs on, and the content hash source. Any previous state is dropped.
@@ -416,6 +420,7 @@ export namespace editor
         Array<JobSlot*> m_liveSlots;
         ISceneThumbnailGenerator* m_activeSceneGenerator = nullptr;
         void FreeRetiredGenerators();
+        void DiscardSlot(JobSlot* slot);
         [[nodiscard]] bool IsRetired(const ISceneThumbnailGenerator* generator) const noexcept;
         HashMap<Guid, Entry> m_entries;
         Array<InFlight> m_inFlight;
