@@ -17,7 +17,8 @@
 //
 // Measuring, for numbers that compare across builds: `--spheres N` starts with N spheres, `--bob`
 // starts them moving (`--bob-count N` moves only the first N, the rest at rest), `--unique` gives
-// each its own material (no batching), and the base app's
+// each its own material (no batching), `--taa` starts with TAA on (motion vectors written), and the
+// base app's
 // `--measure N` (with `--measure-out <file>`) averages N frames from the profiler and exits.
 // Measure in a RelWithDebInfo build; Debug says nothing about speed.
 
@@ -172,10 +173,18 @@ namespace
                     AddSphereBatch(left < kSpheresPerBatch ? left : kSpheresPerBatch);
                 }
                 m_bob = m_startBob;
+                if (m_startTaa)
+                {
+                    if (auto* render = host.Subsystems().GetSubsystem<engine::render::RenderSubsystem>())
+                    {
+                        render->SetTaaEnabled(true);
+                    }
+                }
                 m_showStats = !Measuring(); // the HUD costs a frame something; a measure leaves it out
                 core::String label;
-                core::AppendFormat(label, u8"{} spheres, bob {}, unique materials {}", m_startSpheres,
-                                   m_bob ? u8"on" : u8"off", m_uniqueMaterials ? u8"on" : u8"off");
+                core::AppendFormat(label, u8"{} spheres, bob {}, unique materials {}, taa {}", m_startSpheres,
+                                   m_bob ? u8"on" : u8"off", m_uniqueMaterials ? u8"on" : u8"off",
+                                   m_startTaa ? u8"on" : u8"off");
                 SetMeasureLabel(label.AsView());
             }
             else
@@ -799,6 +808,7 @@ namespace
 
         core::i32 m_startSpheres = 0;
         bool m_startBob = false;
+        bool m_startTaa = false;
 
     public:
         // The scene flags (see the header comment); --measure and the rest are the base's.
@@ -824,6 +834,10 @@ namespace
                 else if (arg == core::StringView(u8"--unique"))
                 {
                     m_uniqueMaterials = true; // a material per sphere: every sphere draws alone
+                }
+                else if (arg == core::StringView(u8"--taa"))
+                {
+                    m_startTaa = true; // a view that reads motion vectors
                 }
             }
         }
