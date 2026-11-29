@@ -644,6 +644,16 @@ namespace foundation::render
                 m_sceneLodSlots[level].PushBack(batch.firstSlot + k);
                 m_sceneLodObjects[level].PushBack(object);
             }
+            if (!castersOnly)
+            {
+                // A camera pass draws each run nearest first, as the view's sorted items do; a
+                // shadow pass's casters are not sorted, as the items' are not.
+                for (u32 level = 0; level < kMaxSceneLods; ++level)
+                {
+                    SortNearestFirst(m_sceneLodSlots[level], m_sceneLodObjects[level], spheres, ctx.viewMatrix,
+                                     m_sceneDepthKeys, m_sceneDepthScratch, m_sceneDepthReordered);
+                }
+            }
             for (u32 level = 0; level < kMaxSceneLods; ++level)
             {
                 const Array<u32>& slots = m_sceneLodSlots[level];

@@ -775,6 +775,9 @@ export namespace foundation::render
                                                        Array<u32>(*m_allocator), Array<u32>(*m_allocator),
                                                        Array<u32>(*m_allocator), Array<u32>(*m_allocator),
                                                        Array<u32>(*m_allocator), Array<u32>(*m_allocator)};
+        // GroupMeshScene's scratch for ordering a level's members nearest first (SortNearestFirst).
+        Array<u64> m_sceneDepthKeys{*m_allocator}, m_sceneDepthScratch{*m_allocator};
+        Array<u32> m_sceneDepthReordered{*m_allocator};
         // This frame's items whose records the table already held, refreshed across the job system,
         // and the slot each wrote (kNoSlot for none). Kept between frames for their capacity.
         static constexpr u32 kParallelRefreshItems = 4096;

@@ -1189,4 +1189,75 @@ export namespace foundation::render
         // 8 passes (an even count), so the result ends back in `items`; nothing to copy.
     }
 
+    // Orders a mesh scene batch's visible members nearest first, by the view-space depth of their
+    // bounding spheres' centres, as a camera view's draw list orders an instanced run's items: the
+    // GPU draws a run's instances in order, so near ones fill depth first and hide the rest.
+    // `slots` and `objects` are parallel (a member's record slot and its object index, which
+    // indexes `spheres`); both are reordered. Stable: members at one depth keep their order. A
+    // centre at or behind the camera sorts first. `keys`, `scratch` and `reordered` are the
+    // caller's, kept between frames for their capacity.
+    inline void SortNearestFirst(Array<u32>& slots, Array<u32>& objects, Span<const Float4> spheres,
+                                 const Float4x4& view, Array<u64>& keys, Array<u64>& scratch, Array<u32>& reordered)
+    {
+        const usize n = slots.Size();
+        if (n < 2)
+        {
+            return;
+        }
+        keys.Resize(n);
+        scratch.Resize(n);
+        for (usize k = 0; k < n; ++k)
+        {
+            const Float4& sphere = spheres[objects[k]];
+            // Forward is -z in right-handed view space. A non-negative float's bits order as its
+            // value does, so they sort as an unsigned key.
+            const f32 depth = -TransformPoint(Float3{sphere.x, sphere.y, sphere.z}, view).z;
+            const u32 bits = depth > 0.0f ? BitCast<u32>(depth) : 0u;
+            keys[k] = (static_cast<u64>(bits) << 32) | static_cast<u64>(k);
+        }
+        // LSD radix over the depth's four bytes (the high half); four passes end back in `keys`.
+        Array<u64>* src = &keys;
+        Array<u64>* dst = &scratch;
+        for (u32 shift = 32; shift < 64; shift += 8)
+        {
+            usize counts[256] = {};
+            for (usize i = 0; i < n; ++i)
+            {
+                ++counts[((*src)[i] >> shift) & 0xFFu];
+            }
+            usize total = 0;
+            for (u32 b = 0; b < 256; ++b)
+            {
+                const usize c = counts[b];
+                counts[b] = total;
+                total += c;
+            }
+            for (usize i = 0; i < n; ++i)
+            {
+                const u64 key = (*src)[i];
+                (*dst)[counts[(key >> shift) & 0xFFu]++] = key;
+            }
+            Array<u64>* tmp = src;
+            src = dst;
+            dst = tmp;
+        }
+        reordered.Resize(n);
+        for (usize k = 0; k < n; ++k)
+        {
+            reordered[k] = slots[static_cast<u32>(keys[k])];
+        }
+        for (usize k = 0; k < n; ++k)
+        {
+            slots[k] = reordered[k];
+        }
+        for (usize k = 0; k < n; ++k)
+        {
+            reordered[k] = objects[static_cast<u32>(keys[k])];
+        }
+        for (usize k = 0; k < n; ++k)
+        {
+            objects[k] = reordered[k];
+        }
+    }
+
 } // namespace foundation::render

@@ -480,3 +480,34 @@ TEST_CASE("mesh scene: placing many objects at once leaves what placing them one
     CHECK(many.scene.Records()[many.scene.SlotOf(b[0])].prevWorld.m[3][1] == doctest::Approx(2.0f));
     CHECK(one.scene.ChangedSlots().Size() == many.scene.ChangedSlots().Size());
 }
+
+TEST_CASE("mesh scene: a camera pass's members sort nearest first by view depth, stable, slots following objects")
+{
+    // A camera at z = 10 looking down -z: an object's view depth is 10 minus its z.
+    const Float4x4 view = Float4x4::LookAtRH(Float3{0, 0, 10}, Float3{0, 0, 0}, Float3{0, 1, 0});
+    const Float4 spheres[] = {
+        Float4{0, 0, 0, 1},   // object 0: depth 10
+        Float4{0, 0, 8, 1},   // object 1: depth 2
+        Float4{0, 0, -20, 1}, // object 2: depth 30
+        Float4{5, 0, 8, 1},   // object 3: depth 2, after object 1 (stable)
+        Float4{0, 0, 12, 1},  // object 4: behind the camera, first
+    };
+    Array<u32> objects(DefaultAllocator());
+    Array<u32> slots(DefaultAllocator());
+    const u32 order[] = {2u, 0u, 1u, 4u, 3u};
+    for (u32 object : order)
+    {
+        objects.PushBack(object);
+        slots.PushBack(100u + object);
+    }
+    Array<u64> keys(DefaultAllocator()), scratch(DefaultAllocator());
+    Array<u32> reordered(DefaultAllocator());
+    SortNearestFirst(slots, objects, Span<const Float4>{spheres, 5}, view, keys, scratch, reordered);
+    const u32 expected[] = {4u, 1u, 3u, 0u, 2u};
+    REQUIRE(objects.Size() == 5u);
+    for (u32 k = 0; k < 5; ++k)
+    {
+        CHECK(objects[k] == expected[k]);
+        CHECK(slots[k] == 100u + expected[k]);
+    }
+}
