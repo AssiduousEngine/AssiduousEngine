@@ -213,9 +213,7 @@ export namespace foundation::render
         rhi::BufferHandle vertexBuffer0{};
         u64 vertexOffset0 = 0;
         rhi::BufferHandle vertexBuffer1{};
-        u64 vertexOffset1 = 0; // optional: skin stream (skinned) or instance offsets
-        rhi::BufferHandle vertexBuffer2{};
-        u64 vertexOffset2 = 0; // optional: instance offsets (skinned and instanced)
+        u64 vertexOffset1 = 0; // optional: the skin stream (skinned)
         rhi::BufferHandle indexBuffer{};
         u64 indexOffset = 0;
         rhi::IndexFormat indexFormat = rhi::IndexFormat::UInt32;
@@ -305,10 +303,6 @@ export namespace foundation::render
         if (d.vertexBuffer1.IsValid())
         {
             enc.SetVertexBuffer(1, d.vertexBuffer1, d.vertexOffset1);
-        }
-        if (d.vertexBuffer2.IsValid())
-        {
-            enc.SetVertexBuffer(2, d.vertexBuffer2, d.vertexOffset2);
         }
         enc.SetIndexBuffer(d.indexBuffer, d.indexFormat, d.indexOffset);
         enc.DrawIndexed(d.indexCount, d.instanceCount);

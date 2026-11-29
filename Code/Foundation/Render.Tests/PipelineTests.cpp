@@ -547,10 +547,12 @@ TEST_CASE("MeshRenderer: a probe's faces each get a view slot, and a view's runs
     meshRenderer.FinishFrame();
     REQUIRE(out.Size() == 1u);
     // A lone mesh draws as an instanced draw of one: its record from the instance table at set 1,
-    // its slot in the draw offsets stream; there is no per-object path.
+    // its slot in the draw offsets that set binds at the draw's own run (a dynamic offset, on the
+    // device's storage alignment), and no vertex stream beside the mesh's; there is no per-object path.
     CHECK(out[0].instanceCount == 1u);
-    CHECK_FALSE(out[0].drawDynamic);
-    CHECK(out[0].vertexBuffer1.IsValid());
+    CHECK(out[0].drawDynamic);
+    CHECK(out[0].drawOffset % Max(16u, h.device.features.minStorageBufferOffsetAlignment) == 0u);
+    CHECK_FALSE(out[0].vertexBuffer1.IsValid());
 
     // The capture frame: the main view, three runs of it, then six faces, each its own camera.
     constexpr u32 kFaces = 6;

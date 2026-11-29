@@ -92,16 +92,25 @@ namespace foundation::render
             return Status{ErrorCode::Unknown};
         }
 
-        // set 1 (instanced): per-instance StructuredBuffer (read-only storage) and the draw's
-        // InstanceSet block (its fade window, instance count and set pick id).
+        // set 1 (instanced): per-instance StructuredBuffer (read-only storage), the draw's
+        // InstanceSet block (its fade window, instance count and set pick id), and the draw's
+        // per-instance offsets, bound at the draw's own run by a dynamic offset (DrawOffsets, read
+        // at SV_InstanceID: every instanced draw starts at instance 0, where SV_InstanceID counts
+        // from 0 on every backend).
+        m_offsetsAlign = Max(16u, m_device->features.minStorageBufferOffsetAlignment);
+        m_offsetsRing.SetDynamicWindow(true);
         {
+            rhi::BindGroupLayoutEntry offsets = rhi::BindGroupLayoutEntry::StorageBuffer(
+                2, rhi::ShaderStage::Vertex, /*readOnly*/ true, /*stride*/ sizeof(GpuDrawOffsets));
+            offsets.hasDynamicOffset = true;
             const rhi::BindGroupLayoutEntry instEntries[] = {
                 rhi::BindGroupLayoutEntry::StorageBuffer(0, rhi::ShaderStage::Vertex, /*readOnly*/ true,
                                                          /*stride*/ sizeof(GpuInstance)), // StructuredBuffer<InstanceData>
                 rhi::BindGroupLayoutEntry::UniformBuffer(1, rhi::ShaderStage::Vertex),    // cbuffer InstanceSet
+                offsets,                                                                   // StructuredBuffer<uint4> DrawOffsets
             };
             rhi::BindGroupLayoutDesc d{};
-            d.entries = Span<const rhi::BindGroupLayoutEntry>{instEntries, 2};
+            d.entries = Span<const rhi::BindGroupLayoutEntry>{instEntries, 3};
             if (!m_device->CreateBindGroupLayout(d, m_instanceLayout).IsOk())
             {
                 return Status{ErrorCode::Unknown};
@@ -273,9 +282,11 @@ namespace foundation::render
         // overflows the offsets ring, Allocate() fails and draws are dropped.
         // Shadow passes are sized by their casters, not the view's draws: off-camera casters would
         // otherwise starve the camera's own draws, and meshes would vanish with their shadows drawn.
+        // Each run starts on the storage offset alignment, so a run may skip up to that many slots
+        // less one: room for every run to skip them (each run at least one slot).
         const u32 drawCap = InstanceSlotsPerFrame(
             maxDraws, m_shadowCasterDraws, ShadowCascades::kCount + m_localShadowPassCount,
-            m_captureFacePasses + m_pickPasses);
+            m_captureFacePasses + m_pickPasses) * OffsetsAlignSlots();
         // Pick passes take a shadow-view slot each, as shadow passes do.
         const u32 shadowViewCap = kMaxShadowPasses + m_pickPasses;
         if (!m_shadowViewRing.Reserve(shadowViewCap) ||
@@ -451,7 +462,13 @@ namespace foundation::render
         {
             return false;
         }
-        if (m_instanceBG.IsValid() && m_instanceBGGen == m_instanceTable.Generation())
+        const rhi::BufferHandle offsets = m_offsetsRing.Buffer();
+        if (!offsets.IsValid())
+        {
+            return false;
+        }
+        if (m_instanceBG.IsValid() && m_instanceBGGen == m_instanceTable.Generation() &&
+            m_instanceBGOffsetsGen == m_offsetsRing.Generation())
         {
             return true;
         }
@@ -460,16 +477,19 @@ namespace foundation::render
         const rhi::BindGroupEntry entries[] = {
             rhi::BindGroupEntry::BufferEntry(table, 0, static_cast<u64>(m_instanceTable.Capacity()) * sizeof(GpuInstance)),
             rhi::BindGroupEntry::BufferEntry(m_noFadeSetBuf, 0, m_device->Describe(m_noFadeSetBuf)->size),
+            // A frame region's bytes, at each draw's own run (the dynamic offset).
+            rhi::BindGroupEntry::BufferEntry(offsets, 0, m_offsetsRing.RegionBytes()),
         };
         rhi::BindGroupDesc desc{};
         desc.layout = m_instanceLayout;
-        desc.entries = Span<const rhi::BindGroupEntry>{entries, 2u};
+        desc.entries = Span<const rhi::BindGroupEntry>{entries, 3u};
         if (!m_device->CreateBindGroup(desc, m_instanceBG).IsOk())
         {
             m_instanceBG = {};
             return false;
         }
         m_instanceBGGen = m_instanceTable.Generation();
+        m_instanceBGOffsetsGen = m_offsetsRing.Generation();
         return true;
     }
 
@@ -667,10 +687,10 @@ namespace foundation::render
         set.activeInstanceBG = {};
         m_device->DestroyBuffer(set.instanceBuf);
         m_device->DestroyBuffer(set.offsetsBuf);
-        m_device->DestroyBuffer(set.pickOffsetsBuf);
         m_device->DestroyBuffer(set.setBuf);
         set.capacity = 0;
         set.offsetsCapacity = 0;
+        set.groupsOffsets = {};
     }
 
     void MeshRenderer::EvictStaleMultiMeshSets()
@@ -743,22 +763,22 @@ namespace foundation::render
 
     bool MeshRenderer::EnsureRamp(u32 count)
     {
-        if (m_rampBuffer.IsValid() && m_pickRampBuffer.IsValid() && count <= m_rampCapacity)
+        if (m_rampBuffer.IsValid() && count <= m_rampCapacity)
         {
             return true;
         }
-        // An in-flight frame may still reference the old ramps: retire when wired, otherwise drain.
+        // An in-flight frame may still reference the old ramp: retire when wired, otherwise drain.
         if (m_rampBuffer.IsValid())
         {
             m_device->DestroyBuffer(m_rampBuffer);
+            m_rampBuffer = {};
         }
-        if (m_pickRampBuffer.IsValid())
-        {
-            m_device->DestroyBuffer(m_pickRampBuffer);
-        }
+        // The forward's ramp, then the pick pass's, each a multiple of 16 entries so the pick part
+        // starts on the strictest storage offset alignment (a set's draw binds it there).
+        const u32 capacity = MultiMeshRegionCapacity(count);
         rhi::BufferDesc bd{};
-        bd.size = static_cast<u64>(count) * sizeof(GpuDrawOffsets);
-        bd.usage = rhi::BufferUsage::Vertex | rhi::BufferUsage::CopyDst;
+        bd.size = 2u * static_cast<u64>(capacity) * sizeof(GpuDrawOffsets);
+        bd.usage = rhi::BufferUsage::StorageRead | rhi::BufferUsage::CopyDst;
         bd.memory = rhi::MemoryLocation::CpuToGpu;
         bd.label = u8"mesh.multimesh.ramp";
         if (!m_device->CreateBuffer(bd, m_rampBuffer).IsOk())
@@ -767,32 +787,19 @@ namespace foundation::render
             m_rampCapacity = 0;
             return false;
         }
-        if (auto* p = static_cast<GpuDrawOffsets*>(m_device->Map(m_rampBuffer)))
+        static_assert(sizeof(GpuPickDrawOffsets) == sizeof(GpuDrawOffsets), "one ramp holds both layouts");
+        if (auto* p = static_cast<byte*>(m_device->Map(m_rampBuffer)))
         {
-            for (u32 i = 0; i < count; ++i)
+            auto* forward = reinterpret_cast<GpuDrawOffsets*>(p);
+            auto* pick = reinterpret_cast<GpuPickDrawOffsets*>(p + static_cast<usize>(capacity) * sizeof(GpuDrawOffsets));
+            for (u32 i = 0; i < capacity; ++i)
             {
-                p[i] = GpuDrawOffsets{i, 0, 0, 0.0f};
+                forward[i] = GpuDrawOffsets{i, 0, 0, 0.0f};
+                pick[i] = GpuPickDrawOffsets{i, 0, 0, 0};
             }
             m_device->Unmap(m_rampBuffer);
         }
-        rhi::BufferDesc pd = bd;
-        pd.size = static_cast<u64>(count) * sizeof(GpuPickDrawOffsets);
-        pd.label = u8"mesh.multimesh.pick-ramp";
-        if (!m_device->CreateBuffer(pd, m_pickRampBuffer).IsOk())
-        {
-            m_pickRampBuffer = {};
-            m_rampCapacity = 0;
-            return false;
-        }
-        if (auto* p = static_cast<GpuPickDrawOffsets*>(m_device->Map(m_pickRampBuffer)))
-        {
-            for (u32 i = 0; i < count; ++i)
-            {
-                p[i] = GpuPickDrawOffsets{i, 0, 0, 0};
-            }
-            m_device->Unmap(m_pickRampBuffer);
-        }
-        m_rampCapacity = count;
+        m_rampCapacity = capacity;
         return true;
     }
 
@@ -854,42 +861,7 @@ namespace foundation::render
                     return;
                 }
             }
-            // A set-1 bind group per region (each over its own slice of the buffer, so the shader's
-            // Instances[i] indexes within the bound region; the shared static ramp and skinned offsets stay 0-based),
-            // with that region's InstanceSet.
-            bool ok = true;
-            for (u32 r = 0; r < fif; ++r)
-            {
-                const rhi::BindGroupEntry be[] = {
-                    rhi::BindGroupEntry::BufferEntry(set->instanceBuf, static_cast<u64>(r) * regionBytes, regionBytes),
-                    rhi::BindGroupEntry::BufferEntry(set->setBuf, static_cast<u64>(r) * kViewSlot,
-                                                     sizeof(GpuInstanceSet)),
-                };
-                rhi::BindGroupDesc bgd{};
-                bgd.layout = m_instanceLayout;
-                bgd.entries = Span<const rhi::BindGroupEntry>{be, 2};
-                if (!m_device->CreateBindGroup(bgd, set->instanceBG[r]).IsOk())
-                {
-                    set->instanceBG[r] = {};
-                    ok = false;
-                    break;
-                }
-            }
-            if (!ok)
-            {
-                for (u32 r = 0; r < kMultiMeshMaxFiF; ++r)
-                {
-                    if (set->instanceBG[r].IsValid())
-                    {
-                        m_device->DestroyBindGroup(set->instanceBG[r]);
-                        set->instanceBG[r] = {};
-                    }
-                }
-                m_device->DestroyBuffer(set->instanceBuf);
-                set->instanceBuf = {};
-                set->capacity = 0;
-                return;
-            }
+            set->groupsOffsets = {}; // the groups bind the new buffer: made again below
             set->capacity = capacity;
             for (u32 r = 0; r < kMultiMeshMaxFiF; ++r) // fresh bytes: every region is behind
             {
@@ -898,7 +870,6 @@ namespace foundation::render
             }
         }
         set->count = mm.instanceCount;
-        set->activeInstanceBG = set->instanceBG[region];
 
         // This frame's InstanceSet (its region, so the GPU's read of the last frame's is untouched):
         // the fade window, the count each instance's rank divides by (the whole list, of which a
@@ -948,17 +919,17 @@ namespace foundation::render
             if (set->offsetsBuf.IsValid())
             {
                 m_device->DestroyBuffer(set->offsetsBuf);
+                set->offsetsBuf = {};
             }
-            if (set->pickOffsetsBuf.IsValid())
-            {
-                m_device->DestroyBuffer(set->pickOffsetsBuf);
-            }
-            rhi::BufferDesc od{};
             // framesInFlight regions: the offsets are rewritten every frame (dynamic bone bases), so each
             // frame writes its own region while the GPU reads the previous frame's, never the same bytes.
-            od.size = static_cast<u64>(m_framesInFlight) * static_cast<u64>(mm.instanceCount) *
+            // Each region holds the forward's part, then the pick pass's, each a multiple of 16 entries
+            // so every part starts on the strictest storage offset alignment (a draw binds it there).
+            const u32 offsetsCapacity = MultiMeshRegionCapacity(mm.instanceCount);
+            rhi::BufferDesc od{};
+            od.size = static_cast<u64>(m_framesInFlight) * 2u * static_cast<u64>(offsetsCapacity) *
                       sizeof(GpuDrawOffsets);
-            od.usage = rhi::BufferUsage::Vertex | rhi::BufferUsage::CopyDst;
+            od.usage = rhi::BufferUsage::StorageRead | rhi::BufferUsage::CopyDst;
             od.memory = rhi::MemoryLocation::CpuToGpu;
             od.label = u8"mesh.multimesh.offsets";
             if (!m_device->CreateBuffer(od, set->offsetsBuf).IsOk())
@@ -967,20 +938,50 @@ namespace foundation::render
                 set->offsetsCapacity = 0;
                 return;
             }
-            rhi::BufferDesc pd = od;
-            pd.size = static_cast<u64>(m_framesInFlight) * static_cast<u64>(mm.instanceCount) *
-                      sizeof(GpuPickDrawOffsets);
-            pd.label = u8"mesh.multimesh.pick-offsets";
-            if (!m_device->CreateBuffer(pd, set->pickOffsetsBuf).IsOk())
-            {
-                m_device->DestroyBuffer(set->offsetsBuf);
-                set->offsetsBuf = {};
-                set->pickOffsetsBuf = {};
-                set->offsetsCapacity = 0;
-                return;
-            }
-            set->offsetsCapacity = mm.instanceCount;
+            set->offsetsCapacity = offsetsCapacity;
         }
+
+        // A set-1 bind group per region (each over its own slice of the instance buffer, so the
+        // shader's Instances[i] indexes within the bound region), with that region's InstanceSet and
+        // the set's draw offsets: its own when skinned, the shared ramp when not, a window of one
+        // part bound at the draw's part by its dynamic offset. Made again when any of them changes.
+        const rhi::BufferHandle offsets = set->skinned ? set->offsetsBuf : m_rampBuffer;
+        const u64 window = static_cast<u64>(set->skinned ? set->offsetsCapacity : m_rampCapacity) * sizeof(GpuDrawOffsets);
+        if (set->instanceBuf.IsValid() && offsets.IsValid() &&
+            (set->groupsOffsets != offsets || set->groupsWindow != window || !set->instanceBG[region].IsValid()))
+        {
+            for (u32 r = 0; r < kMultiMeshMaxFiF; ++r)
+            {
+                if (set->instanceBG[r].IsValid())
+                {
+                    ReleaseBindGroup(set->instanceBG[r]);
+                    set->instanceBG[r] = {};
+                }
+            }
+            set->groupsOffsets = {};
+            const u64 regionBytes = static_cast<u64>(set->capacity) * sizeof(GpuInstance);
+            for (u32 r = 0; r < fif; ++r)
+            {
+                const rhi::BindGroupEntry be[] = {
+                    rhi::BindGroupEntry::BufferEntry(set->instanceBuf, static_cast<u64>(r) * regionBytes, regionBytes),
+                    rhi::BindGroupEntry::BufferEntry(set->setBuf, static_cast<u64>(r) * kViewSlot,
+                                                     sizeof(GpuInstanceSet)),
+                    rhi::BindGroupEntry::BufferEntry(offsets, 0, window),
+                };
+                rhi::BindGroupDesc bgd{};
+                bgd.layout = m_instanceLayout;
+                bgd.entries = Span<const rhi::BindGroupEntry>{be, 3};
+                if (!m_device->CreateBindGroup(bgd, set->instanceBG[r]).IsOk())
+                {
+                    set->instanceBG[r] = {};
+                    set->activeInstanceBG = {};
+                    return; // tried again next frame; the set draws nothing until then
+                }
+            }
+            set->groupsOffsets = offsets;
+            set->groupsWindow = window;
+        }
+        set->activeInstanceBG = set->instanceBG[region];
     }
 
     bool MeshRenderer::ReadMultiMeshInstanceTint(u64 key, u32 region, u32 index, Color& out)
@@ -1065,17 +1066,15 @@ namespace foundation::render
             {
                 continue;
             }
-            const u32 base =
-                region *
-                set->offsetsCapacity; // write only this frame's region (the GPU reads the previous one)
+            // Write only this frame's region (the GPU reads the previous one): its forward part,
+            // then its pick part, offsetsCapacity entries on.
+            const u32 base = region * 2u * set->offsetsCapacity;
             auto* od = static_cast<GpuDrawOffsets*>(m_device->Map(set->offsetsBuf));
             if (od == nullptr)
             {
                 continue;
             }
-            auto* pickOd = set->pickOffsetsBuf.IsValid()
-                               ? static_cast<GpuPickDrawOffsets*>(m_device->Map(set->pickOffsetsBuf))
-                               : nullptr;
+            auto* pickOd = reinterpret_cast<GpuPickDrawOffsets*>(od + base + set->offsetsCapacity);
             const u32 M = mm->poseCount;
             for (u32 i = 0; i < mm->instanceCount; ++i)
             {
@@ -1089,16 +1088,9 @@ namespace foundation::render
                 const u32 curBase = pool->base + bucket;     // current pose
                 const u32 prvBase = pool->prevBase + bucket; // last frame's pose (motion vectors)
                 od[base + i] = GpuDrawOffsets{i, curBase, prvBase, 0.0f};
-                if (pickOd != nullptr)
-                {
-                    pickOd[base + i] = GpuPickDrawOffsets{i, curBase, 0, 0}; // ids 0: the set's own
-                }
+                pickOd[i] = GpuPickDrawOffsets{i, curBase, 0, 0}; // ids 0: the set's own
             }
             m_device->Unmap(set->offsetsBuf);
-            if (pickOd != nullptr)
-            {
-                m_device->Unmap(set->pickOffsetsBuf);
-            }
             set->offsetsByteOffset = base * static_cast<u32>(sizeof(GpuDrawOffsets));
         }
     }
@@ -1476,7 +1468,7 @@ namespace foundation::render
             {
                 return;
             }
-            const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count);
+            const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count, m_offsetsAlign);
             if (!offs.ok)
             {
                 WarnInstanceRingFull("forward", count, m_offsetsRing.FrameAllocatedSlots());
@@ -1506,7 +1498,8 @@ namespace foundation::render
         base.viewOffset = viewOffset;
         base.viewDynamic = true; // set 0: view
         base.drawSet = m_instanceBG;
-        base.drawDynamic = false;    // set 1: instances (whole)
+        base.drawDynamic = true;                         // set 1: instances (whole), and
+        base.drawOffset = static_cast<u32>(offsByteOffset); // this run's draw offsets (DrawOffsets)
         base.clusterSet = clusterBG; // set 3: cluster lists
         base.vertexBuffer0 = mesh.vertexBuffer;
         base.vertexOffset0 = mesh.vertexOffset;
@@ -1514,13 +1507,6 @@ namespace foundation::render
         {
             base.vertexBuffer1 = mesh.skinBuffer;
             base.vertexOffset1 = mesh.skinOffset; // slot 1: skin stream (6/7)
-            base.vertexBuffer2 = m_offsetsRing.Buffer();
-            base.vertexOffset2 = offsByteOffset; // slot 2: draw offsets (5)
-        }
-        else
-        {
-            base.vertexBuffer1 = m_offsetsRing.Buffer();
-            base.vertexOffset1 = offsByteOffset; // slot 1: draw offsets (5)
         }
         base.indexBuffer = mesh.indexBuffer;
         base.indexFormat = mesh.indexFormat;
@@ -1602,7 +1588,7 @@ namespace foundation::render
         {
             return;
         }
-        const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count);
+        const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count, m_offsetsAlign);
         if (!offs.ok)
         {
             WarnInstanceRingFull("depth/shadow", count, m_offsetsRing.FrameAllocatedSlots());
@@ -1650,20 +1636,14 @@ namespace foundation::render
         d.viewOffset = shadowViewOffset;
         d.viewDynamic = true; // set 0: light view
         d.drawSet = m_instanceBG;
-        d.drawDynamic = false; // set 1: instances (whole)
+        d.drawDynamic = true;         // set 1: instances (whole), and
+        d.drawOffset = offs.byteOffset; // this run's draw (or pick) offsets (DrawOffsets)
         d.vertexBuffer0 = mesh.vertexBuffer;
         d.vertexOffset0 = mesh.vertexOffset;
         if (skinned)
         {
             d.vertexBuffer1 = mesh.skinBuffer;
             d.vertexOffset1 = mesh.skinOffset; // slot 1: skin stream
-            d.vertexBuffer2 = m_offsetsRing.Buffer();
-            d.vertexOffset2 = offs.byteOffset; // slot 2: draw (or pick) offsets
-        }
-        else
-        {
-            d.vertexBuffer1 = m_offsetsRing.Buffer();
-            d.vertexOffset1 = offs.byteOffset; // slot 1: draw (or pick) offsets
         }
         d.indexBuffer = mesh.indexBuffer;
         d.indexOffset = mesh.indexOffset;
@@ -1708,7 +1688,10 @@ namespace foundation::render
         base.viewOffset = viewOffset;
         base.viewDynamic = true; // set 0: view
         base.drawSet = set->activeInstanceBG;
-        base.drawDynamic = false;    // set 1: this set's persistent instances
+        // Set 1: this set's persistent instances, and its draw offsets: its own this frame when
+        // skinned, the shared ramp's forward part when not.
+        base.drawDynamic = true;
+        base.drawOffset = skinned ? set->offsetsByteOffset : 0u;
         base.clusterSet = clusterBG; // set 3: cluster lists
         base.vertexBuffer0 = mesh.vertexBuffer;
         base.vertexOffset0 = mesh.vertexOffset;
@@ -1716,14 +1699,6 @@ namespace foundation::render
         {
             base.vertexBuffer1 = mesh.skinBuffer;
             base.vertexOffset1 = mesh.skinOffset; // slot 1: skin stream
-            base.vertexBuffer2 = set->offsetsBuf;
-            base.vertexOffset2 =
-                set->offsetsByteOffset; // slot 2: per-set draw offsets (this frame's region)
-        }
-        else
-        {
-            base.vertexBuffer1 = m_rampBuffer;
-            base.vertexOffset1 = 0; // slot 1: shared draw offsets ramp
         }
         base.indexBuffer = mesh.indexBuffer;
         base.indexFormat = mesh.indexFormat;
@@ -1792,10 +1767,8 @@ namespace foundation::render
         {
             return;
         }
-        const bool skinned =
-            set->skinned && set->offsetsBuf.IsValid() && mesh.skinBuffer.IsValid() &&
-            (!pick || set->pickOffsetsBuf.IsValid());
-        if (!skinned && !(pick ? m_pickRampBuffer : m_rampBuffer).IsValid())
+        const bool skinned = set->skinned && set->offsetsBuf.IsValid() && mesh.skinBuffer.IsValid();
+        if (!skinned && !m_rampBuffer.IsValid())
         {
             return;
         }
@@ -1804,21 +1777,18 @@ namespace foundation::render
         d.viewOffset = shadowViewOffset;
         d.viewDynamic = true; // set 0: light view
         d.drawSet = set->activeInstanceBG;
-        d.drawDynamic = false; // set 1: this set's instances
+        // Set 1: this set's instances, and its draw offsets in the pass's layout: the pick part
+        // follows the forward part, a part's entries on (its own this frame when skinned, the
+        // shared ramp when not).
+        const u32 part = (skinned ? set->offsetsCapacity : m_rampCapacity) * static_cast<u32>(sizeof(GpuDrawOffsets));
+        d.drawDynamic = true;
+        d.drawOffset = (skinned ? set->offsetsByteOffset : 0u) + (pick ? part : 0u);
         d.vertexBuffer0 = mesh.vertexBuffer;
         d.vertexOffset0 = mesh.vertexOffset;
         if (skinned)
         {
             d.vertexBuffer1 = mesh.skinBuffer;
             d.vertexOffset1 = mesh.skinOffset; // slot 1: skin stream
-            // Slot 2: the per-set draw offsets (this frame's region), in the pick layout for a pick.
-            d.vertexBuffer2 = pick ? set->pickOffsetsBuf : set->offsetsBuf;
-            d.vertexOffset2 = set->offsetsByteOffset; // the same stride and regions in both layouts
-        }
-        else
-        {
-            d.vertexBuffer1 = pick ? m_pickRampBuffer : m_rampBuffer; // slot 1: the shared ramp, by layout
-            d.vertexOffset1 = 0;
         }
         d.indexBuffer = mesh.indexBuffer;
         d.indexOffset = mesh.indexOffset;
@@ -2988,10 +2958,6 @@ namespace foundation::render
             {
                 m_device->DestroyBuffer(kv.value.offsetsBuf);
             }
-            if (kv.value.pickOffsetsBuf.IsValid())
-            {
-                m_device->DestroyBuffer(kv.value.pickOffsetsBuf);
-            }
             if (kv.value.setBuf.IsValid())
             {
                 m_device->DestroyBuffer(kv.value.setBuf);
@@ -3003,11 +2969,6 @@ namespace foundation::render
             m_device->DestroyBuffer(m_rampBuffer);
             m_rampBuffer = {};
             m_rampCapacity = 0;
-        }
-        if (m_pickRampBuffer)
-        {
-            m_device->DestroyBuffer(m_pickRampBuffer);
-            m_pickRampBuffer = {};
         }
         for (ClusterSlot& slot : m_clusterSlots.All())
         {

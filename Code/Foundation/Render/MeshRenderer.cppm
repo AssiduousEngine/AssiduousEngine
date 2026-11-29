@@ -194,7 +194,7 @@ export namespace foundation::render
                                rhi::BufferUsage::Uniform | rhi::BufferUsage::CopyDst,
                                u8"mesh.shadowView"),
               m_offsetsRing(device, framesInFlight, sizeof(GpuDrawOffsets),
-                            rhi::BufferUsage::Vertex | rhi::BufferUsage::CopyDst, u8"mesh.offsets"),
+                            rhi::BufferUsage::StorageRead | rhi::BufferUsage::CopyDst, u8"mesh.offsets"),
               m_lightRing(device, framesInFlight, sizeof(GpuLight),
                           rhi::BufferUsage::StorageRead | rhi::BufferUsage::CopyDst, u8"mesh.lights"),
               m_localShadowRing(device, framesInFlight, sizeof(GpuLocalShadow),
@@ -794,6 +794,15 @@ export namespace foundation::render
         u32 m_pickPasses = 0;           // # pick passes (id re-emits) this frame
         u32 m_shadowCasterDraws = 0;    // the shadow passes' caster draws this frame (all views)
         u32 m_instanceBGGen = 0;
+        u32 m_instanceBGOffsetsGen = 0; // the offsets ring's generation m_instanceBG binds
+        // The device's storage buffer offset alignment: where each draw's offsets run starts, since
+        // a draw binds its run as a dynamic offset into the instance set (bytes).
+        u32 m_offsetsAlign = 16;
+        [[nodiscard]] u32 OffsetsAlignSlots() const noexcept
+        {
+            return Max(1u, (m_offsetsAlign + static_cast<u32>(sizeof(GpuDrawOffsets)) - 1u) /
+                               static_cast<u32>(sizeof(GpuDrawOffsets)));
+        }
 
         // --- MultiMesh (instanced-mesh) persistent buffers ---
         // Each InstancedMeshComponent (a "set") owns a persistent InstanceData storage buffer and a set-1 bind
@@ -828,20 +837,26 @@ export namespace foundation::render
             u32 lastFrame = 0; // last frame this set was extracted (for eviction)
             // Skinned crowds: a per-set draw offsets buffer (dynamic, refilled each frame with per-instance bone
             // bases), used instead of the shared static ramp, whose .y is always 0. Allocated only for skinned sets.
-            rhi::BufferHandle offsetsBuf{};             // Vertex, CpuToGpu: framesInFlight x capacity x GpuDrawOffsets
-            // The same instances in the pick pass's layout ({i, bone base, 0, 0}: the ids 0, so the set
-            // picks as its InstanceSet's entity), filled beside offsetsBuf with the same regions.
-            rhi::BufferHandle pickOffsetsBuf{}; // Vertex, CpuToGpu: framesInFlight x capacity x GpuPickDrawOffsets
-            u32 offsetsCapacity = 0; // instances per frame region
+            // Each frame-in-flight region holds the forward's offsets, then the same instances in the
+            // pick pass's layout ({i, bone base, 0, 0}: the ids 0, so the set picks as its InstanceSet's
+            // entity), offsetsCapacity entries each (a multiple of 16, so every part starts on the
+            // strictest storage offset alignment).
+            rhi::BufferHandle offsetsBuf{}; // StorageRead, CpuToGpu: framesInFlight x 2 x capacity x 16 bytes
+            u32 offsetsCapacity = 0; // instances in each part of a region
             u32 offsetsByteOffset =
-                0; // this frame's region byte offset (rewritten every frame, so one region per frame in flight)
+                0; // this frame's forward part (rewritten every frame, so one region per frame in flight)
             bool skinned = false; // drew skinned this frame (posePool present)
+            // The offsets buffer and window the bind groups bind (the set's own offsets when skinned,
+            // the shared ramp when not): the groups are made again when either changes.
+            rhi::BufferHandle groupsOffsets{};
+            u64 groupsWindow = 0;
         };
         HashMap<u64, MultiMeshSet> m_multiMeshSets{*m_allocator};
-        rhi::BufferHandle m_rampBuffer{}; // shared draw offsets ramp (Vertex, CpuToGpu)
-        // The ramp in the pick pass's layout, {i, 0, 0, 0}: a MultiMesh set's pick draws bind it (its ids
-        // 0, so the set picks as its InstanceSet's entity), never the forward layout's ramp.
-        rhi::BufferHandle m_pickRampBuffer{};
+        // The shared draw offsets ramp (StorageRead, CpuToGpu): {i, 0, 0, 0} for m_rampCapacity
+        // instances, then the same in the pick pass's layout (its ids 0, so a set picks as its
+        // InstanceSet's entity), m_rampCapacity entries further on (a multiple of 16, so the pick part
+        // starts on the strictest storage offset alignment).
+        rhi::BufferHandle m_rampBuffer{};
         u32 m_rampCapacity = 0;
         u32 m_multiMeshFrame = 0; // bumped each UploadMultiMeshes (eviction clock)
 

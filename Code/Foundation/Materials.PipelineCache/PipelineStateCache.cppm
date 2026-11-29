@@ -166,21 +166,15 @@ export namespace foundation::materials
             desc.label = config.shaderName;
 
             // --- vertex ---
-            // Up to three buffers, in slot order matching the renderer's draw bindings: the mesh
-            // stream (slot 0); the skinning stream (slot 1, joints at location 6 and weights at 7)
-            // when skinned; the instance-stepped offsets stream (location 5) when instanced. That
-            // gives [mesh], [mesh, skin], [mesh, offsets] or [mesh, skin, offsets]. The shaders pin
-            // their input locations.
-            rhi::VertexBufferLayout buffers[3] = {
-                VertexLayoutHelper::BufferLayout(config.vertexLayout), {}, {}};
+            // Up to two buffers, in slot order matching the renderer's draw bindings: the mesh
+            // stream (slot 0) and, when skinned, the skinning stream (slot 1, joints at location 6
+            // and weights at 7). The shaders pin their input locations. An instanced draw's
+            // per-instance offsets are a storage buffer in its instance set, not a vertex stream.
+            rhi::VertexBufferLayout buffers[2] = {VertexLayoutHelper::BufferLayout(config.vertexLayout), {}};
             u32 bufferCount = (config.vertexLayout != VertexLayoutType::None) ? 1u : 0u;
             if (config.vertexLayout == VertexLayoutType::SkinnedMesh)
             {
                 buffers[bufferCount++] = VertexLayoutHelper::SkinningStreamBufferLayout();
-            }
-            if (config.instanced)
-            {
-                buffers[bufferCount++] = VertexLayoutHelper::InstanceOffsetsBufferLayout();
             }
             desc.vertex.shader = rhi::StageOf(vs, rhi::ShaderStage::Vertex);
             if (bufferCount > 0)

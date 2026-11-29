@@ -465,6 +465,7 @@ TEST_CASE("multimesh: a skinned set gets its per-instance draw offsets, an unski
     skinned->boneCount = 3;
     const u32 beforeCrowd = s.device.m_buffers.Size();
     UploadOne(renderer, crowd);
-    // The skinned set: its instances, plus its draw offsets and its pick offsets.
-    CHECK(s.device.m_buffers.Size() - beforeCrowd == plainBuffers + 2u);
+    // The skinned set: its instances, plus one buffer of draw offsets (each region's forward part,
+    // then its pick part).
+    CHECK(s.device.m_buffers.Size() - beforeCrowd == plainBuffers + 1u);
 }

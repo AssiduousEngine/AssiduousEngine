@@ -277,8 +277,11 @@ export namespace foundation::render
             Release();
 
             rhi::BufferDesc bd{};
-            bd.size =
-                static_cast<u64>(m_framesInFlight) * static_cast<u64>(slotsPerFrame) * m_slotSize;
+            // A ring bound as a dynamic window (SetDynamicWindow) has one more region at its end, so
+            // a window of a whole region's bytes fits whatever offset in the last frame's region a
+            // draw binds it at.
+            const u64 regions = static_cast<u64>(m_framesInFlight) + (m_dynamicWindow ? 1u : 0u);
+            bd.size = regions * static_cast<u64>(slotsPerFrame) * m_slotSize;
             bd.usage = m_usage;
             bd.memory = rhi::MemoryLocation::CpuToGpu;
             bd.label = m_label;
@@ -319,11 +322,20 @@ export namespace foundation::render
             bool ok = false;
         };
 
-        [[nodiscard]] Range AllocateRange(u32 count)
+        // `alignBytes` (0: none) starts the run at a byte offset that is a multiple of it, the
+        // slots skipped to get there unused: a run a draw binds as a dynamic storage offset must
+        // start on the device's storage offset alignment.
+        [[nodiscard]] Range AllocateRange(u32 count, u32 alignBytes = 0)
         {
             if (!m_inFrame || !m_buffer.IsValid() || count == 0)
             {
                 return Range{};
+            }
+            if (alignBytes > m_slotSize)
+            {
+                const u64 at = static_cast<u64>(m_frameBase + m_cursor) * m_slotSize;
+                const u64 aligned = (at + alignBytes - 1u) / alignBytes * alignBytes;
+                m_cursor += static_cast<u32>((aligned - at + m_slotSize - 1u) / m_slotSize);
             }
             if (m_cursor + count > m_slotsPerFrame)
             {
@@ -402,6 +414,12 @@ export namespace foundation::render
                    m_slotSize;
         }
         [[nodiscard]] u32 Generation() const noexcept { return m_generation; } // bumps on realloc
+        /// The bytes of one frame's region: the size of the window a draw binds at a dynamic offset.
+        [[nodiscard]] u64 RegionBytes() const noexcept { return static_cast<u64>(m_slotsPerFrame) * m_slotSize; }
+        /// The ring is bound as a dynamic window of RegionBytes() at each run's offset (a storage
+        /// buffer read per draw at its own range): its buffer gets one more region at the end so
+        /// that window always fits. Set before the first Reserve.
+        void SetDynamicWindow(bool on) noexcept { m_dynamicWindow = on; }
 
     private:
         void Release()
@@ -428,6 +446,7 @@ export namespace foundation::render
         u32 m_generation = 0;
         bool m_inFrame = false;
         bool m_exhaustionLogged = false; // the first exhaustion is logged (once)
+        bool m_dynamicWindow = false;    // SetDynamicWindow
     };
 
     /// A renderer's per-view uniforms (camera matrices and the like), one dynamic-offset slot per

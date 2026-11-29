@@ -255,25 +255,11 @@ export namespace foundation::materials
             return l;
         }
 
-        // The instance-stepped vertex buffer an instanced draw binds: a uint4 offsets entry per
-        // instance (location 5; render::GpuDrawOffsets or GpuPickDrawOffsets), stride 16. `.x`
-        // indexes the per-instance StructuredBuffer; hardware instance stepping makes this portable
-        // (unlike the SV_InstanceID system value, which differs between DX12 and Vulkan). Bound as
-        // buffer 1 alongside the mesh stream.
-        [[nodiscard]] static rhi::VertexBufferLayout InstanceOffsetsBufferLayout() noexcept
-        {
-            rhi::VertexBufferLayout l{};
-            l.stride = 16;
-            l.stepMode = rhi::VertexStepMode::Instance;
-            l.attributes = {kInstanceOffsets, 1};
-            return l;
-        }
-
         // The skinning vertex buffer a skinned draw binds: joints (location 6) and weights (location
-        // 7), stride 24, matching foundation.geometry::VertexSkinning. Skinned draws are always
-        // instanced, so the instance-stepped offsets take location 5. DXC assigns input locations in
-        // declaration order, and the shaders declare drawOffsets or pickOffsets before joints and
-        // weights, which lands these at 6 and 7.
+        // 7), stride 24, matching foundation.geometry::VertexSkinning. The shaders pin those
+        // locations. An instanced draw reads its per-instance offsets from a storage buffer indexed
+        // by SV_InstanceID, not from an instance-stepped stream: every such draw starts at instance
+        // 0, where SV_InstanceID counts from 0 on DX12, Vulkan and WebGPU alike.
         [[nodiscard]] static u32 SkinningStreamStride() noexcept { return 24; }
         [[nodiscard]] static Span<const rhi::VertexAttribute> SkinningStreamAttributes() noexcept
         {
@@ -304,11 +290,8 @@ export namespace foundation::materials
                                         {VF::Float32x2, 24, 2},
                                         {VF::Unorm8x4, 32, 3},
                                         {VF::Float32x4, 36, 4}}; // tangent.w = handedness
-        // Skinning stream: joints (uint16x4 packed as uint32x2) and weights, at locations 6/7 (the offsets
-        // take 5; skinned draws are always instanced).
+        // Skinning stream: joints (uint16x4 packed as uint32x2) and weights, at locations 6/7.
         static constexpr VA kSkinningStream[2] = {{VF::Uint32x2, 0, 6}, {VF::Float32x4, 8, 7}};
-        // Instance offsets stream: a uint4 at location 5 (drawOffsets, or pickOffsets in the pick pass).
-        static constexpr VA kInstanceOffsets[1] = {{VF::Uint32x4, 0, 5}};
     };
 
 } // namespace foundation::materials
