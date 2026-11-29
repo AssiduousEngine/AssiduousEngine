@@ -172,6 +172,21 @@ Marked "(to check)" where the check was by reading, not running.
   anchor, restyle scope and partial redraw, G5's formats and observable properties, G7's key repeat
   and keymap gaps, a binding that must not yield (to check against the GUI's backlog-0.2 entries).
 
+## Queued 2026-11-29 (user, testing the render cost work): motion vectors in the debug view
+
+Motion vectors show in the scene page's Shading chip, Render Textures, as `forward.velocity`
+(`msaa.resolvedVelocity` under MSAA, where the multisampled target is hidden), but the view says
+little:
+
+- A view nothing reads motion vectors in (no TAA, temporal SSR or SSGI) writes zero motion since
+  the forward pass leaves them out (`RenderRecordContext::needsMotion`), so the debug view of the
+  velocity target is black. Choosing a velocity target in the debug view should count as a reader
+  and turn motion on for that view.
+- The editor blits the texture raw (`ViewDebugView` range 0 to 1, RGB; the menu sets neither range
+  nor channel), and motion vectors are small signed offsets: leftward or upward motion clamps to
+  black and slow motion is near black. Either a Motion semantic beside albedo and normal that
+  encodes direction and speed, or range and channel controls on the Render Textures view.
+
 ## Queued 2026-11-26 (user, during the systems-as-plugins work): settings name asset types
 
 A settings type shows an asset setting by its `assetType` attribute, which names the asset type the
