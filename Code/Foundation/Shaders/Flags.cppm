@@ -36,6 +36,11 @@ export namespace foundation::shaders
         // -> #define DEPTH_STREAM (a depth-only pass reading the mesh's slim position + uv stream,
         // VertexLayoutType::DepthStream, instead of the full 52-byte vertex)
         DepthStream = 1u << 11,
+        // -> #define NO_MOTION (nothing in the view reads motion vectors: the forward family's vertex
+        // stage passes on no clip positions for them and the G-buffer pass writes no motion). Absent
+        // from a stage's lattice, the stage keeps its motion, so a shader that does not declare it
+        // works as it did; a shader declares it in both stages or neither.
+        NoMotion = 1u << 12,
     };
 
     [[nodiscard]] constexpr ShaderFlags operator|(ShaderFlags a, ShaderFlags b) noexcept
@@ -77,6 +82,7 @@ export namespace foundation::shaders
         {ShaderFlags::Holes, u8"HOLES"},
         {ShaderFlags::Dither, u8"DITHER"},
         {ShaderFlags::DepthStream, u8"DEPTH_STREAM"},
+        {ShaderFlags::NoMotion, u8"NO_MOTION"},
     };
 
     // Append a `#define NAME 1` for each set flag. The names are static literals, so they are

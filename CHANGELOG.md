@@ -52,6 +52,10 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   per-instance vertex stream, which takes a third off the depth prepass and a quarter off shadows
   for many small meshes (100000 spheres: the GPU frame from 19 to 15.5 ms on an RTX 2060). A shader
   of a project's own that includes the engine's `forward_vs.hlsli` follows without change.
+- Rendering: a view with no TAA, temporal SSR or SSGI writes no motion vectors, and the transparent
+  pass none in any view, so the forward pass passes 8 fewer values a vertex (100000 spheres: the
+  forward pass from 8.6 to 7.65 ms). Surface shaders follow after a recook; a low-level shader
+  opts in by declaring `NO_MOTION` in both stages' variants.
 - Luau is an official plugin, `luau`: a project that writes Luau enables it in its plugins list. A
   project written before (data version 16 or older) whose scripts use Luau enables it as it opens;
   one that does not, and a new project, start without it. `script_validate` and `script_create`

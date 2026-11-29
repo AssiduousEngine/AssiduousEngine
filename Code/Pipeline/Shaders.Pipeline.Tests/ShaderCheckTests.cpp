@@ -135,6 +135,29 @@ TEST_CASE("shader check: a properties error and an undeclared flag are errors wi
     CHECK(Has(undeclared.errors[0].message.AsView(), u8"tests GBUFFER but no stage declares it"));
 }
 
+TEST_CASE("shader check: NO_MOTION in one stage's variants alone is an error")
+{
+    // It takes the motion values out of what one stage passes on and the other reads.
+    const ShaderCheck one = CheckShaderSource(
+        u8"// variants(vertex): NO_MOTION\n// variants(fragment): GBUFFER\n", u8"a.hlsl");
+    REQUIRE(one.errors.Size() == 1u);
+    CHECK(Has(one.errors[0].message.AsView(), u8"NO_MOTION in one stage's variants only"));
+
+    if (!HaveCompiler())
+    {
+        return;
+    }
+    constexpr const char8_t* kStages =
+        u8"float4 VSMain(uint id : SV_VertexID) : SV_Position { return float4(0, 0, 0, 1); }\n"
+        u8"float4 PSMain() : SV_Target0 { return float4(1, 1, 1, 1); }\n";
+    String both(u8"// variants(vertex): NO_MOTION\n// variants(fragment): GBUFFER NO_MOTION\n");
+    both += kStages;
+    CHECK(CheckShaderSource(both.AsView(), u8"b.hlsl").errors.IsEmpty());
+    String shared(u8"// variants: NO_MOTION\n"); // the untagged line is both stages'
+    shared += kStages;
+    CHECK(CheckShaderSource(shared.AsView(), u8"c.hlsl").errors.IsEmpty());
+}
+
 TEST_CASE("shader check: an error under a flag is the full check's, named with its flag")
 {
     if (!HaveCompiler())

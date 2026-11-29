@@ -210,8 +210,9 @@ void Surface(SurfaceInput input, inout SurfaceOutput surface)
         // the product carries the expanded source, the lattices and the property table. v4: the
         // product carries programs beside the main one (a surface shader's depth and pick). v5: a
         // surface shader's vertex lattices declare WIND (its material's Wind group sways it), and
-        // an effect block expands to a ConstantBuffer read as `Wind.Strength`.
-        [[nodiscard]] u32 Version() const override { return 5; }
+        // an effect block expands to a ConstantBuffer read as `Wind.Strength`. v6: a surface shader's
+        // forward lattices declare NO_MOTION (a view nothing reads motion vectors in skips them).
+        [[nodiscard]] u32 Version() const override { return 6; }
 
         [[nodiscard]] Status Build(const pipeline::Asset& asset,
                                    pipeline::AssetBuildContext& ctx) override

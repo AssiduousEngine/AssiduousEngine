@@ -194,11 +194,12 @@ export namespace pipeline
 
     // A surface shader's lattices: the template's, the same for every surface shader. WIND in each
     // vertex lattice: the engine's vertex stages sway by the material's Wind group, so every surface
-    // shader can sway, its shadow and pick with it.
+    // shader can sway, its shadow and pick with it. NO_MOTION in both forward stages, as the
+    // engine's own forward pair: a view nothing reads motion vectors in skips them.
     inline constexpr ShaderFlags kSurfaceForwardVertexMask =
-        ShaderFlags::Skinned | ShaderFlags::Instanced | ShaderFlags::Wind;
+        ShaderFlags::Skinned | ShaderFlags::Instanced | ShaderFlags::Wind | ShaderFlags::NoMotion;
     inline constexpr ShaderFlags kSurfaceForwardFragmentMask =
-        ShaderFlags::AlphaTest | ShaderFlags::GBuffer | ShaderFlags::Dither;
+        ShaderFlags::AlphaTest | ShaderFlags::GBuffer | ShaderFlags::Dither | ShaderFlags::NoMotion;
     inline constexpr ShaderFlags kSurfaceDepthVertexMask =
         ShaderFlags::Skinned | ShaderFlags::Instanced | ShaderFlags::AlphaTest | ShaderFlags::Wind;
     inline constexpr ShaderFlags kSurfaceDepthFragmentMask = ShaderFlags::AlphaTest;
@@ -386,6 +387,15 @@ export namespace pipeline
             // compiled (the same drift lint the engine's own shaders get, over both stages).
             check.vertexMask = ParseStageVariantDirective(text, ShaderStage::Vertex).mask;
             check.fragmentMask = ParseStageVariantDirective(text, ShaderStage::Fragment).mask;
+            // NO_MOTION takes the motion values out of what the vertex stage passes on and the
+            // pixel stage reads: in one stage alone, the two would not match.
+            if (HasFlag(check.vertexMask, ShaderFlags::NoMotion) !=
+                HasFlag(check.fragmentMask, ShaderFlags::NoMotion))
+            {
+                fail(0, u8"declares NO_MOTION in one stage's variants only: declare it in both or "
+                        u8"neither");
+                return check;
+            }
             ShaderCheckProgram main;
             main.text = check.expanded;
             main.vertexEntryPoint = String(options.vertexEntryPoint);

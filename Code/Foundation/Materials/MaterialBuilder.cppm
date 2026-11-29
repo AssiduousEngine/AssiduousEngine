@@ -302,7 +302,8 @@ export namespace foundation::materials
         shaders::ShaderFlags vertexVariants;
     };
     inline constexpr shaders::ShaderFlags kBuiltinVertexVariants =
-        shaders::ShaderFlags::Skinned | shaders::ShaderFlags::Instanced | shaders::ShaderFlags::Wind;
+        shaders::ShaderFlags::Skinned | shaders::ShaderFlags::Instanced | shaders::ShaderFlags::Wind |
+        shaders::ShaderFlags::NoMotion;
     inline constexpr BuiltinShadingInfo kBuiltinShadings[] = {
         {BuiltinShading::Pbr, u8"forward", u8"pbr", u8"PBR", kBuiltinVertexVariants},
         {BuiltinShading::Unlit, u8"unlit", u8"unlit", u8"Unlit", kBuiltinVertexVariants},

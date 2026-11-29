@@ -430,7 +430,7 @@ namespace foundation::render
         ctx.needsMotion =
             view.Settings()
                 .post
-                .needsMotion; // per-view: skip prev-world when no temporal effect reads velocity
+                .needsMotion; // per view: no temporal effect reads velocity, so no motion is written
         ctx.debugSemantic = static_cast<u8>(view.Settings().debug.semantic);
 
         // Resolve (single-threaded): the sorted draw list becomes ResolvedDraws (PSO build, mesh upload,

@@ -2167,6 +2167,14 @@ namespace foundation::render
             config.colorTargetCount = 1; // transparent: color-only
             config.depthMode = TransparentPassDepth(config.depthMode);
         }
+        // Motion vectors: written by the G-buffer pass alone, and only read by the view's temporal
+        // effects (TAA, temporal SSR, SSGI). Without a reader the vertex stage passes on no clip
+        // positions for them, which every triangle's setup would pay for. A shader whose stages do
+        // not declare NO_MOTION keeps its motion.
+        if (!gbuffer || !ctx.needsMotion)
+        {
+            config.shaderFlags |= shaders::ShaderFlags::NoMotion;
+        }
         return config;
     }
 

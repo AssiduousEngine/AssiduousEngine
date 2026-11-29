@@ -159,7 +159,7 @@ export namespace foundation::render
         bool probesEnabled =
             true; // false during probe capture: reflect the sky IBL, not the probe being captured
         bool needsMotion =
-            true; // false: no temporal effect consumes velocity, so skip the per-instance prev-world lookup
+            true; // false: no temporal effect reads velocity, so the forward pass writes no motion (NO_MOTION)
         bool fillInstanceCache =
             false; // camera depth prepass: build the full instance data and cache the per-group range for the forward to reuse
         u8 debugSemantic =

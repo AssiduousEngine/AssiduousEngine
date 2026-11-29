@@ -63,7 +63,8 @@ The forward pass is built from includes a custom shader uses too (`Archive/custo
 - `view.hlsli`: the frame's View constants (set 0, b0), the one declaration of their layout.
   Mirrors the CPU view block.
 - `forward_vs.hlsli`: the whole vertex stage (skinning, instancing, wind, the motion-vector clip
-  positions), `main` unless the includer names it (`#define FORWARD_VS_ENTRY VSMain`).
+  positions, left out under `NO_MOTION`), `main` unless the includer names it
+  (`#define FORWARD_VS_ENTRY VSMain`).
 - `lighting.hlsli`: the lights, shadows, image-based light, reflection probes and clusters
   (sets 0 and 3) and the functions over them: `DirectLight` (every light reaching a pixel,
   Cook-Torrance shaded and shadowed), `AmbientLight` (IBL, probes and the flat ambient),
@@ -140,7 +141,11 @@ material parameters, of one of two kinds (`Documentation/Archive/custom-shaders-
 
 - **Low-level**: both stages written out (entry points as asset fields, `VSMain` / `PSMain` by
   default) with a variant lattice per stage (`// variants(vertex): ...`,
-  `// variants(fragment): ...`), keeping the forward contract with the library above.
+  `// variants(fragment): ...`), keeping the forward contract with the library above. A shader
+  that declares `NO_MOTION` in both stages (never one alone: the check refuses it) leaves out the
+  motion-vector clip positions when nothing in the view reads them (no TAA, temporal SSR or SSGI),
+  as the engine's forward, phong, unlit and surface shaders do; its pixel stage then writes no
+  motion (`#ifdef NO_MOTION`). Without it the shader keeps its motion in every view.
 - **Surface** (`// surface: lit` or `unlit`): a `Surface()` and an optional `Vertex()`, which
   the cook wraps in the `surface/` templates as three programs (forward, `.depth`, `.pick`) with
   the templates' lattices.
