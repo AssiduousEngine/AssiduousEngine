@@ -437,3 +437,46 @@ TEST_CASE("mesh scene: each object's world box is its bounds where it stands, em
     f.scene.SetVisible(a, false);
     CHECK_FALSE(f.scene.WorldBoxes()[a.index].IsValid());
 }
+
+TEST_CASE("mesh scene: placing many objects at once leaves what placing them one by one does")
+{
+    Fixture one;
+    Fixture many;
+    Array<MeshObjectHandle> a(DefaultAllocator());
+    Array<MeshObjectHandle> b(DefaultAllocator());
+    for (u32 i = 0; i < 600; ++i) // past the parallel threshold
+    {
+        a.PushBack(one.AddAt(static_cast<f32>(i), one.box.Get(), (i % 3) == 0 ? one.blueSlot : one.redSlot));
+        b.PushBack(many.AddAt(static_cast<f32>(i), many.box.Get(), (i % 3) == 0 ? many.blueSlot : many.redSlot));
+    }
+    one.scene.BeginFrame();
+    many.scene.BeginFrame();
+    Array<MeshPlacement> placements(DefaultAllocator());
+    for (u32 i = 0; i < 600; i += 2) // every other one moves
+    {
+        const Float4x4 world = Float4x4::Translation(Float3{static_cast<f32>(i), 2.0f, -1.0f});
+        one.scene.SetTransform(a[i], world, one.unit);
+        placements.PushBack(MeshPlacement{b[i], world, many.unit});
+    }
+    placements.PushBack(MeshPlacement{MeshObjectHandle{}, Float4x4::Identity(), many.unit}); // no object: skipped
+    many.scene.SetTransforms(Span<const MeshPlacement>{placements.Data(), placements.Size()});
+
+    REQUIRE(one.scene.Records().Size() == many.scene.Records().Size());
+    for (usize s = 0; s < one.scene.Records().Size(); ++s)
+    {
+        CHECK(one.scene.Records()[s].world.m[3][1] == many.scene.Records()[s].world.m[3][1]);
+        CHECK(one.scene.Records()[s].prevWorld.m[3][1] == many.scene.Records()[s].prevWorld.m[3][1]);
+    }
+    for (u32 i = 0; i < 600; ++i)
+    {
+        CHECK(one.scene.Spheres()[a[i].index].y == many.scene.Spheres()[b[i].index].y);
+    }
+    CHECK(one.scene.ChangedSlots().Size() == many.scene.ChangedSlots().Size());
+    CHECK(one.scene.CasterChanges().Size() == many.scene.CasterChanges().Size());
+    CHECK(one.scene.CasterChanges().Size() == 600u); // 300 moved: where each was and is
+    // The previous worlds catch up the next frame, the same way.
+    one.scene.BeginFrame();
+    many.scene.BeginFrame();
+    CHECK(many.scene.Records()[many.scene.SlotOf(b[0])].prevWorld.m[3][1] == doctest::Approx(2.0f));
+    CHECK(one.scene.ChangedSlots().Size() == many.scene.ChangedSlots().Size());
+}

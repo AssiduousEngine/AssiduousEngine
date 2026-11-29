@@ -623,7 +623,11 @@ namespace foundation::render
                 const u32 object = members[k];
                 const MeshObjectDescription& description = scene.Description(object);
                 const Float4& sphere = spheres[object];
-                if (sphere.w < 0.0f ||
+                // A directional cascade draws the casters chosen for it (RenderRecordContext::cascadeBit).
+                const bool cascadeSkips = castersOnly && !ctx.meshSceneCascades.IsEmpty() &&
+                                          (object >= ctx.meshSceneCascades.Size() ||
+                                           (ctx.meshSceneCascades[object] & ctx.cascadeBit) == 0);
+                if (sphere.w < 0.0f || cascadeSkips ||
                     (castersOnly && !description.castShadows) ||
                     !Intersects(frustum, BoundingSphere{Float3{sphere.x, sphere.y, sphere.z}, sphere.w}))
                 {

@@ -157,6 +157,11 @@ export namespace foundation::render
         // tall caster toward the light still shadows. Never a spot's or point's: there what surrounds
         // the light itself (a lamp's housing) would land on the near plane and shadow its whole cone.
         bool clampShadowCasters = false;
+        // A directional cascade's mesh scene casters: bit `cascadeBit` of each object's entry (by
+        // object index) set where its shadow reaches what the cascade shades, as the items' cascade
+        // lists are chosen. Empty: every caster in the light's frustum (a local light's tile).
+        Span<const u8> meshSceneCascades;
+        u8 cascadeBit = 0;
         bool probesEnabled =
             true; // false during probe capture: reflect the sky IBL, not the probe being captured
         bool needsMotion =
@@ -833,7 +838,8 @@ export namespace foundation::render
                                  bool frustumCull = false, Span<const Float4> cullBounds = {},
                                  const RenderView* lodView = nullptr,
                                  const ExtractedScene* scene = nullptr, bool clampCasters = false,
-                                 const MeshScene* meshScene = nullptr);
+                                 const MeshScene* meshScene = nullptr, Span<const u8> meshSceneCascades = {},
+                                 u8 cascadeBit = 0);
 
         // Build the camera-independent shadow-caster list from a scene (opaque and masked meshes), grouped
         // by (mesh, material) so the depth pass batches them. Used by both the directional cascades and the
@@ -987,6 +993,8 @@ export namespace foundation::render
         // cascades are declared, read as they record.
         Array<DrawItem> m_cascadeCasters[ShadowSystem::kMaxShadowViews][ShadowCascades::kCount];
         Array<Float4> m_cascadeCasterBounds[ShadowSystem::kMaxShadowViews][ShadowCascades::kCount];
+        // The same choice for the view's scene's mesh scene casters: per object, a bit per cascade.
+        Array<u8> m_cascadeMeshCasters[ShadowSystem::kMaxShadowViews];
         // The profiler's counters of them, over the frame's views: the casters whose shadow reaches a
         // view ("Shadow casters"), then those each cascade draws ("Shadow casters cascade N").
         u32 m_shadowCounterIds[1 + ShadowCascades::kCount] = {};

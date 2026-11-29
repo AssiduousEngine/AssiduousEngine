@@ -180,7 +180,10 @@ namespace engine::render
             retained.feeder->SetResources(resources);
             retained.resources = resources;
         }
-        retained.meshes->BeginFrame(); // last frame's changes went up with last frame
+        {
+            PROFILE_SCOPE("MeshScene.BeginFrame");
+            retained.meshes->BeginFrame(); // last frame's changes went up with last frame
+        }
         retained.feeder->Sync();
 #if BUILD_DEBUG
         if (++retained.syncs % kMeshSceneCheckInterval == 0)

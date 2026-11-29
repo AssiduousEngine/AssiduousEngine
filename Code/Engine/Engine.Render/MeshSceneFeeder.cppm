@@ -79,7 +79,17 @@ export namespace engine::render
             const void* mesh = nullptr; // the mesh it was placed with: another one's bounds differ
             bool skinned = false;
             bool items = false; // listed in m_itemMeshes
+            u64 placed = 0;     // the sync that last placed it (each is placed once a sync)
         };
+        // A mesh this sync places (moved, or skinned), and where its new place is worked out.
+        struct Placing
+        {
+            scene::EntityHandle entity;
+            const MeshComponent* component = nullptr;
+            foundation::render::MeshObjectHandle object;
+            bool skinned = false;
+        };
+        void PlaceAll();
         void ListItems(Held& held, bool items);
 
         void Start(MeshComponentManager& manager);
@@ -102,5 +112,9 @@ export namespace engine::render
         Array<scene::EntityHandle> m_pending;   // a mesh not resolved yet: tried again each frame
         Array<scene::EntityHandle> m_itemMeshes; // ItemMeshes
         Array<materials::Material*> m_slots;    // scratch: a description's materials
+        u64 m_syncSerial = 0;
+        Array<Placing> m_toPlace;                            // scratch: this sync's placements
+        Array<foundation::render::MeshPlacement> m_placements;
+        Array<foundation::render::MeshPose> m_poses;
     };
 }
