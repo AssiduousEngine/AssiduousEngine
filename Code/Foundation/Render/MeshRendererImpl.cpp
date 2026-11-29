@@ -665,7 +665,11 @@ namespace foundation::render
             }
         }
 
-        // Mirror the populated range to VRAM, then make it visible to vertex-shader reads.
+        // Mirror the populated range to VRAM, then make it visible to vertex-shader reads. The
+        // buffer goes to the copy state first: last frame left it readable, and a backend that
+        // tracks states (DX12) would otherwise barrier from a state the copy already left.
+        encoder.TransitionBuffer(m_boneDevice, rhi::ResourceState::ShaderRead,
+                                 rhi::ResourceState::CopyDst);
         encoder.CopyBufferToBuffer(m_boneRing.Buffer(), block.byteOffset, m_boneDevice,
                                    block.byteOffset, static_cast<u64>(total) * sizeof(Float4x4));
         encoder.TransitionBuffer(m_boneDevice, rhi::ResourceState::CopyDst,
