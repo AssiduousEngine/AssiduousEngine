@@ -15,4 +15,9 @@ util_link_plugins(Integration.Mcp ROLE mcp PLUGINS ${UTIL_HOST_PLUGINS})
 target_compile_definitions(Integration.Mcp PRIVATE DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS)
 target_compile_options(Integration.Mcp PRIVATE
     "$<$<CXX_COMPILER_ID:Clang>:-Wno-error=#warnings>" "$<$<CXX_COMPILER_ID:GNU>:-Wno-error=cpp>")
+# Cooking the sample projects takes minutes and grows with every sample added: 274 seconds on an
+# idle Windows Debug machine, against the battery's 300 second default. That margin is thin enough
+# that anything else running on the machine spends it, and the test then fails for being slow
+# rather than wrong. 1200 as the GUI sweeps have, which a genuine hang still trips.
 add_test(NAME Integration.Mcp COMMAND Integration.Mcp)
+set_tests_properties(Integration.Mcp PROPERTIES TIMEOUT 1200)
