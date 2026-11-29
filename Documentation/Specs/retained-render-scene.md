@@ -1,6 +1,7 @@
 # A retained scene for meshes
 
-> APPROVED 2026-11-28; steps 0 to 5 built on branch `retained-render-scene`, step 6 measuring
+> APPROVED 2026-11-28; steps 0 to 6 built and measured on branch `retained-render-scene` (Step 6
+> results, below); whether extraction of meshes is removed is the user's call
 > (proposed 2026-11-24, corrected 2026-11-25 after review,
 > refreshed 2026-11-28 on master at `e7f1da1d9`, after scene storage's part D, the change lists it
 > relies on, was built). Worked on branch `retained-render-scene`. Line numbers will drift. The stress scene numbers are from
@@ -227,6 +228,44 @@ to 30.9 ms, the upload walks being nearly all of it. What is left per mesh is th
 extraction (4.6 ms there), the cull and sort (about 6 ms) and building runs. That is what the mesh
 scene removes, and only scenes far larger than the samples' 550 meshes pay it. Building the mesh
 scene was the user's call: DECIDED 2026-11-28, it is built (steps 1 to 6).
+
+## Step 6 results (2026-11-28)
+
+Measured in `build/clang-reldbg` at `b4bed7c65`, Vulkan on the RTX 2060 box, `--measure 300` after
+120 frames of warm-up, three runs with meshes extracted and three with `--mesh-scene`, alternated,
+a minute apart (`build/measure/mesh-scene-2/`). The stress samples present uncapped; the player ran
+with `--present-mode immediate`. Frame is the CPU frame; GPU the GPU's.
+
+| Case | Extracted frame | Fed frame | Extracted GPU | Fed GPU |
+|---|---|---|---|---|
+| RenderStressTest, 100000 spheres at rest | 30.9 to 32.2 ms | 20.6 to 20.8 ms | 19.1 to 19.5 | 19.9 to 20.2 |
+| the same, 1000 of them moving | 30.5 to 32.9 ms | 21.0 to 21.7 ms | 19.2 to 19.3 | 20.3 to 21.2 |
+| the same, all moving | 41.0 to 42.9 ms | 36.3 to 36.9 ms | 18.5 to 18.6 | 19.7 to 19.8 |
+| 32000 spheres, a material each | 53.1 to 54.6 ms | 54.2 to 55.6 ms | 15.3 to 16.0 | 15.2 to 15.5 |
+| AnimStressTest, 3000 characters | 20.5 to 21.2 ms | 20.6 to 21.2 ms | 8.6 | 8.1 to 8.2 |
+| Masquerade's Gardens (550 meshes) | 6.92 to 7.06 ms | 7.01 to 7.08 ms | 6.2 to 6.3 | 6.3 |
+
+- **At rest, a third off the frame.** Extraction (4.7 ms), the view's cull and sort (6.0 ms) and
+  `Compose.Prepare`'s instance table (3.1 ms) go; the frame is now GPU-bound, the GPU 0.7 ms slower
+  than the item path (batches are not ordered by depth). The same with 1000 moving.
+- **Everything moving still wins, by less.** Placing 100000 moved meshes is 11 ms of
+  `MeshFeed.Place` across the job system (extraction is 5 ms, also across it); the frame is
+  4.5 ms faster from the cull and sort it no longer does.
+- **A material each, and the characters, are even.** `Compose.Execute` is the cost left: the passes
+  cull and group every object on one thread (10 to 14 ms at rest against the items' 7.2 ms of
+  resolves), and with 32000 batches of one the per-batch work outweighs what extraction saved.
+- **The samples do not notice.** Gardens is GPU-bound and its 550 meshes were 0.2 ms of extraction.
+- **The first round** (`build/measure/mesh-scene/`, at `19ad0b70b`) found the two losses fixed in
+  `b4bed7c65`: batch casters culled by the cascade alone drew 6.4 million shadow primitives against
+  2.7 million (3.7 ms of GPU at rest, 33000 more draws with a material each), and the feeder placed
+  moved and skinned meshes on one thread (17.4 ms all moving, 6 ms for the characters). The rest
+  case was then 24.6 ms, bound by the GPU's 24 ms.
+- **Not measured:** the forest. It drew 3 things a frame in both modes: its terrain's factory is not
+  registered in this player (`TerrainSource`), as terrain became a plugin after the forest's last
+  run; the project needs cooking again.
+- **What is left to win** is `Compose.Execute`: culling and grouping each pass's objects across the
+  job system, and ordering batches by depth for the GPU. Whether extraction of meshes is removed is
+  the user's call.
 
 ## The design
 
