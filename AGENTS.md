@@ -92,6 +92,9 @@ generators, sounds), each with a README:
 - **Masquerade**: the networking and crowds sample, a masked ball for up to four players.
 - **Millbrook**: the dialogue sample, a village readying its fair, told in conversations.
 - **Holdout**: a first-person shooter in C#, a yard held against waves.
+- **HoldoutAS**: Holdout in AngelScript, the same yard and art with its gameplay rewritten. Where
+  the C# game shares statics across one assembly, this one goes through the scene's event bus and
+  messages to an entity, a module to a script; `Tools/README.md` sets out the differences.
 - **NativeSample**: a game's own native code, a plugin package of all four parts, a scene its
   Spin component turns, and its game logic as native behaviors.
 
