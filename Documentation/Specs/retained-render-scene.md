@@ -1,6 +1,7 @@
 # A retained scene for meshes
 
-> APPROVED 2026-11-28, not started (proposed 2026-11-24, corrected 2026-11-25 after review,
+> APPROVED 2026-11-28; steps 0 to 5 built on branch `retained-render-scene`, step 6 measuring
+> (proposed 2026-11-24, corrected 2026-11-25 after review,
 > refreshed 2026-11-28 on master at `e7f1da1d9`, after scene storage's part D, the change lists it
 > relies on, was built). Worked on branch `retained-render-scene`. Line numbers will drift. The stress scene numbers are from
 > the paired runs of 2026-11-23 in `build/measure/instance-table/final/` (RelWithDebInfo, Vulkan,

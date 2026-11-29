@@ -78,6 +78,14 @@ export namespace foundation::render
         u32 boneCount = 0;
     };
 
+    /// One object's new place, for SetTransforms.
+    struct MeshPlacement
+    {
+        MeshObjectHandle object;
+        Float4x4 world = Float4x4::Identity();
+        AABB localBounds;
+    };
+
     /// A batch, as a frame reads it: what it draws with, and the slots its members hold, at
     /// `firstSlot` and on (`memberCount` of them, inside `capacity`).
     struct MeshBatchView
@@ -168,6 +176,11 @@ export namespace foundation::render
         /// Moves an object: its culling data and its record. The record's previous world is the
         /// world it had, and catches up at the next BeginFrame.
         void SetTransform(MeshObjectHandle object, const Float4x4& world, const AABB& localBounds);
+        /// The same for many objects at once (a frame's moved and skinned meshes), each object at
+        /// most once: the per-object work runs across the job system when there is enough of it.
+        void SetTransforms(Span<const MeshPlacement> placements);
+        /// Below this many placements SetTransforms stays on the calling thread.
+        static constexpr u32 kParallelPlacements = 256;
         /// Anything but the transform; may move the object to another batch. A description that
         /// changes nothing does nothing.
         void Set(MeshObjectHandle object, const MeshObjectDescription& description);
@@ -195,6 +208,9 @@ export namespace foundation::render
         /// an empty pose takes it off the posed list.
         void SetPose(MeshObjectHandle handle, const MeshPose& pose);
         [[nodiscard]] const MeshPose& Pose(u32 objectIndex) const noexcept { return m_poses[objectIndex]; }
+        /// Whether each object (by index) casts a shadow from the batches: shadows on, and a batch the
+        /// batch path draws (a mesh all blended casts none). 1 or 0.
+        [[nodiscard]] Span<const u8> Casters() const noexcept { return Span<const u8>{m_casters.Data(), m_casters.Size()}; }
         /// Each object's world box by index, as extraction gives an item (empty when hidden or none):
         /// what shadows land on, which the cascades fit to.
         [[nodiscard]] Span<const AABB> WorldBoxes() const noexcept { return Span<const AABB>{m_boxes.Data(), m_boxes.Size()}; }
@@ -276,6 +292,18 @@ export namespace foundation::render
         void UpdateSphere(u32 objectIndex);
         void KeepDescription(u32 objectIndex, const MeshObjectDescription& description);
         [[nodiscard]] bool CastsFromBatches(u32 objectIndex) const noexcept;
+        // An object's sphere, box and caster flag from its world and bounds; whether it casts.
+        bool ComputeBounds(u32 objectIndex);
+        // SetTransforms' per-object state between its parallel and serial halves.
+        struct Placed
+        {
+            Float4 before;
+            u32 index = 0;
+            u32 slot = 0;
+            bool live = false;
+            bool caster = false;
+            bool wasMarked = false;
+        };
         void NoteCasterChange(bool caster, const Float4& before, const Float4& after);
 
         IAllocator* m_allocator;
@@ -298,6 +326,8 @@ export namespace foundation::render
         Array<u32> m_posed;      // the object indices with a pose
         Array<Float4> m_casterChanges; // CasterChanges
         Array<AABB> m_boxes;           // WorldBoxes
+        Array<u8> m_casters;           // Casters
+        Array<Placed> m_placed;        // SetTransforms' scratch
         u32 m_span = 0;
         u32 m_liveObjects = 0;
         u32 m_liveBatches = 0;

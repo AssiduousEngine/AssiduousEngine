@@ -52,7 +52,8 @@ namespace foundation::render
           m_batches(allocator), m_freeBatches(allocator), m_batchesByKey(allocator), m_freeRanges(allocator), m_records(allocator),
           m_slotChanged(allocator), m_changed(allocator), m_movedThisFrame(allocator), m_movedLastFrame(allocator),
           m_overrides(allocator), m_poses(allocator), m_posed(allocator),
-          m_casterChanges(allocator), m_boxes(allocator)
+          m_casterChanges(allocator), m_boxes(allocator), m_casters(allocator),
+          m_placed(allocator)
     {
     }
 
@@ -78,6 +79,7 @@ namespace foundation::render
             m_spheres.PushBack(Float4{0.0f, 0.0f, 0.0f, -1.0f});
             m_poses.PushBack(MeshPose{});
             m_boxes.PushBack(AABB::Empty());
+            m_casters.PushBack(0);
         }
         Object& object = m_objects[index];
         object.alive = true;
@@ -105,6 +107,59 @@ namespace foundation::render
         UpdateSphere(handle.index);
         WriteRecord(handle.index, previous);
         m_movedThisFrame.PushBack(handle.index); // its previous world catches up next frame
+    }
+
+    void MeshScene::SetTransforms(Span<const MeshPlacement> placements)
+    {
+        const u32 count = static_cast<u32>(placements.Size());
+        m_placed.Resize(count);
+        // Each object's own data, apart from every other's: its world, bounds and record.
+        const auto place = [&](u32 k)
+        {
+            const MeshPlacement& p = placements[k];
+            Placed& placed = m_placed[k];
+            placed.live = Live(p.object);
+            if (!placed.live)
+            {
+                return;
+            }
+            Object& object = m_objects[p.object.index];
+            const Float4x4 previous = object.world;
+            object.world = p.world;
+            object.localBounds = p.localBounds;
+            placed.index = p.object.index;
+            placed.before = m_spheres[p.object.index];
+            placed.caster = ComputeBounds(p.object.index);
+            placed.slot = m_batches[object.batch].firstSlot + object.member;
+            m_records[placed.slot] = GpuInstance{object.world, previous, object.tint};
+            placed.wasMarked = m_slotChanged[placed.slot];
+            m_slotChanged[placed.slot] = true;
+        };
+        if (HasGlobalJobSystem() && count >= kParallelPlacements)
+        {
+            GlobalJobs().ParallelFor(count, place);
+        }
+        else
+        {
+            for (u32 k = 0; k < count; ++k)
+            {
+                place(k);
+            }
+        }
+        // The shared lists, in order: changed slots, caster changes, the moved.
+        for (const Placed& placed : m_placed)
+        {
+            if (!placed.live)
+            {
+                continue;
+            }
+            if (!placed.wasMarked)
+            {
+                m_changed.PushBack(placed.slot);
+            }
+            NoteCasterChange(placed.caster, placed.before, m_spheres[placed.index]);
+            m_movedThisFrame.PushBack(placed.index);
+        }
     }
 
     void MeshScene::Set(MeshObjectHandle handle, const MeshObjectDescription& description)
@@ -137,6 +192,7 @@ namespace foundation::render
         // A caster no longer (a material gone to glass, shadows turned off), or newly one: its
         // shadow leaves or comes.
         const bool isCaster = CastsFromBatches(handle.index);
+        m_casters[handle.index] = isCaster ? 1u : 0u;
         if (wasCaster != isCaster)
         {
             const Float4 none{0.0f, 0.0f, 0.0f, -1.0f};
@@ -220,6 +276,7 @@ namespace foundation::render
         (void)m_overrides.Remove(handle.index);
         m_spheres[handle.index] = Float4{0.0f, 0.0f, 0.0f, -1.0f};
         m_boxes[handle.index] = AABB::Empty();
+        m_casters[handle.index] = 0;
         NoteCasterChange(caster, before, m_spheres[handle.index]); // its shadow leaves
         m_freeObjects.PushBack(handle.index);
         --m_liveObjects;
@@ -628,8 +685,14 @@ namespace foundation::render
 
     void MeshScene::UpdateSphere(u32 objectIndex)
     {
-        const Object& object = m_objects[objectIndex];
         const Float4 before = m_spheres[objectIndex];
+        const bool caster = ComputeBounds(objectIndex);
+        NoteCasterChange(caster, before, m_spheres[objectIndex]);
+    }
+
+    bool MeshScene::ComputeBounds(u32 objectIndex)
+    {
+        const Object& object = m_objects[objectIndex];
         if (!object.alive || !object.visible)
         {
             m_spheres[objectIndex] = Float4{0.0f, 0.0f, 0.0f, -1.0f};
@@ -641,7 +704,9 @@ namespace foundation::render
             m_spheres[objectIndex] = Float4{center.x, center.y, center.z, SphereRadius(object.localBounds, object.world)};
             m_boxes[objectIndex] = TransformAABB(object.localBounds, object.world);
         }
-        NoteCasterChange(CastsFromBatches(objectIndex), before, m_spheres[objectIndex]);
+        const bool caster = CastsFromBatches(objectIndex);
+        m_casters[objectIndex] = caster ? 1u : 0u;
+        return caster;
     }
 
     bool MeshScene::CastsFromBatches(u32 objectIndex) const noexcept

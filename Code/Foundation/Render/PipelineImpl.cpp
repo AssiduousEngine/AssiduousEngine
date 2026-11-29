@@ -928,10 +928,12 @@ namespace foundation::render
                                           f32 cullRadius, bool frustumCull,
                                           Span<const Float4> cullBounds, const RenderView* lodView,
                                           const ExtractedScene* scene, bool clampCasters,
-                                          const MeshScene* meshScene)
+                                          const MeshScene* meshScene, Span<const u8> meshSceneCascades, u8 cascadeBit)
     {
         RenderRecordContext ctx{};
         ctx.clampShadowCasters = clampCasters;
+        ctx.meshSceneCascades = meshSceneCascades;
+        ctx.cascadeBit = cascadeBit;
         ctx.timeSeconds = m_timeSeconds; // the WIND clock: the casters' scene's, else the frame's
         ctx.prevTimeSeconds = m_prevTimeSeconds;
         if (scene != nullptr && scene->HasTime())
@@ -1864,6 +1866,39 @@ namespace foundation::render
                             }
                         }
                     }
+                    // The mesh scene's casters, chosen the same way: a bit per cascade, per object.
+                    m_cascadeMeshCasters[i].Clear();
+                    if (const MeshScene* meshScene = sctx->meshScene)
+                    {
+                        const Span<const Float4> spheres = meshScene->Spheres();
+                        const Span<const u8> casts = meshScene->Casters();
+                        m_cascadeMeshCasters[i].Resize(spheres.Size(), u8{0});
+                        for (usize k = 0; k < spheres.Size(); ++k)
+                        {
+                            const Float4 bounds = spheres[k];
+                            if (bounds.w < 0.0f || casts[k] == 0)
+                            {
+                                continue;
+                            }
+                            const f32 sweep = ShadowSweepLength(bounds, lightDir, cascades.casterReach, sctx->receiverBounds);
+                            if (!CasterShadowReachesView(receivers, lightDir, sweep, bounds))
+                            {
+                                continue;
+                            }
+                            ++reaching;
+                            u8 mask = 0;
+                            for (u32 c = 0; c < cascadeCount; ++c)
+                            {
+                                const Float4 widened{bounds.x, bounds.y, bounds.z, bounds.w + margins[c]};
+                                if (cascades.hasReceivers[c] &&
+                                    CasterShadowReachesView(slices[c], lightDir, sweep + margins[c], widened))
+                                {
+                                    mask = static_cast<u8>(mask | (1u << c));
+                                }
+                            }
+                            m_cascadeMeshCasters[i][k] = mask;
+                        }
+                    }
                     m_viewShadowDebug[i].directionalCasters = reaching;
                     for (u32 c = 0; c < cascadeCount; ++c)
                     {
@@ -1923,7 +1958,10 @@ namespace foundation::render
                                     RecordShadowCasters(rp, casters, *reg, cascadeVP, {}, 0.0f,
                                                         /*frustumCull*/ true, bounds, v,
                                                         sctx->scene, /*clampCasters*/ true,
-                                                        sctx->meshScene);
+                                                        sctx->meshScene,
+                                                        Span<const u8>{m_cascadeMeshCasters[i].Data(),
+                                                                       m_cascadeMeshCasters[i].Size()},
+                                                        static_cast<u8>(1u << c));
                                 });
                         });
                 }

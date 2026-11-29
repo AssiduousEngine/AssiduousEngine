@@ -4,6 +4,7 @@
 // engine.render:mesh_feed's out-of-line definitions (see MeshSceneFeeder.cppm).
 module;
 #include "Core/Prelude.h"
+#include "Profiler/Profiler.h"
 
 module engine.render;
 
@@ -12,6 +13,7 @@ import foundation.scene;
 import foundation.render;
 import foundation.materials;
 import foundation.geometry;
+import foundation.profiler;
 
 using namespace foundation::core;
 using namespace foundation::render;
@@ -22,7 +24,8 @@ namespace engine::render
                                      const foundation::resource::ResourceManager* resources)
         : m_allocator(&allocator), m_scene(&scene), m_meshes(&meshes), m_resources(resources), m_held(allocator),
           m_skinned(allocator),
-          m_pending(allocator), m_itemMeshes(allocator), m_slots(allocator)
+          m_pending(allocator), m_itemMeshes(allocator), m_slots(allocator),
+          m_toPlace(allocator), m_placements(allocator), m_poses(allocator)
     {
         m_moved = scene.AddMovedList();
         m_activity = scene.AddActivityList();
@@ -63,6 +66,7 @@ namespace engine::render
         {
             Drop(entity);
         }
+        PROFILE_SCOPE("MeshFeed.Marked");
         for (const scene::EntityHandle entity : manager->Marked())
         {
             if (const MeshComponent* component = manager->Get(entity))
@@ -70,23 +74,27 @@ namespace engine::render
                 AddOrSet(entity, *component);
             }
         }
+        // The frame's moved meshes and every skinned one (its posed bounds follow its pose, which
+        // changes every frame), each once, placed together.
+        PROFILE_SCOPE("MeshFeed.Place");
+        ++m_syncSerial;
+        m_toPlace.Clear();
+        const auto toPlace = [&](scene::EntityHandle entity, const MeshComponent& component)
+        {
+            Held* held = Find(entity);
+            if (held != nullptr && held->placed != m_syncSerial && component.mesh.Get() != nullptr)
+            {
+                held->placed = m_syncSerial;
+                m_toPlace.PushBack(Placing{entity, &component, held->object, held->skinned});
+            }
+        };
         for (const scene::EntityHandle entity : m_scene->Moved(m_moved))
         {
-            const MeshComponent* component = m_scene->IsValid(entity) ? manager->Get(entity) : nullptr;
-            if (component != nullptr && Find(entity) != nullptr)
+            if (const MeshComponent* component = m_scene->IsValid(entity) ? manager->Get(entity) : nullptr)
             {
-                Place(entity, *component);
+                toPlace(entity, *component);
             }
         }
-        for (const scene::EntityHandle entity : m_scene->ActivityChanged(m_activity))
-        {
-            const MeshComponent* component = m_scene->IsValid(entity) ? manager->Get(entity) : nullptr;
-            if (Held* held = component != nullptr ? Find(entity) : nullptr)
-            {
-                m_meshes->SetVisible(held->object, Visible(entity, *component));
-            }
-        }
-        // A skinned mesh's posed bounds follow its pose, which changes every frame.
         usize keptSkinned = 0;
         for (usize i = 0; i < m_skinned.Size(); ++i)
         {
@@ -97,10 +105,19 @@ namespace engine::render
             {
                 continue; // no longer skinned, or gone: off the list
             }
-            Place(entity, *component);
+            toPlace(entity, *component);
             m_skinned[keptSkinned++] = entity;
         }
         m_skinned.Resize(keptSkinned);
+        PlaceAll();
+        for (const scene::EntityHandle entity : m_scene->ActivityChanged(m_activity))
+        {
+            const MeshComponent* component = m_scene->IsValid(entity) ? manager->Get(entity) : nullptr;
+            if (Held* held = component != nullptr ? Find(entity) : nullptr)
+            {
+                m_meshes->SetVisible(held->object, Visible(entity, *component));
+            }
+        }
         // Meshes not resolved yet are tried again until they are.
         Array<scene::EntityHandle> pending = Move(m_pending);
         m_pending = Array<scene::EntityHandle>(*m_allocator);
@@ -340,6 +357,56 @@ namespace engine::render
                 m_itemMeshes[i] = m_itemMeshes.Back();
                 m_itemMeshes.PopBack();
                 return;
+            }
+        }
+    }
+
+    void MeshSceneFeeder::PlaceAll()
+    {
+        const u32 count = static_cast<u32>(m_toPlace.Size());
+        m_placements.Resize(count);
+        m_poses.Resize(count);
+        // Each mesh's world, posed bounds and palettes, apart from every other's (extraction asks
+        // the same of the scene across the job system).
+        const bool simulating = m_scene->SimulationEnabled();
+        const auto measure = [&](u32 k)
+        {
+            const Placing& p = m_toPlace[k];
+            const geometry::StaticMesh* mesh = p.component->mesh.Get();
+            AABB bounds = mesh->bounds;
+            MeshPose pose;
+            scene::SkinningPalette palette;
+            if (p.skinned && scene::FindSkinningPalette(*m_scene, p.entity, palette))
+            {
+                AABB posed;
+                if (mesh->PosedBounds(Span<const Float4x4>{palette.current, palette.boneCount}, posed))
+                {
+                    bounds = posed;
+                }
+                // A scene not simulating keeps no previous pose, as extraction: the animator's last two
+                // poses stay a step apart, and drawn as motion they would shimmer under TAA.
+                pose = MeshPose{palette.current, simulating ? palette.previous : nullptr, palette.boneCount};
+            }
+            m_placements[k] = MeshPlacement{p.object, m_scene->GetWorldMatrix(p.entity), bounds};
+            m_poses[k] = pose;
+        };
+        if (HasGlobalJobSystem() && count >= MeshScene::kParallelPlacements)
+        {
+            GlobalJobs().ParallelFor(count, measure);
+        }
+        else
+        {
+            for (u32 k = 0; k < count; ++k)
+            {
+                measure(k);
+            }
+        }
+        m_meshes->SetTransforms(Span<const MeshPlacement>{m_placements.Data(), m_placements.Size()});
+        for (u32 k = 0; k < count; ++k)
+        {
+            if (m_toPlace[k].skinned)
+            {
+                m_meshes->SetPose(m_toPlace[k].object, m_poses[k]); // its palettes are this frame's
             }
         }
     }
