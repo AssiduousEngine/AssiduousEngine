@@ -50,6 +50,14 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Added
 
+- Samples: HoldoutAS, the Holdout shooter written in AngelScript. The yard, the art and every
+  number are Holdout's, so the two games can be played side by side to compare the languages. A C#
+  game is one assembly and Holdout's behaviours share statics across it; an AngelScript behaviour is
+  a module nothing else reads, so this one reports to its game script on the scene's event bus,
+  hurts what a shot struck with a message to that entity, and reads whether a run is being played
+  from the time scale the menus already hold at zero. Twelve C# scripts are eight AngelScript ones:
+  the shared Combat, Aim, Arsenal and Sounds become those mechanisms, or the helpers of whichever
+  behaviour needs them.
 - Scripts: C# sees the official plugins' facades and components as it sees the engine's (the
   `Dialogue` facade, `ParticleEffectComponent`, `scene.particles`): the bindings are generated with
   every official plugin loaded. A project's own packages are not in them yet.
