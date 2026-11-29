@@ -1189,41 +1189,58 @@ export namespace foundation::render
         // 8 passes (an even count), so the result ends back in `items`; nothing to copy.
     }
 
-    // Orders a mesh scene batch's visible members nearest first, by the view-space depth of their
-    // bounding spheres' centres, as a camera view's draw list orders an instanced run's items: the
-    // GPU draws a run's instances in order, so near ones fill depth first and hide the rest.
-    // `slots` and `objects` are parallel (a member's record slot and its object index, which
-    // indexes `spheres`); both are reordered. Stable: members at one depth keep their order. A
-    // centre at or behind the camera sorts first. `keys`, `scratch` and `reordered` are the
-    // caller's, kept between frames for their capacity.
-    inline void SortNearestFirst(Array<u32>& slots, Array<u32>& objects, Span<const Float4> spheres,
-                                 const Float4x4& view, Array<u64>& keys, Array<u64>& scratch, Array<u32>& reordered)
+    // A mesh scene batch's visible member, as GroupMeshScene sorts it: its level of detail in the
+    // top byte, its view depth below that (24 bits), and its index among the batch's members in the
+    // low half. Sorted ascending, a batch's members come by level and, within a level, nearest first.
+    [[nodiscard]] constexpr u64 MemberKey(u32 level, u32 member) noexcept
     {
-        const usize n = slots.Size();
+        return (static_cast<u64>(level) << 56) | static_cast<u64>(member);
+    }
+    [[nodiscard]] constexpr u32 MemberKeyLevel(u64 key) noexcept { return static_cast<u32>(key >> 56); }
+    [[nodiscard]] constexpr u32 MemberKeyIndex(u64 key) noexcept { return static_cast<u32>(key); }
+
+    // Sorts one batch's member keys (MemberKey) by level and, given `view`, by the view depth of each
+    // member's sphere centre, nearest first, as a camera view's draw list orders an instanced run's
+    // items: the GPU draws a run's instances in order, so near ones fill depth first and hide the
+    // rest. Without `view` (shadow casters, not sorted by depth as the items' are not) the members
+    // keep their order within a level. Stable either way. A centre at or behind the camera sorts
+    // first. `members` maps a key's index to its object, which indexes `spheres`. `scratch` is as
+    // long as `keys`; what it holds after means nothing.
+    inline void SortBatchMembers(Span<u64> keys, Span<u64> scratch, Span<const u32> members, Span<const Float4> spheres,
+                                 const Float4x4* view) noexcept
+    {
+        const usize n = keys.Size();
         if (n < 2)
         {
             return;
         }
-        keys.Resize(n);
-        scratch.Resize(n);
-        for (usize k = 0; k < n; ++k)
+        bool levels = false;
+        for (usize i = 0; i < n; ++i)
         {
-            const Float4& sphere = spheres[objects[k]];
-            // Forward is -z in right-handed view space. A non-negative float's bits order as its
-            // value does, so they sort as an unsigned key.
-            const f32 depth = -TransformPoint(Float3{sphere.x, sphere.y, sphere.z}, view).z;
-            const u32 bits = depth > 0.0f ? BitCast<u32>(depth) : 0u;
-            keys[k] = (static_cast<u64>(bits) << 32) | static_cast<u64>(k);
+            u64& key = keys[i];
+            levels |= MemberKeyLevel(key) != 0;
+            if (view != nullptr)
+            {
+                const Float4& sphere = spheres[members[MemberKeyIndex(key)]];
+                // Forward is -z in right-handed view space. A non-negative float's bits order as its
+                // value does; the top 24 of its 31 keep 16 bits of mantissa.
+                const f32 depth = -TransformPoint(Float3{sphere.x, sphere.y, sphere.z}, *view).z;
+                const u32 bits = depth > 0.0f ? (BitCast<u32>(depth) >> 7) : 0u;
+                key = (key & ~(0xFFFFFFull << 32)) | (static_cast<u64>(bits) << 32);
+            }
         }
-        // LSD radix over the depth's four bytes (the high half); four passes end back in `keys`.
-        Array<u64>* src = &keys;
-        Array<u64>* dst = &scratch;
-        for (u32 shift = 32; shift < 64; shift += 8)
+        // LSD radix, a byte a pass, over the depth's three bytes (with a view) and the level's (when
+        // any member is past the first level).
+        u64* src = keys.Data();
+        u64* dst = scratch.Data();
+        const u32 first = view != nullptr ? 32u : 56u;
+        const u32 end = levels ? 64u : 56u;
+        for (u32 shift = first; shift < end; shift += 8)
         {
             usize counts[256] = {};
             for (usize i = 0; i < n; ++i)
             {
-                ++counts[((*src)[i] >> shift) & 0xFFu];
+                ++counts[(src[i] >> shift) & 0xFFu];
             }
             usize total = 0;
             for (u32 b = 0; b < 256; ++b)
@@ -1234,29 +1251,18 @@ export namespace foundation::render
             }
             for (usize i = 0; i < n; ++i)
             {
-                const u64 key = (*src)[i];
-                (*dst)[counts[(key >> shift) & 0xFFu]++] = key;
+                dst[counts[(src[i] >> shift) & 0xFFu]++] = src[i];
             }
-            Array<u64>* tmp = src;
+            u64* tmp = src;
             src = dst;
             dst = tmp;
         }
-        reordered.Resize(n);
-        for (usize k = 0; k < n; ++k)
+        if (src != keys.Data())
         {
-            reordered[k] = slots[static_cast<u32>(keys[k])];
-        }
-        for (usize k = 0; k < n; ++k)
-        {
-            slots[k] = reordered[k];
-        }
-        for (usize k = 0; k < n; ++k)
-        {
-            reordered[k] = objects[static_cast<u32>(keys[k])];
-        }
-        for (usize k = 0; k < n; ++k)
-        {
-            objects[k] = reordered[k];
+            for (usize i = 0; i < n; ++i)
+            {
+                keys[i] = src[i];
+            }
         }
     }
 

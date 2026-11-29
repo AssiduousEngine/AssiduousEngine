@@ -585,15 +585,61 @@ namespace foundation::render
         }
     }
 
-    void MeshRenderer::GroupMeshScene(
-        const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly,
-        const Function<void(const MeshRenderData& head, const GpuMesh& mesh, bool skinned, Span<const u32> slots,
-                            Span<const u32> objects)>& each)
+    MeshRenderer::MeshSceneGrouping& MeshRenderer::GroupingFor(const RenderRecordContext& ctx, const MeshScene& scene,
+                                                               bool castersOnly)
     {
-        const UniquePtr<RetainedInstances>* found = m_meshScenes.Find(&scene);
-        const RetainedInstances* retained = found != nullptr ? found->Get() : nullptr;
+        if (castersOnly || ctx.view == nullptr)
+        {
+            // Casters are culled per cascade or tile, and a pass with no view has nothing to share
+            // with: grouped again each time, in one grouping kept for its capacity.
+            if (!m_passGrouping)
+            {
+                m_passGrouping = MakeUnique<MeshSceneGrouping>(*m_allocator, *m_allocator);
+            }
+            m_passGrouping->view = nullptr;
+            BuildGrouping(ctx, scene, castersOnly, *m_passGrouping);
+            return *m_passGrouping;
+        }
+        // A camera view's prepass and forward cull, choose levels and sort the same way: the first
+        // of them this frame groups, the other reuses it. The same view matrix and projection are
+        // part of the match, so a pass that sees differently groups for itself.
+        MeshSceneGrouping* stale = nullptr;
+        for (UniquePtr<MeshSceneGrouping>& grouping : m_viewGroupings)
+        {
+            MeshSceneGrouping& g = *grouping;
+            if (g.frame == m_frameSerial && g.view == ctx.view && g.scene == &scene &&
+                MemCompare(&g.viewProj, &ctx.viewProj, sizeof(Float4x4)) == 0 &&
+                MemCompare(&g.viewMatrix, &ctx.viewMatrix, sizeof(Float4x4)) == 0)
+            {
+                return g;
+            }
+            if (stale == nullptr && g.frame != m_frameSerial)
+            {
+                stale = &g;
+            }
+        }
+        if (stale == nullptr)
+        {
+            stale = m_viewGroupings.PushBack(MakeUnique<MeshSceneGrouping>(*m_allocator, *m_allocator)).Get();
+        }
+        BuildGrouping(ctx, scene, /*castersOnly*/ false, *stale);
+        stale->frame = m_frameSerial;
+        stale->view = ctx.view;
+        stale->scene = &scene;
+        stale->viewProj = ctx.viewProj;
+        stale->viewMatrix = ctx.viewMatrix;
+        return *stale;
+    }
+
+    void MeshRenderer::BuildGrouping(const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly,
+                                     MeshSceneGrouping& grouping)
+    {
+        PROFILE_SCOPE("mesh.scene.group");
         const BoundingFrustum frustum{ctx.viewProj};
         const Span<const Float4> spheres = scene.Spheres();
+        // Each batch the batch path draws gets a region as long as its members, at the end of the last.
+        grouping.runs.Clear();
+        u32 total = 0;
         for (u32 b = 0; b < scene.BatchIndexEnd(); ++b)
         {
             if (!scene.IsBatch(b))
@@ -601,23 +647,24 @@ namespace foundation::render
                 continue;
             }
             const MeshBatchView batch = scene.Batch(b);
-            if (!BatchPathDraws(batch))
+            if (!BatchPathDraws(batch) || batch.mesh == nullptr || m_meshes.GetOrUpload(batch.mesh) == nullptr)
             {
                 continue;
             }
-            const GpuMesh* gpu = batch.mesh != nullptr ? m_meshes.GetOrUpload(batch.mesh) : nullptr;
-            if (gpu == nullptr)
-            {
-                continue;
-            }
-            for (u32 level = 0; level < kMaxSceneLods; ++level)
-            {
-                m_sceneLodSlots[level].Clear();
-                m_sceneLodObjects[level].Clear();
-            }
-            // Each visible member at its own level of detail, chosen as an item's is (by the view's
-            // coverage of its sphere, with the same hysteresis, keyed by its entity).
-            const Span<const u32> members = scene.BatchMembers(b);
+            grouping.runs.PushBack(MeshSceneGrouping::Run{b, total, 0u});
+            total += static_cast<u32>(scene.BatchMembers(b).Size());
+        }
+        grouping.keys.Resize(total);
+        grouping.scratch.Resize(total);
+        // Each visible member at its own level of detail, chosen as an item's is (by the view's
+        // coverage of its sphere, with the same hysteresis, keyed by its entity). On one thread:
+        // the hysteresis is a map SelectLod writes.
+        u32 visible = 0;
+        for (MeshSceneGrouping::Run& run : grouping.runs)
+        {
+            const MeshBatchView batch = scene.Batch(run.batch);
+            const Span<const u32> members = scene.BatchMembers(run.batch);
+            u64* keys = grouping.keys.Data() + run.base;
             for (u32 k = 0; k < members.Size(); ++k)
             {
                 const u32 object = members[k];
@@ -641,18 +688,68 @@ namespace foundation::render
                 lodItem.forceLod = description.forceLod;
                 lodItem.entityId = description.entityId;
                 const u32 level = Min(SelectLod(ctx, lodItem), kMaxSceneLods - 1u);
-                m_sceneLodSlots[level].PushBack(batch.firstSlot + k);
-                m_sceneLodObjects[level].PushBack(object);
+                keys[run.count++] = MemberKey(level, k);
             }
-            if (!castersOnly)
+            visible += run.count;
+        }
+        // Each batch's visible members by level and, in a camera pass, nearest first, as the view's
+        // sorted items draw (a shadow pass's casters are not sorted by depth, as the items' are not).
+        // Each batch sorts its own region, so batches sort across the job system.
+        const Float4x4* view = castersOnly ? nullptr : &ctx.viewMatrix;
+        const auto sortRun = [&](u32 r)
+        {
+            const MeshSceneGrouping::Run& run = grouping.runs[r];
+            SortBatchMembers(Span<u64>{grouping.keys.Data() + run.base, run.count},
+                             Span<u64>{grouping.scratch.Data() + run.base, run.count}, scene.BatchMembers(run.batch),
+                             spheres, view);
+        };
+        const u32 runCount = static_cast<u32>(grouping.runs.Size());
+        if (runCount > 1 && visible >= kParallelGroupMembers && HasGlobalJobSystem())
+        {
+            GlobalJobs().ParallelFor(runCount, sortRun, 1u);
+        }
+        else
+        {
+            for (u32 r = 0; r < runCount; ++r)
             {
-                // A camera pass draws each run nearest first, as the view's sorted items do; a
-                // shadow pass's casters are not sorted, as the items' are not.
-                for (u32 level = 0; level < kMaxSceneLods; ++level)
-                {
-                    SortNearestFirst(m_sceneLodSlots[level], m_sceneLodObjects[level], spheres, ctx.viewMatrix,
-                                     m_sceneDepthKeys, m_sceneDepthScratch, m_sceneDepthReordered);
-                }
+                sortRun(r);
+            }
+        }
+    }
+
+    void MeshRenderer::GroupMeshScene(
+        const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly,
+        const Function<void(const MeshRenderData& head, const GpuMesh& mesh, bool skinned, Span<const u32> slots,
+                            Span<const u32> objects)>& each)
+    {
+        const UniquePtr<RetainedInstances>* found = m_meshScenes.Find(&scene);
+        const RetainedInstances* retained = found != nullptr ? found->Get() : nullptr;
+        const MeshSceneGrouping& grouping = GroupingFor(ctx, scene, castersOnly);
+        for (const MeshSceneGrouping::Run& run : grouping.runs)
+        {
+            if (run.count == 0)
+            {
+                continue;
+            }
+            const MeshBatchView batch = scene.Batch(run.batch);
+            // Looked up again rather than kept: an upload between the passes may move what it points at.
+            const GpuMesh* gpu = m_meshes.GetOrUpload(batch.mesh);
+            if (gpu == nullptr)
+            {
+                continue;
+            }
+            const Span<const u32> members = scene.BatchMembers(run.batch);
+            for (u32 level = 0; level < kMaxSceneLods; ++level)
+            {
+                m_sceneLodSlots[level].Clear();
+                m_sceneLodObjects[level].Clear();
+            }
+            for (u32 i = 0; i < run.count; ++i)
+            {
+                const u64 key = grouping.keys[run.base + i];
+                const u32 k = MemberKeyIndex(key);
+                m_sceneLodSlots[MemberKeyLevel(key)].PushBack(batch.firstSlot + k);
+                m_sceneLodObjects[MemberKeyLevel(key)].PushBack(members[k]);
             }
             for (u32 level = 0; level < kMaxSceneLods; ++level)
             {

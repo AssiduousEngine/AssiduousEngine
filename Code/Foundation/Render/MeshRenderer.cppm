@@ -508,6 +508,32 @@ export namespace foundation::render
         void GroupMeshScene(const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly,
                             const Function<void(const MeshRenderData& head, const GpuMesh& mesh, bool skinned,
                                                 Span<const u32> slots, Span<const u32> objects)>& each);
+        // A pass's grouping of a mesh scene: each drawn batch's visible members (MemberKey), sorted.
+        struct MeshSceneGrouping
+        {
+            explicit MeshSceneGrouping(IAllocator& allocator) : keys(allocator), scratch(allocator), runs(allocator) {}
+            struct Run
+            {
+                u32 batch = 0; // the scene's batch index
+                u32 base = 0;  // its region's first key
+                u32 count = 0; // its visible members
+            };
+            Array<u64> keys;
+            Array<u64> scratch;
+            Array<Run> runs;
+            // What it was grouped for (a camera view's, shared by its prepass and forward).
+            u64 frame = ~0ull;
+            const RenderView* view = nullptr;
+            const MeshScene* scene = nullptr;
+            Float4x4 viewProj = Float4x4::Identity();
+            Float4x4 viewMatrix = Float4x4::Identity();
+        };
+        // The grouping for `ctx`'s pass: a camera view's from earlier this frame when it has one,
+        // else grouped now (BuildGrouping).
+        MeshSceneGrouping& GroupingFor(const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly);
+        // Culls, chooses levels of detail and sorts (SortBatchMembers) the batches' members for `ctx`.
+        void BuildGrouping(const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly,
+                           MeshSceneGrouping& grouping);
         // The draws of an instanced run or batch, once its draw offsets are written at `offsByteOffset`
         // (`count` of them): its submeshes with their materials, at the LOD the head selects (a forced
         // level when the head says so), reading Instances from `instances` (the instance table's
@@ -775,9 +801,12 @@ export namespace foundation::render
                                                        Array<u32>(*m_allocator), Array<u32>(*m_allocator),
                                                        Array<u32>(*m_allocator), Array<u32>(*m_allocator),
                                                        Array<u32>(*m_allocator), Array<u32>(*m_allocator)};
-        // GroupMeshScene's scratch for ordering a level's members nearest first (SortNearestFirst).
-        Array<u64> m_sceneDepthKeys{*m_allocator}, m_sceneDepthScratch{*m_allocator};
-        Array<u32> m_sceneDepthReordered{*m_allocator};
+        // The camera views' groupings, reused by their own view's other pass in a frame (and kept
+        // between frames for their capacity), and the one every other pass groups into.
+        Array<UniquePtr<MeshSceneGrouping>> m_viewGroupings{*m_allocator};
+        UniquePtr<MeshSceneGrouping> m_passGrouping;
+        // Visible members below which a grouping sorts on one thread: a job costs more than it saves.
+        static constexpr u32 kParallelGroupMembers = 4096;
         // This frame's items whose records the table already held, refreshed across the job system,
         // and the slot each wrote (kNoSlot for none). Kept between frames for their capacity.
         static constexpr u32 kParallelRefreshItems = 4096;

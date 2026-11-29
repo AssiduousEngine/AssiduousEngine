@@ -481,7 +481,7 @@ TEST_CASE("mesh scene: placing many objects at once leaves what placing them one
     CHECK(one.scene.ChangedSlots().Size() == many.scene.ChangedSlots().Size());
 }
 
-TEST_CASE("mesh scene: a camera pass's members sort nearest first by view depth, stable, slots following objects")
+TEST_CASE("mesh scene: a camera pass's members sort by level, then nearest first by view depth, stable")
 {
     // A camera at z = 10 looking down -z: an object's view depth is 10 minus its z.
     const Float4x4 view = Float4x4::LookAtRH(Float3{0, 0, 10}, Float3{0, 0, 0}, Float3{0, 1, 0});
@@ -491,23 +491,37 @@ TEST_CASE("mesh scene: a camera pass's members sort nearest first by view depth,
         Float4{0, 0, -20, 1}, // object 2: depth 30
         Float4{5, 0, 8, 1},   // object 3: depth 2, after object 1 (stable)
         Float4{0, 0, 12, 1},  // object 4: behind the camera, first
+        Float4{0, 0, 9, 1},   // object 5: depth 1, but at level 1, after every level 0 member
     };
-    Array<u32> objects(DefaultAllocator());
-    Array<u32> slots(DefaultAllocator());
-    const u32 order[] = {2u, 0u, 1u, 4u, 3u};
-    for (u32 object : order)
+    // The batch's members (its member index k names object members[k]), in the order culled.
+    const u32 members[] = {2u, 0u, 1u, 4u, 3u, 5u};
+    u64 keys[6];
+    for (u32 k = 0; k < 6; ++k)
     {
-        objects.PushBack(object);
-        slots.PushBack(100u + object);
+        keys[k] = MemberKey(k == 5 ? 1u : 0u, k);
     }
-    Array<u64> keys(DefaultAllocator()), scratch(DefaultAllocator());
-    Array<u32> reordered(DefaultAllocator());
-    SortNearestFirst(slots, objects, Span<const Float4>{spheres, 5}, view, keys, scratch, reordered);
-    const u32 expected[] = {4u, 1u, 3u, 0u, 2u};
-    REQUIRE(objects.Size() == 5u);
-    for (u32 k = 0; k < 5; ++k)
+    u64 scratch[6] = {};
+    SortBatchMembers(Span<u64>{keys, 6}, Span<u64>{scratch, 6}, Span<const u32>{members, 6},
+                     Span<const Float4>{spheres, 6}, &view);
+    const u32 expected[] = {4u, 1u, 3u, 0u, 2u, 5u};
+    for (u32 i = 0; i < 6; ++i)
     {
-        CHECK(objects[k] == expected[k]);
-        CHECK(slots[k] == 100u + expected[k]);
+        CHECK(members[MemberKeyIndex(keys[i])] == expected[i]);
+        CHECK(MemberKeyLevel(keys[i]) == (i == 5 ? 1u : 0u));
+    }
+}
+
+TEST_CASE("mesh scene: a shadow pass's members sort by level alone, keeping their order within it")
+{
+    const Float4 spheres[] = {Float4{0, 0, 0, 1}, Float4{0, 0, 5, 1}, Float4{0, 0, -5, 1}, Float4{0, 0, 1, 1}};
+    const u32 members[] = {0u, 1u, 2u, 3u};
+    u64 keys[] = {MemberKey(2u, 0u), MemberKey(0u, 1u), MemberKey(2u, 2u), MemberKey(0u, 3u)};
+    u64 scratch[4] = {};
+    SortBatchMembers(Span<u64>{keys, 4}, Span<u64>{scratch, 4}, Span<const u32>{members, 4},
+                     Span<const Float4>{spheres, 4}, nullptr);
+    const u32 expected[] = {1u, 3u, 0u, 2u};
+    for (u32 i = 0; i < 4; ++i)
+    {
+        CHECK(MemberKeyIndex(keys[i]) == expected[i]);
     }
 }
