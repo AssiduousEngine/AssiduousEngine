@@ -124,10 +124,12 @@ TEST_CASE("integration.mcp: the full agent flow - create, import, cook, author, 
     // project_create and project_open.
     editor::EditorLogBuffer logBuffer{DefaultAllocator()};
     editor::mcp::ProjectSession session;
-    editor::mcp::ProjectOwner owner;
-    editor::mcp::InlineProjectOperations operations(session, builders, String(), String());
+    // Before the owner, so it outlives it: unloading the project's plugins (the owner's destructor)
+    // takes their creators back out of it.
     pipeline::AssetCreatorRegistry creators{DefaultAllocator()};
     (void)pipeline::RegisterAllCreators(creators);
+    editor::mcp::ProjectOwner owner;
+    editor::mcp::InlineProjectOperations operations(session, builders, String(), String());
     editor::mcp::RegisterEngineTools(server, session, builders, importers, creators, logBuffer,
                                      editor::mcp::EngineToolPaths{}, operations);
     // The host's linked plugins load with the project that enables them, as Tools.Mcp's do.
@@ -1284,10 +1286,12 @@ TEST_CASE("integration.mcp: material_set_shader lays a material out by its shade
     server.Paths().AddFolder(GetCurrentDirectory().AsView()); // the test's scratch folder
     editor::EditorLogBuffer logBuffer{DefaultAllocator()};
     editor::mcp::ProjectSession session;
-    editor::mcp::ProjectOwner owner;
-    editor::mcp::InlineProjectOperations operations(session, builders, String(), String());
+    // Before the owner, so it outlives it: unloading the project's plugins (the owner's destructor)
+    // takes their creators back out of it.
     pipeline::AssetCreatorRegistry creators{DefaultAllocator()};
     (void)pipeline::RegisterAllCreators(creators);
+    editor::mcp::ProjectOwner owner;
+    editor::mcp::InlineProjectOperations operations(session, builders, String(), String());
     // The engine's shader library, where the effects' tables (such as Wind in wind.hlsli) are
     // read from.
     editor::mcp::EngineToolPaths paths;
