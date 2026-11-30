@@ -106,6 +106,9 @@ export namespace foundation::scene
 
         // The palette `mesh` is posed with now; false when this system does not pose it.
         [[nodiscard]] virtual bool SkinningPaletteOf(EntityHandle mesh, SkinningPalette& out) = 0;
+        // A value that changes whenever the meshes this system poses change (one starts or stops being
+        // posed), so whatever keeps which meshes are skinned knows when to ask again.
+        [[nodiscard]] virtual u64 PosedVersion() const noexcept = 0;
     };
 
     // What a ray found on a solid surface (world space).

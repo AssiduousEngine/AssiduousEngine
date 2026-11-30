@@ -41,6 +41,12 @@ namespace editor
         u32 count = 0;
 
         [[nodiscard]] scene::ISkinningPaletteSource* AsSkinningPaletteSource() noexcept override { return this; }
+        [[nodiscard]] u64 PosedVersion() const noexcept override
+        {
+            // It poses one mesh, while it has the rig's matrices: the version is which, and whether.
+            return (static_cast<u64>(mesh.index) << 33) ^ (static_cast<u64>(mesh.generation) << 1) ^
+                   ((matrices != nullptr && count != 0) ? 1u : 0u);
+        }
         [[nodiscard]] bool SkinningPaletteOf(scene::EntityHandle entity, scene::SkinningPalette& out) override
         {
             if (entity != mesh || matrices == nullptr || count == 0)

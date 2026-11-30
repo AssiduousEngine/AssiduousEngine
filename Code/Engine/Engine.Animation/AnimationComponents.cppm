@@ -305,11 +305,36 @@ export namespace engine::animation
     // the component, keeps the matrix storage alive. Creates each component's player on first tick.
     // Which animator posed each mesh at its last update: what an animator manager answers
     // ISkinningPaletteSource from, so a mesh holds no pointer into the animator's player.
+    // Recorded afresh each frame (Begin, Record, End); its Version changes when the meshes posed
+    // differ from the last frame's (ISkinningPaletteSource::PosedVersion).
     class PosedMeshes
     {
     public:
-        void Clear() { m_byMesh.Clear(); }
-        void Record(scene::EntityHandle mesh, scene::EntityHandle animator) { m_byMesh.InsertOrAssign(mesh.index, Entry{mesh, animator}); }
+        void Begin()
+        {
+            m_previous = Move(m_byMesh);
+            m_byMesh = HashMap<u32, Entry>{};
+            m_kept = 0;
+        }
+        void Record(scene::EntityHandle mesh, scene::EntityHandle animator)
+        {
+            const Entry* now = m_byMesh.Find(mesh.index);
+            const bool again = now != nullptr && now->mesh == mesh; // a second animator naming it
+            m_byMesh.InsertOrAssign(mesh.index, Entry{mesh, animator});
+            if (again)
+                return;
+            const Entry* was = m_previous.Find(mesh.index);
+            if (was != nullptr && was->mesh == mesh)
+                ++m_kept;
+            else
+                ++m_version; // starts being posed
+        }
+        void End()
+        {
+            if (m_kept < m_previous.Size())
+                ++m_version; // one of last frame's is posed no longer
+        }
+        [[nodiscard]] u64 Version() const noexcept { return m_version; }
         [[nodiscard]] scene::EntityHandle AnimatorOf(scene::EntityHandle mesh) const
         {
             const Entry* entry = m_byMesh.Find(mesh.index);
@@ -323,6 +348,9 @@ export namespace engine::animation
             scene::EntityHandle animator;
         };
         HashMap<u32, Entry> m_byMesh;
+        HashMap<u32, Entry> m_previous; // last frame's, while this frame's are recorded
+        u32 m_kept = 0;                 // this frame's that last frame posed too
+        u64 m_version = 0;
     };
 
     // Records the meshes animator `a` (on `owner`) poses: its own entity's, or those it names.
@@ -391,7 +419,7 @@ export namespace engine::animation
             }
 
             PROFILE_SCOPE("Animation.Skeletal");
-            m_posed.Clear(); // recorded again below: an animator gone, or a mesh it stopped naming, drops out
+            m_posed.Begin(); // recorded again below: an animator gone, or a mesh it stopped naming, drops out
             ForEachEdit(
                 [&](SkeletalAnimationComponent& a, scene::EntityHandle owner)
                 {
@@ -457,6 +485,7 @@ export namespace engine::animation
                     // modifiers (foot IK's ground probes) step with the frame, not with a reader.
                     (void)a.player->GetSkinningMatrices();
                 });
+            m_posed.End();
         }
 
         // The one-shots that ended since the last call (the animation subsystem tells its listeners).
@@ -479,6 +508,7 @@ export namespace engine::animation
         }
 
         [[nodiscard]] scene::ISkinningPaletteSource* AsSkinningPaletteSource() noexcept override { return this; }
+        [[nodiscard]] u64 PosedVersion() const noexcept override { return m_posed.Version(); }
         // The palette of the animator that posed `mesh` at its last update, read from its player now.
         [[nodiscard]] bool SkinningPaletteOf(scene::EntityHandle mesh, scene::SkinningPalette& out) override
         {
@@ -587,7 +617,7 @@ export namespace engine::animation
             }
 
             PROFILE_SCOPE("Animation.Graph");
-            m_posed.Clear(); // recorded again below: an animator gone, or a mesh it stopped naming, drops out
+            m_posed.Begin(); // recorded again below: an animator gone, or a mesh it stopped naming, drops out
             ForEachEdit(
                 [&](AnimationGraphComponent& a, scene::EntityHandle owner)
                 {
@@ -638,6 +668,7 @@ export namespace engine::animation
                     // modifiers (foot IK's ground probes) step with the frame, not with a reader.
                     (void)a.player->GetSkinningMatrices();
                 });
+            m_posed.End();
         }
 
         // The one-shots that ended since the last call (the animation subsystem tells its listeners).
@@ -660,6 +691,7 @@ export namespace engine::animation
         }
 
         [[nodiscard]] scene::ISkinningPaletteSource* AsSkinningPaletteSource() noexcept override { return this; }
+        [[nodiscard]] u64 PosedVersion() const noexcept override { return m_posed.Version(); }
         // The palette of the animator that posed `mesh` at its last update, read from its player now.
         [[nodiscard]] bool SkinningPaletteOf(scene::EntityHandle mesh, scene::SkinningPalette& out) override
         {

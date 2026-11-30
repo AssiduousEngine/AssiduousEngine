@@ -200,6 +200,10 @@ namespace
         Float4x4 current[1] = {Float4x4::Translation(Float3{0, 1, 0})};
         Float4x4 previous[1] = {Float4x4::Identity()};
         [[nodiscard]] scene::ISkinningPaletteSource* AsSkinningPaletteSource() noexcept override { return this; }
+        [[nodiscard]] u64 PosedVersion() const noexcept override
+        {
+            return (static_cast<u64>(mesh.index) << 32) ^ static_cast<u64>(mesh.generation); // which mesh it poses
+        }
         [[nodiscard]] bool SkinningPaletteOf(scene::EntityHandle entity, scene::SkinningPalette& out) override
         {
             if (entity != mesh)

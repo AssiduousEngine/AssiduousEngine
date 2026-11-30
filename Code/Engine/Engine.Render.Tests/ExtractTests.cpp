@@ -379,6 +379,11 @@ namespace
         const Float4x4* current = nullptr;
         const Float4x4* previous = nullptr;
         [[nodiscard]] scene::ISkinningPaletteSource* AsSkinningPaletteSource() noexcept override { return this; }
+        [[nodiscard]] u64 PosedVersion() const noexcept override
+        {
+            return (static_cast<u64>(mesh.index) << 33) ^ (static_cast<u64>(mesh.generation) << 1) ^
+                   (current != nullptr ? 1u : 0u);
+        }
         [[nodiscard]] bool SkinningPaletteOf(scene::EntityHandle entity, scene::SkinningPalette& out) override
         {
             if (entity != mesh)
