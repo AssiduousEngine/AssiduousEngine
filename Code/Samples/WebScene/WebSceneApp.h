@@ -17,7 +17,8 @@
 //     texture
 //   - a particle fountain (additive billboards) and spark trails (the ribbon path)
 //   - an ImGui panel, when the extension is available (desktop and web alike), tweaking exposure,
-//     sky and post effects (TAA, FXAA, bloom, AO, SSR, MSAA) and the feature toggles
+//     sky and post effects (TAA, FXAA, bloom, AO, SSR, MSAA) and the feature toggles, among them
+//     drawing plain meshes from the retained mesh scene
 //   - debug draw (grid, axes, wire volumes and 3D text through DebugScene, and an FPS overlay
 //     through DebugScreen)
 //   - game UI on the engine's GUI (Engine.GUI): a scene-tier HUD canvas whose click-counter
@@ -773,6 +774,14 @@ namespace samples
                         ImGui::SliderFloat("Sun intensity", &sun->intensity, 0.0f, 6.0f);
                     }
                 }
+            }
+
+            // Plain meshes from the scene's retained mesh scene instead of extraction (the desktop
+            // samples' --mesh-scene; the browser has no command line).
+            bool meshScenes = renderSub->MeshScenes();
+            if (ImGui::Checkbox("Mesh scene (retained meshes)", &meshScenes))
+            {
+                renderSub->SetMeshScenes(meshScenes);
             }
 
             if (ImGui::CollapsingHeader("Post", ImGuiTreeNodeFlags_DefaultOpen))
