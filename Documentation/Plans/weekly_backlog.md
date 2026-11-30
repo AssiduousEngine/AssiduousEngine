@@ -172,6 +172,28 @@ Marked "(to check)" where the check was by reading, not running.
   anchor, restyle scope and partial redraw, G5's formats and observable properties, G7's key repeat
   and keymap gaps, a binding that must not yield (to check against the GUI's backlog-0.2 entries).
 
+## Queued 2026-11-29 (a review of the retained mesh scene): its weaker points
+
+Found by reading, not measured or seen to fail; none draws a wrong picture today. To settle before
+the mesh scene becomes the default or mesh extraction is removed:
+
+- **Changed records are forgotten whether or not they were uploaded.** `BeginFrame` clears the list
+  at the next sync, and the upload returns early without a trace when its grow or staging reserve
+  fails (`InstanceTable.cppm`). The Debug comparison reads the CPU records, so it cannot see a
+  stale GPU copy.
+- **Any product change describes every mesh again.** The generation moves for every resource type
+  and for evictions, so the editor and a streaming load will trigger it often; the cost at 100,000
+  meshes is not measured.
+- **Lists grow while a scene simulates but is not drawn.** The mesh manager's removed list is not
+  deduplicated, and the moved and activity lists gain an entry per destroy-and-respawn.
+- **`MeshScene::Compact` is never called outside tests.** Its header says free ranges close past
+  half; the slot span only grows.
+- **The level-of-detail memory clears itself past 65,536 entries** (`RememberLod`). Older than the
+  mesh scene, but 100,000 objects with level chains would clear it every frame and lose the
+  hysteresis.
+- Small: `m_skinned` takes a duplicate when a skinned mesh's component is removed and added in one
+  frame; `BeginFrame` reallocates the moved array every frame instead of swapping it.
+
 ## Queued 2026-11-29 (user, testing the render cost work): motion vectors in the debug view
 
 Motion vectors show in the scene page's Shading chip, Render Textures, as `forward.velocity`
