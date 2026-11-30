@@ -2552,3 +2552,77 @@ TEST_CASE("MeshRenderer: a mesh scene's records go to a buffer of its own, only 
     CHECK_FALSE(meshRenderer.MeshSceneInstances(meshes).IsValid());
     meshRenderer.FinishFrame();
 }
+
+TEST_CASE("RenderFrame: a posed caster drawn from a mesh scene redraws the cached shadow tiles under it every frame")
+{
+    // A character animating in place keeps its sphere, so the mesh scene reports no change of it;
+    // its pose still changes, so the cached (Static) tiles it touches are drawn again each frame, as
+    // for every skinned caster among the items.
+    RenderHarness h;
+    if (!h.Init(128, 128))
+    {
+        MESSAGE("DXC/Null unavailable; skipping");
+        return;
+    }
+    shaders::ShaderSystem shaderSystem(*h.compiler, h.device);
+    WireEngineShaders(shaderSystem);
+    materials::PipelineStateCache psoCache(shaderSystem, h.device);
+    materials::MaterialSystem materialSystem;
+    REQUIRE(materialSystem.Initialize(h.device).IsOk());
+    MeshRenderer meshRenderer(DefaultAllocator(), h.device, shaderSystem, psoCache, materialSystem, 2);
+    REQUIRE(meshRenderer.Initialize().IsOk());
+    RendererRegistry registry;
+    registry.Register(&meshRenderer);
+    ShadowSystem shadows(h.device, 2);
+    REQUIRE(shadows.Initialize().IsOk());
+    RenderFrame frame(DefaultAllocator(), h.device, registry, 2, nullptr, nullptr, &shadows);
+
+    RefPtr<geometry::SkinnedMesh> skinned = MakeRef<geometry::SkinnedMesh>(DefaultAllocator());
+    for (u32 i = 0; i < 3; ++i)
+    {
+        skinned->vertices.PushBack(geometry::StaticMeshVertex{
+            Float3{static_cast<f32>(i), 0, 0}, Float3{0, 1, 0}, Float2{0, 0}, 0xFFFFFFFFu, Float3{1, 0, 0}});
+        geometry::VertexSkinning vs{};
+        vs.joints[0] = static_cast<u16>(i);
+        vs.weights = Float4{1, 0, 0, 0};
+        skinned->skinning.PushBack(vs);
+    }
+    skinned->indices.Resize(3);
+    skinned->indices.AddTriangle(0, 1, 2);
+    skinned->bounds = AABB::FromCenterExtents(Float3{1, 0, 0}, Float3{1, 0.5f, 0.5f});
+    RefPtr<materials::Material> material = materials::MaterialBuilder(u8"lit").Shader(u8"forward").Build();
+    materials::Material* slots[1] = {material.Get()};
+    Array<Float4x4> palette;
+    palette.Resize(8, Float4x4::Identity());
+
+    MeshScene meshes{DefaultAllocator()};
+    MeshObjectDescription description;
+    description.mesh = skinned.Get();
+    description.materials = Span<materials::Material* const>{slots, 1};
+    description.skinned = true;
+    const MeshObjectHandle walker = meshes.Add(description, Float4x4::Identity(), skinned->bounds);
+    meshes.SetPose(walker, MeshPose{palette.Data(), palette.Data(), 8});
+
+    ExtractedScene scene{DefaultAllocator()};
+    LocalShadowCaster spot;
+    spot.type = 2;
+    spot.positionWS = Float3{1, 4, 0};
+    spot.directionWS = Float3{0, -1, 0};
+    spot.isStatic = true; // its tile is cached: only moving casters draw it again
+    scene.AddLocalShadowCaster(spot);
+
+    ViewCamera camera;
+    camera.view = Float4x4::LookAtRH(Float3{0, 0, 5}, Float3{0, 0, 0}, Float3{0, 1, 0});
+    camera.projection = Float4x4::PerspectiveFovRH(1.0472f, 1.0f, 0.1f, 100.0f);
+    ViewSettings settings;
+    for (u32 f = 0; f < 3; ++f)
+    {
+        meshes.BeginFrame(); // last frame's changes are done with: the walker has not moved
+        frame.Begin(*h.encoder, f % 2);
+        RenderView* view = frame.AddView(scene, camera, settings, h.colorView, rhi::TextureFormat::BGRA8Unorm, 128, 128);
+        REQUIRE(view != nullptr);
+        view->SetMeshScene(&meshes);
+        frame.End();
+    }
+    CHECK(frame.MovingShadowCasterCount(&scene) == 1u);
+}
