@@ -479,6 +479,18 @@ export namespace foundation::render
         void ResolveDepthLike(const RenderRecordContext& ctx, Span<const DrawItem> items,
                               Array<ResolvedDraw>& out, bool pick);
 
+        // The draws of an instanced run or batch, once its draw offsets are written at `offsByteOffset`
+        // (`count` of them): its submeshes with their materials, at the LOD the head selects (a forced
+        // level when the head says so), reading Instances from `instances` (the instance table's
+        // group, or another holder's).
+        void EmitInstanced(const RenderRecordContext& ctx, u32 viewOffset, rhi::BindGroupHandle clusterBG,
+                           const MeshRenderData& head, const GpuMesh& mesh, const materials::PipelineConfig& config,
+                           materials::Material* mat, bool skinned, u64 offsByteOffset, u32 count,
+                           rhi::BindGroupHandle instances, Array<ResolvedDraw>& out);
+        // The depth-like pass's draws of the same (depth prepass, shadows, pick).
+        void EmitDepthInstanced(const RenderRecordContext& ctx, u32 shadowViewOffset, const MeshRenderData& head,
+                                const GpuMesh& mesh, bool skinned, u64 offsByteOffset, u32 count,
+                                rhi::BindGroupHandle instances, bool pick, Array<ResolvedDraw>& out);
         void ResolveDepthInstanced(const RenderRecordContext& ctx, u32 shadowViewOffset,
                                    Span<const DrawItem> items, usize first, u32 count,
                                    const GpuMesh& mesh, Array<ResolvedDraw>& out, bool pick);

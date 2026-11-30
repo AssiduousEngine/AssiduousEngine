@@ -1531,12 +1531,21 @@ namespace foundation::render
             offsByteOffset = offs.byteOffset;
         }
 
+        EmitInstanced(ctx, viewOffset, clusterBG, head, mesh, config, mat, skinned, offsByteOffset, count, m_instanceBG, out);
+    }
+
+    void MeshRenderer::EmitInstanced(const RenderRecordContext& ctx, u32 viewOffset, rhi::BindGroupHandle clusterBG,
+                                     const MeshRenderData& head, const GpuMesh& mesh,
+                                     const materials::PipelineConfig& config, materials::Material* mat, bool skinned,
+                                     u64 offsByteOffset, u32 count, rhi::BindGroupHandle instances,
+                                     Array<ResolvedDraw>& out)
+    {
         // Shared per-submesh draw state (view, instance and cluster sets, vertex and index buffers, skinning).
         ResolvedDraw base{};
         base.viewSet = m_viewBG;
         base.viewOffset = viewOffset;
         base.viewDynamic = true; // set 0: view
-        base.drawSet = m_instanceBG;
+        base.drawSet = instances;
         base.drawDynamic = true;                         // set 1: instances (whole), and
         base.drawOffset = static_cast<u32>(offsByteOffset); // this run's draw offsets (DrawOffsets)
         base.clusterSet = clusterBG; // set 3: cluster lists
@@ -1666,13 +1675,20 @@ namespace foundation::render
                                             InstShare{offs.byteOffset, count});
         }
 
+        EmitDepthInstanced(ctx, shadowViewOffset, head, mesh, skinned, offs.byteOffset, count, m_instanceBG, pick, out);
+    }
+
+    void MeshRenderer::EmitDepthInstanced(const RenderRecordContext& ctx, u32 shadowViewOffset, const MeshRenderData& head,
+                                          const GpuMesh& mesh, bool skinned, u64 offsByteOffset, u32 count,
+                                          rhi::BindGroupHandle instances, bool pick, Array<ResolvedDraw>& out)
+    {
         ResolvedDraw d{};
         d.viewSet = m_shadowViewBG;
         d.viewOffset = shadowViewOffset;
         d.viewDynamic = true; // set 0: light view
-        d.drawSet = m_instanceBG;
-        d.drawDynamic = true;         // set 1: instances (whole), and
-        d.drawOffset = offs.byteOffset; // this run's draw (or pick) offsets (DrawOffsets)
+        d.drawSet = instances;
+        d.drawDynamic = true;                         // set 1: instances (whole), and
+        d.drawOffset = static_cast<u32>(offsByteOffset); // this run's draw (or pick) offsets (DrawOffsets)
         d.vertexBuffer0 = mesh.vertexBuffer;
         d.vertexOffset0 = mesh.vertexOffset;
         if (skinned)
