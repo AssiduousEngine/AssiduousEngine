@@ -1,7 +1,8 @@
 # A retained scene for meshes
 
-> APPROVED 2026-11-28; steps 0 to 6 built and measured on branch `retained-render-scene` (Step 6
-> results, below); whether extraction of meshes is removed is the user's call
+> APPROVED 2026-11-28; steps 0 to 6 built and measured (Step 6 results, below), then the batches'
+> depth order and the parallel grouping (Depth order and grouping, below); on master behind
+> `--mesh-scene`. Whether extraction of meshes is removed is the user's call
 > (proposed 2026-11-24, corrected 2026-11-25 after review,
 > refreshed 2026-11-28 on master at `e7f1da1d9`, after scene storage's part D, the change lists it
 > relies on, was built). Worked on branch `retained-render-scene`. Line numbers will drift. The stress scene numbers are from
@@ -266,6 +267,29 @@ with `--present-mode immediate`. Frame is the CPU frame; GPU the GPU's.
 - **What is left to win** is `Compose.Execute`: culling and grouping each pass's objects across the
   job system, and ordering batches by depth for the GPU. Whether extraction of meshes is removed is
   the user's call.
+
+## Depth order and grouping (2026-11-29)
+
+The two losses Step 6 left: batches were not ordered by depth, and `Compose.Execute` culled and
+grouped every object on one thread. RelWithDebInfo, Vulkan, the RTX 2060 box, 300 frames after
+120 of warm-up; results in `~/Dev/CPP/benchmarks/results/ours-*-2026-11-29`.
+
+- **Each batch's members draw nearest first** in the camera passes (`MemberKey`: LOD level, then
+  24 bits of depth, then the member, radix sorted). The forest drew 10% more fragments from the
+  mesh scene than from items before; after it, the two are even (105.6 to 107.4 ms a frame
+  against the items' 105.8 to 106.2). Sorted on one thread per pass, it cost the spheres CPU: at
+  rest 21.1 ms, all moving 42.6 (16.8 to 17.0 and 37.7 to 38.1 before it).
+- **A camera view is grouped once a frame**, its prepass and forward pass sharing it, and the sort
+  runs across the job system: at rest 16.4 ms, all moving 34.0 to 34.4; `Compose.Execute` at rest
+  17.7 to 10.0 ms.
+- **The grouping culls in chunks** of 4096 members across the job system, since the spheres are one
+  batch and per-batch jobs gained nothing (35.1 to 35.3 ms all moving). LOD choice is split from
+  the write that remembers it, so the chunks only read. At rest 16.65 to 16.96 ms (GPU 16.0 to
+  16.3), all moving 30.2 to 30.4 ms, `Compose.Execute` 4.6 to 5.1 ms, `mesh.scene.group` 2.1 ms.
+  The forest is even with items (104.8 against 103.5 ms, one run each).
+- The items' path at rest is 32.4 to 34.4 ms (GPU 14.5), all moving 44.2 to 44.5: the mesh scene's
+  frame is GPU-bound, and its GPU is 1.5 to 1.8 ms slower than the items', which order across
+  batches by depth too.
 
 ## The design
 
