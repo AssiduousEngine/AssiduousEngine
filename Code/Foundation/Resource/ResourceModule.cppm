@@ -678,6 +678,12 @@ export namespace foundation::resource
         // still warns. Empty (the default): every id the database lacks warns.
         void SetAwaitsBuild(Function<bool(const Guid&)> awaits) { m_awaitsBuild = Move(awaits); }
 
+        /// Raised whenever a handle's product changes (built, rebuilt, loaded, flushed, evicted,
+        /// released): a holder that caches what its references resolved to compares it once a frame,
+        /// and looks at its references again only when it moved. A reload or a late load swaps the
+        /// product behind a reference without touching what holds the reference.
+        [[nodiscard]] u64 ProductGeneration() const noexcept { return m_productGeneration; }
+
         // Rebuilds the product for an already-bound id (e.g. after the source
         // changed on disk) and, transitively, every resource that depends on it.
         // All proxies see the new products. False if `id` is unbound.
@@ -782,6 +788,7 @@ export namespace foundation::resource
                 m_graveyard.PushBack(Grave{RefPtr<Object>(old), kGraveFrames});
             }
             handle->Replace(nullptr);
+            ++m_productGeneration; // a holder's product changed
             handle->SetState(ResourceState::Failed);
         }
 
@@ -799,6 +806,7 @@ export namespace foundation::resource
                 return false;
             }
             (*handle)->Flush();
+            ++m_productGeneration; // a holder's product changed
             return true;
         }
 
@@ -840,6 +848,7 @@ export namespace foundation::resource
                 m_graveyard.PushBack(Grave{RefPtr<Object>(old), kGraveFrames});
             }
             handle.Replace(nullptr);
+            ++m_productGeneration; // a holder's product changed
 
             foundation::content::Instance* instance = m_database->GetInstance(id);
             if (instance == nullptr)
@@ -876,6 +885,7 @@ export namespace foundation::resource
             // recorded as a dependency of `id` (see Bind).
             m_buildStack.PushBack(id);
             handle.Replace((*factory)->Create(*this, *instance));
+            ++m_productGeneration; // a holder's product changed
             m_buildStack.PopBack();
         }
 
@@ -906,6 +916,7 @@ export namespace foundation::resource
                 m_graveyard.PushBack(Grave{RefPtr<Object>(old), kGraveFrames});
             }
             handle->Replace(nullptr);
+            ++m_productGeneration; // a holder's product changed
             handle->SetState(ResourceState::Pending);
             ClearForwardDeps(id);
 
@@ -962,6 +973,7 @@ export namespace foundation::resource
             }
             const bool ready = product.Get() != nullptr;
             entry.handle->Replace(product);
+            ++m_productGeneration; // a holder's product changed
             entry.handle->SetState(ready ? ResourceState::Ready : ResourceState::Failed);
             if (UniquePtr<PendingLoad>* record = m_pending.Find(entry.id))
             {
@@ -1049,6 +1061,7 @@ export namespace foundation::resource
                     m_graveyard.PushBack(Grave{RefPtr<Object>(product), kGraveFrames});
                 }
                 handle->Flush();
+                ++m_productGeneration; // a holder's product changed
             }
         }
 
@@ -1291,6 +1304,7 @@ export namespace foundation::resource
         Array<Grave> m_graveyard;
         u64 m_loadSerial = 0; // PendingLoad::serial
         HashMap<Guid, u32> m_unused; // collections each unheld resource has gone unused
+        u64 m_productGeneration = 0; // ProductGeneration
         u32 m_unusedFrames = 600;    // SetUnusedFrames: about ten seconds at sixty frames // hot-reloaded-away products awaiting release
     };
 

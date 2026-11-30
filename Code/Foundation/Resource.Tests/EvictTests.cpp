@@ -3,7 +3,8 @@
 
 // An evicted resource reads unbound: its handle stays, Failed and empty, its product waits out the
 // frames in flight, a reload of the identity revives the same handle, a load still decoding is
-// finished before the eviction, and an unknown identity is left alone.
+// finished before the eviction, and an unknown identity is left alone. Every change of a handle's
+// product moves the manager's product generation, and nothing else does.
 
 #include <doctest/doctest.h>
 
@@ -205,4 +206,55 @@ TEST_CASE("resource: evicting an unknown identity does nothing")
     CHECK(proxy.Handle()->State() == ResourceState::Ready);
     REQUIRE(proxy);
     CHECK(proxy->area == 1);
+}
+
+TEST_CASE("resource: the product generation moves whenever a handle's product changes, and only then")
+{
+    Bed bed(u8"scratch_resource_product_generation");
+    TaskPool tasks(DefaultAllocator(), TaskPool::DefaultWorkerCount());
+    ResourceManager manager(DefaultAllocator(), *bed.db, &tasks);
+    PlateFactory factory;
+    manager.AddFactory(&factory);
+    const Guid id = bed.Author(u8"plate", 2, 2);
+    u64 generation = manager.ProductGeneration();
+    const auto moved = [&]
+    {
+        const bool changed = manager.ProductGeneration() != generation;
+        generation = manager.ProductGeneration();
+        return changed;
+    };
+
+    Proxy<Plate> proxy = manager.Bind<Plate>(id);
+    REQUIRE(proxy);
+    CHECK(moved()); // built
+    Proxy<Plate> again = manager.Bind<Plate>(id);
+    manager.CollectGarbage();
+    CHECK_FALSE(moved()); // a bind of a built product, and a collection that releases nothing
+
+    REQUIRE(manager.Reload(id));
+    CHECK(moved()); // rebuilt
+    REQUIRE(manager.Flush(id));
+    CHECK(moved()); // dropped
+    REQUIRE(manager.Reload(id));
+    CHECK(moved());
+    manager.Evict(id);
+    CHECK(moved()); // evicted
+
+    // A late load: the product arrives when the decode is finalized.
+    factory.async = true;
+    const Guid late = bed.Author(u8"late", 3, 3);
+    Proxy<Plate> pending = manager.BindAsync<Plate>(late);
+    REQUIRE(pending.Handle()->State() == ResourceState::Pending);
+    (void)moved();
+    manager.WaitAll();
+    REQUIRE(pending);
+    CHECK(moved()); // loaded
+
+    // An unheld resource released by the collection.
+    manager.SetUnusedFrames(1);
+    proxy = Proxy<Plate>{};
+    again = Proxy<Plate>{};
+    pending = Proxy<Plate>{};
+    manager.CollectGarbage();
+    CHECK(moved()); // released
 }
