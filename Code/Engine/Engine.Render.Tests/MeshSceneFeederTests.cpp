@@ -12,8 +12,12 @@
 #include "Core/Prelude.h"
 
 import foundation.core;
+import foundation.vfs;
+import foundation.content;
+import foundation.resource;
 import foundation.scene;
 import foundation.geometry;
+import foundation.geometry.resource;
 import foundation.materials;
 import foundation.render;
 import engine.render;
@@ -252,8 +256,7 @@ TEST_CASE("mesh scene feeder: a skinned mesh is posed each frame with its animat
     CHECK(w.retained.Pose(object.index).current == nullptr);
 
     // Removed while posed: off the list too.
-    posing->mesh = walker;
-    w.meshes->Edit(walker)->color = Color{0.5f, 0.5f, 0.5f, 1.0f}; // described again: skinned once more
+    posing->mesh = walker; // posed again: the source's version moved, so it is described again
     w.feeder.Sync();
     CHECK(w.retained.Posed().Size() == 1u);
     w.meshes->Remove(walker);
@@ -342,4 +345,143 @@ TEST_CASE("mesh scene feeder: the comparison with extraction finds a change the 
     first = String();
     CHECK(w.feeder.Compare(hidden, &first) == 2u);
     CHECK(first.AsView().Contains(StringView(u8"colour")));
+}
+
+TEST_CASE("mesh scene feeder: a mesh an animator starts posing after it was described is posed, and unposed after")
+{
+    // An animator records the meshes it poses without writing them: the feeder hears of it from the
+    // palette sources' version, not from a mark.
+    World w;
+    FeederPose* posing = w.scene.AddSystem<FeederPose>();
+    const scene::EntityHandle walker = w.Mesh(Float3{0, 0, 0}, w.cube.Get());
+    w.scene.UpdateTransforms();
+    w.feeder.Sync();
+    MeshObjectHandle object = w.feeder.ObjectOf(walker);
+    REQUIRE(w.retained.IsValid(object));
+    CHECK_FALSE(w.retained.Batch(w.retained.BatchOf(object)).skinned);
+
+    posing->mesh = walker; // an animator added after the mesh
+    w.feeder.Sync();
+    object = w.feeder.ObjectOf(walker);
+    CHECK(w.retained.Batch(w.retained.BatchOf(object)).skinned);
+    REQUIRE(w.retained.Posed().Size() == 1u);
+    CHECK(w.retained.Pose(object.index).current == posing->current);
+
+    posing->mesh = scene::EntityHandle::Invalid(); // and taken away
+    w.feeder.Sync();
+    object = w.feeder.ObjectOf(walker);
+    CHECK_FALSE(w.retained.Batch(w.retained.BatchOf(object)).skinned);
+    CHECK(w.retained.Posed().IsEmpty());
+}
+
+TEST_CASE("mesh scene feeder: a posed mesh written and moved in one frame keeps last frame's world as its previous")
+{
+    // Described (a write) and placed (posed) in one sync, it is placed once: a second placement would
+    // take its new world as the previous one, and it would draw with no motion that frame.
+    World w;
+    FeederPose* posing = w.scene.AddSystem<FeederPose>();
+    const scene::EntityHandle walker = w.Mesh(Float3{0, 0, 0}, w.cube.Get());
+    posing->mesh = walker;
+    w.scene.UpdateTransforms();
+    w.feeder.Sync();
+    w.feeder.Sync();
+
+    w.scene.SetLocalPosition(walker, Float3{2, 0, 0});
+    w.meshes->Edit(walker)->color = Color{0.5f, 0.5f, 0.5f, 1.0f};
+    w.scene.UpdateTransforms();
+    w.feeder.Sync();
+    const MeshObjectHandle object = w.feeder.ObjectOf(walker);
+    const GpuInstance& record = w.retained.Records()[w.retained.SlotOf(object)];
+    CHECK(Near(record.world.m[3][0], 2.0f));
+    CHECK(Near(record.prevWorld.m[3][0], 0.0f));
+}
+
+TEST_CASE("mesh scene feeder: a mesh not resolved yet is waited for once, however often it is written")
+{
+    World w;
+    const scene::EntityHandle e = w.scene.CreateEntity();
+    w.meshes->Add(e); // no mesh set
+    w.scene.UpdateTransforms();
+    w.feeder.Sync();
+    CHECK(w.feeder.PendingCount() == 1u);
+    for (int frame = 0; frame < 5; ++frame)
+    {
+        w.meshes->Edit(e)->color = Color{0.1f * static_cast<f32>(frame), 0.0f, 0.0f, 1.0f}; // a script writing it each frame
+        w.feeder.Sync();
+    }
+    CHECK(w.feeder.PendingCount() == 1u);
+
+    w.meshes->Edit(e)->mesh = w.cube; // resolved: off the list
+    w.feeder.Sync();
+    CHECK(w.feeder.PendingCount() == 0u);
+    CHECK(w.retained.IsValid(w.feeder.ObjectOf(e)));
+}
+
+namespace
+{
+    void RemoveScratch(StringView root)
+    {
+        foundation::vfs::NativeFileSystem fs(root, DefaultAllocator());
+        Array<foundation::vfs::DirEntry> entries;
+        if (fs.AsEnumerable()->Enumerate(u8"", entries).IsOk())
+        {
+            for (const auto& entry : entries)
+            {
+                if (!entry.isDirectory)
+                {
+                    (void)fs.AsWritable()->Delete(entry.name.AsView());
+                }
+            }
+        }
+        (void)RemoveDirectory(root);
+    }
+}
+
+TEST_CASE("mesh scene feeder: an entity's index taken by another on a frame a product changes leaves no mesh behind")
+{
+    // A product change describes every mesh again. Removals go first, and a holder of the index
+    // that was never dropped takes its object with it: else the destroyed entity's mesh stays drawn.
+    const StringView dir = u8"scratch_feeder_index_reuse";
+    RemoveScratch(dir);
+    (void)CreateDirectory(dir);
+    {
+        foundation::vfs::NativeFileSystem mount(dir, DefaultAllocator());
+        GlobalTypeRegistry().Register(geometry::StaticMeshSource::StaticType());
+        RegisterSerializable<geometry::StaticMeshSource>();
+        foundation::content::ContentDatabase db(DefaultAllocator(), mount, BinarySerializerFactory(), u8".rasset");
+        Guid productId;
+        {
+            RefPtr<geometry::StaticMesh> cube = geometry::Primitives::Cube(DefaultAllocator(), 1.0f);
+            geometry::StaticMeshSource source;
+            geometry::StaticMeshSource::FromMesh(*cube, source);
+            foundation::content::Instance* instance =
+                db.RootGroup()->CreateInstance(u8"Cube", geometry::StaticMeshSource::StaticType());
+            REQUIRE(instance != nullptr);
+            REQUIRE(instance->WriteObject(source).IsOk());
+            productId = instance->Id();
+        }
+        foundation::resource::ResourceManager resources(DefaultAllocator(), db);
+        geometry::StaticMeshFactory meshFactory(DefaultAllocator());
+        resources.AddFactory(&meshFactory);
+        foundation::resource::Proxy<geometry::StaticMesh> product = resources.Bind<geometry::StaticMesh>(productId);
+        REQUIRE(product);
+
+        World w;
+        w.feeder.SetResources(&resources);
+        const scene::EntityHandle first = w.Mesh(Float3{0, 0, 0}, w.cube.Get());
+        w.Check("the first mesh");
+
+        w.scene.DestroyEntity(first);
+        const scene::EntityHandle second = w.scene.CreateEntity();
+        REQUIRE(second.index == first.index); // the index taken again
+        w.scene.SetLocalPosition(second, Float3{5, 0, 0});
+        MeshComponent& reused = w.meshes->Add(second);
+        reused.mesh = w.tall;
+        reused.SetMaterial(w.lit);
+        w.entities.PushBack(second);
+        REQUIRE(resources.Flush(productId)); // a product changes on the same frame
+        w.Check("the index taken by another");
+        CHECK(w.retained.ObjectCount() == 1u);
+    }
+    RemoveScratch(dir);
 }
