@@ -21,6 +21,7 @@
 //   [--release-files <url or folder>] (where the project manager's Samples tab reads this version's
 //   release files instead of GitHub: a base URL, or a folder scripts/pack-samples.py wrote)
 //   [--seed] [--version].
+//   [--mesh-scene] (scene views and the Game tab draw plain meshes from retained mesh scenes)
 //   GPU: [--vulkan|--dx12|--webgpu|--null-gpu] [--gpu-validation|--no-gpu-validation]
 //   (validation defaults to on in Debug, off in RelWithDebInfo and Release).
 
@@ -244,6 +245,7 @@ int main(int argc, char** argv)
             config.mcpAllowedFolders.PushBack(String(StringView(reinterpret_cast<const utf8char*>(argv[i + 1]))));
         }
     }
+    bool meshScenes = false; // --mesh-scene: RenderSubsystem::SetMeshScenes, once the render subsystem is up
     for (int i = 1; i < argc; ++i)
     {
         if (std::strcmp(argv[i], "--seed") == 0)
@@ -257,6 +259,10 @@ int main(int argc, char** argv)
         if (std::strcmp(argv[i], "--mcp") == 0)
         {
             config.mcpEnabled = true; // the MCP host for this run, whatever the preference says
+        }
+        if (std::strcmp(argv[i], "--mesh-scene") == 0)
+        {
+            meshScenes = true;
         }
     }
     config.startInProjectManager = config.projectDirectory.IsEmpty();
@@ -275,9 +281,16 @@ int main(int argc, char** argv)
     config.seedNewProject = [](editor::EditorContext& ctx, editor::EditorProject& project)
     { SeedNewProject(ctx, project); };
     // Each editor domain registers its pages, tools and services here.
-    config.registerEditors = [](editor::app::EditorApplication& app, foundation::runtime::IApplicationHost& host)
+    config.registerEditors = [meshScenes](editor::app::EditorApplication& app, foundation::runtime::IApplicationHost& host)
     {
-        app.SetSceneRenderer(host.Subsystems().GetSubsystem<engine::render::RenderSubsystem>());
+        engine::render::RenderSubsystem* render = host.Subsystems().GetSubsystem<engine::render::RenderSubsystem>();
+        // Every page's scenes and every Game tab draw through this one render subsystem.
+        if (render != nullptr && meshScenes)
+        {
+            render->SetMeshScenes(true);
+            LOG_INFO(u8"Editor", u8"mesh scenes on: plain meshes draw from retained mesh scenes");
+        }
+        app.SetSceneRenderer(render);
         // The scene editor: its pages, actions, live MCP tools and services (the document types,
         // the export's scene hooks, and the prefab and scene a model import makes).
         editor::RegisterSceneEditor(app.Context(), host, app);
