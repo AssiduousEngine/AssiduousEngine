@@ -656,16 +656,37 @@ namespace foundation::render
         }
         grouping.keys.Resize(total);
         grouping.scratch.Resize(total);
-        // Each visible member at its own level of detail, chosen as an item's is (by the view's
-        // coverage of its sphere, with the same hysteresis, keyed by its entity). On one thread:
-        // the hysteresis is a map SelectLod writes.
-        u32 visible = 0;
-        for (MeshSceneGrouping::Run& run : grouping.runs)
+        grouping.remembered.Resize(total);
+        // Each batch's members in chunks of kGroupChunkMembers, so one large batch spreads across
+        // the job system too. A chunk writes its visible members into its own part of its batch's
+        // region, from the part's start.
+        grouping.chunks.Clear();
+        for (u32 r = 0; r < grouping.runs.Size(); ++r)
         {
+            const u32 members = static_cast<u32>(scene.BatchMembers(grouping.runs[r].batch).Size());
+            for (u32 first = 0; first < members; first += kGroupChunkMembers)
+            {
+                grouping.chunks.PushBack(MeshSceneGrouping::Chunk{r, first, Min(kGroupChunkMembers, members - first)});
+            }
+        }
+        // Each visible member at its own level of detail, chosen as an item's is (by the view's
+        // coverage of its sphere, with the same hysteresis, keyed by its entity), and in a camera
+        // pass its view depth. The hysteresis is only read here; what a chunk would remember waits
+        // in its own part and is written after, on this thread.
+        const bool byDepth = !castersOnly;
+        const auto groupChunk = [&](u32 c)
+        {
+            MeshSceneGrouping::Chunk& chunk = grouping.chunks[c];
+            const MeshSceneGrouping::Run& run = grouping.runs[chunk.run];
             const MeshBatchView batch = scene.Batch(run.batch);
             const Span<const u32> members = scene.BatchMembers(run.batch);
-            u64* keys = grouping.keys.Data() + run.base;
-            for (u32 k = 0; k < members.Size(); ++k)
+            u64* keys = grouping.keys.Data() + run.base + chunk.first;
+            MeshSceneGrouping::Remembered* remembered = grouping.remembered.Data() + run.base + chunk.first;
+            // Counted locally and stored once: chunks sit side by side, and a count bumped in place
+            // per member would bounce their shared cache lines between the threads.
+            u32 count = 0;
+            u32 rememberedCount = 0;
+            for (u32 k = chunk.first; k < chunk.first + chunk.members; ++k)
             {
                 const u32 object = members[k];
                 const MeshObjectDescription& description = scene.Description(object);
@@ -687,24 +708,63 @@ namespace foundation::render
                 lodItem.lodBias = description.lodBias;
                 lodItem.forceLod = description.forceLod;
                 lodItem.entityId = description.entityId;
-                const u32 level = Min(SelectLod(ctx, lodItem), kMaxSceneLods - 1u);
-                keys[run.count++] = MemberKey(level, k);
+                const LodChoice choice = ChooseLod(ctx, lodItem);
+                if (choice.remember)
+                {
+                    remembered[rememberedCount++] = MeshSceneGrouping::Remembered{choice.key, choice.level};
+                }
+                keys[count++] = MemberKey(Min(choice.level, kMaxSceneLods - 1u), k,
+                                          byDepth ? MemberDepthBits(sphere, ctx.viewMatrix) : 0u);
             }
-            visible += run.count;
-        }
+            chunk.visible = count;
+            chunk.remembered = rememberedCount;
+        };
         // Each batch's visible members by level and, in a camera pass, nearest first, as the view's
         // sorted items draw (a shadow pass's casters are not sorted by depth, as the items' are not).
-        // Each batch sorts its own region, so batches sort across the job system.
-        const Float4x4* view = castersOnly ? nullptr : &ctx.viewMatrix;
         const auto sortRun = [&](u32 r)
         {
             const MeshSceneGrouping::Run& run = grouping.runs[r];
-            SortBatchMembers(Span<u64>{grouping.keys.Data() + run.base, run.count},
-                             Span<u64>{grouping.scratch.Data() + run.base, run.count}, scene.BatchMembers(run.batch),
-                             spheres, view);
+            SortMemberKeys(Span<u64>{grouping.keys.Data() + run.base, run.count},
+                           Span<u64>{grouping.scratch.Data() + run.base, run.count}, byDepth);
         };
+        const u32 chunkCount = static_cast<u32>(grouping.chunks.Size());
         const u32 runCount = static_cast<u32>(grouping.runs.Size());
-        if (runCount > 1 && visible >= kParallelGroupMembers && HasGlobalJobSystem())
+        const bool parallel = total >= kParallelGroupMembers && HasGlobalJobSystem();
+        if (parallel && chunkCount > 1)
+        {
+            GlobalJobs().ParallelFor(chunkCount, groupChunk, 1u);
+        }
+        else
+        {
+            for (u32 c = 0; c < chunkCount; ++c)
+            {
+                groupChunk(c);
+            }
+        }
+        // Each batch's chunks closed up to the start of its region; the remembered levels written.
+        for (MeshSceneGrouping::Run& run : grouping.runs)
+        {
+            run.count = 0;
+        }
+        for (const MeshSceneGrouping::Chunk& chunk : grouping.chunks)
+        {
+            MeshSceneGrouping::Run& run = grouping.runs[chunk.run];
+            u64* keys = grouping.keys.Data() + run.base;
+            if (chunk.first != run.count)
+            {
+                for (u32 i = 0; i < chunk.visible; ++i)
+                {
+                    keys[run.count + i] = keys[chunk.first + i];
+                }
+            }
+            run.count += chunk.visible;
+            const MeshSceneGrouping::Remembered* remembered = grouping.remembered.Data() + run.base + chunk.first;
+            for (u32 i = 0; i < chunk.remembered; ++i)
+            {
+                RememberLod(remembered[i].key, remembered[i].level);
+            }
+        }
+        if (parallel && runCount > 1)
         {
             GlobalJobs().ParallelFor(runCount, sortRun, 1u);
         }
@@ -3653,25 +3713,24 @@ namespace foundation::render
                                                          rawSelection, last);
     }
 
-    u32 MeshRenderer::SelectLod(const RenderRecordContext& ctx, const MeshRenderData& md)
+    MeshRenderer::LodChoice MeshRenderer::ChooseLod(const RenderRecordContext& ctx, const MeshRenderData& md) const
     {
         const geometry::StaticMesh* mesh = md.mesh;
         if (mesh == nullptr || mesh->lodCount <= 1)
         {
-            return 0;
+            return {};
         }
         const u32 maxLod = mesh->lodCount - 1;
         if (md.forceLod >= 0)
         {
-            return (static_cast<u32>(md.forceLod) < maxLod) ? static_cast<u32>(md.forceLod)
-                                                            : maxLod;
+            return {(static_cast<u32>(md.forceLod) < maxLod) ? static_cast<u32>(md.forceLod) : maxLod};
         }
         if (ctx.view == nullptr)
         {
             // Camera-independent pass (local-shadow tiles): the coarsest level, since shadows
             // never render finer than any view shows. Cascades pass their
             // owning view instead and share that view's selection memory.
-            return maxLod;
+            return {maxLod};
         }
         const f32 coverage =
             LodCoverageFor(ctx.view->Camera(), md.worldCenter, md.worldRadius, md.lodBias);
@@ -3686,11 +3745,25 @@ namespace foundation::render
         {
             sel = ApplyLodHysteresis(*mesh, coverage, sel, *last);
         }
+        return {sel, key, true};
+    }
+
+    void MeshRenderer::RememberLod(u64 key, u32 level)
+    {
         if (m_lodLast.Size() > 65536)
         {
             m_lodLast.Clear(); // bounded memory; at worst one frame without hysteresis
         }
-        m_lodLast.InsertOrAssign(key, sel);
-        return sel;
+        m_lodLast.InsertOrAssign(key, level);
+    }
+
+    u32 MeshRenderer::SelectLod(const RenderRecordContext& ctx, const MeshRenderData& md)
+    {
+        const LodChoice choice = ChooseLod(ctx, md);
+        if (choice.remember)
+        {
+            RememberLod(choice.key, choice.level);
+        }
+        return choice.level;
     }
 }

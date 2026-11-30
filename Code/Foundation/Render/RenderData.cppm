@@ -1190,24 +1190,32 @@ export namespace foundation::render
     }
 
     // A mesh scene batch's visible member, as GroupMeshScene sorts it: its level of detail in the
-    // top byte, its view depth below that (24 bits), and its index among the batch's members in the
-    // low half. Sorted ascending, a batch's members come by level and, within a level, nearest first.
-    [[nodiscard]] constexpr u64 MemberKey(u32 level, u32 member) noexcept
+    // top byte, its view depth below that (24 bits, MemberDepthBits; 0 when not sorted by depth),
+    // and its index among the batch's members in the low half. Sorted ascending, a batch's members
+    // come by level and, within a level, nearest first.
+    [[nodiscard]] constexpr u64 MemberKey(u32 level, u32 member, u32 depthBits = 0) noexcept
     {
-        return (static_cast<u64>(level) << 56) | static_cast<u64>(member);
+        return (static_cast<u64>(level) << 56) | (static_cast<u64>(depthBits & 0xFFFFFFu) << 32) |
+               static_cast<u64>(member);
     }
     [[nodiscard]] constexpr u32 MemberKeyLevel(u64 key) noexcept { return static_cast<u32>(key >> 56); }
     [[nodiscard]] constexpr u32 MemberKeyIndex(u64 key) noexcept { return static_cast<u32>(key); }
 
-    // Sorts one batch's member keys (MemberKey) by level and, given `view`, by the view depth of each
-    // member's sphere centre, nearest first, as a camera view's draw list orders an instanced run's
-    // items: the GPU draws a run's instances in order, so near ones fill depth first and hide the
-    // rest. Without `view` (shadow casters, not sorted by depth as the items' are not) the members
-    // keep their order within a level. Stable either way. A centre at or behind the camera sorts
-    // first. `members` maps a key's index to its object, which indexes `spheres`. `scratch` is as
-    // long as `keys`; what it holds after means nothing.
-    inline void SortBatchMembers(Span<u64> keys, Span<u64> scratch, Span<const u32> members, Span<const Float4> spheres,
-                                 const Float4x4* view) noexcept
+    // A member's view depth as MemberKey sorts it: the depth of its sphere's centre along the view's
+    // forward (-z in right-handed view space), 0 at or behind the camera. A non-negative float's
+    // bits order as its value does; the top 24 of its 31 keep 16 bits of mantissa.
+    [[nodiscard]] inline u32 MemberDepthBits(const Float4& sphere, const Float4x4& view) noexcept
+    {
+        const f32 depth = -TransformPoint(Float3{sphere.x, sphere.y, sphere.z}, view).z;
+        return depth > 0.0f ? (BitCast<u32>(depth) >> 7) : 0u;
+    }
+
+    // Sorts one batch's member keys (MemberKey) by level and, `byDepth`, by depth within a level,
+    // nearest first, as a camera view's draw list orders an instanced run's items: the GPU draws a
+    // run's instances in order, so near ones fill depth first and hide the rest. Without it (shadow
+    // casters, not sorted by depth as the items' are not) the members keep their order within a
+    // level. Stable either way. `scratch` is as long as `keys`; what it holds after means nothing.
+    inline void SortMemberKeys(Span<u64> keys, Span<u64> scratch, bool byDepth) noexcept
     {
         const usize n = keys.Size();
         if (n < 2)
@@ -1217,23 +1225,13 @@ export namespace foundation::render
         bool levels = false;
         for (usize i = 0; i < n; ++i)
         {
-            u64& key = keys[i];
-            levels |= MemberKeyLevel(key) != 0;
-            if (view != nullptr)
-            {
-                const Float4& sphere = spheres[members[MemberKeyIndex(key)]];
-                // Forward is -z in right-handed view space. A non-negative float's bits order as its
-                // value does; the top 24 of its 31 keep 16 bits of mantissa.
-                const f32 depth = -TransformPoint(Float3{sphere.x, sphere.y, sphere.z}, *view).z;
-                const u32 bits = depth > 0.0f ? (BitCast<u32>(depth) >> 7) : 0u;
-                key = (key & ~(0xFFFFFFull << 32)) | (static_cast<u64>(bits) << 32);
-            }
+            levels |= MemberKeyLevel(keys[i]) != 0;
         }
-        // LSD radix, a byte a pass, over the depth's three bytes (with a view) and the level's (when
-        // any member is past the first level).
+        // LSD radix, a byte a pass, over the depth's three bytes (byDepth) and the level's (when any
+        // member is past the first level).
         u64* src = keys.Data();
         u64* dst = scratch.Data();
-        const u32 first = view != nullptr ? 32u : 56u;
+        const u32 first = byDepth ? 32u : 56u;
         const u32 end = levels ? 64u : 56u;
         for (u32 shift = first; shift < end; shift += 8)
         {

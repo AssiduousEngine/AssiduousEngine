@@ -473,6 +473,16 @@ export namespace foundation::render
         // band remembered per (view pointer, item), so the depth prepass and forward pass
         // of one view always agree within a frame. Returns 0 for chainless meshes.
         [[nodiscard]] u32 SelectLod(const RenderRecordContext& ctx, const MeshRenderData& md);
+        // SelectLod in two halves, so many threads can choose while one remembers: the level and,
+        // when hysteresis applies, the key to remember it under. ChooseLod only reads the memory.
+        struct LodChoice
+        {
+            u32 level = 0;
+            u64 key = 0;
+            bool remember = false;
+        };
+        [[nodiscard]] LodChoice ChooseLod(const RenderRecordContext& ctx, const MeshRenderData& md) const;
+        void RememberLod(u64 key, u32 level);
 
         bool GrowBonePool(u32 needed); // impl unit; see kInitialBoneMatrices
     public:
@@ -511,16 +521,36 @@ export namespace foundation::render
         // A pass's grouping of a mesh scene: each drawn batch's visible members (MemberKey), sorted.
         struct MeshSceneGrouping
         {
-            explicit MeshSceneGrouping(IAllocator& allocator) : keys(allocator), scratch(allocator), runs(allocator) {}
+            explicit MeshSceneGrouping(IAllocator& allocator)
+                : keys(allocator), scratch(allocator), remembered(allocator), runs(allocator), chunks(allocator)
+            {
+            }
             struct Run
             {
                 u32 batch = 0; // the scene's batch index
                 u32 base = 0;  // its region's first key
                 u32 count = 0; // its visible members
             };
+            // A part of a run's members culled together (on one thread), and what it kept.
+            struct Chunk
+            {
+                u32 run = 0;
+                u32 first = 0;      // its first member (and where in the run's region it writes)
+                u32 members = 0;
+                u32 visible = 0;    // the members it kept, from `first`
+                u32 remembered = 0; // the levels it would remember, from `first` in `remembered`
+            };
+            // A level a batch's member would have remembered (ChooseLod), written once batches are done.
+            struct Remembered
+            {
+                u64 key = 0;
+                u32 level = 0;
+            };
             Array<u64> keys;
             Array<u64> scratch;
+            Array<Remembered> remembered;
             Array<Run> runs;
+            Array<Chunk> chunks;
             // What it was grouped for (a camera view's, shared by its prepass and forward).
             u64 frame = ~0ull;
             const RenderView* view = nullptr;
@@ -807,6 +837,8 @@ export namespace foundation::render
         UniquePtr<MeshSceneGrouping> m_passGrouping;
         // Visible members below which a grouping sorts on one thread: a job costs more than it saves.
         static constexpr u32 kParallelGroupMembers = 4096;
+        // Members a grouping culls in one job: a large batch splits into chunks of this many.
+        static constexpr u32 kGroupChunkMembers = 4096;
         // This frame's items whose records the table already held, refreshed across the job system,
         // and the slot each wrote (kNoSlot for none). Kept between frames for their capacity.
         static constexpr u32 kParallelRefreshItems = 4096;

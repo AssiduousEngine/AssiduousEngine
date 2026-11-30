@@ -498,11 +498,10 @@ TEST_CASE("mesh scene: a camera pass's members sort by level, then nearest first
     u64 keys[6];
     for (u32 k = 0; k < 6; ++k)
     {
-        keys[k] = MemberKey(k == 5 ? 1u : 0u, k);
+        keys[k] = MemberKey(k == 5 ? 1u : 0u, k, MemberDepthBits(spheres[members[k]], view));
     }
     u64 scratch[6] = {};
-    SortBatchMembers(Span<u64>{keys, 6}, Span<u64>{scratch, 6}, Span<const u32>{members, 6},
-                     Span<const Float4>{spheres, 6}, &view);
+    SortMemberKeys(Span<u64>{keys, 6}, Span<u64>{scratch, 6}, /*byDepth*/ true);
     const u32 expected[] = {4u, 1u, 3u, 0u, 2u, 5u};
     for (u32 i = 0; i < 6; ++i)
     {
@@ -513,12 +512,10 @@ TEST_CASE("mesh scene: a camera pass's members sort by level, then nearest first
 
 TEST_CASE("mesh scene: a shadow pass's members sort by level alone, keeping their order within it")
 {
-    const Float4 spheres[] = {Float4{0, 0, 0, 1}, Float4{0, 0, 5, 1}, Float4{0, 0, -5, 1}, Float4{0, 0, 1, 1}};
-    const u32 members[] = {0u, 1u, 2u, 3u};
+    // Keys with no depth, as a shadow pass makes them.
     u64 keys[] = {MemberKey(2u, 0u), MemberKey(0u, 1u), MemberKey(2u, 2u), MemberKey(0u, 3u)};
     u64 scratch[4] = {};
-    SortBatchMembers(Span<u64>{keys, 4}, Span<u64>{scratch, 4}, Span<const u32>{members, 4},
-                     Span<const Float4>{spheres, 4}, nullptr);
+    SortMemberKeys(Span<u64>{keys, 4}, Span<u64>{scratch, 4}, /*byDepth*/ false);
     const u32 expected[] = {1u, 3u, 0u, 2u};
     for (u32 i = 0; i < 4; ++i)
     {
