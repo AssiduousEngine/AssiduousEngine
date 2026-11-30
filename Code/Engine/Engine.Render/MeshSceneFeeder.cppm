@@ -3,11 +3,11 @@
 
 /// Engine::Render - the `:mesh_feed` partition.
 ///
-/// MeshSceneFeeder keeps a render::MeshScene in step with a scene's mesh components
-/// (Documentation/Specs/retained-render-scene.md, "Feeding it"). Once a frame, where extraction
-/// runs, it turns what changed into calls: the mesh manager's marks (a component added, written,
-/// read in or set by a script) and removals, the scene's moved list and its activity list, and
-/// the few meshes that change every frame (a skinned mesh's posed bounds). A mesh at rest costs it
+/// MeshSceneFeeder keeps a render::MeshScene in step with a scene's mesh components. Once a
+/// frame, where extraction runs, it turns what changed into calls: the mesh manager's marks (a
+/// component added, written, read in or set by a script) and removals, the scene's moved list
+/// and its activity list, the palette sources' posed meshes, and the few meshes that change every
+/// frame (a skinned mesh's posed bounds). A mesh at rest costs it
 /// nothing. What it gives an object is what extraction gives the mesh's item: the same world
 /// sphere, mesh, materials, category, colour and fade.
 module;
@@ -71,6 +71,9 @@ export namespace engine::render
         /// The object the mesh scene holds for `entity`'s mesh, or an unassigned handle.
         [[nodiscard]] foundation::render::MeshObjectHandle ObjectOf(scene::EntityHandle entity) const noexcept;
 
+        /// The meshes waiting for their mesh to resolve, each listed once.
+        [[nodiscard]] usize PendingCount() const noexcept { return m_pending.Size(); }
+
     private:
         struct Held
         {
@@ -110,9 +113,11 @@ export namespace engine::render
         Array<Held> m_held;                     // by entity index
         Array<scene::EntityHandle> m_skinned;   // their posed bounds change every frame
         Array<scene::EntityHandle> m_pending;   // a mesh not resolved yet: tried again each frame
+        Array<scene::EntityHandle> m_pendingOf; // by entity index, the entity m_pending lists there
         Array<scene::EntityHandle> m_itemMeshes; // ItemMeshes
         Array<materials::Material*> m_slots;    // scratch: a description's materials
         u64 m_syncSerial = 0;
+        u64 m_posedVersion = 0; // scene::SkinningPaletteVersion when last asked
         Array<Placing> m_toPlace;                            // scratch: this sync's placements
         Array<foundation::render::MeshPlacement> m_placements;
         Array<foundation::render::MeshPose> m_poses;

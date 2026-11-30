@@ -2,7 +2,7 @@
 // Copyright (c) 2026-Present Robert Campbell
 
 // MeshScene - what a scene's meshes draw, kept between frames and changed by calls, not rebuilt
-// from the scene every frame (Documentation/Specs/retained-render-scene.md).
+// from the scene every frame.
 //
 // It holds objects and batches. An object is one mesh at one transform, reached by a handle (index
 // and generation) its feeder keeps; its culling data sits in flat arrays by index, apart from the

@@ -54,6 +54,15 @@ namespace engine::render
             Start(*manager);
             return;
         }
+        // Each mesh is placed once a sync: one placed when described is not placed again below (a
+        // second placement would take its new world as the previous one, and lose its motion).
+        ++m_syncSerial;
+        // Removals first: a component removed and added again is in both lists, dropped then added;
+        // and an entity whose index was taken by another is dropped before the other is described.
+        for (const scene::EntityHandle entity : manager->Removed())
+        {
+            Drop(entity);
+        }
         // A product swapped behind a reference (a reload, a late load) marks no component: when the
         // resources say any product changed, every mesh is described again, on that frame alone.
         if (m_resources != nullptr && m_resources->ProductGeneration() != m_productGeneration)
@@ -61,11 +70,6 @@ namespace engine::render
             m_productGeneration = m_resources->ProductGeneration();
             manager->ForEach([&](const MeshComponent& component, scene::EntityHandle entity)
                              { AddOrSet(entity, component); });
-        }
-        // Removals first: a component removed and added again is in both lists, dropped then added.
-        for (const scene::EntityHandle entity : manager->Removed())
-        {
-            Drop(entity);
         }
         PROFILE_SCOPE("MeshFeed.Marked");
         for (const scene::EntityHandle entity : manager->Marked())
@@ -75,10 +79,28 @@ namespace engine::render
                 AddOrSet(entity, *component);
             }
         }
+        // An animator that starts or stops posing a mesh writes nothing of the mesh's: when any
+        // palette source says the meshes it poses changed, each mesh whose being posed differs from
+        // its description is described again.
+        const u64 posedVersion = scene::SkinningPaletteVersion(*m_scene);
+        if (posedVersion != m_posedVersion)
+        {
+            m_posedVersion = posedVersion;
+            for (u32 i = 0; i < m_held.Size(); ++i)
+            {
+                const scene::EntityHandle entity = m_held[i].entity;
+                const MeshComponent* component =
+                    (entity.IsAssigned() && m_scene->IsValid(entity)) ? manager->Get(entity) : nullptr;
+                scene::SkinningPalette palette;
+                if (component != nullptr && scene::FindSkinningPalette(*m_scene, entity, palette) != m_held[i].skinned)
+                {
+                    AddOrSet(entity, *component);
+                }
+            }
+        }
         // The frame's moved meshes and every skinned one (its posed bounds follow its pose, which
         // changes every frame), each once, placed together.
         PROFILE_SCOPE("MeshFeed.Place");
-        ++m_syncSerial;
         m_toPlace.Clear();
         const auto toPlace = [&](scene::EntityHandle entity, const MeshComponent& component)
         {
@@ -124,6 +146,7 @@ namespace engine::render
         m_pending = Array<scene::EntityHandle>(*m_allocator);
         for (const scene::EntityHandle entity : pending)
         {
+            m_pendingOf[entity.index] = scene::EntityHandle::Invalid(); // listed again if still unresolved
             if (const MeshComponent* component = m_scene->IsValid(entity) ? manager->Get(entity) : nullptr)
             {
                 AddOrSet(entity, *component);
@@ -239,9 +262,11 @@ namespace engine::render
         m_held.Clear();
         m_skinned.Clear();
         m_pending.Clear();
+        m_pendingOf.Clear();
         m_itemMeshes.Clear();
         m_manager = &manager;
         m_productGeneration = m_resources != nullptr ? m_resources->ProductGeneration() : 0;
+        m_posedVersion = scene::SkinningPaletteVersion(*m_scene); // each mesh is asked when described
         manager.SetMarking(true);
         manager.ForEach([&](const MeshComponent& component, scene::EntityHandle entity) { AddOrSet(entity, component); });
         manager.ClearMarked();
@@ -254,9 +279,18 @@ namespace engine::render
         geometry::StaticMesh* mesh = component.mesh.Get();
         if (mesh == nullptr)
         {
-            // Not resolved yet (a late cook, an async load): tried again next frame.
+            // Not resolved yet (a late cook, an async load): tried again next frame, listed once
+            // however often it is described meanwhile.
             Drop(entity);
-            m_pending.PushBack(entity);
+            if (entity.index >= m_pendingOf.Size())
+            {
+                m_pendingOf.Resize(entity.index + 1u, scene::EntityHandle::Invalid());
+            }
+            if (m_pendingOf[entity.index] != entity)
+            {
+                m_pendingOf[entity.index] = entity;
+                m_pending.PushBack(entity);
+            }
             return;
         }
         // The description extraction gives the mesh's item (FillMeshRenderData).
@@ -293,7 +327,13 @@ namespace engine::render
         Held& held = m_held[entity.index];
         if (held.entity != entity || !m_meshes->IsValid(held.object))
         {
-            ListItems(held, false); // a stale holder of the index (never dropped) leaves the list
+            // A stale holder of the index (its entity gone, never dropped) takes its object with it:
+            // left in the mesh scene, nothing would ever remove it, and it would be drawn for good.
+            if (held.entity != entity && m_meshes->IsValid(held.object))
+            {
+                m_meshes->Remove(held.object);
+            }
+            ListItems(held, false); // and leaves the list
             held = Held{};
             held.entity = entity;
             held.object = m_meshes->Add(description, m_scene->GetWorldMatrix(entity), mesh->bounds);
@@ -420,6 +460,7 @@ namespace engine::render
         {
             return;
         }
+        held->placed = m_syncSerial; // not placed again this sync
         // The bounds extraction culls by: the bind pose's, or a pose reaching past it (an arm raised).
         AABB bounds = mesh->bounds;
         scene::SkinningPalette palette;
