@@ -141,6 +141,7 @@ export namespace foundation::vg::renderer
         {
             i32 drawn = 0;
             i32 skipped = 0;
+            i32 clippedOut = 0; // under a clip that leaves nothing of the target: not drawn
             i32 layers = 0; // offscreen layers drawn (RenderLayers)
         };
         [[nodiscard]] RenderStats LastRenderStats() const { return m_lastRenderStats; }
@@ -967,16 +968,24 @@ export namespace foundation::vg::renderer
                 // Scissored: a rectangle clip alone, or one inside a path clip (with the stencil).
                 const bool scissored = cmd.clipMode == foundation::vg::VGClipMode::Scissor ||
                                        (cmd.clipMode == foundation::vg::VGClipMode::Stencil && cmd.scissored);
-                if (scissored && cmd.clipRect.width > 0.0f && cmd.clipRect.height > 0.0f)
+                // A clip that leaves nothing of the target (an empty rect, or one wholly off it) draws
+                // nothing: the draw is not issued, since an empty scissor under a non-empty viewport is
+                // a validation warning on D3D12.
+                if (scissored)
                 {
-                    const Rectangle clip{cmd.clipRect.x - originX, cmd.clipRect.y - originY, cmd.clipRect.width,
-                                         cmd.clipRect.height};
-                    const ScissorRect scissor = ComputeScissor(clip, viewportX, viewportY, width, height);
+                    ScissorRect scissor{};
+                    if (cmd.clipRect.width > 0.0f && cmd.clipRect.height > 0.0f)
+                    {
+                        const Rectangle clip{cmd.clipRect.x - originX, cmd.clipRect.y - originY, cmd.clipRect.width,
+                                             cmd.clipRect.height};
+                        scissor = ComputeScissor(clip, viewportX, viewportY, width, height);
+                    }
+                    if (scissor.width == 0 || scissor.height == 0)
+                    {
+                        ++stats.clippedOut;
+                        continue;
+                    }
                     renderPass.SetScissor(scissor.x, scissor.y, scissor.width, scissor.height);
-                }
-                else if (scissored)
-                {
-                    renderPass.SetScissor(0, 0, 0, 0); // empty clip hides everything
                 }
                 else
                 {

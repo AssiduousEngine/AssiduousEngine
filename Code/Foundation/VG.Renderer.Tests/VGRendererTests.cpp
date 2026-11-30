@@ -690,6 +690,49 @@ TEST_CASE("vg.renderer: every blend x draw mode, stencil phase x rule x clip, an
     device.DestroyShaderModule(vs);
 }
 
+TEST_CASE("vg.renderer: a command under a clip that leaves nothing of the target is not drawn")
+{
+    rhi::null::NullDevice device{DefaultAllocator()};
+    rhi::ShaderModuleHandle vs = MakeModule(device);
+    rhi::ShaderModuleHandle fs = MakeModule(device);
+    REQUIRE(vs.IsValid());
+
+    VGContext ctx;
+    ctx.FillRect(Rectangle{4.0f, 4.0f, 20.0f, 20.0f}, Color{1.0f, 0.0f, 0.0f, 1.0f}); // drawn
+    ctx.PushClipRect(Rectangle{10.0f, 10.0f, 0.0f, 0.0f}); // an empty clip (a collapsed panel)
+    ctx.FillRect(Rectangle{4.0f, 4.0f, 20.0f, 20.0f}, Color{0.0f, 1.0f, 0.0f, 1.0f});
+    ctx.PopClip();
+    ctx.PushClipRect(Rectangle{200.0f, 200.0f, 30.0f, 30.0f}); // wholly off the 64 x 64 target
+    ctx.FillRect(Rectangle{200.0f, 200.0f, 20.0f, 20.0f}, Color{0.0f, 0.0f, 1.0f, 1.0f});
+    ctx.PopClip();
+    ctx.PushClipRect(Rectangle{8.0f, 8.0f, 16.0f, 16.0f}); // a clip with something in it
+    ctx.FillRect(Rectangle{4.0f, 4.0f, 20.0f, 20.0f}, Color{1.0f, 1.0f, 0.0f, 1.0f});
+    ctx.PopClip();
+    VGBatch& batch = ctx.GetBatch();
+    i32 live = 0;
+    for (usize i = 0; i < batch.CommandCount(); ++i)
+    {
+        live += batch.GetCommand(i).indexCount > 0 ? 1 : 0;
+    }
+
+    VGRenderer renderer{DefaultAllocator()};
+    REQUIRE(renderer.Initialize(device, vs, fs, rhi::TextureFormat::BGRA8UnormSrgb, 1).IsOk());
+    renderer.BeginFrame(0);
+    const VGRenderSlice slice = renderer.Prepare(batch, 0, 64, 64);
+    REQUIRE(slice.isValid);
+    NullPass pass;
+    REQUIRE(pass.Begin(device));
+    renderer.Render(*pass.pass, 64, 64, 0, slice);
+    pass.End(device);
+    // Whatever the context kept of the two clipped-out fills, none of it is drawn.
+    CHECK(renderer.LastRenderStats().drawn == 2);
+    CHECK(renderer.LastRenderStats().clippedOut == live - 2);
+    CHECK(renderer.LastRenderStats().skipped == 0);
+    renderer.Dispose();
+    device.DestroyShaderModule(fs);
+    device.DestroyShaderModule(vs);
+}
+
 TEST_CASE("vg.renderer: layers draw into targets of their own, then composite into what holds them")
 {
     rhi::null::NullDevice device{DefaultAllocator()};
