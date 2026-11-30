@@ -1188,6 +1188,19 @@ namespace foundation::render
                     ctx.animatedSpheres.PushBack(sphere);
                 }
                 ctx.movingCasters += ctx.meshScene->CasterChanges().Size();
+                // A posed caster deforms every frame though its sphere may stay where it was (a
+                // character animating in place): the tiles under it are drawn again each frame, as
+                // for every skinned caster among the items above.
+                const Span<const Float4> spheres = ctx.meshScene->Spheres();
+                const Span<const u8> casters = ctx.meshScene->Casters();
+                for (const u32 index : ctx.meshScene->Posed())
+                {
+                    if (index < casters.Size() && casters[index] != 0 && spheres[index].w >= 0.0f)
+                    {
+                        ctx.animatedSpheres.PushBack(spheres[index]);
+                        ++ctx.movingCasters;
+                    }
+                }
             }
         }
         RadixSortDrawItems(ctx.casters, m_sortScratch);
