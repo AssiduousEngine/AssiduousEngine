@@ -11,6 +11,7 @@ add_executable(Engine.Animation.Tests
     RestPoseTests.cpp
     BoneAttachmentTests.cpp
     ClipTrackTests.cpp
+    PosedMeshesTests.cpp
     TestsMain.cpp)
 
 target_link_libraries(Engine.Animation.Tests PRIVATE

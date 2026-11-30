@@ -919,6 +919,23 @@ export namespace foundation::scene
         return found;
     }
 
+    // Every palette source's PosedVersion together: it changes when any mesh of the scene starts or
+    // stops being posed, by any source, or a source comes or goes.
+    [[nodiscard]] inline core::u64 SkinningPaletteVersion(Scene& scene)
+    {
+        core::u64 h = core::kFnv1a64OffsetBasis;
+        scene.ForEachSystem(
+            [&](SceneSystem& system)
+            {
+                if (ISkinningPaletteSource* source = system.AsSkinningPaletteSource())
+                {
+                    h = (h ^ static_cast<core::u64>(reinterpret_cast<core::usize>(source))) * core::kFnv1a64Prime;
+                    h = (h ^ source->PosedVersion()) * core::kFnv1a64Prime;
+                }
+            });
+        return h;
+    }
+
     // The closest hit of a ray on the scene's drawn surfaces, as every system that answers rays
     // against what it draws (ISceneSurfaceQuery) finds it: along unit `direction` from `origin`
     // within `maxDistance`, on the entities `accept` takes (an empty function takes all). False
