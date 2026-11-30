@@ -235,3 +235,27 @@ TEST_CASE("render profiles: a cooked profile loads through its factory")
     }
     RemoveTree(dir);
 }
+
+TEST_CASE("render post: a view needs motion vectors for TAA, temporal SSR and SSGI, and for nothing else")
+{
+    // A view that needs none draws its forward pass without them, so each effect that reprojects
+    // its history by velocity must be here: missing, it would reproject by zero motion.
+    PostProcessSettings authored;
+    authored.ssrEnabled = false;
+    authored.ssgiEnabled = false;
+    const foundation::render::ViewPostConfig none = ResolveScenePost(authored);
+    CHECK_FALSE(ViewNeedsMotion(none, /*ssrTemporal*/ true));
+
+    foundation::render::ViewPostConfig taa = none; // which antialiasing runs is the quality level's (ApplyQuality)
+    taa.taaEnabled = true;
+    CHECK(ViewNeedsMotion(taa, false));
+
+    PostProcessSettings ssr = authored;
+    ssr.ssrEnabled = true;
+    CHECK(ViewNeedsMotion(ResolveScenePost(ssr), /*ssrTemporal*/ true));
+    CHECK_FALSE(ViewNeedsMotion(ResolveScenePost(ssr), /*ssrTemporal*/ false)); // SSR alone reads no history
+
+    PostProcessSettings ssgi = authored;
+    ssgi.ssgiEnabled = true;
+    CHECK(ViewNeedsMotion(ResolveScenePost(ssgi), false));
+}

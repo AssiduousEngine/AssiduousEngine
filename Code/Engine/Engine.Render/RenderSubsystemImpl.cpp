@@ -574,11 +574,9 @@ namespace engine::render
                                  ? ((static_cast<u64>(cameraEntity.generation) << 32) | cameraEntity.index) + 1u
                                  : 0u;
         settings.sceneOverlays = !m_renderingTargets;
-        // Finalize the per-view motion-vector need after any override: TAA or an SSR temporal pass.
-        // SSR's `temporal` stays frame-global, so the OR lands here, not in ResolveScenePost.
-        settings.post.needsMotion =
-            settings.post.taaEnabled || (settings.post.ssrEnabled && m_ssrParams.temporal) ||
-            settings.post.ssgiEnabled; // SSGI's temporal resolve reprojects by velocity
+        // Finalize the per-view motion-vector need after any override. SSR's `temporal` stays
+        // frame-global, so it is resolved here, not in ResolveScenePost.
+        settings.post.needsMotion = ViewNeedsMotion(settings.post, m_ssrParams.temporal);
         // Scene-pass MSAA: snap the authored intent to what the device supports.
         // The valid set is not [1 .. ceiling]: WebGPU supports only {1, 4}, never 2. So clamp to the
         // ceiling, then snap down to the nearest device-supported count (2x on WebGPU degrades to 1x;

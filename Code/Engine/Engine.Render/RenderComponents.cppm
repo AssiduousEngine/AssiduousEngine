@@ -1410,8 +1410,17 @@ export namespace engine::render
     // Resolve a scene's authored PostProcessSettings into the renderer's per-view ViewPostConfig:
     // exposure EV stops become the tonemap's linear multiplier (2^EV), authoring enums become pass
     // primitives.
+    // Whether a view's post settings read motion vectors: TAA, SSR with its temporal pass (`ssrTemporal`,
+    // frame-global in SsrPass::Params), and SSGI, whose temporal resolve reprojects by velocity. A view
+    // that needs none draws its forward pass without them (ShaderFlags::NoMotion), so an effect that
+    // reads them and is missing here reprojects its history by zero motion.
+    [[nodiscard]] inline bool ViewNeedsMotion(const ViewPostConfig& post, bool ssrTemporal) noexcept
+    {
+        return post.taaEnabled || (post.ssrEnabled && ssrTemporal) || post.ssgiEnabled;
+    }
+
     // `needsMotion` gets only the TAA part here (SSR's temporal contribution depends on the frame-global
-    // SsrPass::Params, so the caller ORs it in).
+    // SsrPass::Params, so the caller resolves it with ViewNeedsMotion).
     [[nodiscard]] inline ViewPostConfig ResolveScenePost(const PostProcessSettings& s)
     {
         ViewPostConfig vp;
