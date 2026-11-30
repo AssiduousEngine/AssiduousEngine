@@ -43,6 +43,220 @@ export namespace foundation::render
         bool grew = false;   // the table was made again, larger, and filled whole
     };
 
+    /// A GPU buffer of instance records, brought up to date from a CPU copy once a frame: only the
+    /// changed records are copied, through a staging ring, as runs of neighbouring slots (or one span
+    /// over them all when they scatter too far), between a transition from shader reads to the copy
+    /// and back. Outgrown, it is made again twice as large (Generation moves, so a bind group over it
+    /// is made again) and filled whole. The instance table keeps one.
+    class GpuInstanceBuffer
+    {
+    public:
+        static constexpr u32 kInitialSlots = 1024;
+        /// Above this many runs of changed slots, one copy covers them all, from the first to the last.
+        static constexpr u32 kMaxCopyRuns = 64;
+
+        GpuInstanceBuffer(IAllocator& allocator, rhi::Device& device, u32 framesInFlight, const char8_t* label)
+            : m_allocator(&allocator), m_device(&device),
+              m_staging(device, framesInFlight, sizeof(GpuInstance), rhi::BufferUsage::CopySrc, label), m_label(label),
+              m_changed(allocator)
+        {
+        }
+        ~GpuInstanceBuffer()
+        {
+            if (m_buffer.IsValid())
+            {
+                m_device->DestroyBuffer(m_buffer);
+            }
+        }
+        GpuInstanceBuffer(const GpuInstanceBuffer&) = delete;
+        GpuInstanceBuffer& operator=(const GpuInstanceBuffer&) = delete;
+
+        /// Copies `changed` slots of `records` (every slot in use, by slot) to the GPU, or all of them
+        /// when the buffer is made again. A frame with nothing changed records nothing.
+        void Upload(rhi::CommandEncoder& encoder, u32 frameIndex, Span<const GpuInstance> records,
+                    Span<const u32> changed, InstanceTableFrameStats& stats)
+        {
+            const u32 used = static_cast<u32>(records.Size());
+            const bool grow = !m_buffer.IsValid() || used > m_capacity;
+            if (grow)
+            {
+                if (!Grow(used))
+                {
+                    return;
+                }
+                stats.grew = true;
+            }
+            if (!grow && changed.IsEmpty())
+            {
+                return;
+            }
+            // The runs to copy: the whole range in use after a growth, else the changed slots in the
+            // order they were marked (in slot order they make few runs), neighbours merged, or one span
+            // over them all when they scatter too far.
+            Array<Run> runs(*m_allocator);
+            if (grow)
+            {
+                if (used > 0)
+                {
+                    runs.PushBack(Run{0, used, 0});
+                }
+            }
+            else
+            {
+                m_changed.Clear();
+                for (const u32 slot : changed)
+                {
+                    if (slot < used)
+                    {
+                        m_changed.PushBack(slot);
+                    }
+                }
+                AppendRuns(runs);
+                if (runs.Size() > kMaxCopyRuns)
+                {
+                    m_changed.Sort([](u32 a, u32 b) { return a < b; });
+                    runs.Clear();
+                    AppendRuns(runs);
+                }
+                if (runs.Size() > kMaxCopyRuns)
+                {
+                    const u32 first = runs[0].first;
+                    const u32 end = runs[runs.Size() - 1].first + runs[runs.Size() - 1].count;
+                    runs.Clear();
+                    runs.PushBack(Run{first, end - first, 0});
+                }
+            }
+            if (runs.IsEmpty())
+            {
+                return;
+            }
+            u32 total = 0;
+            for (Run& run : runs)
+            {
+                run.staged = total;
+                total += run.count;
+            }
+            if (!m_staging.Reserve(total < kInitialSlots ? kInitialSlots : total))
+            {
+                return;
+            }
+            m_staging.BeginFrame(frameIndex);
+            const DynamicUniformRing::Range staged = m_staging.AllocateRange(total);
+            if (!staged.ok)
+            {
+                return;
+            }
+            StageRecords(records, Span<const Run>(runs.Data(), runs.Size()), static_cast<GpuInstance*>(staged.ptr), total);
+            encoder.TransitionBuffer(m_buffer, grow ? rhi::ResourceState::Undefined : rhi::ResourceState::ShaderRead,
+                                     rhi::ResourceState::CopyDst);
+            ++stats.transitions;
+            for (const Run& run : runs)
+            {
+                const u64 bytes = static_cast<u64>(run.count) * sizeof(GpuInstance);
+                encoder.CopyBufferToBuffer(m_staging.Buffer(),
+                                           staged.byteOffset + static_cast<u64>(run.staged) * sizeof(GpuInstance), m_buffer,
+                                           static_cast<u64>(run.first) * sizeof(GpuInstance), bytes);
+                ++stats.copies;
+                stats.bytes += bytes;
+            }
+            encoder.TransitionBuffer(m_buffer, rhi::ResourceState::CopyDst, rhi::ResourceState::ShaderRead);
+            ++stats.transitions;
+        }
+
+        [[nodiscard]] rhi::BufferHandle Buffer() const noexcept { return m_buffer; }
+        [[nodiscard]] u32 Generation() const noexcept { return m_generation; }
+        [[nodiscard]] u32 Capacity() const noexcept { return m_capacity; }
+
+    private:
+        struct Run
+        {
+            u32 first = 0;  // its first slot
+            u32 count = 0;
+            u32 staged = 0; // its first record's place in this frame's staging
+        };
+
+        void AppendRuns(Array<Run>& runs) const
+        {
+            for (u32 slot : m_changed)
+            {
+                if (!runs.IsEmpty() && runs[runs.Size() - 1].first + runs[runs.Size() - 1].count == slot)
+                {
+                    ++runs[runs.Size() - 1].count;
+                }
+                else
+                {
+                    runs.PushBack(Run{slot, 1, 0});
+                }
+            }
+        }
+
+        // The runs' records into staging, in pieces the job system copies at once when there are
+        // enough of them: a frame where every mesh moved stages megabytes.
+        void StageRecords(Span<const GpuInstance> records, Span<const Run> runs, GpuInstance* staged, u32 total)
+        {
+            static constexpr u32 kPieceRecords = 4096;
+            const auto copyRange = [records, staged](u32 slot, u32 at, u32 count)
+            {
+                MemCopy(staged + at, &records[slot], static_cast<usize>(count) * sizeof(GpuInstance));
+            };
+            if (total < 2u * kPieceRecords || !HasGlobalJobSystem())
+            {
+                for (const Run& run : runs)
+                {
+                    copyRange(run.first, run.staged, run.count);
+                }
+                return;
+            }
+            Array<Run> pieces(*m_allocator);
+            for (const Run& run : runs)
+            {
+                for (u32 done = 0; done < run.count; done += kPieceRecords)
+                {
+                    const u32 count = run.count - done < kPieceRecords ? run.count - done : kPieceRecords;
+                    pieces.PushBack(Run{run.first + done, count, run.staged + done});
+                }
+            }
+            GlobalJobs().ParallelFor(static_cast<u32>(pieces.Size()),
+                                     [&](u32 i) { copyRange(pieces[i].first, pieces[i].staged, pieces[i].count); }, 1);
+        }
+
+        bool Grow(u32 used)
+        {
+            u32 capacity = m_capacity < kInitialSlots ? kInitialSlots : m_capacity;
+            while (capacity < used)
+            {
+                capacity *= 2u;
+            }
+            if (m_buffer.IsValid())
+            {
+                m_device->DestroyBuffer(m_buffer); // the device keeps it while frames in flight read it
+            }
+            rhi::BufferDesc desc{};
+            desc.size = static_cast<u64>(capacity) * sizeof(GpuInstance);
+            desc.usage = rhi::BufferUsage::Storage | rhi::BufferUsage::CopyDst;
+            desc.memory = rhi::MemoryLocation::GpuOnly;
+            desc.label = m_label;
+            if (!m_device->CreateBuffer(desc, m_buffer).IsOk())
+            {
+                m_buffer = {};
+                m_capacity = 0;
+                return false;
+            }
+            m_capacity = capacity;
+            ++m_generation;
+            return true;
+        }
+
+        IAllocator* m_allocator;
+        rhi::Device* m_device;
+        DynamicUniformRing m_staging; // the changed records, a region per frame in flight
+        const char8_t* m_label;
+        rhi::BufferHandle m_buffer{};
+        u32 m_capacity = 0;
+        u32 m_generation = 0;
+        Array<u32> m_changed; // scratch: this frame's changed slots, sorted when they scatter
+    };
+
     class InstanceTable
     {
     public:
@@ -53,23 +267,14 @@ export namespace foundation::render
         static constexpr u32 kSceneDropFrames = 120;
         /// Above this many runs of changed slots, one copy covers them all, from the first to the
         /// last: scattered changes would otherwise record a copy each.
-        static constexpr u32 kMaxCopyRuns = 64;
-        static constexpr u32 kInitialSlots = 1024;
+        static constexpr u32 kMaxCopyRuns = GpuInstanceBuffer::kMaxCopyRuns;
+        static constexpr u32 kInitialSlots = GpuInstanceBuffer::kInitialSlots;
 
         InstanceTable(IAllocator& allocator, rhi::Device& device, u32 framesInFlight)
-            : m_allocator(&allocator), m_device(&device),
-              m_staging(device, framesInFlight, sizeof(GpuInstance), rhi::BufferUsage::CopySrc,
-                        u8"mesh.instances.staging"),
+            : m_allocator(&allocator), m_gpu(allocator, device, framesInFlight, u8"mesh.instances"),
               m_mirror(allocator), m_changedFrame(allocator), m_settled(allocator), m_freeSlots(allocator),
               m_frameSlots(allocator), m_changed(allocator), m_scenes(allocator)
         {
-        }
-        ~InstanceTable()
-        {
-            if (m_buffer.IsValid())
-            {
-                m_device->DestroyBuffer(m_buffer);
-            }
         }
         InstanceTable(const InstanceTable&) = delete;
         InstanceTable& operator=(const InstanceTable&) = delete;
@@ -229,89 +434,15 @@ export namespace foundation::render
         /// nothing changed records nothing. A table outgrown is made again, larger, and filled whole.
         void Upload(rhi::CommandEncoder& encoder)
         {
-            const bool grow = !m_buffer.IsValid() || m_used > m_capacity;
-            if (grow)
-            {
-                if (!Grow())
-                {
-                    return;
-                }
-                m_stats.grew = true;
-            }
-            if (!grow && m_changed.IsEmpty())
-            {
-                return;
-            }
-            // The runs to copy: the whole used range after a growth, else the changed slots in the order
-            // they were marked (items in slot order make few runs), neighbours merged, or one span over
-            // them all when they scatter too far.
-            Array<Run> runs(*m_allocator);
-            if (grow)
-            {
-                if (m_used > 0)
-                {
-                    runs.PushBack(Run{0, m_used, 0});
-                }
-            }
-            else
-            {
-                AppendRuns(runs);
-                if (runs.Size() > kMaxCopyRuns)
-                {
-                    m_changed.Sort([](u32 a, u32 b) { return a < b; });
-                    runs.Clear();
-                    AppendRuns(runs);
-                }
-                if (runs.Size() > kMaxCopyRuns)
-                {
-                    const u32 first = runs[0].first;
-                    const u32 end = runs[runs.Size() - 1].first + runs[runs.Size() - 1].count;
-                    runs.Clear();
-                    runs.PushBack(Run{first, end - first, 0});
-                }
-            }
-            if (runs.IsEmpty())
-            {
-                return;
-            }
-            u32 total = 0;
-            for (Run& run : runs)
-            {
-                run.staged = total;
-                total += run.count;
-            }
-            if (!m_staging.Reserve(total < kInitialSlots ? kInitialSlots : total))
-            {
-                return;
-            }
-            m_staging.BeginFrame(m_frameIndex);
-            const DynamicUniformRing::Range staged = m_staging.AllocateRange(total);
-            if (!staged.ok)
-            {
-                return;
-            }
-            StageRecords(Span<const Run>(runs.Data(), runs.Size()), static_cast<GpuInstance*>(staged.ptr), total);
-            encoder.TransitionBuffer(m_buffer, grow ? rhi::ResourceState::Undefined : rhi::ResourceState::ShaderRead,
-                                     rhi::ResourceState::CopyDst);
-            ++m_stats.transitions;
-            for (const Run& run : runs)
-            {
-                const u64 bytes = static_cast<u64>(run.count) * sizeof(GpuInstance);
-                encoder.CopyBufferToBuffer(m_staging.Buffer(),
-                                           staged.byteOffset + static_cast<u64>(run.staged) * sizeof(GpuInstance), m_buffer,
-                                           static_cast<u64>(run.first) * sizeof(GpuInstance), bytes);
-                ++m_stats.copies;
-                m_stats.bytes += bytes;
-            }
-            encoder.TransitionBuffer(m_buffer, rhi::ResourceState::CopyDst, rhi::ResourceState::ShaderRead);
-            ++m_stats.transitions;
+            m_gpu.Upload(encoder, m_frameIndex, Span<const GpuInstance>{m_mirror.Data(), m_used},
+                         Span<const u32>{m_changed.Data(), m_changed.Size()}, m_stats);
         }
 
         /// The table the passes bind (whole, as `Instances`); remade when it grows.
-        [[nodiscard]] rhi::BufferHandle Buffer() const noexcept { return m_buffer; }
+        [[nodiscard]] rhi::BufferHandle Buffer() const noexcept { return m_gpu.Buffer(); }
         /// Moves each time the table is made again, so a bind group over it is made again too.
-        [[nodiscard]] u32 Generation() const noexcept { return m_generation; }
-        [[nodiscard]] u32 Capacity() const noexcept { return m_capacity; }
+        [[nodiscard]] u32 Generation() const noexcept { return m_gpu.Generation(); }
+        [[nodiscard]] u32 Capacity() const noexcept { return m_gpu.Capacity(); }
         /// Slots handed out and not freed.
         [[nodiscard]] u32 LiveSlots() const noexcept { return m_used - static_cast<u32>(m_freeSlots.Size()); }
         /// The record a slot holds, as the mirror has it (what the table holds after Upload).
@@ -330,13 +461,6 @@ export namespace foundation::render
             Array<Entry> entries; // by entity index
             u64 writtenFrame = 0;
         };
-        struct Run
-        {
-            u32 first = 0;  // its first slot
-            u32 count = 0;
-            u32 staged = 0; // its first record's place in this frame's staging
-        };
-
         Scene& SceneOf(u64 scene)
         {
             if (scene != m_lastScene || m_lastSceneSlots == nullptr)
@@ -377,84 +501,8 @@ export namespace foundation::render
             m_settled[slot] = settled ? 1 : 0;
         }
 
-        void AppendRuns(Array<Run>& runs) const
-        {
-            for (u32 slot : m_changed)
-            {
-                if (!runs.IsEmpty() && runs[runs.Size() - 1].first + runs[runs.Size() - 1].count == slot)
-                {
-                    ++runs[runs.Size() - 1].count;
-                }
-                else
-                {
-                    runs.PushBack(Run{slot, 1, 0});
-                }
-            }
-        }
-
-        // The runs' records from the mirror into staging, in pieces the job system copies at once
-        // when there are enough of them: a frame where every mesh moved stages megabytes.
-        void StageRecords(Span<const Run> runs, GpuInstance* staged, u32 total)
-        {
-            static constexpr u32 kPieceRecords = 4096;
-            const auto copyRange = [this, staged](u32 slot, u32 at, u32 count)
-            {
-                MemCopy(staged + at, &m_mirror[slot], static_cast<usize>(count) * sizeof(GpuInstance));
-            };
-            if (total < 2u * kPieceRecords || !HasGlobalJobSystem())
-            {
-                for (const Run& run : runs)
-                {
-                    copyRange(run.first, run.staged, run.count);
-                }
-                return;
-            }
-            Array<Run> pieces(*m_allocator);
-            for (const Run& run : runs)
-            {
-                for (u32 done = 0; done < run.count; done += kPieceRecords)
-                {
-                    const u32 count = run.count - done < kPieceRecords ? run.count - done : kPieceRecords;
-                    pieces.PushBack(Run{run.first + done, count, run.staged + done});
-                }
-            }
-            GlobalJobs().ParallelFor(static_cast<u32>(pieces.Size()),
-                                     [&](u32 i) { copyRange(pieces[i].first, pieces[i].staged, pieces[i].count); }, 1);
-        }
-
-        bool Grow()
-        {
-            u32 capacity = m_capacity < kInitialSlots ? kInitialSlots : m_capacity;
-            while (capacity < m_used)
-            {
-                capacity *= 2u;
-            }
-            if (m_buffer.IsValid())
-            {
-                m_device->DestroyBuffer(m_buffer); // the device keeps it while frames in flight read it
-            }
-            rhi::BufferDesc desc{};
-            desc.size = static_cast<u64>(capacity) * sizeof(GpuInstance);
-            desc.usage = rhi::BufferUsage::Storage | rhi::BufferUsage::CopyDst;
-            desc.memory = rhi::MemoryLocation::GpuOnly;
-            desc.label = u8"mesh.instances";
-            if (!m_device->CreateBuffer(desc, m_buffer).IsOk())
-            {
-                m_buffer = {};
-                m_capacity = 0;
-                return false;
-            }
-            m_capacity = capacity;
-            ++m_generation;
-            return true;
-        }
-
         IAllocator* m_allocator;
-        rhi::Device* m_device;
-        DynamicUniformRing m_staging; // the changed records, a region per frame in flight
-        rhi::BufferHandle m_buffer{};
-        u32 m_capacity = 0;
-        u32 m_generation = 0;
+        GpuInstanceBuffer m_gpu;       // the table the passes bind
         u32 m_used = 0; // slots ever handed out; the free ones are in m_freeSlots
         u32 m_frameIndex = 0;
         u64 m_frame = 0;
