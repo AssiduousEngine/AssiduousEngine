@@ -19,7 +19,8 @@
 //                      [--present-mode <vsync|mailbox|immediate>]  (present so; the choice is not kept)
 //                      [--profile-capture <seconds>] [--profile-overlay]
 //                      [--measure <frames> [--measure-out <file>]]  (average frames, report, exit)
-//                      [--mesh-scene]  (camera views draw plain meshes from retained mesh scenes)
+//                      [--mesh-scene | --no-mesh-scene]  (camera views draw plain meshes from retained
+//                       mesh scenes, the default, or from the frame's extraction)
 //                      [--data-root <dir>]  (engine data; default = the Data/.dataroot walk)
 //                      [--screenshot <png> [--screenshot-frame N | --screenshot-after S]
 //                       [--screenshot-count N] [--screenshot-exit]]

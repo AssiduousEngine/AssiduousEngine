@@ -41,13 +41,13 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 - The player (and every application on the default app) takes `--measure <frames>`: after a
   warm-up it averages that many frames from the profiler, every CPU scope and GPU pass, prints them
   (and writes them with `--measure-out <file>`), and exits, for numbers that compare across builds.
-- The player, the editor and every application on the default app take `--mesh-scene`: a scene's
-  meshes are kept in a mesh scene fed only what changed, instead of extracted every frame, and drawn
-  from its batches in every pass (camera views, shadows, picking, probe capture), skinned, faded and
-  overridden meshes included; a mesh's blended slots are still extracted, for depth order. Off by
-  default while the two are measured against each other; `--measure` reports its draws and uploads
-  as `mesh.scene draws` and `mesh.scene bytes`, and Debug builds compare it with an extraction every
-  120 frames and warn on a difference.
+- A scene's meshes are kept in a mesh scene fed only what changed, instead of extracted every
+  frame, and drawn from its batches in every pass (camera views, shadows, picking, probe capture),
+  skinned, faded and overridden meshes included; a mesh's blended slots are still extracted, for
+  depth order. On by default: the player, the editor and every application on the default app take
+  `--no-mesh-scene` to draw from extraction instead (and `--mesh-scene` to name the default);
+  `--measure` reports its draws and uploads as `mesh.scene draws` and `mesh.scene bytes`, and Debug
+  builds compare it with an extraction every 120 frames and warn on a difference.
 - Sequences and property animation clips key a scene's own settings (the environment's ambient,
   image light and sky dimmer, the post-process), not only an entity's components: the sequence and
   clip panels offer them as `Scene:` tracks, played on no part. A plugin can add targets of its

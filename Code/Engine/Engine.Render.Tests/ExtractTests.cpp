@@ -2854,8 +2854,7 @@ TEST_CASE("render: a scene's retained meshes are kept while mesh scenes are on, 
     world.UpdateTransforms();
 
     RenderSubsystem sub{DefaultAllocator(), device, 2, dataFs};
-    CHECK_FALSE(sub.MeshScenes()); // off by default: views draw from extraction
-    sub.SetMeshScenes(true);
+    CHECK(sub.MeshScenes()); // on by default: views draw from mesh scenes
     const MeshScene* kept = sub.SyncMeshScene(world);
     REQUIRE(kept != nullptr);
     CHECK(kept->ObjectCount() == 1u);
