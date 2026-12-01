@@ -229,6 +229,14 @@
 
 ## Engine
 
+- **C# on Android** (user 2026-11-30: within the next two releases, beta.6 or beta.7): C# scripting
+  left Android and iOS out by scope (`../Archive/dotnet-scripting-history.md`, "NativeAOT's support
+  there is its own question"); the `csharp` plugin's manifest leaves Android out, so the editor does
+  not offer it and an Android export refuses a C# game. An exported C# game is compiled into the
+  player with NativeAOT, as the web compiles it with NativeAOT-LLVM. First a spike: the
+  NativeSample-style C# built for `android-arm64` with NativeAOT (`linux-bionic-arm64`) and run on
+  the phone, to learn whether the gap is build flags or more; then the manifest, the export, CI and
+  the Scripting and BUILDING docs.
 - **A sequencer for cutscenes** (user 2026-11-08, from the flagship's act 1; spec PROPOSED
   2026-11-20 in `../Archive/sequencer-history.md`, which supersedes this draft): timelines that drive
   several entities at once (transforms and any reflected property, skeletal clips, camera cuts,
