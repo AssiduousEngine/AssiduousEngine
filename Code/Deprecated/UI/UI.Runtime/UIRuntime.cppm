@@ -212,7 +212,7 @@ export namespace foundation::ui::runtime
             data->vg = core::MakeUnique<vg::VGContext>(*m_allocator, m_fonts);
             // Per-pixel radial and conic gradients need both shaders (an older cooked pack may
             // lack them); otherwise the renderer and context fall back to the affine LUT.
-            const bool perPixelGrad = m_gradRadialFs != nullptr && m_gradConicFs != nullptr;
+            const bool perPixelGrad = m_gradRadialFs.IsValid() && m_gradConicFs.IsValid();
 
             // VG quality targets: 4x MSAA for fill and stroke edge antialiasing, and a stencil
             // attachment so stencil-then-cover handles holes, self-intersection and even-odd
@@ -228,13 +228,13 @@ export namespace foundation::ui::runtime
             vg::renderer::VGTargetConfig targetConfig =
                 targetsOk ? data->targets.ConfigFor() : vg::renderer::VGTargetConfig{};
             targetConfig.blendSpace = data->encoded ? vg::VGBlendSpace::Encoded : vg::VGBlendSpace::Linear;
-            data->renderer.Initialize(*m_device->Raw(), *m_vs, *m_fs, data->drawFormat,
+            data->renderer.Initialize(*m_device->Raw(), m_vs, m_fs, data->drawFormat,
                                       static_cast<i32>(m_device->FramesInFlight()), m_distanceFieldFragmentShader,
                                       m_gradRadialFs, m_gradConicFs, targetConfig, m_boxShadowFs, m_boxVs,
                                       m_boxFs, m_layerFs, m_blurVs, m_blurFs);
             data->vg->SetPerPixelGradients(perPixelGrad);
-            data->vg->SetAnalyticBoxes(m_boxVs != nullptr && m_boxFs != nullptr);
-            data->vg->SetLayers(m_layerFs != nullptr);
+            data->vg->SetAnalyticBoxes(m_boxVs.IsValid() && m_boxFs.IsValid());
+            data->vg->SetLayers(m_layerFs.IsValid());
             data->vg->SetStencilFills(data->renderer.StencilFillsSupported());
 
             const f32 w = static_cast<f32>(window->Window().Width());
@@ -628,7 +628,7 @@ export namespace foundation::ui::runtime
             if (!device->CreateTexture(rtDesc, rt).IsOk() ||
                 !device->CreateTextureView(rt, rhi::TextureViewDesc{}, rtView).IsOk())
             {
-                if (rt != nullptr)
+                if (rt.IsValid())
                 {
                     device->DestroyTexture(rt);
                 }
@@ -648,7 +648,7 @@ export namespace foundation::ui::runtime
 
             vg::renderer::VGRenderer bakeRenderer(*m_allocator);
             if (!bakeRenderer
-                     .Initialize(*device, *m_vs, *m_fs, rhi::TextureFormat::RGBA8UnormSrgb, 1)
+                     .Initialize(*device, m_vs, m_fs, rhi::TextureFormat::RGBA8UnormSrgb, 1)
                      .IsOk())
             {
                 device->DestroyTextureView(rtView);
@@ -711,13 +711,13 @@ export namespace foundation::ui::runtime
             core::UniquePtr<image::OwnedImageData> atlas;
             if (ok)
             {
-                const u8* pixels = static_cast<const u8*>(readBuffer->Map());
+                const u8* pixels = static_cast<const u8*>(device->Map(readBuffer));
                 ok = pixels != nullptr;
                 if (ok)
                 {
                     atlas = DownsampleBake(*m_allocator, pixels, rowPitch, kAtlasWidth, atlasHeight,
                                            kSupersample);
-                    readBuffer->Unmap();
+                    device->Unmap(readBuffer);
                 }
             }
 
