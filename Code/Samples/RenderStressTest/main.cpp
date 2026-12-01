@@ -402,31 +402,69 @@ namespace
             PushCameraToEntity();
         }
 
-        // Grid position of sphere `index` for the current grid size (existing spheres keep their spot as
-        // the grid widens; only new indices use the new size).
-        [[nodiscard]] core::Float3 SphereTranslation(core::i32 index) const
+        // The ring of the square spiral that sphere `index` sits on: ring 0 is the centre, and ring k
+        // holds the 8k indices from (2k-1)^2 to (2k+1)^2 - 1.
+        [[nodiscard]] static core::i32 SpiralRing(core::i32 index) noexcept
         {
-            const core::i32 gx = index % m_gridSize;
-            const core::i32 gz = index / m_gridSize;
-            const core::f32 x =
-                (static_cast<core::f32>(gx) - static_cast<core::f32>(m_gridSize) * 0.5f) *
-                kSphereSpacing;
-            const core::f32 z =
-                (static_cast<core::f32>(gz) - static_cast<core::f32>(m_gridSize) * 0.5f) *
-                kSphereSpacing;
-            return core::Float3{x, kSphereHeight, z};
+            core::i32 k = static_cast<core::i32>(
+                core::Ceil((core::Sqrt(static_cast<core::f32>(index + 1)) - 1.0f) * 0.5f));
+            // The square root is a float: settle k on the integers.
+            while (k > 0 && (2 * k - 1) * (2 * k - 1) > index)
+            {
+                --k;
+            }
+            while ((2 * k + 1) * (2 * k + 1) <= index)
+            {
+                ++k;
+            }
+            return k;
         }
 
-        // Spawn a batch of spheres (8000, or fewer for a small scene) on the auto-sized grid. Position
-        // only depends on a global index, so existing spheres keep their world positions when the grid
-        // widens.
+        // Where sphere `index` sits: on a square spiral of rings around the centre, 1.5 apart. Every
+        // index has one spot whatever the count, no two share one, and any count fills a centred
+        // square (its last ring in part), so spheres added later leave the others where they are.
+        [[nodiscard]] static core::Float3 SphereTranslation(core::i32 index) noexcept
+        {
+            core::i32 gx = 0;
+            core::i32 gz = 0;
+            if (index > 0)
+            {
+                // Ring k is walked as four sides of 2k spots each.
+                const core::i32 k = SpiralRing(index);
+                const core::i32 t = index - (2 * k - 1) * (2 * k - 1);
+                const core::i32 along = t % (2 * k);
+                switch (t / (2 * k))
+                {
+                case 0:
+                    gx = k;
+                    gz = -k + 1 + along;
+                    break;
+                case 1:
+                    gx = k - 1 - along;
+                    gz = k;
+                    break;
+                case 2:
+                    gx = -k;
+                    gz = k - 1 - along;
+                    break;
+                default:
+                    gx = -k + 1 + along;
+                    gz = -k;
+                    break;
+                }
+            }
+            return core::Float3{static_cast<core::f32>(gx) * kSphereSpacing, kSphereHeight,
+                                static_cast<core::f32>(gz) * kSphereSpacing};
+        }
+
+        // Spawn a batch of spheres (8000, or fewer for a small scene) on the spiral. A position depends
+        // only on its index, so existing spheres keep theirs as the square grows.
         void AddSphereBatch(core::i32 count = kSpheresPerBatch)
         {
             const core::i32 startIndex =
                 static_cast<core::i32>(m_multiMesh ? m_mmTransforms.Size() : m_spheres.Size());
             const core::i32 newTotal = startIndex + count;
-            m_gridSize =
-                static_cast<core::i32>(core::Ceil(core::Sqrt(static_cast<core::f32>(newTotal))));
+            m_gridSize = 2 * SpiralRing(newTotal - 1) + 1; // the side of the square the spiral fills
 
             if (m_multiMesh)
             {
