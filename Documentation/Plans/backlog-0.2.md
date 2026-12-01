@@ -72,8 +72,8 @@ UDP), a player-side server armed by a flag, and the panel choosing its source.
 ## The GUI: what its stability campaign and its phases left (reframed 2026-10-28)
 
 The campaign of 2026-10-17 (stability before the GUI could replace foundation.ui) is past its
-decision: the editor and every sample are on the GUI, Engine.UI is deleted and foundation.ui is
-in `Code/Deprecated`. Its steps done: the user's pass over every sandbox page, `--sweep` over every
+decision: the editor and every sample are on the GUI, and Engine.UI and foundation.ui are deleted
+(foundation.ui's last commit is the tag `last-foundation-ui`). Its steps done: the user's pass over every sandbox page, `--sweep` over every
 page on both backends and in Arabic (GUISandbox's CMakeLists), the five fuzz targets
 (GUI.Fuzz.Tests), real screens (the editor, the six samples), and the toolkit and gamekit. Checked
 against the code on 2026-10-28; what is still open:

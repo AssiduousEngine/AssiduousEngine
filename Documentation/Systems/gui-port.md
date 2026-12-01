@@ -7,9 +7,10 @@
 `foundation.gui` is a retained-mode GUI built on the engine's own stack (VG for drawing, Fonts for
 text, Core's reflection for scripts), designed concern by concern from a survey of eepp, RmlUi,
 Godot, browsers and others rather than ported from one. It began as an experimental lab
-(`Code/Experimental`, 2026-10) and moved into Foundation once the engine hosted it. It lives beside
-foundation.ui (the Sedulous-derived framework, deprecated in `Code/Deprecated/UI` with the UISandbox); the games, the samples and
-the editor are on it, and Engine.UI is gone (Archive/engine-ui-removal-history.md).
+(`Code/Experimental`, 2026-10) and moved into Foundation once the engine hosted it. It replaced
+foundation.ui, the older framework, which was deleted with its UISandbox (the tag
+`last-foundation-ui` holds the last commit with them); the games, the samples and the editor are on
+it, and Engine.UI is gone (Archive/engine-ui-removal-history.md).
 
 ## Where it is
 

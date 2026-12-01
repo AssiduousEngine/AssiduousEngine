@@ -176,7 +176,6 @@ endmacro()
 option(OPTION_BUILD_TESTS "Build unit tests" ON)
 option(OPTION_BUILD_SAMPLES "Build sample applications" ON)
 option(OPTION_BUILD_TOOLS "Build editor/authoring tooling (the editor libraries + CLI exes)" ON)
-option(OPTION_BUILD_DEPRECATED "Build Code/Deprecated (the old UI framework and its UISandbox)" OFF)
 # Optional plugins are independently switchable. A script language's plugin says it is there to the
 # code that links it: its Foundation library defines HAS_PLUGIN_<LANGUAGE> for its users.
 option(OPTION_GUI_LIBFUZZER "Build a libFuzzer executable per GUI fuzz target (clang; configure the tree with -fsanitize=fuzzer-no-link,address)" OFF)
@@ -1040,12 +1039,6 @@ endif()
 
 if(OPTION_BUILD_SAMPLES)
     add_subdirectory(Code/Samples)
-endif()
-
-# The old UI framework (foundation.ui) and its sandbox, on their way out:
-# nothing outside Code/Deprecated links them, and they build only when asked for.
-if(OPTION_BUILD_DEPRECATED)
-    add_subdirectory(Code/Deprecated/UI)
 endif()
 
 # A project's packages join the build after every engine target exists, so a part can link any of

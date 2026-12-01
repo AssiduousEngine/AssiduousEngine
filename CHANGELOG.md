@@ -131,6 +131,13 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   `component`. Clip and sequence assets are saved at data version 1; version 0 ones still read and
   are written as version 1.
 
+### Removed
+
+- The old UI framework (`foundation.ui` and its UI.Application, UI.Runtime, UI.Shell, UI.Toolkit
+  and UI.VFS libraries), its UISandbox and the `OPTION_BUILD_DEPRECATED` switch that built them;
+  the engine, the editor and the games are on the GUI. The tag `last-foundation-ui` holds the last
+  commit with them.
+
 ## 0.1.0-beta.5 - 2026-11-22
 
 ### Added

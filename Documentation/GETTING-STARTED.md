@@ -88,10 +88,6 @@ The roles, in dependency order (lower layers never know about higher ones):
 - **Integration/**: cross-cutting integration test suites (script facades,
   texture compression probes, ...).
 - **Plugins/**: optional integrations (Dear ImGui).
-- **Deprecated/**: code kept compiling on its way out: `UI` holds the old UI
-  framework (`foundation.ui` and its satellites) and its UISandbox. Nothing
-  outside `Deprecated/` links it, and it builds only with
-  `-DOPTION_BUILD_DEPRECATED=ON` (off by default).
 
 Layering rules worth internalizing early: Foundation never imports Engine;
 Pipeline (and its tests) never import the GUI; editor-only state never lives in
@@ -131,8 +127,8 @@ from (engine-composition.md).
   sheets, layout, text, events, the `gui` script surface), with satellites for
   the editor's widgets, docking, the code editor and a game's screens
   (`GUI.Gamekit`). The editor and in-game UI both use it. See `Systems/gui-port.md`.
-  The older `foundation.ui` is deprecated, in `Code/Deprecated/UI` with its
-  UISandbox (`Systems/ui-framework.md`).
+  The older `foundation.ui` and its UISandbox were deleted; the tag
+  `last-foundation-ui` holds the last commit with them.
 
 Further reading: every subsystem has a doc in `Documentation/Systems/`:
 `renderer.md`, `scripting.md`, `physics.md`, `audio.md`,
