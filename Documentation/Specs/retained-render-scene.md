@@ -1,8 +1,9 @@
 # A retained scene for meshes
 
 > APPROVED 2026-11-28; steps 0 to 6 built and measured (Step 6 results, below), then the batches'
-> depth order and the parallel grouping (Depth order and grouping, below); on master behind
-> `--mesh-scene`. Whether extraction of meshes is removed is the user's call
+> depth order and the parallel grouping (Depth order and grouping, below); on master, and on by
+> default since 2026-11-30 after the user's tour of the games on Windows (`--no-mesh-scene` turns
+> it off). Whether extraction of meshes is removed is the user's call
 > (proposed 2026-11-24, corrected 2026-11-25 after review,
 > refreshed 2026-11-28 on master at `e7f1da1d9`, after scene storage's part D, the change lists it
 > relies on, was built). Worked on branch `retained-render-scene`. Line numbers will drift. The stress scene numbers are from

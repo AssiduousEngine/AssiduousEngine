@@ -261,8 +261,8 @@ export namespace engine::render
         [[nodiscard]] bool InstanceSharing() const noexcept { return m_instanceSharing; }
 
         // Whether camera views draw their plain meshes from a retained mesh scene kept per scene
-        // (fed from what changed) instead of from the frame's extracted items. Off by default: both
-        // paths stay until they are measured against each other (`--mesh-scene` turns it on).
+        // (fed from what changed) instead of from the frame's extracted items. On by default;
+        // `--no-mesh-scene` draws them from extraction, the path a mesh scene is compared against.
         // `resources` names the manager the scenes' references resolve through, asked each frame
         // (it may be replaced): a reload behind a reference is seen through it.
         void SetMeshScenes(bool on);
@@ -470,7 +470,7 @@ export namespace engine::render
         static constexpr u32 kMeshSceneCheckInterval = 120;
         void CheckMeshScene(scene::Scene& scene, RetainedMeshes& retained);
         void ForgetMeshScenes();
-        bool m_meshScenesOn = false;
+        bool m_meshScenesOn = true;
         Function<const foundation::resource::ResourceManager*()> m_meshSceneResources;
         HashMap<scene::Scene*, UniquePtr<RetainedMeshes>> m_meshScenes{m_allocator};
         bool m_viewCulling = true;     // view-frustum cull camera draw lists

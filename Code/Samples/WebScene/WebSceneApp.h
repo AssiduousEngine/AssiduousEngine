@@ -776,8 +776,8 @@ namespace samples
                 }
             }
 
-            // Plain meshes from the scene's retained mesh scene instead of extraction (the desktop
-            // samples' --mesh-scene; the browser has no command line).
+            // Plain meshes from the scene's retained mesh scene, or from extraction (the desktop
+            // samples' --no-mesh-scene; the browser has no command line).
             bool meshScenes = renderSub->MeshScenes();
             if (ImGui::Checkbox("Mesh scene (retained meshes)", &meshScenes))
             {
