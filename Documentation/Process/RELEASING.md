@@ -73,23 +73,40 @@ release is announced; after that, a fix is the next version.
 
 ## 4. After the release
 
-- **The release notes.** Write the GitHub release's notes by hand from the changelog's section:
-  what a user will want first, then the rest. The maintainer reviews and edits them before the
-  release is announced.
-- **The docs.** Push the docs repository's commits for this release (its workflow publishes them).
-- **The sample games' builds.** Export each sample game on the new templates (the editor, or
-  `project_export` through Tools.Mcp): its Web preset, and the desktop and Steam Deck builds it
-  offers as downloads, zipped in its `Dist` as `<name>-Windows.zip`, `-Linux.zip`,
-  `-SteamDeck.zip`. Then publish them with the website repository's `scripts/publish-demos.sh`,
-  which force-pushes one fresh commit to the public demos repository.
-- **The website.** In the website repository, set `version` in `src/data/site.ts` to the new
-  version (with `released` true once the assets are up), and add a news post under
-  `src/content/news/` (`0-1-0-beta-6.md` for 0.1.0-beta.6) saying what the release brings, in
-  public terms and naming no unannounced project. Pushing publishes it.
-- **The local export templates.** Rebuild the templates this machine exports with
-  (`scripts/build-export-templates.sh`, and `scripts/build-steamdeck.sh` for the Steam Deck), so
-  an export made here runs the released engine, not an older one.
-- **Announce it** once the notes, the website and the docs are out.
+In this order: nothing is announced until every sample game has been played on what the release
+published.
+
+1. **The release notes.** Write the GitHub release's notes by hand from the changelog's section:
+   what a user will want first, then the rest. The maintainer reviews and edits them before the
+   release is announced.
+2. **The release's own templates.** Download the deployment templates the workflow attached to the
+   GitHub release (Linux, Windows, web, Steam Deck, Android) and install each with
+   `Tools.Export --template import <dir>` (or the editor's Import Template), so the exports below
+   use exactly what users will download, not a local build.
+3. **The sample games' builds.** Export each sample game on those templates (the editor, or
+   `project_export` through Tools.Mcp): its Web preset, and the desktop and Steam Deck builds it
+   offers as downloads, zipped in its `Dist` as `<name>-Windows.zip`, `-Linux.zip`,
+   `-SteamDeck.zip`.
+4. **Play every one.** Each sample game, in each build that will be published: the web build in a
+   desktop browser and on a phone, and every desktop, Steam Deck and Android build there is. Each
+   starts, its menus and saves work, its levels play through their opening, and it looks and sounds
+   as it did in the editor. These checks are the maintainer's: input, looks and sound are judged by
+   playing. A game that fails stops the release: fix it on master and make the release again as in
+   section 3 above ("A job fails"), then export and play again.
+5. **Publish the samples.** The website repository's `scripts/publish-demos.sh` copies each game's
+   web build and its zips into one fresh commit, force-pushed to the public demos repository.
+6. **The docs.** Push the docs repository's commits for this release (its workflow publishes them).
+7. **The website.** In the website repository, set `version` in `src/data/site.ts` to the new
+   version (with `released` true once the assets are up), and add a news post under
+   `src/content/news/` (`0-1-0-beta-6.md` for 0.1.0-beta.6) saying what the release brings, in
+   public terms and naming no unannounced project. Pushing publishes it.
+8. **The local export templates.** Rebuild the templates this machine exports with
+   (`scripts/build-export-templates.sh`, and `scripts/build-steamdeck.sh` for the Steam Deck), so
+   an export made here later runs the released engine, not an older one.
+9. **Announce it** once the notes, the samples, the website and the docs are out.
+
+Playing the samples by hand (step 4) is meant to become a check a machine runs; see
+`Plans/backlog-next.md`, "Test the published samples on the release's templates automatically".
 
 ## Where things are
 

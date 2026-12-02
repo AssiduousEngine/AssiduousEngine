@@ -64,6 +64,20 @@ None makes its renderer correct behind the eye: those with a negative near switc
 broken what assumes a positive one. Doing it properly here means each of those passes, on every
 backend, with a test of each; the payoff is games' orthographic cameras seeing behind themselves.
 
+## Test the published samples on the release's templates automatically (user 2026-12-02)
+
+Before a release is announced, every sample game is exported on the templates the release
+published and played by hand on each platform (`Process/RELEASING.md`, after the release, step 4).
+Automate what a machine can judge, so a release's samples are checked the same way every time:
+a job (in the release workflow, after the templates are attached, or a script run on the release)
+that installs the published templates, exports each sample game's presets with them, and runs each
+export headless where it can: starts it, plays a scripted opening (input injected as play in editor's
+tools do), loads and saves, and checks the log for errors and the frames for a picture (a
+screenshot compared loosely, not to the pixel). Web through a headless browser, Linux natively,
+Windows on the Windows runner; the Steam Deck and Android builds at least start in a container or
+emulator. What only a person can judge (feel, looks, sound) stays the maintainer's, on fewer
+builds once the rest is checked.
+
 ## The profiler: a live connection to a running player (user 2026-10-13; after 0.1)
 
 0.1's profiler (`Archive/profiler-history.md`) profiles an exported game through capture files (a key or
