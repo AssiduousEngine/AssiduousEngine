@@ -1264,4 +1264,30 @@ export namespace foundation::render
         }
     }
 
+    // Splits items [0, count) into consecutive ranges of about `target` work each, one job a range:
+    // a range closes once its items' weightOf(i) reach `target`, so many light items (a scene of
+    // one-member batches) share a job instead of costing one each, and a heavy item has one to
+    // itself. `starts` gets each range's first item, then `count`; empty when there are none.
+    template <typename WeightOf>
+    void SplitByWeight(u32 count, u32 target, WeightOf&& weightOf, Array<u32>& starts)
+    {
+        starts.Clear();
+        if (count == 0)
+        {
+            return;
+        }
+        u32 weight = 0;
+        starts.PushBack(0u);
+        for (u32 i = 0; i < count; ++i)
+        {
+            if (weight >= target)
+            {
+                starts.PushBack(i);
+                weight = 0;
+            }
+            weight += static_cast<u32>(weightOf(i));
+        }
+        starts.PushBack(count);
+    }
+
 } // namespace foundation::render

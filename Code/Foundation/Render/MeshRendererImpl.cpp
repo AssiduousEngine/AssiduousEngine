@@ -730,9 +730,23 @@ namespace foundation::render
         const u32 chunkCount = static_cast<u32>(grouping.chunks.Size());
         const u32 runCount = static_cast<u32>(grouping.runs.Size());
         const bool parallel = total >= kParallelGroupMembers && HasGlobalJobSystem();
-        if (parallel && chunkCount > 1)
+        // A job per chunk would cost a job per batch where every batch has one member (each object
+        // its own material): the chunks go in jobs of about kGroupChunkMembers members instead.
+        SplitByWeight(chunkCount, kGroupChunkMembers, [&](u32 c) { return grouping.chunks[c].members; },
+                      grouping.chunkJobs);
+        const u32 chunkJobCount = chunkCount > 0 ? static_cast<u32>(grouping.chunkJobs.Size()) - 1u : 0u;
+        if (parallel && chunkJobCount > 1)
         {
-            GlobalJobs().ParallelFor(chunkCount, groupChunk, 1u);
+            GlobalJobs().ParallelFor(
+                chunkJobCount,
+                [&](u32 j)
+                {
+                    for (u32 c = grouping.chunkJobs[j]; c < grouping.chunkJobs[j + 1]; ++c)
+                    {
+                        groupChunk(c);
+                    }
+                },
+                1u);
         }
         else
         {
@@ -764,9 +778,21 @@ namespace foundation::render
                 RememberLod(remembered[i].key, remembered[i].level);
             }
         }
-        if (parallel && runCount > 1)
+        // The sorts likewise, a job holding runs of about kGroupChunkMembers visible members.
+        SplitByWeight(runCount, kGroupChunkMembers, [&](u32 r) { return grouping.runs[r].count; }, grouping.runJobs);
+        const u32 runJobCount = runCount > 0 ? static_cast<u32>(grouping.runJobs.Size()) - 1u : 0u;
+        if (parallel && runJobCount > 1)
         {
-            GlobalJobs().ParallelFor(runCount, sortRun, 1u);
+            GlobalJobs().ParallelFor(
+                runJobCount,
+                [&](u32 j)
+                {
+                    for (u32 r = grouping.runJobs[j]; r < grouping.runJobs[j + 1]; ++r)
+                    {
+                        sortRun(r);
+                    }
+                },
+                1u);
         }
         else
         {

@@ -522,3 +522,32 @@ TEST_CASE("mesh scene: a shadow pass's members sort by level alone, keeping thei
         CHECK(MemberKeyIndex(keys[i]) == expected[i]);
     }
 }
+
+TEST_CASE("mesh scene: grouping jobs pack light batches together and give a heavy one its own")
+{
+    Array<u32> starts(DefaultAllocator());
+    // Ten thousand one-member batches, as a scene where every object has its own material: three
+    // jobs of 4096, 4096 and the 1808 left, not ten thousand.
+    SplitByWeight(10000u, 4096u, [](u32) { return 1u; }, starts);
+    REQUIRE(starts.Size() == 4u);
+    CHECK(starts[0] == 0u);
+    CHECK(starts[1] == 4096u);
+    CHECK(starts[2] == 8192u);
+    CHECK(starts[3] == 10000u);
+
+    // Full chunks each get a job, and the small ones after them share one.
+    const u32 weights[] = {4096u, 4096u, 10u, 20u, 30u};
+    SplitByWeight(5u, 4096u, [&](u32 i) { return weights[i]; }, starts);
+    REQUIRE(starts.Size() == 4u);
+    CHECK(starts[0] == 0u);
+    CHECK(starts[1] == 1u);
+    CHECK(starts[2] == 2u);
+    CHECK(starts[3] == 5u);
+
+    // Nothing to split, no jobs; items that weigh nothing (runs with no visible members) share one.
+    SplitByWeight(0u, 4096u, [](u32) { return 1u; }, starts);
+    CHECK(starts.IsEmpty());
+    SplitByWeight(7u, 4096u, [](u32) { return 0u; }, starts);
+    REQUIRE(starts.Size() == 2u);
+    CHECK(starts[1] == 7u);
+}

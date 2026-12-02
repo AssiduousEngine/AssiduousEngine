@@ -522,7 +522,8 @@ export namespace foundation::render
         struct MeshSceneGrouping
         {
             explicit MeshSceneGrouping(IAllocator& allocator)
-                : keys(allocator), scratch(allocator), remembered(allocator), runs(allocator), chunks(allocator)
+                : keys(allocator), scratch(allocator), remembered(allocator), runs(allocator), chunks(allocator),
+                  chunkJobs(allocator), runJobs(allocator)
             {
             }
             struct Run
@@ -551,6 +552,9 @@ export namespace foundation::render
             Array<Remembered> remembered;
             Array<Run> runs;
             Array<Chunk> chunks;
+            // The chunks and the runs as jobs of about kGroupChunkMembers members (SplitByWeight).
+            Array<u32> chunkJobs;
+            Array<u32> runJobs;
             // What it was grouped for (a camera view's, shared by its prepass and forward).
             u64 frame = ~0ull;
             const RenderView* view = nullptr;
