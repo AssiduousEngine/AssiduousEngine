@@ -523,7 +523,7 @@ export namespace foundation::render
         {
             explicit MeshSceneGrouping(IAllocator& allocator)
                 : keys(allocator), scratch(allocator), remembered(allocator), runs(allocator), chunks(allocator),
-                  chunkJobs(allocator), runJobs(allocator)
+                  runJobs(allocator)
             {
             }
             struct Run
@@ -552,8 +552,7 @@ export namespace foundation::render
             Array<Remembered> remembered;
             Array<Run> runs;
             Array<Chunk> chunks;
-            // The chunks and the runs as jobs of about kGroupChunkMembers members (SplitByWeight).
-            Array<u32> chunkJobs;
+            // The runs as jobs of about kGroupChunkMembers visible members (SplitByWeight).
             Array<u32> runJobs;
             // What it was grouped for (a camera view's, shared by its prepass and forward).
             u64 frame = ~0ull;
@@ -562,6 +561,21 @@ export namespace foundation::render
             Float4x4 viewProj = Float4x4::Identity();
             Float4x4 viewMatrix = Float4x4::Identity();
         };
+        // A mesh scene's batches the batch path draws, each with its region of keys and its chunks:
+        // the same for every pass of a frame, so the frame's first grouping finds them (BatchesFor)
+        // and every other copies them, rather than asking each batch's materials and mesh again.
+        struct MeshSceneBatches
+        {
+            explicit MeshSceneBatches(IAllocator& allocator) : runs(allocator), chunks(allocator), chunkJobs(allocator)
+            {
+            }
+            Array<MeshSceneGrouping::Run> runs;
+            Array<MeshSceneGrouping::Chunk> chunks;
+            Array<u32> chunkJobs; // the chunks as jobs (SplitByWeight)
+            u32 members = 0;      // the runs' members, together
+            u64 frame = ~0ull;
+        };
+        const MeshSceneBatches& BatchesFor(const MeshScene& scene);
         // The grouping for `ctx`'s pass: a camera view's from earlier this frame when it has one,
         // else grouped now (BuildGrouping).
         MeshSceneGrouping& GroupingFor(const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly);
@@ -825,6 +839,7 @@ export namespace foundation::render
         Array<u32> m_sceneSkinnedSlots{*m_allocator}, m_sceneSkinnedObjects{*m_allocator};
         Array<u32> m_sceneBindSlots{*m_allocator}, m_sceneBindObjects{*m_allocator};
         HashMap<const MeshScene*, UniquePtr<RetainedInstances>> m_meshScenes{*m_allocator};
+        HashMap<const MeshScene*, UniquePtr<MeshSceneBatches>> m_sceneBatches{*m_allocator};
         // GroupMeshScene's scratch: a batch's visible members' slots and objects, by level of detail.
         static constexpr u32 kMaxSceneLods = 8;
         Array<u32> m_sceneLodSlots[kMaxSceneLods] = {Array<u32>(*m_allocator), Array<u32>(*m_allocator),

@@ -631,14 +631,21 @@ namespace foundation::render
         return *stale;
     }
 
-    void MeshRenderer::BuildGrouping(const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly,
-                                     MeshSceneGrouping& grouping)
+    const MeshRenderer::MeshSceneBatches& MeshRenderer::BatchesFor(const MeshScene& scene)
     {
-        PROFILE_SCOPE("mesh.scene.group");
-        const BoundingFrustum frustum{ctx.viewProj};
-        const Span<const Float4> spheres = scene.Spheres();
+        UniquePtr<MeshSceneBatches>* found = m_sceneBatches.Find(&scene);
+        if (found == nullptr)
+        {
+            found = &m_sceneBatches.InsertOrAssign(&scene, MakeUnique<MeshSceneBatches>(*m_allocator, *m_allocator));
+        }
+        MeshSceneBatches& batches = **found;
+        if (batches.frame == m_frameSerial)
+        {
+            return batches;
+        }
+        batches.frame = m_frameSerial;
         // Each batch the batch path draws gets a region as long as its members, at the end of the last.
-        grouping.runs.Clear();
+        batches.runs.Clear();
         u32 total = 0;
         for (u32 b = 0; b < scene.BatchIndexEnd(); ++b)
         {
@@ -651,24 +658,42 @@ namespace foundation::render
             {
                 continue;
             }
-            grouping.runs.PushBack(MeshSceneGrouping::Run{b, total, 0u});
+            batches.runs.PushBack(MeshSceneGrouping::Run{b, total, 0u});
             total += static_cast<u32>(scene.BatchMembers(b).Size());
         }
-        grouping.keys.Resize(total);
-        grouping.scratch.Resize(total);
-        grouping.remembered.Resize(total);
         // Each batch's members in chunks of kGroupChunkMembers, so one large batch spreads across
         // the job system too. A chunk writes its visible members into its own part of its batch's
         // region, from the part's start.
-        grouping.chunks.Clear();
-        for (u32 r = 0; r < grouping.runs.Size(); ++r)
+        batches.chunks.Clear();
+        for (u32 r = 0; r < batches.runs.Size(); ++r)
         {
-            const u32 members = static_cast<u32>(scene.BatchMembers(grouping.runs[r].batch).Size());
+            const u32 members = static_cast<u32>(scene.BatchMembers(batches.runs[r].batch).Size());
             for (u32 first = 0; first < members; first += kGroupChunkMembers)
             {
-                grouping.chunks.PushBack(MeshSceneGrouping::Chunk{r, first, Min(kGroupChunkMembers, members - first)});
+                batches.chunks.PushBack(MeshSceneGrouping::Chunk{r, first, Min(kGroupChunkMembers, members - first)});
             }
         }
+        // A job per chunk would cost a job per batch where every batch has one member (each object
+        // its own material): the chunks go in jobs of about kGroupChunkMembers members instead.
+        SplitByWeight(static_cast<u32>(batches.chunks.Size()), kGroupChunkMembers,
+                      [&](u32 c) { return batches.chunks[c].members; }, batches.chunkJobs);
+        batches.members = total;
+        return batches;
+    }
+
+    void MeshRenderer::BuildGrouping(const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly,
+                                     MeshSceneGrouping& grouping)
+    {
+        PROFILE_SCOPE("mesh.scene.group");
+        const BoundingFrustum frustum{ctx.viewProj};
+        const Span<const Float4> spheres = scene.Spheres();
+        const MeshSceneBatches& batches = BatchesFor(scene);
+        grouping.runs = batches.runs;
+        grouping.chunks = batches.chunks;
+        const u32 total = batches.members;
+        grouping.keys.Resize(total);
+        grouping.scratch.Resize(total);
+        grouping.remembered.Resize(total);
         // Each visible member at its own level of detail, chosen as an item's is (by the view's
         // coverage of its sphere, with the same hysteresis, keyed by its entity), and in a camera
         // pass its view depth. The hysteresis is only read here; what a chunk would remember waits
@@ -730,18 +755,14 @@ namespace foundation::render
         const u32 chunkCount = static_cast<u32>(grouping.chunks.Size());
         const u32 runCount = static_cast<u32>(grouping.runs.Size());
         const bool parallel = total >= kParallelGroupMembers && HasGlobalJobSystem();
-        // A job per chunk would cost a job per batch where every batch has one member (each object
-        // its own material): the chunks go in jobs of about kGroupChunkMembers members instead.
-        SplitByWeight(chunkCount, kGroupChunkMembers, [&](u32 c) { return grouping.chunks[c].members; },
-                      grouping.chunkJobs);
-        const u32 chunkJobCount = chunkCount > 0 ? static_cast<u32>(grouping.chunkJobs.Size()) - 1u : 0u;
+        const u32 chunkJobCount = chunkCount > 0 ? static_cast<u32>(batches.chunkJobs.Size()) - 1u : 0u;
         if (parallel && chunkJobCount > 1)
         {
             GlobalJobs().ParallelFor(
                 chunkJobCount,
                 [&](u32 j)
                 {
-                    for (u32 c = grouping.chunkJobs[j]; c < grouping.chunkJobs[j + 1]; ++c)
+                    for (u32 c = batches.chunkJobs[j]; c < batches.chunkJobs[j + 1]; ++c)
                     {
                         groupChunk(c);
                     }
@@ -1046,6 +1067,7 @@ namespace foundation::render
             ReleaseBindGroup((*found)->group);
             (void)m_meshScenes.Remove(&scene); // its buffer goes through the device, kept for frames in flight
         }
+        (void)m_sceneBatches.Remove(&scene);
     }
 
     bool MeshRenderer::RunHasSlots(Span<const DrawItem> items, usize first, u32 count)
