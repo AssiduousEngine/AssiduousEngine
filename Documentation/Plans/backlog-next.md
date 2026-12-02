@@ -64,6 +64,14 @@ None makes its renderer correct behind the eye: those with a negative near switc
 broken what assumes a positive one. Doing it properly here means each of those passes, on every
 backend, with a test of each; the payoff is games' orthographic cameras seeing behind themselves.
 
+## A Shipping build in CI (2026-12-02)
+
+CI builds Debug, the shared libraries and the Release distributions, never a Shipping
+configuration, so code that only Shipping compiles differently (profiling, asserts and logging
+compiled out) is first built by the release workflow's web template. 0.1.0-beta.6's stopped on an
+unused profiling helper. A CI job that builds the player in `clang-shipping` (and so the web's
+Shipping code paths, on a cheaper toolchain) would catch it on the push that adds it.
+
 ## A plugin's ABI stamp tells one beta from the next (2026-12-02)
 
 The stamp a plugin part carries and the loader compares (`PLUGIN_ABI_STAMP`, `cmake/Plugins.cmake`)

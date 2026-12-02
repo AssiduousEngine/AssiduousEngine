@@ -26,6 +26,10 @@ work with the final release of the same version.
   (`gh run list --branch master`; a run on a later commit that changed only documents counts). CI
   does not run the wasm build or the ASAN lane: run them locally (AGENTS.md, Test) when a release
   asks for them, or when the cycle changed what they catch (memory, the web build).
+- **A Shipping build.** CI builds no Shipping configuration, and the web template is one: a
+  helper only profiling reads is an unused function there, an error under `-Werror` (0.1.0-beta.6's
+  first web template stopped on one). Build the player in `wasm-shipping` (or `clang-shipping`)
+  before cutting: `cmake --build build/wasm-shipping --target Engine.Player -j4`.
 - **The changelog.** Every commit since the last tag (`git log --oneline vLAST..master`) is
   either covered by a line under `## Unreleased`, internal (a refactor, a test, CI, a document),
   or a fix to something that came in after the last release and so never reached a user. Add what
