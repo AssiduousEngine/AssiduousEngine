@@ -19,7 +19,7 @@ component type, systems run by phase. This work changes how that model is stored
    packed arrays of its own, apart from what is read rarely (names, ids, links).
 4. A consumer can ask "what moved, and which components were marked, since I last asked",
    without walking a pool. This is what
-   [retained-render-scene.md](retained-render-scene.md) asks of the scene.
+   [retained-render-scene-history.md](../Archive/retained-render-scene-history.md) asks of the scene.
 5. Systems that touch only their own data can run at the same time.
 
 No caller changes for 1 to 3. 5 adds API. 4 adds API and changes callers: a component is read

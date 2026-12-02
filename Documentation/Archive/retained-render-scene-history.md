@@ -1,5 +1,13 @@
 # A retained scene for meshes
 
+> ARCHIVED 2026-12-02. Steps 0 to 6 built, then the batches' depth order and the parallel grouping;
+> on by default since 2026-11-30 (61efcb069, `--no-mesh-scene` draws from extraction), and the
+> grouping fixed for a material per object on 2026-12-01 (7db04035c, 4472241f9). Left open, in
+> `Plans/backlog-next.md` ("Left over from the retained mesh scene spec", the review's "weaker
+> points" and the reflection probe GPU test): whether extraction of meshes is removed, step 0's
+> unread counts, hidden pages' memory, the mesh scene's extra GPU time at rest. Non-authoritative:
+> the spec as approved, kept as the record of what was built and why; line numbers have drifted.
+
 > APPROVED 2026-11-28; steps 0 to 6 built and measured (Step 6 results, below), then the batches'
 > depth order and the parallel grouping (Depth order and grouping, below); on master, and on by
 > default since 2026-11-30 after the user's tour of the games on Windows (`--no-mesh-scene` turns

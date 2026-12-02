@@ -723,6 +723,21 @@ Noted in passing while the debug-draw minimize leak was chased (archived as
 count into a write past the frame's region of mapped GPU memory. Widen the sum (u64) or compare
 `count > m_slotsPerFrame - m_cursor`; a test with a count near 2^32.
 
+## Left over from the retained mesh scene spec (archived 2026-12-02)
+
+`Archive/retained-render-scene-history.md`; the review's weaker points are the next section.
+
+- **Whether extraction of meshes is removed** (the user's call). `--no-mesh-scene` still draws
+  plain meshes from extraction, and Debug builds compare the two every 120 frames.
+- **Step 0's unread parts**: the meshes the samples' prefab instances and run-time spawns add,
+  and what `Compose.Prepare`'s 2.1 ms is spent on.
+- **Hidden editor pages** keep their mesh scene as long as the scene exists, where motion history
+  is dropped after a while; the memory per object needs a number.
+- **More GPU time than items at rest** (measured 2026-12-01, RenderStressTest at 100000 spheres,
+  medians of three): 16.1 ms against 13.3, the depth prepass +0.9 ms and the forward +1.7 ms, with
+  the same draws, binds and pipeline counts; with everything moving the two are even. Not
+  investigated (`~/Dev/CPP/benchmarks/results/three-engines-2026-12-01`).
+
 ## Queued 2026-11-29 (a review of the retained mesh scene): its weaker points
 
 Found by reading, not measured or seen to fail; none draws a wrong picture today. To settle before
