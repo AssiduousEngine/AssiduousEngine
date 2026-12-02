@@ -1253,9 +1253,11 @@ namespace foundation::scene
         return false;
     }
 
+#if BUILD_PROFILING
     namespace
     {
-        // A scope name per phase the update runs, as the profiler takes a lasting string.
+        // A scope name per phase the update runs, as the profiler takes a lasting string. Shipping
+        // builds profile nothing, and PROFILE_SCOPE leaves its argument unread there.
         [[nodiscard]] const char* PhaseScopeName(ScenePhase phase) noexcept
         {
             switch (phase)
@@ -1269,6 +1271,7 @@ namespace foundation::scene
             }
         }
     }
+#endif
 
     void Scene::RunPhase(ScenePhase phase, f32 deltaTime)
     {
