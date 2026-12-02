@@ -1,5 +1,12 @@
 # Debug-draw accumulation leaks while the window is minimized
 
+> ARCHIVED 2026-12-02. Both defects fixed 2026-10-11 and checked against the code: the debug
+> lists empty at every iteration's end, a frame rendered or not (`RenderSubsystem::EndFrame`,
+> test "render: the debug lists empty at every iteration's end, a frame rendered or not"), and the
+> desktop runner rests after an iteration that presented nothing (`ApplicationHost::IdleLastTick`,
+> ApplicationTests). The uniform ring's u32 bounds check it noticed in passing is in
+> weekly_backlog.md. Non-authoritative: line numbers below have drifted.
+
 STATUS: root-caused on Windows 2026-10-10; FIXED 2026-10-11 (both defects; see the week-2026-10-10
 entry "The debug-draw leak behind the minimize hang"). Defect 1: `RenderSubsystem::EndFrame` drains
 the debug lists at the end of every host iteration, a frame rendered or not. Defect 2: the

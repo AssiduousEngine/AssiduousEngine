@@ -68,7 +68,6 @@ Each spec is in `Archive/<name>-history.md`, its banner saying what was built.
   `Dialogue.useSave`, `Text.formatDate`, `Time.unixNow`) and the MCP save tools.
 - Cloud saves (online.md, O4): a slot deleted on one machine while another was offline comes back
   from the other; a record of deleted slots in the global store is the likely answer.
-- The wasm and ASAN lanes have not run on the save slots series (clang 211/211 after each phase).
 
 ## Left over from the property targets spec (archived 2026-11-24)
 
@@ -87,8 +86,6 @@ Each spec is in `Archive/<name>-history.md`, its banner saying what was built.
   layer does not. Bind groups and buffers bound through the encoders: the same check, to see.
 - `EntityHandle` stays the scene's own (user, 2026-11-22); whether it moves onto Core handles is
   in `backlog-0.2.md`.
-- Millbrook's ending warns that its camera track has no entity: the script binds `EndingCamera`
-  after `play` has begun the tracks. Found on the handles branch's sample tour, older than it.
 
 ## Left over from the specs archived 2026-11-02
 
@@ -105,8 +102,8 @@ Marked "(to check)" where the check was by reading, not running.
   (to check), the ImGui extension's raw byte colours, the terrain shader's fallback ramp constants.
 - **custom-shaders:** the built-in depth and shadow pipelines' "vertex attribute not consumed"
   validation warnings.
-- **data-layout:** whether the editor's distribution carries `Data/SampleProjects`; `cube_sky`'s
-  source and licence (the user's to look up).
+- **data-layout:** `cube_sky`'s source and licence (the user's to look up). The editor's
+  distribution carries no sample projects (`scripts/build-editor-dist.sh`).
 - **editor-actions:** layer 7: (a) the assets browser publishes `EditorContext::AssetSelection()`,
   AssetsView's hand-bound Open/Rename/Duplicate become actions; (b) `project.import/cook/rebuild`;
   (c) `asset.*`; (d) `scene.entity.copyId`, `particle.emitter.*`, `animGraph.node.*`.
@@ -121,8 +118,8 @@ Marked "(to check)" where the check was by reading, not running.
 - **engine-composition:** Pipeline.Registration still lists resource types by hand
   (`RegistrationImpl.cpp`) (to check).
 - **game-native-code:** an end-to-end check in CI that builds, exports and runs the NativeSample.
-- **game-ready-scripting2:** the ScriptName sweep (components keep their suffix, as
-  `TwoBoneIkComponent::of`); a bus's dynamic `subscribe` (build on need). Its UI parts are obsolete.
+- **game-ready-scripting2:** a bus's dynamic `subscribe` (build on need). Components keep their
+  names (user, 2026-11-14), so no ScriptName sweep; its UI parts are obsolete.
 - **i18n:** the library is built; left: (1) a string table asset and pipeline (CSV); (2) integration:
   the game host's and the editor's language, the script surface, `languageChanged`, the setting, the
   editor's own strings; (3) a font bake's charset from the tables.
@@ -139,7 +136,8 @@ Marked "(to check)" where the check was by reading, not running.
 - **mesh-lod:** weight-aware simplification, per-instance LOD buckets, cross-fades, LOD-aware physics
   cooking.
 - **model-viewer:** model thumbnails on the tabs, once the tab bar takes icons.
-- **msaa:** P2: play-in-editor applying MSAA per view; measured costs, then the default; P3: the
+- **msaa:** measured costs, then the default (play-in-editor draws at the project's MSAA since
+  3c5eb6d9f); P3: the
   camera preview inset taking the main view's count; an alpha-to-coverage spike; the probes on
   Windows; DX12's sample-count queries cached.
 - **paperkid:** the streak bonus the plan names was never built.
@@ -153,9 +151,7 @@ Marked "(to check)" where the check was by reading, not running.
   view); P4's activation affordances.
 - **reflection-track:** P3, the runtime gameplay surface; the particle facade (as consumers ask).
 - **run-context:** P4 (optional), the run host installing script services from the run.
-- **sample-gui-ports:** the exported players and the touch guide checked on the GUI; P8, UISandbox
-  retired (the user's call).
-- **save-data:** save slots ("not now").
+- **sample-gui-ports:** the exported players and the touch guide checked on the GUI.
 - **scene-authoring-tools:** P1, a headless batched `scene_edit` / `prefab_edit` / `scene_outline`;
   P2, `page_edit` / `page_outline` (batched, one undo step per call); P3, list operations and
   script attach and override. Live single edits shipped as the per-operation tools.
@@ -171,6 +167,15 @@ Marked "(to check)" where the check was by reading, not running.
 - **vg-and-gui-lab:** its open limits: refusing to unload a library while its widgets live, the entity
   anchor, restyle scope and partial redraw, G5's formats and observable properties, G7's key repeat
   and keymap gaps, a binding that must not yield (to check against the GUI's backlog-0.2 entries).
+
+## Queued 2026-12-02 (the plans clean-up): the uniform ring's bounds check can wrap
+
+Noted in passing while the debug-draw minimize leak was chased (archived as
+`Archive/prompt-debug-draw-minimize-leak-history.md`) and still so: `DynamicUniformRing`'s
+`AllocateRange` and `MakeRoom` (`Render/Resources.cppm`) check `m_cursor + count` against
+`m_slotsPerFrame` in u32, which wraps for a huge `count` and lets the check pass, turning a bad
+count into a write past the frame's region of mapped GPU memory. Widen the sum (u64) or compare
+`count > m_slotsPerFrame - m_cursor`; a test with a count near 2^32.
 
 ## Queued 2026-11-29 (a review of the retained mesh scene): its weaker points
 
@@ -276,13 +281,10 @@ makes five G-buffer transients per face).
 
 ## Queued 2026-10-31 (user, after a survey of the engine): input rebinding wired into the engine
 
-The rebind overlay exists in Foundation (`InputBindingOverrides`, `ApplyBindingOverrides`,
-`InputMap.cppm:242-330`: per-action replacement bindings over a pristine copy of the asset,
-persisted as a settings section, reset by removal) and only the InputActions sample uses it
-(`Samples/InputActions/main.cpp:251-288`). The work: the input subsystem applies a player's saved
-overlay when it binds the project's map, the player loads and saves it in the user's settings, and
-scripts get the calls a rebind screen needs (list an action's bindings, listen for the next input,
-set, reset, save), with tests through Code/Integration.
+Built 2026-11-20 (6d255f52b): the input subsystem applies the overrides, the run's save keeps them,
+and scripts rebind, set and reset (`Input.rebind`, `setBinding`, `resetBinding`, ...). Left: a
+script call that lists an action's bindings (`Input.describe` names only the control for the device
+in hand), and tests through Code/Integration.
 
 ## Queued 2026-10-31 (user, after a survey of the engine): script hot reload resets transient state
 
@@ -306,17 +308,17 @@ how these relate to the MCP-driven checks (`editor_click`, `editor_find`) done b
 
 ## Queued 2026-10-31 (user, after a survey of the engine): native components that migrate their state
 
-To discuss: a native module's reload (game-native N6, Project > Reload Native Module,
-`EditorNativeModule.cppm`) stops every run, snapshots the open scenes through the wire format and
-restores them on the new module; a running game's state is not carried, by the spec's ruling
-(`Archive/game-native-code-history.md`, N6: run-bracketed reload only). Another design also reloads with
-play stopped, but captures the live components, restores their state through reflection and rolls
-back to the old binary when the new one fails to load or validate. Questions: whether a reload
-that fails to stage or load the new module should roll back to the old one (today it leaves none
-loaded, `EditorNativeModule.cppm:107-132`), whether the reload should start itself when a build
-finishes (it is a menu command today), and whether components should migrate through reflection
-rather than the scene snapshot (what that buys over the wire format, which already goes through
-the DataVersion gates).
+To discuss: a game's native code is a project plugin package now, and Project > Reload Project
+Plugins (`EditorSession::ReloadPlugins`) stops every run, captures each live scene as a snapshot,
+unloads and loads the plugins again, and restores the scenes; a running game's state is not
+carried (`Archive/game-native-code-history.md`, N6: run-bracketed reload only). Another design also
+reloads with play stopped, but captures the live components, restores their state through
+reflection and rolls back to the old binary when the new one fails to load or validate. Questions:
+whether a package that fails to load should roll back to its last good build (today the reload
+warns "some did not load" and the scenes restore without it), whether the reload should start
+itself when a build finishes (it is a menu command today), and whether components should migrate
+through reflection rather than the scene snapshot (what that buys over the wire format, which
+already goes through the DataVersion gates).
 ## Queued 2026-10-30 (user, during the run spec): where the application time scale lives
 
 To discuss: moving the application's time scale off `runtime::SubsystemManager`
@@ -327,20 +329,6 @@ Questions: where it belongs (the application host, a time service the manager ho
 application itself), what reads it today (the host's tick, `SceneSubsystem` seeding scenes, the
 input runtime's per-action time scale), and whether the run spec's run tier changes the answer.
 Left out of `Archive/run-context-history.md` ("Not in scope") and `Archive/subsystem-manager-rename-history.md`.
-
-## Queued 2026-10-10 (the backlog audit, the instance fade)
-
-The per-instance distance fade (built 2026-09-23, d9ea0086; `instance_fade.hlsli`) has two gaps
-the original sketch covered and the build left out, untracked until the audit:
-
-- **No fallback rank**: an instance's fade order is the rank written into `Tint.a`, which only a
-  set that carries a fade window writes (vegetation's scatter). The sketch's fallback, a hash of
-  the instance's world position for a producer that writes no rank, was not built, so such a set
-  cannot fade per instance.
-- **Past 256 faded sets, no fade**: each faded set takes a private view slot for its window, and a
-  frame budgets `kMaxFadedSetSlots = 256` (`MeshRenderer.cppm`); a set past the budget draws
-  through the pass's own slot, visible but unfaded, with no warning. Size the budget from the
-  frame's faded sets, or log when it runs out.
 
 ## Queued 2026-10-06 (user, PaperKid on TAA)
 
@@ -355,14 +343,9 @@ the original sketch covered and the build left out, untracked until the audit:
 
 ## Queued 2026-10-02 (user, PaperKid)
 
-- **`run::loadScene` misses scenes in a project-folder player**: run on a project folder,
-  the player keeps authored scenes in its source database and hands DefaultApplication only
-  the cooked one (`PlayerApplication.h`, `m_sceneDb` vs `SetContentDatabase(m_contentDb)`),
-  so the script's `loadScene` / `loadSceneAsync` (and the prefab spawner and network prefab
-  lookups that share that database) find no scene and return false without a log line.
-  PaperKid's New game did nothing. A dist has one database, so exports are unaffected. Fix:
-  give DefaultApplication the scene database separately, the player passing `m_sceneDb`, and
-  log a failed load. Check what Sedulous's player does first.
+- **A failed `run::loadScene` says nothing**: the project-folder player finds its scenes since
+  6c3077e79 (`DefaultApplication::SetSceneDatabase`), but `loadScene` still returns false and
+  `loadSceneAsync` 0 with no log line (`DefaultApplicationImpl.cpp`, around `loadScene`). Log it.
 - **The loading screen shows only at the player's boot** (found 2026-10-04; corrected 2026-10-10):
   the player does show the project's `loadingDocumentId` (or a built-in splash) while its default
   scene loads (`PlayerApplication::PushSplash`, since 3aff5736, 2026-08-02), but a script's
@@ -375,18 +358,9 @@ the original sketch covered and the build left out, untracked until the audit:
 - **Save data follow-up** (2026-10-04, Documentation/Archive/save-data-history.md "Not now"; the
   MCP tools for play in editor's saves were built with the save slots, 2026-11-24): the player's audio
   volumes are still written at shutdown only, not through the atomic write at the moment they change.
-- **The editor crashes when the Console panel is squeezed very short** (found 2026-10-03, taking
-  PaperKid's screenshots): with the dock layout's top area at 97% of the window height, the editor
-  asserts on start in `LogView`'s list adapter (`LogView::Adapter::BindView`, `LogView.cppm:381`,
-  `index < m_size`, from `ListView::OnLayout`): a row index past the filtered rows. At 90% and
-  92.5% it starts. A list must not bind a row it does not have, however short the panel.
-- **`var()` inside a drawable's arguments draws white, silently** (found 2026-10-03, PaperKid's
-  theme): `background: rounded-rect(var(--paper), radius=6, border=var(--ink), ...)` in a project
-  theme (`.sss`) draws a plain white rect with no border, and the log says nothing; `var()` works
-  as a whole property value (`text-color: var(--ink)`). A project theme cannot declare a `$name`
-  palette either (the palette is the engine theme's `ThemePalette`), so a theme writes every
-  colour out. Fix: resolve `var()` in factory arguments at compute time (or a sheet-declared
-  palette), and warn on an argument that does not parse. Check Sedulous first.
+- **Recheck on the GUI: the Console panel squeezed very short** (found 2026-10-03): with the dock's
+  top area at 97% of the window, the old editor asserted binding a row past the Console's filtered
+  rows. The Console is a GUI list since 96cd9cad4 and that code is gone; try the 97% layout once.
 - **Every new particle system has the same random seed** (found 2026-10-03, PaperKid's confetti):
   `ParticleSystem`'s default seed is one constant, so two systems in an effect spawn their
   particles in identical places and only the last drawn shows (four confetti colours drew as one
@@ -421,25 +395,10 @@ the original sketch covered and the build left out, untracked until the audit:
 Small items left open inside that week's DONE/audit sections; the full write-ups are in
 week-2026-09-05.md under the section named.
 
-- **UI visual pass at the desk** (spec ui-layout-and-style-model.md, "Visual iteration"):
-  the import dialog and the inspector are the yardsticks, both called "disliked"; a design
-  session with the user, not engineering. The style model P0-P4 is closed.
-- **UI style model, NOT built by choice** (spec STATUS blocks): P1 `[attr=value]` and
-  `:selected`; P2 per-edge borders, per-corner radius, gradient backgrounds, `cursor` /
-  `visibility` from sheets, composited (not per-vertex) opacity, percent insets on absolute
-  children; P3 transition longhands, `cubic-bezier()`, `steps()`, transition events; P4
-  `flex-shrink` (still unread), `flex`/`flex-flow` shorthands, `wrap-reverse`, `order`,
-  `align-content: space-evenly`, ellipsis on wrapped text. Each waits for a consumer.
-- **Beef UI review remainder** ("Beef UI line reviewed", week-2026-09-12): mirror the
-  ContentButton (4) and DrawableView/Separator/ProgressBar unbounded-measure cases their
-  port added. (The judgement calls, UndoStack's `i32&` outputs, RemoveView's `deleteChild`
-  and the tree's 20px indent, were left as they are: week-2026-09-12.)
 - **Net, deferred with the unification ruling** ("Net: unification ruling"): IPv6 (the u64
-  DatagramEndpoint packs an IPv4 quad) and TLS; the Win32 host-resolution path is written
-  but the MSVC lane is the user's to run.
-- **ScrollView axis asymmetry** (their ScrollView port note): vertical measures unbounded
-  unless the policy is Never, horizontal only when Always. Judged the intended document
-  shape; pin it with a test if it is ever revisited.
+  DatagramEndpoint packs an IPv4 quad; `HttpClientImpl.cpp` says the sockets are IPv4). TLS is
+  built (Net.Tls, af4cdb00c). The Win32 host-resolution path is written but the MSVC lane is the
+  user's to run.
 
 ## Seeded: occlusion culling (user schedule 2026-08-26)
 
@@ -678,8 +637,6 @@ PaperKid, Sky Hopper and Snowline). What the seeds or the specs left open:
 - **Vertical root motion for a character**: Character mode walks, it does not climb (the
   delta's vertical is ignored), so a jump, climb or vault clip cannot carry a physics
   character up. Entity mode keeps vertical when the clip extracts it.
-- Bone attachments, the natural next piece after IK: the component is DONE 2026-10-29
-  (1eac3373b; planned list item 6 below, the record in week-2026-10-24).
 
 ## Seeded: ragdoll (user 2026-08-26)
 
@@ -807,48 +764,17 @@ at every frame (per-bone pose-error bound, headless); a constant track collapses
 to one key; measured size reduction logged by the cook test; sampler round-trip
 (compress -> decode == within tolerance).
 
-## Seeded: alpha-coverage-preserving mips + stochastic mips (user 2026-08-26)
+## Seeded: stochastic (hashed) alpha for cutout surfaces (user 2026-08-26)
 
-Origin: parity doc, textures - "Lumix-ahead on two mip features Draconic lacks:
-alpha-coverage-preserving mips and stochastic mips" (also the gaps list,
-"coverage-preserving mips"). Both are ALPHA-TESTED (cutout) texture-quality
-features - foliage cards, chain-link, grass blades - so they PAIR DIRECTLY with
-the grass/vegetation item seeded this week (cutout grass thins and shimmers at
-distance without them).
+Its half "alpha-coverage-preserving mips" is built: coverage kept in every mip (cfc672efa), the
+importer turning it on per alpha-tested material (0dfeb8cee); tests in TexturePipelineTests.
 
-- **Alpha-coverage-preserving mips (COOK)**: a plain box-filter mip DOWNSAMPLE
-  shrinks the fraction of texels above the alpha-test threshold, so a cutout
-  silhouette THINS or vanishes at distance. Fix (Castano/NVIDIA): after each mip
-  reduction, binary-search an alpha SCALE so that mip's coverage (fraction >=
-  threshold) matches mip 0, and bake the scaled alpha. Lives in the texture cook
-  (TextureAsset mip generation) behind a per-texture flag (auto for cutout/
-  foliage presets). This is the general cousin of the terrain
-  [[terrain-coverage-mask]] R4 deferral (coverage-preserving mip scaling).
-- **Stochastic / hashed alpha ("stochastic mips") (SHADER)**: alpha-test with a
-  per-pixel HASHED threshold so the cutout DISSOLVES smoothly (order-independent)
-  instead of a hard binary edge, and mip transitions stop shimmering; TAA
-  ([[renderer-postfx-plan]]) resolves the dither to smooth coverage. A per-
-  material option on alpha-tested surfaces. (Confirm the exact reading of
-  "stochastic mips" at week start - hashed-alpha testing vs stochastic mip-level
-  selection; hashed alpha is the usual foliage companion to coverage mips.)
-
-Scope for the week: P0 = alpha-coverage-preserving mips in the texture cook (the
-concrete, testable win) + a cutout/foliage preset that turns it on; hashed-alpha
-in the cutout material shader as P1, landing WITH or just before grass so its
-cards read correctly at range.
-
-Open questions for week start:
-- Which textures opt in (a flag, auto-on for the cutout/foliage preset) and where
-  the alpha-test threshold comes from (texture setting vs material).
-- Cook version bump = re-cook affected textures; unaffected textures byte-
-  identical.
-- Stochastic reading (above) + TAA interaction (jitter the hash per frame so TAA
-  integrates it).
-
-Tests: coverage-preserving - a checkerboard/known-coverage alpha texture keeps
-~constant coverage (fraction >= threshold) across ALL mips vs the box-filter
-baseline that decays (headless, measured per mip); non-cutout textures byte-
-identical; hashed alpha - the dither is deterministic + TAA-stable (probe).
+- **Stochastic / hashed alpha (SHADER)**: alpha-test with a per-pixel HASHED threshold so the
+  cutout DISSOLVES smoothly (order-independent) instead of a hard binary edge, and mip transitions
+  stop shimmering; TAA resolves the dither to smooth coverage. A per-material option on
+  alpha-tested surfaces. Confirm the reading of "stochastic mips" first (hashed-alpha testing vs
+  stochastic mip-level selection); jitter the hash per frame so TAA integrates it. Tests: the
+  dither is deterministic and TAA-stable (probe).
 
 ## Seeded: impostors - octahedral bake as final LOD (user 2026-08-26)
 
@@ -999,6 +925,8 @@ panel/graph work here remains.
 > `crashes`, from a reporter thread so a stack overflow is covered too. `WriteBacktrace` prints
 > module offsets. Remaining: the log tail and build id in the report, Linux minidumps (it relies on
 > system core dumps), offline symbolication and a "force crash" command.
+> Checked 2026-12-02: also built since, a per-thread crash note saying what the crashing thread was
+> doing (448b286ea, f3b14d92e). The remaining list above stands.
 
 Origin: parity doc, editor platform - Lumix has "crash reporting (WINDOWS)";
 Draconic has none. A chance to be AHEAD via portability: Lumix's is Windows-only,
@@ -1041,6 +969,9 @@ dev-only "force crash" command verifies end-to-end manually (a real crash is not
 unit-testable).
 
 ## Seeded: real-time global illumination (user 2026-09-03)
+
+> Checked 2026-12-02: tier 1, SSGI, is built (4e49a87ef, 73e5078cf, 02ed2d577, fix 702cf7fc4).
+> Tiers 2 and 3, the surfel cache and the open rulings below remain.
 
 Origin: user request 2026-09-03; design discussion in-session. Constraint that
 decides everything: WEBGPU-FIRST - hardware ray tracing does not exist on the
@@ -1156,27 +1087,25 @@ the WebSocket client and web export integration, the importer chooser):
 - Post-processing phases 4/5 - auto exposure and the grading LUT shipped
   (`Systems/post-processing-config.md`); depth of field, vignette, motion blur and phase 5
   (per-camera overrides, post volumes) remain.
-- The DX12 blit pipeline is built (D3DCompile in `DxDevice.cppm`), but a stale "TODO" comment
-  above it says otherwise; delete the comment, and run it on Windows once.
+- The DX12 blit pipeline (D3DCompile in `DxDevice.cppm`): run it on Windows once (its stale
+  TODO comment went in 8c71c4f7b).
 - GPU-compute particle sim (CPU sim + full authoring triad shipped).
 - Scene streaming / partitioning.
 
 **Subsystems**
 - Behavior trees (navmesh/pathfinding/crowd complete; this is the AI half).
 - Networking tail: per-field bitmask delta (replication diffs per component),
-  receive-RPC-into-script (the Net facade sends only), project-settings -> NetworkStartup
+  project-settings -> NetworkStartup
   (`SetNetworkStartup` has no caller), Win32 socket backend validation; the
   net-extraction spec (P1-P4) is written and unbuilt.
 
 **Portability**
-- Web tail: Firefox validation (the WebSocket client and export integration shipped:
-  c8bef210, 79e6b412).
+- Web tail: Firefox was tried and refuses our render bundles (fa7afa1ba); its workaround is in
+  `backlog-0.2.md`.
 
 **Editor + MVP closer**
-- Asset browser: dropping an asset into the viewport or the hierarchy to spawn it (the
-  importer chooser, 510251ff, and drags onto slots and lists, 2affb112, shipped).
-- Integrated showcase sample: PaperKid covers input/physics/audio/scripts/
-  prefabs/game-UI; a networking showcase remains (net demo scripts are the seed).
+- Asset browser: dropping an asset into the viewport to spawn it, and assets other than a
+  prefab (a prefab dropped on the hierarchy spawns, `HierarchyViewImpl.cpp`).
 
 ## Backlog absorbed from navigation.md (archived 2026-09-01)
 
@@ -1213,7 +1142,8 @@ The docking-v2 doc moved to Documentation/Archive/docking-v2-history.md (BUILT
 2026-08-24: Linux OS-chromed floats, drop preview + tab chip, close-veto,
 stuck-drag watchdog). Still open:
 
-- **BUG - secondary-window viewport render**: a detached viewport only draws
+- **Recheck on GUI.Docking - secondary-window viewport render** (the editor docks through
+  GUI.Docking since 85c7927ab, so this may be gone): a detached viewport only draws
   while the main window is visible. The window loop is ruled out (all windows
   render uniformly - verified); suspects in order: the page's offscreen scene
   render scheduling after a float (host rebind), present/acquire when the
@@ -1253,28 +1183,20 @@ The renderer optimization backlog moved to Documentation/Archive/
 renderer-improvements-history.md (the full measured analysis lives there; this
 is the work list). Priority order preserved:
 
-1. **Parallel command recording + draw-list sort (1a)** - THE priority. (Checked 2026-10-10:
-   the forward pass already records through per-worker bundles; the draw-list sort and the
-   depth-prepass and shadow recording are still single-threaded.) The
+1. **Parallel command recording + draw-list sort (1a)** - THE priority. (Checked 2026-12-02:
+   the forward pass records through per-worker bundles, the instance table writes in parallel
+   (27cd8d401), and the mesh scene's cull, grouping and sort run in jobs (1975b58d4, 6455dc861,
+   7db04035c); the shadow cascades and the atlas still record on one thread, `PipelineImpl.cpp`
+   `SetExecute`.) The
    Godot 4.7 A/B (same RTX 2060, shadows on) put Draconic ~40% behind per
    sphere at 144k, and the entire gap is single-threaded CPU: BuildDrawList
    sort 6.47ms, pass record single-threaded while extraction is already
    job-parallel. renderer.md section 7 pre-designed the thread-range seam;
    fill it. Target: CPU below the ~30ms GPU -> GPU-bound -> Godot parity.
-2. **Shadow instance reuse across cascades (1b)** (measured again 2026-11-23 on the instance
-   table: at 100000 stress spheres `shadow.resolve` is about 1.9 ms, and writing each instance's
-   record once instead of per pass, the persistent instance table, saved the resolves 1.4 to 3.5 ms
-   but its upload gave it back; the table is on master since 2026-11-25, see
-   `Archive/instance-table-history.md` Results before picking this up) - shadow.resolve 8.96ms:
-   each of 4 cascades independently re-fills InstanceData. Build caster
-   instance data ONCE, per cascade emit only a DataOffsets index list (the
-   prepass->forward sharing extended to shadows). NOTE the recorded
-   correction: the reverted resolve-SoA attempt RELOCATED the scattered read
-   instead of eliminating it - "at the practical CPU floor" was true only of
-   that approach, not the shared-buffer fix.
-3. **De-dup depth/forward/shadow fills (1c)** - mostly covered once 1a+1b land. (2026-11-23: the
-   instance table de-duplicated them fully and measured level at rest, worse when moving; the fill
-   is cheap next to keeping a persistent copy current.)
+2. **Shadow instance reuse across cascades (1b), de-dup fills (1c)**: the instance table writes
+   each record once (on master since 2026-11-25, `Archive/instance-table-history.md` Results) and
+   de-duplicated the fills; per-cascade index lists measured no net win after the upload cost.
+   Left only if a profile shows `shadow.resolve` again.
 4. **MultiMesh deferrals** - compact per-instance data (144B -> 3x4 48B),
    per-instance LOD selection (pairs with GPU-driven), coarse spatial-split
    culling for huge sets, no-prepass mode for cheap-shading crowds (must stay
@@ -1313,18 +1235,14 @@ items live HERE, corrected against the tree. The archives keep the full detail
 - *Scripting*: live-state-preserving hot reload (blocked on a getter
   convention), script-defined editor tooling hooks, debugger P2 profiler /
   P3 remote transport / P4 extras, luau-analyze CLI (P5b), delegate
-  per-signature funcdefs (also a carried weekly item), Entity type into the
+  funcdefs registered per reflected signature (facades register the shapes they use,
+  `RegisterDelegateShape`, fdddcb56f; also a carried weekly item), Entity type into the
   script contract lib, Coroutine namespace completeness. CORRECTION: Wren
   retirement is DONE (backend set = AngelScript + Luau) - the archive's
   "deferred by the user" note is stale.
-- *Game UI*: world-tier option-A direct draw (VG-consult-gated), dirty-gated
-  world-panel redraws, atlas packing + panel MIP chains, declarative markup
-  bindings, two-interactive-scenes pointer routing hardening, the toolkit test tail
-  (~212 upstream tests + UISandbox tabs). (The gutter diagnostics shipped; theme variants are
-  moot now that games author their own `.sss` themes.)
-- *Networking*: the full refinement list (per-field bitmask delta,
-  render-rate interpolation, priority/bandwidth budget, relevancy helpers,
-  quantization; congestion/encryption/authority/lockstep/IPv6/web transports/
+- *Networking*: the refinement list (per-field bitmask delta, priority/bandwidth
+  budget; client interpolation, ranged-float quantization and a relevance radius are built;
+  congestion/encryption/authority/lockstep/IPv6/web transports/
   NAT+services later) + Win32 socket validation - the one genuinely
   UNVERIFIED surface. Supersedes the shorter roadmap-absorbed networking
   entry above.
@@ -1337,21 +1255,18 @@ items live HERE, corrected against the tree. The archives keep the full detail
   manual by design. Then (B) Firefox compat, (C) audio autoplay
   resume-on-gesture + AS browser smoke.
 
-**Editor polish (remaining after P1/P2 shipped):** import-dialogs audit,
+**Editor polish (remaining after P1/P2 shipped; recheck each on the GUI editor, 85c7927ab):**
+import-dialogs audit,
 theming-gaps audit (hardcoded colors -> palette), authored SVG icons for the
 placeholder spots, docking feel (hit zones, drag preview, re-dock hysteresis),
 per-page panel-size persistence in editor settings.
 
 **Build times (task #136):** MEASURED (profile in the archive: clean 228s,
-ThirdParty ~46%, 3 chokepoint interface edges with 90+ TU fan-out); fixes NOT
-started. CORRECTION to the candidate levers: ccache is BANNED with modules
-(proven stale-BMI corruption) - that lever is dead; the live ones are
-interface hygiene on the fat modules, module splits, mold/split-dwarf, and
+ThirdParty ~46%, 3 chokepoint interface edges with 90+ TU fan-out). Reduced-BMI interfaces
+and LLD landed (8b51e8fff: summed compile time 145 to 50 minutes). CORRECTION to the candidate levers: ccache is BANNED with modules
+(proven stale-BMI corruption) - that lever is dead; the live ones left are
+interface hygiene on the fat modules, module splits, split-dwarf, and
 ThirdParty rebuild confirmation.
-
-**UI core (audit follow-through):** P0-P2 + the damage gate SHIPPED; remaining
-= the UA default sheet and the state ladder (the themes moved to `.sss` 2026-08-16, 1b09da29;
-`Palette::Compute` is still in controls' draw code) and any P4 leftovers noted there.
 
 **Issues triage (user-filed, 2026-08-08) - still open (checked 2026-10-10; I1, I2, I5, I6, I7
 and I10 are done):** I4 memory ballooning (the root cause fixed and instrumented; cache eviction
@@ -1399,39 +1314,24 @@ this is the list, with the section to read for each.
 
 ### Work items
 
-1. **Editor extensibility seams** (carried since week-2026-08-22; user ruling
-   2026-08-18 "ultimately must fix"): per-component inspector action-row
-   registry, external gizmo-renderer registration (a provider list the
-   ScenePage consults, not a global mutable registry), migrate
-   Editor.Navigation onto both so Editor.Scene drops its nav imports; audit
-   of the central InspectorView entries as a stretch. Read: "Editor
-   extensibility seams" under "Carried from week 2026-08-22".
-2. **Script backend as a PROJECT setting** (punted 2026-08-18): chosen at
-   project creation, stored in project settings, gates the editor's script
-   surface and which VM runs; only among COMPILED-IN backends; decide
-   reload-vs-live. Read: "Script backend as a PROJECT setting".
-3. **AngelScript delegate funcdef surface** (Fable, not urgent): only `Action`
-   (void()) and the misnamed `ScriptDelegate` (double(double)) funcdefs
-   exist; a blessed set or auto-registration per reflected delegate-param
-   signature. Read: "AngelScript delegate funcdef surface is ad-hoc".
-4. **Spline P2 remainder**: scatter-along-spline, particle spline opcode, road
+1. **AngelScript delegate funcdef surface** (Fable, not urgent): facades register the delegate
+   shapes they use (`RegisterDelegateShape`, fdddcb56f); left: auto-registration per reflected
+   delegate-param signature, and the misnamed `ScriptDelegate` (double(double)). Read:
+   "AngelScript delegate funcdef surface is ad-hoc".
+2. **Spline P2 remainder**: scatter-along-spline, particle spline opcode, road
    extrusion (P0/P1/path-follow DONE 2026-08-31). Read: "spline + spline editor".
-5. **Renderer debug views remainder**: pixel inspector, wipe/compare, semantic
+3. **Renderer debug views remainder**: pixel inspector, wipe/compare, semantic
    coverage for terrain/sprite/unlit shaders when needed (layers 1 + 2 LANDED
    2026-09-03). Read: "renderer debug views in the editor viewport".
-6. **Bone attachments**: BoneAttachmentComponent is DONE 2026-10-29 (1eac3373b,
-   with 0829bdb28: the node an unskinned mesh hangs under joins the skeleton;
-   record in week-2026-10-24). It names a bone of the animator at or above it
-   (no animator EntityRef), and the import puts one on the nearest bone above
-   each unskinned mesh. STILL OPEN: the drop-pure-joint-nodes import option,
-   which RIDES the import-UX planning pass (merge-meshes); an attached bone
+4. **Bone attachments**: BoneAttachmentComponent is DONE 2026-10-29 (1eac3373b,
+   with 0829bdb28; record in week-2026-10-24). STILL OPEN: the drop-pure-joint-nodes import
+   option, which RIDES the import-UX planning pass (merge-meshes); an attached bone
    node must survive it. Read: "bone attachments + joint-node import noise".
-7. **PaperKid editor-use feedback** (still open; the new-component menu is now a searchable
-   picker, 2026-10-10): drag an instance into a group; seed input map / bus layout / UI theme
+5. **PaperKid editor-use feedback** (still open): seed input map / bus layout / UI theme
    for new projects (font, sky, primitives already seeded); WASD default input
-   map (the Shift multi-select bug was fixed, 92392d57); detached window does not render
-   its viewport unless the main window is visible.
-8. **Asset-variants sign-off (a)**: the web pak selection is MANIFEST-FREE
+   map; detached window does not render its viewport unless the main window is visible (the
+   same recheck as docking's secondary-window bug).
+6. **Asset-variants sign-off (a)**: the web pak selection is MANIFEST-FREE
    (pak-name convention) - needs the user ruling, or a manifest gets built.
    (b) browser/mobile functional check of the variant paks = user UAT.
 
@@ -1442,12 +1342,6 @@ this is the list, with the section to read for each.
   Cooks-to now reads "BC6H" for HDR assets (2026-09-07).
 - Screen-Space GI on a lit scene (coloured wall near a floor bleeds; stable
   under camera motion) + the grain retest, still and moving.
-
-### Small follow-up
-
-- ApplyProjectUiDefaults recreates the UI ResourceFontService on every
-  cook-finished callback ("default font bound" log churn) despite documenting
-  itself idempotent: make SetDefaultFont early-out on the same Font product.
 
 ## APPROVED, QUEUED: acceleration-structure sizing (user 2026-09-07 - "keep it in the weekly, don't do it yet")
 

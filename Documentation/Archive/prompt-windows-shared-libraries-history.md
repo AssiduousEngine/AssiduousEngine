@@ -1,5 +1,11 @@
 # Prompt: Windows lane for the shared-library engine + game native code
 
+> ARCHIVED 2026-12-02. W1 to W3 done: `msvc-shared` and `msvc-reldbg-shared` presets, a Windows
+> MSVC shared-library CI lane that runs the tests (64f9fd39b), the editor shipping as a shared
+> build (420c40b93), staged plugin copies for reload on Windows (`EditorSession::StageLibrary`).
+> W4 was not needed. Both specs it served are archived as fully built. Non-authoritative: the
+> prompt as handed to the Windows session.
+
 Copy everything below the line into a Claude Code session running on the
 Windows machine, in the Raptor checkout (master at or after 533f79a9).
 

@@ -178,12 +178,12 @@ retired 2026-08-19).
 ## Deferred
 
 - The script command layer the plan proposed (receive RPCs, spawn, players and owners) is built
-  (above); `Documentation/Plans/networking-commands.md` is the original plan.
+  (above); `Documentation/Archive/networking-commands-history.md` is the original plan.
 - Replication refinements, congestion control, IPv6, NAT traversal, matchmaking and services:
   `Documentation/Archive/networking-followups-history.md` keeps the list.
 - A dedicated-server launch of the player with its own TLS files is planned
   (`Documentation/Shipping/Hosting.md`).
-- **Unification with the legacy networking stack**: `Documentation/Plans/net-unification.md`.
+- **Unification with the legacy networking stack**: `Documentation/Archive/net-unification-history.md`.
 
 ---
 

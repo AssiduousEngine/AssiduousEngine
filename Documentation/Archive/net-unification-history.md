@@ -1,5 +1,10 @@
 # Net unification: Raptor's stack vs legacy Sedulous.Net (assessment)
 
+> ARCHIVED 2026-12-02. Ruled 2026-09-09 and carried out: the engine's networking stack is the
+> foundation, and the Beef port took Net from it. IPv6 is still open (weekly_backlog.md, "Net,
+> deferred with the unification ruling"); TLS is built (Net.Tls). Non-authoritative: the
+> assessment as written, kept as the record of the ruling.
+
 > Status: RULED 2026-09-09 - Raptor's stack IS the foundation; the new Sedulous ports Net
 > DIRECTLY from Raptor (the legacy Beef toolkit is reference material for the socket-line
 > substrate, not a source to lift wholesale). Raptor's own gap is closed the same day:

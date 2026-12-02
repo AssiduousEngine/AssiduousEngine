@@ -1,5 +1,10 @@
 # Networking - commands / orders layer (plan)
 
+> ARCHIVED 2026-12-02. Slices 1 to 3 built 2026-10-14 as Masquerade's P0 (`Net.on`,
+> `Net.spawn`, owners, `Net.spawnFor`, `Net.isMine`, `Net.rpcTo`, `Net.onJoin` / `Net.onLeave`);
+> slice 4's demo is Masquerade itself, the networking sample. Non-authoritative: the plan as
+> written; `Systems/networking.md` and the code are the reference.
+
 > Status: DRAFT
 > Track: [[networking-track]]
 
