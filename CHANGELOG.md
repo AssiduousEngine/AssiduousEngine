@@ -130,6 +130,36 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 - The MCP sequence tools name a property track's target by `source` and `target` in place of
   `component`. Clip and sequence assets are saved at data version 1; version 0 ones still read and
   are written as version 1.
+- Native code: the renderer's device names its buffers, textures, views, samplers, shaders,
+  layouts, bind groups, pipelines and queries by handle (a slot and a generation) instead of by
+  pointer, and their methods are the device's calls. Destroying one makes every copy of its handle
+  stale, and it is freed once the GPU work recorded before the destroy has completed. Native passes
+  that kept pointers change to handles.
+- Profiler: a scene's update shows its phases, transform update and cleanup as scopes of their own,
+  in a frame profile and in `--measure`.
+
+### Fixed
+
+- Profiler: on a device whose clocks the engine cannot read together (WebGPU), a frame's GPU
+  passes no longer land outside the frame that drew them, their timings placed milliseconds from
+  where the CPU scopes beside them sit. The one sync that maps the GPU clock onto the CPU's is
+  only as good as its round trip, and one unlucky sample (a software adapter, a busy machine) was
+  kept; the narrowest of several is now taken.
+- Rendering: on D3D12, skinned meshes no longer read their bones from a buffer still being copied
+  into, and the debug layer no longer stops on the first skinned frame.
+- An instanced crowd's (`InstancedSkinningComponent`) clips are a list the inspector, the MCP tools
+  and scripts can read and edit; none of them could walk it before.
+- Editor: a Mesh component's mesh slot offers skinned meshes as well as static ones, as a model's
+  imported prefab already holds; a skinned mesh's own slot still takes skinned meshes only.
+- Editor: opening a project, or opening it again after a cook replaced its database, no longer
+  crashes in the Assets panel.
+- Editor: what a page changes in its update is laid out before it is drawn, so the Game tab's
+  "Waiting for cook" badge no longer flashes in its bar's corner for a frame.
+- Dialogue: choosing a conversation in the dialogue page's outline puts the cursor on its header,
+  not on the line before it.
+- An entity parented under another by that entity's destroy hook is destroyed with it; it was left
+  naming a freed parent, and moved with whatever entity took its place.
+- A Shipping build of the player compiles again.
 
 ### Removed
 
@@ -307,17 +337,6 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
-- Editor: closing a project no longer crashes. A thumbnail the GPU draws (a scene, a prefab)
-  frees its light-lane slot the moment the job moves to the GPU queue, but left it listed among
-  the loads still running; the plugins' own thumbnail generators go as the project closes, and
-  each looks down that list for a load still holding it, reading slots freed while the project
-  was browsed.
-
-- Profiler: on a device whose clocks the engine cannot read together (WebGPU), a frame's GPU
-  passes no longer land outside the frame that drew them, their timings placed milliseconds from
-  where the CPU scopes beside them sit. The one sync that maps the GPU clock onto the CPU's is
-  only as good as its round trip, and one unlucky sample (a software adapter, a busy machine) was
-  kept; the narrowest of several is now taken.
 - Behaviors no longer hear contacts or animation events that happened before their scene started,
   or that were still queued when it stopped; an editor scene that is not simulating no longer
   queues them without end.
