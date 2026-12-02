@@ -64,6 +64,18 @@ None makes its renderer correct behind the eye: those with a negative near switc
 broken what assumes a positive one. Doing it properly here means each of those passes, on every
 backend, with a test of each; the payoff is games' orthographic cameras seeing behind themselves.
 
+## A plugin's ABI stamp tells one beta from the next (2026-12-02)
+
+The stamp a plugin part carries and the loader compares (`PLUGIN_ABI_STAMP`, `cmake/Plugins.cmake`)
+is `project(VERSION)`, the compiler and its version, the configuration and the linkage. A beta's
+label is not in it, so a plugin built for 0.1.0-beta.5 passes the check in 0.1.0-beta.6 and loads,
+although beta.6 changed native code's ABI (a component manager's `Get` and `Edit`, the renderer's
+handles): a stale plugin can misbehave or crash rather than being refused with a message. The
+beta.6 release notes tell users to rebuild. Put the label (the displayed version) in the stamp, or
+an ABI number bumped by hand whenever native code's ABI changes, with a test that a part stamped
+by another version is refused. Plugins and projects stay compatible by `project(VERSION)` alone
+(the version's label comment in the root CMakeLists); only native plugin libraries are stamped.
+
 ## Test the published samples on the release's templates automatically (user 2026-12-02)
 
 Before a release is announced, every sample game is exported on the templates the release
