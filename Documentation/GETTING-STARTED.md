@@ -192,8 +192,9 @@ Documentation/
   Process/             CONVENTIONS.md (binding rules incl. code style).
   Guides/              How-tos (terrain authoring, adding a script facade, Emscripten setup).
   Plans/               The backlogs (backlog-current.md, backlog-next.md),
-                       design plans and weekly plans.
-  Archive/             Historical/superseded documents.
+                       design plans and the current week's notes.
+  Archive/             Historical/superseded documents; past weeks' notes in
+                       Archive/Weeklies/.
 ```
 
 Suggested first reads after this file: `Process/CONVENTIONS.md`,

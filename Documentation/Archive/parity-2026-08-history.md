@@ -1,6 +1,6 @@
 # Parity check: Draconic vs LumixEngine vs Traktor (2026-08-10)
 
-> ARCHIVED 2026-09-01: still-open items live in Documentation/Plans/week-2026-09-05.md
+> ARCHIVED 2026-09-01: still-open items live in Documentation/Archive/Weeklies/week-2026-09-05.md
 > ("Backlog folder absorbed"). This archive keeps the full detail.
 > SUPERSEDED at archive by the Documentation/Parity/ folder surveys (Lumix 2026-08-26). The MISSING column is stale: navigation, terrain, and property animation all shipped since.
 

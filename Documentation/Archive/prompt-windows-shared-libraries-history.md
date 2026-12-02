@@ -28,7 +28,7 @@ Windows is the ONE open item. Read these first, in this order:
    rendezvous rules, phases P1-P5, the Traktor audit. P5 (Windows) is yours.
 2. `Documentation/Archive/game-native-code-history.md` - plugins in dev, the ship link,
    hot reload, scene contributions, record preservation. N5-Windows is yours.
-3. `Documentation/Plans/week-2026-08-29.md`, the "MERGED" entry at the end -
+3. `Documentation/Archive/Weeklies/week-2026-08-29.md`, the "MERGED" entry at the end -
    the summary of what is on master.
 
 ## House rules that bind you (from the project memory; do not relax them)

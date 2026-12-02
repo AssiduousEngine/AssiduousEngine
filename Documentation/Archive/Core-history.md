@@ -17,7 +17,7 @@
 > wire). The plugin/module system is PHASE-NEVER by MVP ruling (static-link
 > native modules; scripts are the iteration path).
 >
-> Still open at archive time (moved to Documentation/Plans/week-2026-09-05.md,
+> Still open at archive time (moved to Documentation/Archive/Weeklies/week-2026-09-05.md,
 > "Backlog absorbed from Core.md"): Win32 runtime validation depth, async IO,
 > DynamicLibrary name/extension resolution. Lock-free containers, TLSF/guard
 > allocators, Unicode collation, and pak compression already live in the

@@ -261,7 +261,7 @@ second out-of-tree gizmo pays for it.
 
 The user has ruled the editor extensibility seams are something we "ultimately
 must fix": the promotion rule above is superseded AS A TRIGGER - the work is
-SCHEDULED into the week of 2026-08-22 (Documentation/Plans/week-2026-08-22.md,
+SCHEDULED into the week of 2026-08-22 (Documentation/Archive/Weeklies/week-2026-08-22.md,
 seeded item). P4b-3 still lands as (B) now (nothing blocks); next week's work
 builds the action-row + gizmo registration seams and migrates nav's entries
 onto them, at which point Editor.Scene drops its nav imports and

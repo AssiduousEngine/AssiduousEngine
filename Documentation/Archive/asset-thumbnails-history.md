@@ -5,7 +5,7 @@
 > (font, audio, heightfield, splatmap, collision, skeleton, model manifest).
 > Still-open tail (P4 picker-dialog/size-knob/cache-action, the on-device
 > pixel probe, the owed visual verifies) lives in
-> Documentation/Plans/week-2026-09-05.md ("Backlog absorbed from
+> Documentation/Archive/Weeklies/week-2026-09-05.md ("Backlog absorbed from
 > asset-thumbnails.md").
 
 

@@ -1,6 +1,6 @@
 # draconic.gui vs eepp UI — gap analysis (2026-07-09, HEAD 665fce5)
 
-> ARCHIVED 2026-09-01: still-open items live in Documentation/Plans/week-2026-09-05.md
+> ARCHIVED 2026-09-01: still-open items live in Documentation/Archive/Weeklies/week-2026-09-05.md
 > ("Backlog folder absorbed"). This archive keeps the full detail.
 > MOOT at archive: draconic.gui is parked (Experimental) by ruling; this gap analysis applies only if it is ever revived.
 

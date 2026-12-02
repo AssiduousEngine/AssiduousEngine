@@ -1,7 +1,7 @@
 # Navigation (navmesh + agents)
 
 > ARCHIVED 2026-09-01: the track is COMPLETE; everything still open moved to
-> Documentation/Plans/week-2026-09-05.md ("Backlog absorbed from navigation.md").
+> Documentation/Archive/Weeklies/week-2026-09-05.md ("Backlog absorbed from navigation.md").
 > Terrain surfaces feed the bake since 2026-08-31 (that P2 deferral is done).
 
 **Status:** COMPLETE pending user on-screen editor pass (Opus, 2026-08-18; Fable review pass 11 PASS - one tripwire fix, see HANDOFF.md). Second of the three parity P0 tracks

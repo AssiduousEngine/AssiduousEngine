@@ -5,7 +5,7 @@
 > squish, reduced module interfaces on Android) and the `TODO(export)` for a game's native
 > packages. Non-authoritative: the original spec, kept as the record of what was built and why;
 > the code and the tests are the truth. Each phase's write-up is in
-> Documentation/Plans/week-2026-10-24.md.
+> Documentation/Archive/Weeklies/week-2026-10-24.md.
 
 > Status: DONE: A0 to A5 accepted on the Pixel 6; A5's measurements taken 2026-11-12 (the weekly's
 > "Render quality: the samples' levels, measured on the phone").

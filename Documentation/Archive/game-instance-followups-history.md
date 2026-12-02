@@ -1,6 +1,6 @@
 # GameInstance - deferred follow-ups
 
-> ARCHIVED 2026-09-01: still-open items live in Documentation/Plans/week-2026-09-05.md
+> ARCHIVED 2026-09-01: still-open items live in Documentation/Archive/Weeklies/week-2026-09-05.md
 > ("Backlog folder absorbed"). This archive keeps the full detail.
 
 
