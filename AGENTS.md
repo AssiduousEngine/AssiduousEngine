@@ -55,7 +55,8 @@ cmake --build build/clang -j4                          # everything
   tripwire, bumped by hand when a tool is added. A change a user would notice adds its line to
   `CHANGELOG.md` under Unreleased.
 - **Versions:** master is labelled `dev` between releases; cutting a release and the bump after
-  it are in CONVENTIONS.md, under Releases.
+  it are in CONVENTIONS.md, under Releases, and the full procedure in
+  [Documentation/Process/RELEASING.md](Documentation/Process/RELEASING.md).
 - **Commits**: one per piece of work (a layer with its tests), the subject `Area: what it
   does` with a body saying why, and no `Co-Authored-By` or session trailer lines. Stage
   explicit paths. Push only when asked.

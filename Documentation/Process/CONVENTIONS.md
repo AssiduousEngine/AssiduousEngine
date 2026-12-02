@@ -179,3 +179,5 @@ violating them fails review even if the feature works.
   workflow refuses a tag off `release` or not matching the CMakeLists version).
 - **After a release:** the next commit on master puts the label back to `dev`, bumps
   `project(VERSION)` when the release was final, and opens a new `## Unreleased`.
+- **The whole procedure**, from the checks before a release to the website after it, is
+  [RELEASING.md](RELEASING.md).

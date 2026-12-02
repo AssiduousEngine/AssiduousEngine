@@ -189,7 +189,7 @@ Documentation/
   BUILDING.md          Requirements, presets and build notes.
   Systems/             The reference: one doc per shipped subsystem.
   Specs/               Feature specs not yet built. A built spec moves to Archive/.
-  Process/             CONVENTIONS.md (binding rules incl. code style).
+  Process/             CONVENTIONS.md (binding rules incl. code style), RELEASING.md.
   Guides/              How-tos (terrain authoring, adding a script facade, Emscripten setup).
   Plans/               The backlogs (backlog-current.md, backlog-next.md),
                        design plans and the current week's notes.
