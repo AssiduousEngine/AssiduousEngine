@@ -280,6 +280,12 @@ jobs:
           actions-cache-folder: emsdk-cache
       # The wasm-shipping preset (Release, shipping, the -Shipping output suffix the template script
       # packages from); configured by hand without it, the player lands in another Bin folder.
+      # The C# plugin configures with the .NET SDK (its bindings generator), here as in the other
+      # jobs: the web build compiles C# games in, and the Linux exporter built first carries C#.
+      - name: Install .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
       - name: Configure the wasm build (the wasm-shipping preset)
         run: |
           # The preset finds the toolchain under $EMSDK; derive it from emcc when the action did not set it.
@@ -405,6 +411,12 @@ jobs:
           sudo rm -f /swapfile /mnt/swapfile
           sudo fallocate -l 12G /mnt/swapfile && sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile && sudo swapon /mnt/swapfile
+      # The C# plugin configures with the .NET SDK (its bindings generator), here as in the other
+      # jobs: the web build compiles C# games in, and the Linux exporter built first carries C#.
+      - name: Install .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
       - name: Build the Android template
         run: |
           VERSION="$(grep -oP '^\s*VERSION\s+\K[0-9]+\.[0-9]+\.[0-9]+' CMakeLists.txt | head -1)"
