@@ -27,7 +27,7 @@ A C++23 game engine plus a full editor, in one repository. Defining traits:
   and a game exports to an APK or an App Bundle.
 
 Read next: [BUILDING.md](BUILDING.md) (requirements and build commands), and
-`Documentation/Plans/backlog-0.1.md` (what is queued for the 0.1 release).
+`Documentation/Plans/backlog-current.md` (what is queued for the release in progress).
 
 ## Repository map
 
@@ -191,7 +191,7 @@ Documentation/
   Specs/               Feature specs not yet built. A built spec moves to Archive/.
   Process/             CONVENTIONS.md (binding rules incl. code style).
   Guides/              How-tos (terrain authoring, adding a script facade, Emscripten setup).
-  Plans/               The release backlogs (backlog-0.1.md, backlog-0.2.md),
+  Plans/               The backlogs (backlog-current.md, backlog-next.md),
                        design plans and weekly plans.
   Archive/             Historical/superseded documents.
 ```

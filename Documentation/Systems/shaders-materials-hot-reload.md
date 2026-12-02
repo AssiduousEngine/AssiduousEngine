@@ -85,7 +85,7 @@ is remembered (not recompiled every frame) until its source changes - never a cr
   the file provider serves (it does not know a header's includers) and retries every remembered
   failure, a registered custom shader's too; a custom shader's own product is not re-cooked by it. An
   include-as-explicit-resource (a normal resource->resource edge, no custom include handler) lands
-  with project include files (backlog-0.2) or when the blanket reload becomes painful.
+  with project include files (backlog-next.md) or when the blanket reload becomes painful.
 
 ---
 

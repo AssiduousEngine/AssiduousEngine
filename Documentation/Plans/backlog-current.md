@@ -1,10 +1,12 @@
-# 0.1 backlog - open items for the 0.1 release
+# Current backlog - open items for the release being worked on (0.1)
 
-> The work queued for the engine's 0.1 release, in three parts: the editor, the engine, and the
-> rest of the release (builds, samples, docs, the website and the flagship game). Moved here from
-> `weekly_backlog.md` on 2026-10-10; that file keeps everything else open, and `backlog-0.2.md`
-> what waits for 0.2. Pull an item out of here into the current weekly when it is started; delete
-> it here when done.
+> The work queued for the release in progress, in three parts: the editor, the engine, and the
+> rest of the release (builds, samples, docs, the website and the flagship game). Everything else
+> open is in `backlog-next.md`. Pull an item out of here into the current weekly when it is
+> started; delete it here when done (the weekly of the week it shipped is the record). At a
+> release, what is left here either moves to `backlog-next.md` or stays for the next one.
+>
+> Was `backlog-0.1.md` (started 2026-10-10); renamed 2026-12-02.
 
 ## Editor
 
@@ -99,7 +101,7 @@
 - **The editor's frame, what is left** (user 2026-11-02, after comparing the old UI and the GUI):
   The user finds the editor slower than the old one, which was snappy even in Debug. Measured so far
   (Debug, clang): on one page of rows built in both sandboxes (GUI_PERF_ROWS / GUI_PERF_MODE, timing
-  code uncommitted in UISandbox, UIRuntime.cppm and GUISandbox), the GUI was no slower than the old
+  code never committed; the old UI and its sandbox are deleted since 32cc75105), the GUI was no slower than the old
   UI: at 150 rows a relayout 6.4 ms against 8.2, render 1.2 ms against 3.4, 42 draw commands against
   153. The old editor's viewport called the layout-affecting `Invalidate()` every frame it showed, so it
   relaid out every frame too. The user's printed frame was CPU-bound (38 ms, 1.2 ms on the GPU fence),
@@ -115,25 +117,12 @@
      with a model in the import window (Debug, a frame about 21 ms): GUI.Layers 0.85 ms.
   2. **Draw calls break at every tree row.** 272 GUI draw commands a frame on Level 1, most of the GUI's
      main-thread time in driver calls (`VGRenderer::DrawCommands`); GUI.Encode 5.0 ms of the 21 ms
-     frame item 1 measured (the 3D views about 10.7 ms, Editor.Pages 1.8 ms). A row draws its background, its icon
-     (its own texture, Layer mode) and its text (the glyph atlas), and each change of texture or mode
-     starts a new command. Options: the draw mode per vertex and the glyph atlas and an icon atlas bound
-     together, or merging commands across non-overlapping draws. The largest of the items: the VG
-     renderer. First, the cheap part (user 2026-10-28, from a RenderDoc capture where every icon was
-     its own draw): `DrawImagePremultiplied` closes the open command before every image
-     (`Foundation/VG/Context.cppm`, FlushCurrentCommand), even the next one on the same atlas page
-     with the same clip, blend and draw mode, so a bar's icons are a draw each. Keep the command open
-     while the state holds, with a test counting the commands a row of icons makes; first verify the
-     icons land on one atlas page (the picture baker's pages, GpuPictureBaker), not a texture each.
-     Every clip push also closes a command.
-  3. **The scene overlay walks every entity each frame.** `SceneOverlays::DrawGizmos` and
-     `DrawEntityMarkers` (`Editor.Scene/SceneOverlays.cppm`) visit every entity, and each one every
-     component manager (`GizmoRendererRegistry::DrawEntity`): about 19% of the main thread on Level 1.
-     The old editor did the same; skipping entities with nothing to draw would save it.
-  4. **Input to screen, in frames.** Not measured: whether input reaches the screen later in the GUI
-     than in the old UI (routing, hover, layout order). Count frames from an injected event to the
-     changed picture in both sandboxes. The editor presents with two swapchain images again since
-     2026-11-14 (it had a third from 4f7a8931b, a frame more while it kept up with vsync).
+     frame item 1 measured. A row draws its background, its icon and its text (the glyph atlas), and
+     each change of texture or mode starts a new command. The cheap part is built (e29b8101b):
+     back-to-back premultiplied images sharing a texture, clip, blend and layer are one command.
+     Left: the draw mode per vertex and the glyph atlas and an icon atlas bound together, or merging
+     commands across non-overlapping draws (the VG renderer); every clip push still closes a
+     command; measure the 272 again.
 
 - **Terrain and vegetation tools: fixes and a regression check** (user 2026-11-01):
   - Sculpting (and maybe the vegetation tool) still acts when the pointer is over UI: a press or
@@ -224,8 +213,8 @@
   or macOS display SDL gives a window its logical size unless it asks for
   `SDL_WINDOW_HIGH_PIXEL_DENSITY`, and the compositor stretches it: blurry text, though it fills. With
   the flag the GUI draws at the display's pixels, as on Windows (tried locally at 133%: correct after
-  the root's clip fix). Decide whether every window asks, and check the 3D views' cost at the higher
-  resolution.
+  the root's clip fix). Every window asks since fe6436cc3; left: the 3D views' cost at the higher
+  resolution, and Imgui's pointer, which is not scaled yet.
 
 ## Engine
 
@@ -237,47 +226,6 @@
   NativeSample-style C# built for `android-arm64` with NativeAOT (`linux-bionic-arm64`) and run on
   the phone, to learn whether the gap is build flags or more; then the manifest, the export, CI and
   the Scripting and BUILDING docs.
-- **A sequencer for cutscenes** (user 2026-11-08, from the flagship's act 1; spec PROPOSED
-  2026-11-20 in `../Archive/sequencer-history.md`, which supersedes this draft): timelines that drive
-  several entities at once (transforms and any reflected property, skeletal clips, camera cuts,
-  sounds, events, fades, nested sequences), authored on a timeline page and played from script. The
-  flagship's cutscenes run as script for now (its dialogue runner's steps: camera, fades, shakes,
-  walks, clips); what those need is the sequencer's requirements list. Camera shake stays out of the
-  engine (games shake differently; a script does it on the camera it already moves). A draft from a
-  survey of the reference engines (2026-11-08; none of ezEngine, Lumix or Zero has one; Traktor's
-  Theater, Flax's Scene Animations, Godot's AnimationPlayer, LunarSong's timeline and doriax's
-  action timeline do):
-  - **The layers**, as property animation is split (`Foundation/PropertyAnimation`,
-    `.Resource`, `Pipeline/PropertyAnimation.Pipeline`, `PropertyAnimatorComponent` in
-    Engine.Animation): `Foundation/Sequence` (the model and its evaluation: acts of tracks of keys,
-    a time to the values and the events in `(previous, now]`; Core only, headless tests),
-    `Foundation/Sequence.Resource` (the cooked sequence and its factory: Resource, Content),
-    `Pipeline/Sequence.Pipeline` (the authored asset cooked, editor-only data stripped, as Traktor's
-    pipeline does), `Engine.Sequence` (the player component and its scene system, the bindings,
-    the script facade), `Editor.Sequence` (the timeline page on GUI.Toolkit's `TimelineSource` and
-    `Dopesheet`).
-  - **Domains contribute their track kinds**, so the sequencer depends on none of them: the track
-    interface lives in `Foundation/Sequence`, a domain's module lists the kinds it adds (animation:
-    a clip track handed to the animation component, blending with what it plays; audio: a sound
-    track kept in time with the timeline, as Flax corrects drift; render: camera cuts, by making a
-    camera primary, never a global camera, and fades), and a plugin or a game adds its own (the
-    flagship's dialogue line as a track). Property tracks are reflection-driven, as property
-    animation's are; no type list anywhere (LunarSong's hard-coded property paths are the warning).
-  - **Dependencies**: `Engine.Sequence` on Scene, Engine.Scene, Resource, PropertyAnimation (its
-    property binding and curves, reused, not copied), Script.Facades and Domain; never Render,
-    Audio, Animation or Physics. The editor page on Editor.Scene and GUI.Toolkit.
-  - **Bindings**: by entity id, remappable per player (Flax's `MapObject`), and by named slot filled
-    at play from script ("Speaker", "Spark": what a game spawns at runtime), relative to the
-    player for a sequence inside a prefab (ezEngine's and Traktor's owner-relative form).
-  - **The player**: play, stop, seek, speed, loop, an update mode the editor drives by hand (Flax's
-    Manual), events on the scene's bus, a finished event that hands control back, and restoring
-    what it moved on stop when asked (Flax's `RestoreStateOnStop`, Godot's RESET). Preview on a
-    scene page runs it in the page's simulation with events held back (Traktor's `preview`).
-  - **Open**: whether a sequence can blend into gameplay animation (Godot's one mixer does; the
-    others hard-cut), and whether skeletal clips and property tracks share one clip format (Zero
-    does). Spec it (`Archive/sequencer-history.md`) once the flagship's script cutscenes have run long
-    enough to say what the tracks must be.
-
 - **A sequence play's start order, per scene** (user 2026-11-21): `SequencePlay::Begin` takes its
   start order from a process-wide counter (`s_nextStartOrder`, `SequenceImpl.cpp`), the order by
   which the later-begun of two plays wins a scene's view camera or fade (`SceneClaims`). It is
@@ -352,13 +300,6 @@
   block's source and binds the profile. Mind that the handle resolves to `Effective()`, so in
   Profile mode a write lands in the shared profile. Then tell Sedulous (it copies the value fields
   and leaves its references untouched today).
-- **Players rebind their controls** (user 2026-10-12; found writing the input docs): a player's
-  rebinding has a home, `InputBindingOverrides` in the user settings (`Foundation/Input/
-  InputMap.cppm`), and only the InputActions sample applies and saves it (`ApplyBindingOverrides`);
-  the engine does not, so a game cannot offer rebinding. Apply the overrides when the input map
-  binds at startup, and give scripts what a
-  controls menu needs: list an action's bindings with their display names, listen for the next
-  input to rebind one, reset to the map's own, and save. Then the input docs page gains a section.
 - **Debug views hold still under TAA** (user 2026-10-13): a debug view (albedo, normals,
   roughness, depth, ...) shows a buffer from before the TAA resolve, which TAA's sub-pixel jitter
   shifts every frame, so its edges shimmer. While a view shows a debug view, draw it unjittered
@@ -368,7 +309,8 @@
   shadow is filtered by a fixed 3x3 PCF grid (`SampleCascade` in `Data/Engine/Shaders/lighting.hlsli`),
   at 1024 texels per cascade (`kShadowResolution`, `ShadowSystem.cppm`). Soft shading hides the
   grid; a hard edge (a toon's) traces it as a wavy outline. Filter with a disk of 12 to 16 taps
-  rotated per pixel, and make the resolution a render setting (1024, 2048, 4096); local-light
+  rotated per pixel, and make the resolution a render setting (1024, 2048, 4096; the size follows
+  the quality tier since 1b095766b, 512/768/1024, `ShadowResolutionFor`); local-light
   shadows (`SampleLocalShadow`) the same. Contact hardening (PCSS) after, if wanted. Changes every
   game's shadows slightly: the full lanes and a visual check on the sample games.
 
@@ -378,8 +320,8 @@
   support two scripting languages (the cost of every script facade, test and doc twice, against
   what each brings). The heist plan already had a Luau-only game coming after Lamplight.
 
-- **Spec-gloss and legacy FBX materials keep their specular** (Sedulous's user, 2026-10-13; they
-  port it after): both model importers bring Bistro, and anything like it, in as flat dielectrics.
+- **Spec-gloss glTF materials keep their specular** (Sedulous's user, 2026-10-13; they
+  port it after; the FBX half is done, below): both model importers bring Bistro, and anything like it, in as flat dielectrics.
   glTF (`GltfLoader.cppm`, the `KHR_materials_pbrSpecularGlossiness` branch): the diffuse stands in
   for base colour, metallic 0, roughness 1 - glossiness factor, and the specular-glossiness texture
   (RGB specular, A per-pixel glossiness) is ignored, so per-pixel roughness and any metal are lost.
@@ -488,29 +430,18 @@ the audit wrote it is in git history.
   `DataModel` looks names up linearly and creates an entry for any name read, never removed
   (`DataModel.cppm:132-137, 196-206`); no `data-if` or `data-for` structure in markup.
 - Accessibility reaches no platform: the bridge has no production implementer.
-- Tests: the input fuzzer draws key codes below 80 only (no modifiers, keypad, Back, so no Alt
-  mnemonics), sends no touch cancel, pinch, held direction, scroll stick, context menu or key
+- Tests: the input fuzzer draws key codes below 80 only (no keypad or Back, so no Alt
+  mnemonics; it passes modifier bits), sends no touch cancel, pinch, held direction, scroll stick, context menu or key
   capture, links only Foundation::GUI (no Toolkit, Code editor, Docking or Gamekit), fuzzes markup
   without a data model, and its "nested deep" case is one repeated character, not nested elements;
   no script-driven target; no headless benchmark suite.
 
 **Editor**
-- External edits to an open script are overwritten silently (`CodeAssetPage.cppm:64-76`), and
-  `AssetFormPage` never refreshes from outside.
-- `PrefabFlows` revert and apply bypass the command stack and leave the page clean.
-- Inspector groups coalesce (add X, add Y is one undo); the merge path skips `TruncateRedo`
-  (`CommandImpl.cpp:34-46`); undo is unbounded.
-- An external reload during Simulate (unguarded).
-- The gizmo, Delete and Duplicate act on the primary selection only; the scale clamp kills negative
-  scale (`GizmoImpl.cpp:176-198`).
+- Undo is unbounded (`EditorCommandStack` has no limit). The groups' coalescing and the merge
+  path's `TruncateRedo` are fixed (d31f15b37, 7dcac2d36).
 - The hierarchy rebuilds whole per revision, with linear prefab scans.
-- A name clash is case-sensitive.
 - Design: Simulate runs in the edit scene behind a snapshot; Play uses the saved scene, not
   unsaved edits.
-
-**Not on master**
-- Android's TLS reads the Linux CA bundle paths, so every https and wss connection fails there
-  (`NetTlsImpl.cpp:53-74`): to fix on the `android` branch.
 
 ## Other
 
@@ -602,8 +533,9 @@ website and the flagship game.
   download for 0.1: the export templates (each platform), the editor and the command-line tools
   (Tools.Mcp, Tools.Export, Tools.Cook and the rest a user needs; `scripts/build-editor-dist.*`
   and `scripts/build-export-templates.*` are the starting point), and the sample projects
-  packaged so users have something to open and play with. Perhaps the project launcher lists
-  remote samples too, to download and open from there (pairs with the launcher polish above).
+  packaged so users have something to open and play with. The packaging is in place (the dist
+  and template scripts, the Deck template in the release workflow, the beta tags) and the editor's
+  Samples tab downloads the release's sample games (63288dcdd); left: the 0.1 build itself.
 - **The players' size in the export templates** (user 2026-10-29), measured 2026-10-29:
   - Native: neither template's player is fully stripped, so every exported game carries 5.5 to
     5.8 MB of symbol names (Linux 22.8 MB, Deck 24.9 MB). The Linux template strips only the debug

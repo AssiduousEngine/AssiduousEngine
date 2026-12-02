@@ -344,7 +344,7 @@ does. The game's scripts never see a platform's ids.
 The `Saves` facade stays the one save API. A backend with `cloudSaves` keeps the save files (the
 global store and each slot) in its cloud: it reads a file's cloud copy before the run's first read of
 it (the newer of the cloud and the local file wins, the other kept beside it), and writes it when it
-flushes. A slot deleted on one machine must not come back from another (weekly_backlog.md, from the
+flushes. A slot deleted on one machine must not come back from another (backlog-next.md, from the
 save slots spec). Steam does this through
 `ISteamRemoteStorage` (so the engine decides when and what), rather than Auto-Cloud (configured on
 Steam's site, which a project can still choose instead, with the plugin's cloud setting off).

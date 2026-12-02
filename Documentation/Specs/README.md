@@ -18,10 +18,9 @@ for every one.
 
 A spec moves to `../Archive/<name>-history.md` once it is built (or made obsolete), with a banner
 saying so, and leaves this index; whatever it still owes goes to the backlogs in `../Plans/`
-(`weekly_backlog.md`, or `backlog-0.1.md` / `backlog-0.2.md` for a release). The sweeps of
+(`backlog-next.md`, or `backlog-current.md` for the release in progress). The sweeps of
 2026-11-02 and 2026-11-27 archived every built spec of their time and put their leftovers under
-"Left over from the specs archived ..." in `weekly_backlog.md` (the large ones of 2026-11-27 in
-`backlog-0.2.md`).
+"Left over from the specs archived ..." in `backlog-next.md`.
 
 Sizes: S = a session or less, M = a few sessions, L = a multi-session track landing in phases,
 green after each.
