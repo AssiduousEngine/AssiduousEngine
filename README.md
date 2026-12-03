@@ -27,8 +27,6 @@ enables AI agents to build entire games, from initial project setup to fully pla
   cameras.
 - **Post-processing:** ambient occlusion, SSR, screen-space GI, bloom, TAA, MSAA, FXAA, auto
   exposure and colour grading. A game sets them in shared environment and post profiles.
-- **Shaders:** HLSL compiled through DXC, cross-compiled to WGSL for the web, cooked into packs,
-  and custom shaders per project.
 - **Scene system:** entities with hierarchical transforms, component managers per domain,
   prefabs with overrides, and scene serialization.
 - **Gameplay systems:** physics (Jolt), navigation (Recast/Detour), audio (miniaudio, buses
@@ -36,16 +34,10 @@ enables AI agents to build entire games, from initial project setup to fully pla
 - **Animation:** skeletal clips, animation graphs, IK, root motion and property animation.
 - **Sequences:** a timeline sequencer for cutscenes that animates entities, plays clips and
   sounds, cuts between cameras, fades and holds, edited in a panel below the viewport.
-- **Dialogue** (an official plugin): conversations as text files, with choices, flags, the game's
-  own commands and staging, checked as they are written, and a stock dialogue box.
 - **Networking** with state replication.
 - **Scripting** in AngelScript or Luau over the engine's reflected facades: entity, scene and run
   behaviors, with coroutines, events, messages and an in-editor debugger. The same behaviors can
   be written in C++ instead, or in C# (experimental).
-- **Plugins:** official plugins a project enables, and a project's own native C++ code as a plugin
-  package of up to four parts: components and the scene systems that update them, behaviors in
-  C++ and script facades; asset types and their cooks; MCP tools and export steps; editor pages
-  and actions.
 - **UI:** a retained-mode GUI with flex, grid and stack layouts, `.xml` markup, CSS sheets
   (cascade, variables, transitions, animations, media queries), shaped bidirectional text,
   keyboard and gamepad navigation, data binding, world-space UI, and a game kit for screens and
@@ -156,14 +148,6 @@ themselves: toon bands, and lighting that walks the scene's lights. Its lessons 
 | The hall | Hologram | Dissolve | Toon |
 |:---:|:---:|:---:|:---:|
 | ![The hall](Documentation/Images/ShaderGallery-Hall.png) | ![Hologram](Documentation/Images/ShaderGallery-Hologram.png) | ![Dissolve](Documentation/Images/ShaderGallery-Dissolve.png) | ![Toon](Documentation/Images/ShaderGallery-Toon.png) |
-
-**Millbrook** is the dialogue sample: a village on the evening of its fair, and three things to put
-right before it opens, told in conversations with the mayor, the baker, the miller, the guard and
-Pip. Its conversations are text files for the dialogue plugin, with choices, flags, jumps across
-files, the game's own commands (a villager walks somewhere, an errand round the back of the mill)
-and staging (clips, sounds, fades, a cart's sequence); the ending is a cutscene whose lines play in
-the plugin's dialogue box. Built from Kenney's CC0 kits. More in
-[its README](Data/SampleProjects/Millbrook/README.md).
 
 **NativeSample** is the reference for a game's own native C++ code: a plugin package with all
 four parts (runtime, pipeline, tooling and editor), a scene of cubes its native Spin component
