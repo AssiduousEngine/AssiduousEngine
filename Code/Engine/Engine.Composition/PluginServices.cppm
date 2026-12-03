@@ -25,6 +25,20 @@ using namespace foundation::core;
 
 export namespace engine
 {
+    /// Told as a plugin's domain joins the full composition and as it leaves, so what a host made
+    /// from the composition (its resource factories) follows it whenever the plugin loads: before
+    /// the host made it, or after.
+    class IPluginDomainObserver
+    {
+    public:
+        virtual ~IPluginDomainObserver() = default;
+        /// After the domain has joined the composition.
+        virtual void OnDomainAdded(const DomainModule& module) = 0;
+        /// As the plugin unloads, before its library closes: nothing of the domain's may be used
+        /// after this returns.
+        virtual void OnDomainRemoved(const DomainModule& module) = 0;
+    };
+
     class EnginePluginServices final : public foundation::runtime::IRegistrationRecorder
     {
     public:
@@ -43,6 +57,9 @@ export namespace engine
         [[nodiscard]] bool AddDomain(const DomainModule& module);
         /// Adds a scene manager to every live scene and every scene created after.
         void AddSceneManager(const foundation::scene::SceneModuleContributions::Contribution& contribution);
+        /// Who hears the domains plugins add and remove (null: no one). Borrowed: it outlives the
+        /// plugins it hears about.
+        void SetObserver(IPluginDomainObserver* observer) noexcept { m_observer = observer; }
         /// Adds a service to every live run and every run created after (the plugin's per-run
         /// state); taken out of each run as the plugin unloads. False for one with no type or no
         /// install.
@@ -60,10 +77,12 @@ export namespace engine
             u64 token;          // this service's, what the recording keeps
             u64 domain = 0;     // the composition's token, for a domain
             u64 runService = 0; // the run contributions' token, for a run service
+            const DomainModule* module = nullptr; // the domain, told to the observer as it leaves
         };
 
         Array<Entry> m_entries;
         Array<TypeId>* m_sink = nullptr;
+        IPluginDomainObserver* m_observer = nullptr;
         u64 m_nextToken = 1;
     };
 }

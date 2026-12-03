@@ -215,3 +215,22 @@ TEST_CASE("resource composition: a factory with an optional service is made in e
     CHECK(static_cast<OptionalFactory*>(hosted.Get())->Device() == &device);
 }
 
+
+TEST_CASE("resource composition: removing a module destroys its factories and forgets what it skipped")
+{
+    const ResourceModule* modules[] = {&kFakeModule};
+    ResourceFactorySet set;
+    NoResourceServices none;
+    set.Create(Span<const ResourceModule* const>{modules, 1}, DefaultAllocator(), none);
+    REQUIRE(set.Count() == 1);
+    REQUIRE(set.Skipped().Size() == 1u); // the gated factory, for want of the device
+
+    set.Remove(kFakeModule);
+    CHECK(set.Count() == 0u);
+    CHECK_FALSE(set.Has(PlainProduct::StaticType().id));
+    CHECK(set.Skipped().IsEmpty()); // nothing of the module's tables is held after it goes
+
+    // Created again, as when its plugin loads again.
+    set.Create(Span<const ResourceModule* const>{modules, 1}, DefaultAllocator(), none);
+    CHECK(set.Has(PlainProduct::StaticType().id));
+}

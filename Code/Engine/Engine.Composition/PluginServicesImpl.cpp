@@ -38,10 +38,14 @@ namespace engine
             return false;
         }
         const u64 recorded = m_nextToken++;
-        m_entries.PushBack(Entry{recorded, token, 0});
+        m_entries.PushBack(Entry{recorded, token, 0, &module});
         if (m_sink != nullptr)
         {
             m_sink->PushBack(recorded);
+        }
+        if (m_observer != nullptr)
+        {
+            m_observer->OnDomainAdded(module);
         }
         return true;
     }
@@ -81,6 +85,10 @@ namespace engine
             m_entries.RemoveAt(i);
             if (entry.domain != 0)
             {
+                if (m_observer != nullptr && entry.module != nullptr)
+                {
+                    m_observer->OnDomainRemoved(*entry.module);
+                }
                 RemovePluginDomain(entry.domain);
             }
             if (entry.runService != 0)

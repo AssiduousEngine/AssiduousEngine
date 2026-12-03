@@ -4,7 +4,8 @@
 // An evicted resource reads unbound: its handle stays, Failed and empty, its product waits out the
 // frames in flight, a reload of the identity revives the same handle, a load still decoding is
 // finished before the eviction, and an unknown identity is left alone. Every change of a handle's
-// product moves the manager's product generation, and nothing else does.
+// product moves the manager's product generation, and nothing else does. A factory taken out (its
+// plugin unloading) takes what it made with it, parked products included, at once.
 
 #include <doctest/doctest.h>
 
@@ -257,4 +258,73 @@ TEST_CASE("resource: the product generation moves whenever a handle's product ch
     pending = Proxy<Plate>{};
     manager.CollectGarbage();
     CHECK(moved()); // released
+}
+
+TEST_CASE("resource: a factory taken out releases what it made at once, and a bind after it is added again rebuilds")
+{
+    Bed bed(u8"scratch_resource_remove_factory");
+    ResourceManager manager(DefaultAllocator(), *bed.db);
+    PlateFactory factory;
+    manager.AddFactory(&factory);
+    const Guid kept = bed.Author(u8"kept", 2, 3);
+    const Guid parked = bed.Author(u8"parked", 1, 4);
+    Ref<Plate> held;
+    held.SetId(kept);
+    held.Bind(manager);
+    REQUIRE(held);
+    const ResourceHandle* handle = held.GetProxy().Handle();
+    Proxy<Plate> other = manager.Bind<Plate>(parked);
+    REQUIRE(other);
+    manager.Evict(parked); // its product waits out the frames in the graveyard
+    REQUIRE(manager.GraveyardCount() == 1u);
+
+    const i32 destroyedBefore = Plate::destroyed;
+    const u64 generation = manager.ProductGeneration();
+    manager.RemoveFactory(Plate::StaticType());
+    CHECK_FALSE(manager.HasFactory(Plate::StaticType().id));
+    // Both products gone now, the parked one too: the factory's code may be unloaded next.
+    CHECK(Plate::destroyed == destroyedBefore + 2);
+    CHECK(manager.GraveyardCount() == 0u);
+    CHECK(manager.ProductGeneration() > generation);
+    CHECK_FALSE(held); // the held reference reads nothing
+    CHECK(held.GetProxy().Handle() == handle);
+    CHECK(handle->State() == ResourceState::Unloaded);
+
+    manager.SetReportsMissingFactories(false);
+    CHECK_FALSE(manager.Bind<Plate>(kept)); // nothing builds it now
+    manager.AddFactory(&factory);
+    Proxy<Plate> again = manager.Bind<Plate>(kept);
+    REQUIRE(again);
+    CHECK(again->area == 6);
+    CHECK(again.Handle() == handle); // into the handle the reference holds
+    CHECK(held);
+}
+
+TEST_CASE("resource: a factory taken out during a load finishes the load first")
+{
+    Bed bed(u8"scratch_resource_remove_factory_pending");
+    TaskPool tasks(DefaultAllocator(), TaskPool::DefaultWorkerCount());
+    ResourceManager manager(DefaultAllocator(), *bed.db, &tasks);
+    PlateFactory factory;
+    factory.async = true;
+    manager.AddFactory(&factory);
+    const Guid id = bed.Author(u8"plate", 4, 4);
+    Proxy<Plate> proxy = manager.BindAsync<Plate>(id);
+    CHECK(proxy.Handle()->State() == ResourceState::Pending);
+    const i32 destroyedBefore = Plate::destroyed;
+    manager.RemoveFactory(Plate::StaticType());
+    CHECK(manager.PendingCount() == 0u); // the decode ran that factory: it finished before it went
+    CHECK(proxy.Handle()->State() == ResourceState::Unloaded);
+    CHECK_FALSE(proxy);
+    CHECK(Plate::destroyed == destroyedBefore + 1); // and what it made went with it
+    manager.WaitAll();
+    CHECK_FALSE(proxy);
+}
+
+TEST_CASE("resource: taking out a factory the manager does not have does nothing")
+{
+    Bed bed(u8"scratch_resource_remove_factory_unknown");
+    ResourceManager manager(DefaultAllocator(), *bed.db);
+    manager.RemoveFactory(Plate::StaticType());
+    CHECK(manager.FactoryCount() == 0u);
 }

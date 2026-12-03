@@ -425,6 +425,66 @@ export namespace foundation::resource
             }
         }
 
+        /// Takes the factory for `productType` out, because its code is about to go (the plugin
+        /// that declared it is unloading). A load of its product still decoding is finished first,
+        /// since the decode runs that factory. Then every product it made is released, including
+        /// those parked for the frames in flight: they are the plugin's objects, and the plugin's
+        /// library may close next. The handles stay bound and Unloaded, so a held reference reads
+        /// null. A bind with no factory then reports it, and one made after the factory is added
+        /// again rebuilds.
+        void RemoveFactory(const TypeInfo& productType)
+        {
+            if (m_factories.Find(productType.id) == nullptr)
+            {
+                return;
+            }
+            Array<Guid> made(*m_allocator);
+            for (const auto& [id, handle] : m_handles)
+            {
+                if (handle->ProductTypeId() == productType.id)
+                {
+                    made.PushBack(id);
+                }
+            }
+            for (const Guid& id : made)
+            {
+                if (m_pending.Find(id) != nullptr)
+                {
+                    CompletePending(id);
+                }
+            }
+            Array<RefPtr<Object>> released(*m_allocator); // destroyed below, with the maps consistent
+            for (const Guid& id : made)
+            {
+                RefPtr<ResourceHandle>* handle = m_handles.Find(id);
+                if (handle == nullptr)
+                {
+                    continue;
+                }
+                ClearForwardDeps(id);
+                if (Object* product = (*handle)->Get())
+                {
+                    released.PushBack(RefPtr<Object>(product));
+                }
+                (*handle)->Flush();
+                (*handle)->SetState(ResourceState::Unloaded);
+            }
+            for (usize i = m_graveyard.Size(); i-- > 0;)
+            {
+                if (m_graveyard[i].product && IsDerivedFrom(m_graveyard[i].product->GetType(), &productType))
+                {
+                    released.PushBack(Move(m_graveyard[i].product));
+                    m_graveyard.RemoveAt(i);
+                }
+            }
+            (void)m_factories.Remove(productType.id);
+            if (!made.IsEmpty())
+            {
+                ++m_productGeneration; // a holder's product changed
+            }
+            released.Clear();
+        }
+
         // Binds an id to a handle producing `productType`. Cached by id; a
         // flushed handle is rebuilt in place so existing proxies recover.
         [[nodiscard]] RefPtr<ResourceHandle> Bind(const TypeInfo& productType, const Guid& id)
@@ -1617,6 +1677,29 @@ export namespace foundation::resource
             }
         }
         [[nodiscard]] usize Count() const noexcept { return m_factories.Size(); }
+        /// Destroys the factories `module` describes and forgets the ones it skipped, the inverse
+        /// of Create for one module: its library is going, and the set keeps nothing of it. A
+        /// manager they were registered into takes them out first (ResourceManager::RemoveFactory).
+        void Remove(const ResourceModule& module)
+        {
+            for (const ResourceFactoryDesc& desc : module.Factories())
+            {
+                Forget(desc);
+                const TypeInfo* product = desc.product != nullptr ? desc.product() : nullptr;
+                if (product == nullptr)
+                {
+                    continue;
+                }
+                for (usize i = 0; i < m_factories.Size(); ++i)
+                {
+                    if (m_factories[i]->ProductType()->id == product->id)
+                    {
+                        m_factories.RemoveAt(i);
+                        break;
+                    }
+                }
+            }
+        }
         /// Destroys every factory (a host does this while the device its factories used is alive).
         void Clear()
         {

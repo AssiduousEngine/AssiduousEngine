@@ -48,6 +48,7 @@ import foundation.content;             // IContentDatabase (preset by the entry 
 import foundation.scene.resource;      // SceneDocument (product-type registration)
 import engine.gui; // the engine's GUI on foundation.gui
 import engine.composition; // FullSceneComposition (the one source of scene assembly)
+import engine.domain;      // DomainModule (a plugin's, whose factories follow it)
 import foundation.audio;               // AudioEngine (owned by the audio subsystem)
 import engine.audio;     // AudioSubsystem (voices, buses, one-shots and scene sync)
 import foundation.net;                 // UdpSocket / DatagramEndpoint (the transport)
@@ -68,7 +69,9 @@ export namespace engine::runtime
     // Foundation aliases (sibling engine::* namespaces would otherwise shadow these).
     namespace net = foundation::net;
 
-    class DefaultApplication : public IApplication, public foundation::scene::ISceneObserver
+    class DefaultApplication : public IApplication,
+                               public foundation::scene::ISceneObserver,
+                               public engine::IPluginDomainObserver
     {
     public:
         // Press P to print the previous frame's CPU scope tree and per-pass GPU timing. A game
@@ -264,6 +267,13 @@ export namespace engine::runtime
         /// owns it.
         void OnSystemsReady(foundation::scene::Scene& scene) override;
 
+        /// IPluginDomainObserver: a plugin's resource factories follow its domain. A plugin that
+        /// loads after the app's manager exists (the player's load after the startup, the editor's
+        /// on a reload) has its factories created and registered as it loads; one that unloads has
+        /// them taken out of the manager, with what they made, before its library closes.
+        void OnDomainAdded(const engine::DomainModule& module) override;
+        void OnDomainRemoved(const engine::DomainModule& module) override;
+
         // ---- the game script (a `Game` class: construct new(), onStart(), onUpdate(dt),
         // onStop(), all optional except the class). Faults disable the script, not the game. ----
 
@@ -313,6 +323,9 @@ export namespace engine::runtime
         // the editor's project manager).
         void RegisterStandardFactories(foundation::resource::ResourceManager& resources,
                                        IApplicationHost& host);
+        // What this host offers a factory beyond an allocator: the graphics device, the shader
+        // system, the scene composer.
+        void AddFactoryServices(foundation::resource::ResourceServiceTable& services, IApplicationHost& host);
 
 
         // Every scene manager of the composition, plugins' included, for a factory that reads scene

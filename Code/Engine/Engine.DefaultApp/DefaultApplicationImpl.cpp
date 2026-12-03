@@ -634,6 +634,14 @@ namespace engine::runtime
         // headless host offers neither and the composition skips those two; a later attach with
         // a device fills them (the set creates nothing twice).
         foundation::resource::ResourceServiceTable services;
+        AddFactoryServices(services, host);
+        engine::FullComposition().CreateFactories(m_factories, host.Subsystems().Allocator(), services);
+        m_factories.Register(resources);
+    }
+
+    void DefaultApplication::AddFactoryServices(foundation::resource::ResourceServiceTable& services,
+                                                IApplicationHost& host)
+    {
         if (GraphicsDevice* gfx = host.Graphics(); gfx != nullptr && gfx->Raw() != nullptr)
         {
             services.Add<rhi::Device>(gfx->Raw());
@@ -643,8 +651,40 @@ namespace engine::runtime
             services.Add<foundation::shaders::ShaderSystem>(m_render->Shaders());
         }
         services.Add<foundation::scene::SceneComposer>(&m_sceneComposer); // a text prefab loads as binary
-        engine::FullComposition().CreateFactories(m_factories, host.Subsystems().Allocator(), services);
-        m_factories.Register(resources);
+    }
+
+    void DefaultApplication::OnDomainAdded(const engine::DomainModule& module)
+    {
+        // No manager yet: the domain is in the composition when one is attached, and its factories
+        // come with the rest.
+        foundation::resource::ResourceManager* resources = Resources();
+        if (resources == nullptr || m_host == nullptr)
+        {
+            return;
+        }
+        foundation::resource::ResourceServiceTable services;
+        AddFactoryServices(services, *m_host);
+        m_factories.Create(module.resources, m_host->Subsystems().Allocator(), services);
+        m_factories.Register(*resources); // the set's others are there already: AddFactory replaces by product
+    }
+
+    void DefaultApplication::OnDomainRemoved(const engine::DomainModule& module)
+    {
+        foundation::resource::ResourceManager* resources = Resources();
+        for (const foundation::resource::ResourceModule* resourceModule : module.resources)
+        {
+            if (resources != nullptr)
+            {
+                for (const foundation::resource::ResourceFactoryDesc& desc : resourceModule->Factories())
+                {
+                    if (const core::TypeInfo* product = desc.product != nullptr ? desc.product() : nullptr)
+                    {
+                        resources->RemoveFactory(*product);
+                    }
+                }
+            }
+            m_factories.Remove(*resourceModule);
+        }
     }
 
     void DefaultApplication::AttachResourceManager(foundation::resource::ResourceManager* borrowed,
@@ -677,6 +717,7 @@ namespace engine::runtime
         if (!m_enginePluginServices)
         {
             m_enginePluginServices = core::MakeUnique<engine::EnginePluginServices>(allocator, allocator);
+            m_enginePluginServices->SetObserver(this); // the plugins' factories follow their domains
         }
         (void)plugins->Provide(m_clientServices); // a new host has loaded nothing: both are accepted
         (void)m_enginePluginServices->Attach(*plugins);
