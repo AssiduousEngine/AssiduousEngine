@@ -5,15 +5,6 @@ engine, the editor or a game made with it would notice gets a line under **Unrel
 commit that makes it; a release turns Unreleased into its version and date. The steps are in
 [Documentation/Process/CONVENTIONS.md](Documentation/Process/CONVENTIONS.md), under Releases.
 
-## Unreleased
-
-### Fixed
-
-- Player: exiting with the profiler overlay up (`--profile-overlay`, or F3) no longer crashes. The
-  overlay's widgets hold the GUI's element tables, and the overlay host is a member of the
-  application, so it was torn down by the application's own destructor, after that GUI had freed
-  them. Shutdown now takes the overlay down with the GUI it drew on.
-
 ## 0.1.0-beta.6 - 2026-12-02
 
 ### Added
@@ -172,6 +163,10 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 - An entity parented under another by that entity's destroy hook is destroyed with it; it was left
   naming a freed parent, and moved with whatever entity took its place.
 - A Shipping build of the player compiles again.
+- Player: exiting with the profiler overlay up (`--profile-overlay`, or F3) no longer crashes. The
+  overlay's widgets hold the GUI's element tables, and the overlay host is a member of the
+  application, so it was torn down by the application's own destructor, after that GUI had freed
+  them. Shutdown now takes the overlay down with the GUI it drew on.
 
 ### Removed
 
