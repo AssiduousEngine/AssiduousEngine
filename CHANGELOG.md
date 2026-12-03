@@ -7,6 +7,13 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ## Unreleased
 
+### Fixed
+
+- Player: exiting with the profiler overlay up (`--profile-overlay`, or F3) no longer crashes. The
+  overlay's widgets hold the GUI's element tables, and the overlay host is a member of the
+  application, so it was torn down by the application's own destructor, after that GUI had freed
+  them. Shutdown now takes the overlay down with the GUI it drew on.
+
 ## 0.1.0-beta.6 - 2026-12-02
 
 ### Added

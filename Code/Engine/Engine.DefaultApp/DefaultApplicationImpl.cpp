@@ -722,7 +722,11 @@ namespace engine::runtime
         host.Subsystems().SetRunManager(nullptr);
         if (m_profilerOverlay.Get() != nullptr)
         {
-            m_profilerOverlay->Hide(); // off the GUI's overlay layer while the GUI is alive
+            m_profilerOverlay->Hide();   // off the GUI's overlay layer while the GUI is alive
+            m_profilerOverlay.Reset();   // and gone with it: its widgets hold that GUI's element
+                                         // tables, and the host is a member of this app, so left
+                                         // to the app's own destructor its nodes released tables
+                                         // the GUI had already freed
         }
         m_scenes->UnregisterObserver(this); // the observer is this app; scenes may still compose below
         // The runs' scenes: gone already in the player (OnExit). The editor calls this before it

@@ -235,6 +235,9 @@ export namespace engine::runtime
         void SetProfilerOverlayAtStart(bool shown) noexcept { m_profilerOverlayAtStart = shown; }
         /// The overlay host, made on first use; it shows on this app's GUI.
         [[nodiscard]] ProfilerOverlayHost& ProfilerOverlay();
+        /// Whether the host exists at all: OnShutdown takes it down with the GUI it drew on, so
+        /// nothing of it outlives that GUI's element tables.
+        [[nodiscard]] bool HasProfilerOverlay() const noexcept { return m_profilerOverlay.Get() != nullptr; }
         /// Exit the host after this many seconds of updates (0 = never). The player's --exit-after.
         void SetExitAfterSeconds(core::f32 seconds) noexcept { m_exitAfterSeconds = seconds; }
         /// `--measure <frames>`: after a warm-up, average this many frames from the profiler (every

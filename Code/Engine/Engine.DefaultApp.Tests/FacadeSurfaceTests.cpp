@@ -291,3 +291,24 @@ TEST_CASE("defaultapp: leaving play takes the runs' scenes while the subsystems 
     host.Subsystems().Shutdown();
     app.OnShutdown(host);
 }
+
+TEST_CASE("defaultapp: shutdown takes the profiler overlay down with the GUI it drew on")
+{
+    // The overlay's widgets hold the GUI's element tables, and the host is a member of the app, so
+    // leaving it to the app's destructor let its nodes release tables the GUI had already freed:
+    // an access violation as the player exited under --profile-overlay. OnShutdown ends it.
+    StubHost host;
+    engine::runtime::DefaultApplication app;
+    app.Configure(host);
+    host.Subsystems().Startup();
+    REQUIRE(app.GUI() != nullptr);
+    CHECK_FALSE(app.HasProfilerOverlay()); // nothing until something asks for it
+
+    app.ProfilerOverlay().Show(*app.GUI()); // F3, or --profile-overlay at the start
+    CHECK(app.HasProfilerOverlay());
+
+    app.OnExit(host);
+    host.Subsystems().Shutdown();
+    app.OnShutdown(host);
+    CHECK_FALSE(app.HasProfilerOverlay()); // gone here, not with the app
+}
