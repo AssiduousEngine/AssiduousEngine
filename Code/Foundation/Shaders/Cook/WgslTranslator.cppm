@@ -99,6 +99,33 @@ export namespace foundation::shaders
         return out;
     }
 
+    // A cook-time tool's file name on this platform: `naga` and `tint` beside a tool on Linux and
+    // macOS, `naga.exe` and `tint.exe` on Windows.
+    [[nodiscard]] inline String CookToolFileName(StringView tool)
+    {
+        String name(tool);
+#if PLATFORM_WINDOWS
+        name.Append(u8".exe");
+#endif
+        return name;
+    }
+
+    // Where a cook-time tool runs from: `directory`'s copy when it has one (the editor's download
+    // carries naga and tint beside its executables), else `builtPath`, the vendored copy in the
+    // source tree the build named (empty when none was found for this host).
+    [[nodiscard]] inline String ResolveCookTool(StringView directory, StringView tool, StringView builtPath)
+    {
+        if (!directory.IsEmpty())
+        {
+            String beside = PathJoin(directory, CookToolFileName(tool).AsView());
+            if (FileExists(beside.AsView()))
+            {
+                return beside;
+            }
+        }
+        return String(builtPath);
+    }
+
     // How long naga or tint may take on one shader before the cook gives it up: a translation takes
     // well under a second, and a hung tool would otherwise stall the cook for good.
     inline constexpr u32 kToolTimeoutMilliseconds = 120000;
@@ -115,12 +142,20 @@ export namespace foundation::shaders
         WgslTranslator(Compiler& compiler, StringView scratchDir)
             : m_compiler(&compiler), m_scratchDir(scratchDir)
         {
+            // Beside the running executable first (a downloaded editor carries them there), then the
+            // vendored copies in the source tree the build found, which a downloaded editor's
+            // machine does not have.
+            StringView builtNaga;
+            StringView builtTint;
 #ifdef BUILDSYSTEM_NAGA_PATH
-            m_naga = String(reinterpret_cast<const char8_t*>(BUILDSYSTEM_NAGA_PATH));
+            builtNaga = StringView(reinterpret_cast<const char8_t*>(BUILDSYSTEM_NAGA_PATH));
 #endif
 #ifdef BUILDSYSTEM_TINT_PATH
-            m_tint = String(reinterpret_cast<const char8_t*>(BUILDSYSTEM_TINT_PATH));
+            builtTint = StringView(reinterpret_cast<const char8_t*>(BUILDSYSTEM_TINT_PATH));
 #endif
+            const String executableDirectory = GetExecutableDirectory();
+            m_naga = ResolveCookTool(executableDirectory.AsView(), u8"naga", builtNaga);
+            m_tint = ResolveCookTool(executableDirectory.AsView(), u8"tint", builtTint);
         }
 
         void SetNagaPath(StringView p) { m_naga = String(p); }

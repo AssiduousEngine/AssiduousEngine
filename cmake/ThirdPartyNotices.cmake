@@ -9,8 +9,7 @@
 # template reads that list for its sidecars, so every exported game, editor dist and template
 # carries it with no step of its own.
 #
-# Left out: what never ships in a binary. doctest (tests only), Naga and Tint (cook-time tools the
-# web cook runs from ThirdParty/), and GPUI (adapted shader code, credited in its own source:
+# Left out: what never ships in a binary. doctest (tests only), and GPUI (adapted shader code, credited in its own source:
 # Data/Engine/Shaders/vg_box.ps.hlsl, with its licence in ThirdParty/gpui/).
 #
 # A component added to ThirdParty/ that ships in a binary joins the list below, with its licence
@@ -42,6 +41,8 @@ set(_tpn_components
     "stb (stb_image, stb_image_write, stb_truetype, stb_vorbis)|https://github.com/nothings/stb|MIT (chosen of MIT OR Unlicense)|stb/LICENSE"
     "miniaudio|https://github.com/mackron/miniaudio|MIT-0 (chosen of MIT-0 OR Unlicense)|miniaudio/LICENSE"
     "wgpu-native|https://github.com/gfx-rs/wgpu-native|MIT (chosen of MIT OR Apache-2.0)|WgpuNative/LICENSE.MIT"
+    "naga-cli (editor and cook tools only)|https://github.com/gfx-rs/wgpu/tree/trunk/naga-cli|MIT (chosen of MIT OR Apache-2.0)|Naga/LICENSE.MIT"
+    "Tint, of Dawn (editor and cook tools only)|https://dawn.googlesource.com/dawn|BSD-3-Clause|Tint/LICENSE"
     "DirectX Shader Compiler (editor and cook tools only)|https://github.com/microsoft/DirectXShaderCompiler|NCSA, with the notices of what it includes|DXC/LICENSE.TXT+DXC/ThirdPartyNotices.txt"
 )
 

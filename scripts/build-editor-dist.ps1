@@ -98,6 +98,14 @@ foreach ($tool in $Tools) {
         }
     }
 }
+# The web cook's tools, naga (SPIR-V to WGSL) and tint (WGSL checked as Chrome reads it), beside the
+# executables, where the shader cook looks first: the paths the build baked in name this checkout,
+# which a downloaded editor's machine does not have.
+foreach ($tool in @("Naga\bin\win-x64\naga.exe", "Tint\bin\win-x64\tint.exe")) {
+    $src = Join-Path "ThirdParty" $tool
+    if (-not (Test-Path $src)) { throw "the web cook's tool is missing: $src" }
+    Copy-Item $src $Out
+}
 foreach ($file in $staged) {
     $pdb = Join-Path $Bin ([IO.Path]::ChangeExtension($file, ".pdb"))
     if (Test-Path $pdb) { Copy-Item $pdb $Symbols }

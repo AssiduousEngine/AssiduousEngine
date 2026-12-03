@@ -653,6 +653,23 @@ TEST_CASE("shaders: a compile error names the source's file and line")
     compiler->Destroy();
 }
 
+TEST_CASE("wgsl cook: naga and tint run from beside the executable when a copy is there, else from the build's path")
+{
+    // A downloaded editor carries the tools beside its executables, where the build's own path (a
+    // checkout on the machine that built it) does not exist.
+    const String dir(u8".test-scratch/cook-tools");
+    (void)RemoveDirectoryRecursive(dir.AsView());
+    REQUIRE(CreateDirectories(dir.AsView()));
+    CHECK(ResolveCookTool(dir.AsView(), u8"naga", u8"/built/naga") == String(u8"/built/naga"));
+    const byte stub[] = {byte{'#'}, byte{'!'}};
+    const String naga = PathJoin(dir.AsView(), CookToolFileName(u8"naga").AsView());
+    REQUIRE(WriteFile(naga.AsView(), Span<const byte>{stub, 2}).IsOk());
+    CHECK(ResolveCookTool(dir.AsView(), u8"naga", u8"/built/naga") == naga);
+    CHECK(ResolveCookTool(dir.AsView(), u8"tint", u8"/built/tint") == String(u8"/built/tint"));
+    CHECK(ResolveCookTool(u8"", u8"naga", u8"").IsEmpty());
+    (void)RemoveDirectoryRecursive(dir.AsView());
+}
+
 TEST_CASE("wgsl cook: HLSL translates to WGSL with the binding shifts preserved")
 {
     Compiler* compiler = MakeCompiler();

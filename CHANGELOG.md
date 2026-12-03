@@ -142,6 +142,9 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- The downloaded editor exports a game for the web: the web shader cook's tools (naga and tint) come
+  with it, beside its executables, and its third-party notices name them. Before, its cook looked for
+  them where the editor had been built, and a web export failed on every shader.
 - Profiler: on a device whose clocks the engine cannot read together (WebGPU), a frame's GPU
   passes no longer land outside the frame that drew them, their timings placed milliseconds from
   where the CPU scopes beside them sit. The one sync that maps the GPU clock onto the CPU's is

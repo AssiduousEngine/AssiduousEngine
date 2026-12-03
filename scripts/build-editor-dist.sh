@@ -100,6 +100,12 @@ if [[ -f "$BIN/Tools.Editor.runtime-libs" ]]; then
 fi
 # Copy DXC directly as well, in case the manifest omits it (the editor cooks shaders, so it needs it).
 [[ -f "$BIN/libdxcompiler.so" && ! -f "$DIST/libdxcompiler.so" ]] && cp "$BIN/libdxcompiler.so" "$DIST/"
+# The web cook's tools, naga (SPIR-V to WGSL) and tint (WGSL checked as Chrome reads it), beside the
+# executables, where the shader cook looks first: the paths the build baked in name this checkout,
+# which a downloaded editor's machine does not have.
+for tool in Naga/bin/linux-x86_64/naga Tint/bin/linux-x86_64/tint; do
+    cp "ThirdParty/$tool" "$DIST/" || { echo "!! the web cook's tool is missing: ThirdParty/$tool" >&2; exit 1; }
+done
 # The debug info to the symbols folder, each executable and engine library stripped and linked to its
 # own by name (DXC ships as vendored, untouched).
 for binary in "${TOOLS[@]/#/$DIST/}" "$DIST"/lib*.so; do
