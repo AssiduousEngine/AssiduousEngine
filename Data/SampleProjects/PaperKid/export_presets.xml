@@ -3,7 +3,7 @@
 		<u64 name="type">11357275734297598443</u64>
 		<u32 name="version">3</u32>
 	</array>
-	<array name="presets" count="5">
+	<array name="presets" count="4">
 		<object>
 			<string name="name">Linux64 Desktop</string>
 			<string name="platform">Linux64</string>
@@ -25,34 +25,20 @@
 			<u32 name="windowHeight">720</u32>
 			<u8 name="windowMode">0</u8>
 			<bool name="windowResizable">true</bool>
+			<u8 name="presentMode">0</u8>
 			<bool name="overridesOrientation">false</bool>
 			<i32 name="orientation">0</i32>
 			<bool name="includeShaderSource">false</bool>
 			<string name="qualityLevelId">00000000-0000-0000-0000-000000000000</string>
-		</object>
-		<object>
-			<string name="name">Desktop</string>
-			<string name="platform">Linux64</string>
-			<string name="templateId">host-Linux64-Debug</string>
-			<string name="playerName">Raptor PaperKid</string>
-			<string name="outputSubdir">Desktop</string>
-			<array name="additionalFiles" count="0"/>
-			<string name="config">Debug</string>
-			<bool name="stageSymbols">false</bool>
-			<bool name="pruneToReachable">false</bool>
-			<bool name="overridesRender">false</bool>
-			<u32 name="renderWidth">0</u32>
-			<u32 name="renderHeight">0</u32>
-			<i32 name="renderFit">1</i32>
-			<bool name="overridesWindow">false</bool>
-			<u32 name="windowWidth">1280</u32>
-			<u32 name="windowHeight">720</u32>
-			<u8 name="windowMode">0</u8>
-			<bool name="windowResizable">true</bool>
-			<bool name="overridesOrientation">false</bool>
-			<i32 name="orientation">0</i32>
-			<bool name="includeShaderSource">false</bool>
-			<string name="qualityLevelId">00000000-0000-0000-0000-000000000000</string>
+			<string name="androidApplicationId"/>
+			<u32 name="androidVersionCode">1</u32>
+			<string name="androidVersionName">1.0</string>
+			<string name="androidLabel"/>
+			<string name="androidIcon"/>
+			<u8 name="androidPackage">0</u8>
+			<string name="androidKeystore"/>
+			<string name="androidKeyAlias"/>
+			<u8 name="kind">0</u8>
 		</object>
 		<object>
 			<string name="name">Steam Deck</string>
@@ -75,10 +61,20 @@
 			<u32 name="windowHeight">800</u32>
 			<u8 name="windowMode">1</u8>
 			<bool name="windowResizable">false</bool>
+			<u8 name="presentMode">0</u8>
 			<bool name="overridesOrientation">false</bool>
 			<i32 name="orientation">0</i32>
 			<bool name="includeShaderSource">false</bool>
 			<string name="qualityLevelId">e4ddab8c-5e54-4db8-8c10-eeb135af7926</string>
+			<string name="androidApplicationId"/>
+			<u32 name="androidVersionCode">1</u32>
+			<string name="androidVersionName">1.0</string>
+			<string name="androidLabel"/>
+			<string name="androidIcon"/>
+			<u8 name="androidPackage">0</u8>
+			<string name="androidKeystore"/>
+			<string name="androidKeyAlias"/>
+			<u8 name="kind">0</u8>
 		</object>
 		<object>
 			<string name="name">Web</string>
@@ -101,10 +97,20 @@
 			<u32 name="windowHeight">720</u32>
 			<u8 name="windowMode">0</u8>
 			<bool name="windowResizable">true</bool>
+			<u8 name="presentMode">0</u8>
 			<bool name="overridesOrientation">true</bool>
 			<i32 name="orientation">1</i32>
 			<bool name="includeShaderSource">false</bool>
 			<string name="qualityLevelId">e4ddab8c-5e54-4db8-8c10-eeb135af7926</string>
+			<string name="androidApplicationId"/>
+			<u32 name="androidVersionCode">1</u32>
+			<string name="androidVersionName">1.0</string>
+			<string name="androidLabel"/>
+			<string name="androidIcon"/>
+			<u8 name="androidPackage">0</u8>
+			<string name="androidKeystore"/>
+			<string name="androidKeyAlias"/>
+			<u8 name="kind">0</u8>
 		</object>
 		<object>
 			<string name="name">Windows Desktop</string>
@@ -127,10 +133,20 @@
 			<u32 name="windowHeight">720</u32>
 			<u8 name="windowMode">0</u8>
 			<bool name="windowResizable">true</bool>
+			<u8 name="presentMode">0</u8>
 			<bool name="overridesOrientation">false</bool>
 			<i32 name="orientation">0</i32>
 			<bool name="includeShaderSource">false</bool>
 			<string name="qualityLevelId">00000000-0000-0000-0000-000000000000</string>
+			<string name="androidApplicationId"/>
+			<u32 name="androidVersionCode">1</u32>
+			<string name="androidVersionName">1.0</string>
+			<string name="androidLabel"/>
+			<string name="androidIcon"/>
+			<u8 name="androidPackage">0</u8>
+			<string name="androidKeystore"/>
+			<string name="androidKeyAlias"/>
+			<u8 name="kind">0</u8>
 		</object>
 	</array>
 </root>
