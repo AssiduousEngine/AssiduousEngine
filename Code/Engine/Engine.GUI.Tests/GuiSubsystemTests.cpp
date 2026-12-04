@@ -1563,6 +1563,51 @@ TEST_CASE("engine.gui: an editor's preview builds in the GUI's context, a sheet 
     device.DestroyTexture(texture);
 }
 
+namespace
+{
+    // A null encoder that keeps the stencil attachment of each pass begun on it.
+    struct StencilRecordingEncoder : rhi::null::NullCommandEncoder
+    {
+        Array<rhi::TextureViewHandle> stencils{DefaultAllocator()};
+        rhi::RenderPassEncoder* BeginRenderPass(const rhi::RenderPassDesc& desc) override
+        {
+            stencils.PushBack(desc.depthStencilAttachment.HasValue() ? desc.depthStencilAttachment.Value().view : rhi::TextureViewHandle{});
+            return NullCommandEncoder::BeginRenderPass(desc);
+        }
+    };
+}
+
+TEST_CASE("engine.gui: a preview draws with a stencil attachment, as the game's overlay does, one per size it draws at")
+{
+    rhi::null::NullDevice device{DefaultAllocator()};
+    Engine engine;
+    engine.gui->EnsureRenderReady(device, 2);
+    RefPtr<SceneRoot> preview = engine.gui->CreatePreview(
+        u8"<Panel width=\"200px\" height=\"100px\" overflow=\"hidden\" border-radius=\"20px\"><Panel width=\"300px\" height=\"150px\" background-color=\"#ff0000\"/></Panel>",
+        {});
+    REQUIRE(preview);
+    rhi::TextureHandle texture{};
+    rhi::TextureViewHandle target{};
+    REQUIRE(device.CreateTexture(rhi::TextureDesc::RenderTarget(rhi::TextureFormat::RGBA8UnormSrgb, 320, 200), texture).IsOk());
+    REQUIRE(device.CreateTextureView(texture, rhi::TextureViewDesc{}, target).IsOk());
+
+    StencilRecordingEncoder encoder;
+    engine.gui->RenderPreview(*preview, encoder, target, rhi::TextureFormat::RGBA8UnormSrgb, 320, 200, 0);
+    REQUIRE(encoder.stencils.Size() == 1u);
+    const rhi::TextureViewHandle first = encoder.stencils[0];
+    CHECK(first.IsValid()); // a rounded clip is then a stencil clip, not a square scissor
+
+    engine.gui->RenderPreview(*preview, encoder, target, rhi::TextureFormat::RGBA8UnormSrgb, 320, 200, 1);
+    CHECK(encoder.stencils[1] == first); // the same size keeps its attachment
+    engine.gui->RenderPreview(*preview, encoder, target, rhi::TextureFormat::RGBA8UnormSrgb, 160, 100, 2);
+    CHECK(encoder.stencils[2].IsValid());
+    CHECK(encoder.stencils[2] != first); // another size has its own
+
+    preview = nullptr;
+    device.DestroyTextureView(target);
+    device.DestroyTexture(texture);
+}
+
 TEST_CASE("engine.gui: a game's text draws in the default family with no sheet naming one, and a sheet still chooses its own")
 {
     // The style applier gives text a font only where a family is declared. The GUI's own sheet

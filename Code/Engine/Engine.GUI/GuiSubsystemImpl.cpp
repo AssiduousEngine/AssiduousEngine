@@ -33,6 +33,7 @@ import foundation.vg.svg;
 import foundation.vg.resource;      // VectorImage: an SVG by guid
 import foundation.texture.resource; // Texture: an image by guid
 import foundation.render.api;
+import foundation.render;     // PickStencilFormat: the previews' stencil, as the overlay's
 import engine.render; // RenderSubsystem: the overlays' registration
 import foundation.shell;
 import foundation.input;
@@ -632,7 +633,25 @@ namespace engine::gui
         };
         Array<UniquePtr<Target>> Targets;
 
-        explicit RenderState(IAllocator& allocator, bool) noexcept : Shaders(allocator), Targets(allocator) {}
+        // The previews' stencil attachments, single-sampled as the screen overlay's is, so a
+        // preview clips to rounded corners and fills complex paths as the game draws them. One per
+        // size a preview draws at (two previews of different sizes may draw in one frame, and an
+        // attachment must match its pass's size), the least recently used let go past a few.
+        struct PreviewStencil
+        {
+            u32 Width = 0;
+            u32 Height = 0;
+            rhi::TextureHandle Texture{};
+            rhi::TextureViewHandle View{};
+            u64 Used = 0;
+        };
+        static constexpr usize kPreviewStencils = 4;
+        Array<PreviewStencil> PreviewStencils;
+        rhi::TextureFormat PreviewStencilFormat = rhi::TextureFormat::Undefined;
+        bool PreviewStencilProbed = false;
+        u64 PreviewUses = 0;
+
+        explicit RenderState(IAllocator& allocator, bool) noexcept : Shaders(allocator), Targets(allocator), PreviewStencils(allocator) {}
         ~RenderState()
         {
             if (Device == nullptr)
@@ -640,6 +659,67 @@ namespace engine::gui
             Device->WaitIdle();
             for (const UniquePtr<Target>& target : Targets)
                 Release(*target);
+            for (PreviewStencil& stencil : PreviewStencils)
+                Release(stencil);
+        }
+        void Release(PreviewStencil& stencil)
+        {
+            if (stencil.View.IsValid())
+                Device->DestroyTextureView(stencil.View);
+            if (stencil.Texture.IsValid())
+                Device->DestroyTexture(stencil.Texture);
+            stencil.View = {};
+            stencil.Texture = {};
+        }
+        // The stencil attachment for a preview of `width` x `height`, made at first use of that
+        // size; null when the device takes no stencil format or makes no texture (the preview then
+        // draws the plain pass, its clip paths as scissors).
+        PreviewStencil* EnsurePreviewStencil(u32 width, u32 height)
+        {
+            if (!PreviewStencilProbed)
+            {
+                PreviewStencilFormat = foundation::render::PickStencilFormat(*Device);
+                PreviewStencilProbed = true;
+            }
+            if (PreviewStencilFormat == rhi::TextureFormat::Undefined)
+                return nullptr;
+            ++PreviewUses;
+            for (PreviewStencil& stencil : PreviewStencils)
+                if (stencil.Width == width && stencil.Height == height)
+                {
+                    stencil.Used = PreviewUses;
+                    return &stencil;
+                }
+            if (PreviewStencils.Size() >= kPreviewStencils)
+            {
+                // Frames in flight may still use the one let go: the device keeps it until they end.
+                usize oldest = 0;
+                for (usize i = 1; i < PreviewStencils.Size(); ++i)
+                    if (PreviewStencils[i].Used < PreviewStencils[oldest].Used)
+                        oldest = i;
+                Release(PreviewStencils[oldest]);
+                PreviewStencils.RemoveAt(oldest);
+            }
+            PreviewStencil made;
+            made.Width = width;
+            made.Height = height;
+            made.Used = PreviewUses;
+            rhi::TextureDesc desc{};
+            desc.dimension = rhi::TextureDimension::Texture2D;
+            desc.format = PreviewStencilFormat;
+            desc.width = width;
+            desc.height = height;
+            desc.depth = 1;
+            desc.usage = rhi::TextureUsage::DepthStencil;
+            desc.label = u8"GUI preview stencil";
+            if (!Device->CreateTexture(desc, made.Texture).IsOk() ||
+                !Device->CreateTextureView(made.Texture, rhi::TextureViewDesc{}, made.View).IsOk())
+            {
+                Release(made);
+                return nullptr;
+            }
+            PreviewStencils.PushBack(made);
+            return &PreviewStencils.Back();
         }
         // Lets go of `target`'s textures. Frames in flight may still sample or draw into them: the
         // device keeps them until those frames are done.
@@ -2062,10 +2142,14 @@ namespace engine::gui
         GuiPassRenderer& renderer = *m_render->Renderer;
         (void)renderer.RecordBakes(encoder, frameIndex); // before the pass samples them, once a frame
         StyleAndLayOut(root, Float2{static_cast<f32>(width), static_cast<f32>(height)});
+        // A stencil attachment as the game's screen overlay has, so the preview clips and fills as
+        // the game does.
+        RenderState::PreviewStencil* stencil = m_render->EnsurePreviewStencil(width, height);
         GuiPassView view;
         view.Width = width;
         view.Height = height;
         view.Format = format;
+        view.DepthStencilFormat = stencil != nullptr ? m_render->PreviewStencilFormat : rhi::TextureFormat::Undefined;
         view.FrameIndex = frameIndex;
         const GuiPassRenderer::Prepared prepared = renderer.Prepare(root, view, &encoder);
         rhi::RenderPassDesc pass{};
@@ -2074,6 +2158,19 @@ namespace engine::gui
         color.loadOp = rhi::LoadOp::Load;
         color.storeOp = rhi::StoreOp::Store;
         pass.colorAttachments.Add(color);
+        if (stencil != nullptr)
+        {
+            // Cleared every time, as stencil-then-cover expects, so its old contents can go.
+            encoder.TransitionTexture(stencil->Texture, rhi::ResourceState::Undefined, rhi::ResourceState::DepthStencilWrite);
+            rhi::DepthStencilAttachment ds{};
+            ds.view = stencil->View;
+            ds.depthLoadOp = rhi::LoadOp::Clear;
+            ds.depthStoreOp = rhi::StoreOp::DontCare;
+            ds.stencilLoadOp = rhi::LoadOp::Clear;
+            ds.stencilStoreOp = rhi::StoreOp::DontCare;
+            ds.stencilClearValue = 0;
+            pass.depthStencilAttachment = ds;
+        }
         if (rhi::RenderPassEncoder* passEncoder = encoder.BeginRenderPass(pass))
         {
             renderer.Draw(*passEncoder, prepared);
