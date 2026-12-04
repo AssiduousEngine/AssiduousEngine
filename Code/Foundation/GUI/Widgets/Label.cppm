@@ -253,11 +253,11 @@ export namespace foundation::gui
                 const bool shown = AreMnemonicsShown();
                 m_text.SetUnderline(shown ? m_mnemonicStart : 0, shown ? m_mnemonicEnd : 0);
             }
-            // Any overflow other than visible also clips the label's own text, as CSS clips an
-            // element's content.
+            // Any overflow other than visible also clips the label's own text to its padding box,
+            // as CSS clips an element's content.
             const bool clip = ClipsChildren();
             if (clip)
-                ctx.PushClip(GetLocalBounds());
+                ctx.PushClip(GetBox().PaddingRect(GetLocalBounds()));
             m_text.Draw(ctx, GetContentBounds()); // aligned within the padding-inset bounds
             if (clip)
                 ctx.PopClip();

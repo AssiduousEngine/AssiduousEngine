@@ -309,6 +309,27 @@ export namespace foundation::gui
                 ctx.VG().DrawBackdropBlur(Rectangle{box.x, box.y, box.width, box.height}, Radii, BackdropBlur * ctx.DeviceScale());
         }
 
+        /// The padding box of `box`, inside its border: where CSS clips the children of a box whose
+        /// overflow is not visible, so they never paint over its border.
+        [[nodiscard]] Rect PaddingRect(const Rect& box) const noexcept
+        {
+            return Rect{box.x + BorderWidths.left, box.y + BorderWidths.top,
+                        Max(0.0f, box.width - BorderWidths.left - BorderWidths.right),
+                        Max(0.0f, box.height - BorderWidths.top - BorderWidths.bottom)};
+        }
+
+        /// The padding box's corners: each outer radius less its border. CSS makes an inner corner
+        /// elliptical where its two borders differ; a corner is circular here, so it is cut by the
+        /// wider of the two, which keeps the children inside both.
+        [[nodiscard]] vg::CornerRadii PaddingRadii() const noexcept
+        {
+            const auto inner = [](f32 radius, f32 a, f32 b) { return Max(0.0f, radius - Max(a, b)); };
+            return vg::CornerRadii(inner(Radii.topLeft, BorderWidths.top, BorderWidths.left),
+                                   inner(Radii.topRight, BorderWidths.top, BorderWidths.right),
+                                   inner(Radii.bottomRight, BorderWidths.bottom, BorderWidths.right),
+                                   inner(Radii.bottomLeft, BorderWidths.bottom, BorderWidths.left));
+        }
+
     private:
         [[nodiscard]] static vg::CornerRadii Grown(const vg::CornerRadii& r, f32 by) noexcept
         {

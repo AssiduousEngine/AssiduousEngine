@@ -740,18 +740,20 @@ export namespace foundation::gui
                 OnDraw(ctx, local);
             }
 
-            // Children clip to the box, including its rounded corners (a path clip). A host without
-            // stencil fills gets a scissor on the bounds instead.
+            // Children clip to the padding box, inside the border, with its rounded corners (a path
+            // clip), as CSS clips overflow. A host without stencil fills gets a scissor on the
+            // padding box instead.
             const bool clips = ClipsChildren();
-            const bool roundedClip = clips && !m_box.Radii.IsZero();
+            const vg::CornerRadii clipRadii = m_box.PaddingRadii();
+            const bool roundedClip = clips && !clipRadii.IsZero();
             if (roundedClip)
             {
                 vg::PathBuilder shape;
-                vg::ShapeBuilder::BuildRoundedRect(local.ToRectangle(), m_box.Radii, shape);
+                vg::ShapeBuilder::BuildRoundedRect(m_box.PaddingRect(local).ToRectangle(), clipRadii, shape);
                 ctx.VG().PushClipPath(shape.ToPath());
             }
             else if (clips)
-                ctx.PushClip(local);
+                ctx.PushClip(m_box.PaddingRect(local));
             const bool scrolled = m_scrollOffset.x != 0.0f || m_scrollOffset.y != 0.0f;
             if (scrolled)
             {

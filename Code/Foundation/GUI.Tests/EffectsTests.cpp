@@ -169,6 +169,43 @@ TEST_CASE("effects: overflow clips the children, to the rounded corners through 
     CHECK_FALSE(card->ClipsChildren());
 }
 
+TEST_CASE("effects: overflow clips the children inside the border, to the padding box and its smaller corners")
+{
+    auto card = Box(u8"card");
+    Apply(*card.Get(), u8"card { overflow: hidden; border: 4px solid black; border-radius: 22px; }");
+    const NodeBox& box = card->GetBox();
+    const Rect padding = box.PaddingRect(card->GetLocalBounds());
+    CHECK(padding.x == doctest::Approx(4.0f));
+    CHECK(padding.y == doctest::Approx(4.0f));
+    CHECK(padding.width == doctest::Approx(92.0f));
+    CHECK(padding.height == doctest::Approx(42.0f));
+    CHECK(box.PaddingRadii().topLeft == doctest::Approx(18.0f)); // 22, less the 4px border
+
+    // Uneven borders: a corner is cut by the wider of its two, and never below zero.
+    Apply(*card.Get(), u8"card { overflow: hidden; border-width: 2px 6px 30px 2px; border-style: solid; border-radius: 22px; }");
+    CHECK(card->GetBox().PaddingRadii().topRight == doctest::Approx(16.0f));
+    CHECK(card->GetBox().PaddingRadii().bottomLeft == doctest::Approx(0.0f));
+
+    // Square corners with a border: the children's scissor is the padding box, not the border box.
+    auto inner = Box(u8"inner");
+    card->AddChild(inner.Get());
+    Apply(*inner.Get(), u8"inner { background-color: red; }");
+    Apply(*card.Get(), u8"card { overflow: hidden; border: 4px solid black; }");
+    vg::VGContext canvas;
+    DrawWith(*card.Get(), canvas);
+    bool sawInner = false;
+    for (const vg::VGCommand& cmd : canvas.GetBatch().commands)
+        if (cmd.clipMode == vg::VGClipMode::Scissor)
+        {
+            sawInner = true;
+            CHECK(cmd.clipRect.x >= 4.0f - 0.01f);
+            CHECK(cmd.clipRect.y >= 4.0f - 0.01f);
+            CHECK(cmd.clipRect.x + cmd.clipRect.width <= 96.0f + 0.01f);
+            CHECK(cmd.clipRect.y + cmd.clipRect.height <= 46.0f + 0.01f);
+        }
+    CHECK(sawInner);
+}
+
 namespace
 {
     // A picture that fills its rectangle with one colour.
