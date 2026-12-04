@@ -7,6 +7,12 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ## Unreleased
 
+### Fixed
+
+- GUI: a shorthand whose value holds `var()` (`border: 4px solid var(--ink)`) is no longer reported
+  as a property nothing takes, by a sheet's cook, `gui_validate` or a markup attribute; it drew
+  right already.
+
 ## 0.1.0-beta.6 - 2026-12-02
 
 ### Added

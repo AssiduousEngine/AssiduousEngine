@@ -611,4 +611,22 @@ export namespace foundation::gui
         detail::Push(out, name, value);
         return true;
     }
+
+    /// The shorthands ExpandStyleShorthand expands, by name (the four border sides spelled out).
+    /// A value holding var() is expanded only after the cascade substitutes it, so a check made
+    /// before then (a sheet's names, a markup attribute) knows a shorthand by its name alone.
+    inline constexpr const char8_t* kStyleShorthands[] = {
+        u8"border", u8"border-top", u8"border-right", u8"border-bottom", u8"border-left", u8"border-width",
+        u8"border-color", u8"border-style", u8"border-radius", u8"padding", u8"padding-inline", u8"margin",
+        u8"margin-inline", u8"inset", u8"inset-inline", u8"overflow", u8"gap", u8"flex", u8"flex-flow",
+        u8"transition", u8"animation", u8"background"};
+
+    /// Whether `name` is a shorthand ExpandStyleShorthand expands, whatever its value.
+    [[nodiscard]] inline bool IsStyleShorthand(core::StringView name) noexcept
+    {
+        for (const char8_t* shorthand : kStyleShorthands)
+            if (name == core::StringView(shorthand))
+                return true;
+        return false;
+    }
 }

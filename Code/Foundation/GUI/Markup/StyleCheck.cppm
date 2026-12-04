@@ -17,7 +17,7 @@ module;
 export module foundation.gui:style_check;
 
 import foundation.core;
-import :style_properties; // FindStyleProperty, ExpandStyleShorthand
+import :style_properties; // FindStyleProperty, IsStyleShorthand
 import :style_rule;
 import :style_sheet;
 import :element_types;    // ElementTypes::ForEach
@@ -52,15 +52,12 @@ export namespace foundation::gui
     }
 
     /// Whether a declaration's `name` is one a style takes, by the rules at the top of this file.
-    [[nodiscard]] inline bool IsKnownStyleName(core::StringView name, core::StringView value, const Array<core::String>& cssNames)
+    [[nodiscard]] inline bool IsKnownStyleName(core::StringView name, const Array<core::String>& cssNames)
     {
         if (name.Size() > 2 && name[0] == u8'-' && name[1] == u8'-')
             return true; // a custom property
-        if (FindStyleProperty(name) != nullptr)
-            return true;
-        Array<StyleLonghand> longhands;
-        if (ExpandStyleShorthand(name, value, longhands) && !(longhands.Size() == 1 && longhands[0].Name.AsView() == name))
-            return true;
+        if (FindStyleProperty(name) != nullptr || IsStyleShorthand(name))
+            return true; // by name: a value holding var() is only expanded once substituted
         for (const core::String& known : cssNames)
             if (known.AsView() == name)
                 return true;
@@ -74,7 +71,7 @@ export namespace foundation::gui
         const Array<core::String> cssNames = RegisteredCssNames();
         for (const StyleRule& rule : sheet.Rules())
             for (const StyleProperty& property : rule.Properties())
-                if (!IsKnownStyleName(property.Name.AsView(), property.Value.AsView(), cssNames))
+                if (!IsKnownStyleName(property.Name.AsView(), cssNames))
                     out.PushBack(GuiDiagnostic{GuiDiagnostic::Severity::Warning, rule.Line(),
                                                core::Format(u8"{} sets '{}', which no style or element takes", rule.SelectorText(),
                                                             property.Name.AsView())});
@@ -83,7 +80,7 @@ export namespace foundation::gui
             for (const KeyframeStop& stop : keyframes.Stops)
                 for (const StyleProperty& property : stop.Properties)
                     if (property.Name.AsView() != core::StringView(u8"animation-timing-function") &&
-                        !IsKnownStyleName(property.Name.AsView(), property.Value.AsView(), cssNames))
+                        !IsKnownStyleName(property.Name.AsView(), cssNames))
                         out.PushBack(GuiDiagnostic{GuiDiagnostic::Severity::Warning, 0,
                                                    core::Format(u8"@keyframes {} sets '{}', which no style takes", keyframes.Name.AsView(),
                                                                 property.Name.AsView())});

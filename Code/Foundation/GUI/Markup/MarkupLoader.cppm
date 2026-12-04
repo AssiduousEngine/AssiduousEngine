@@ -189,7 +189,7 @@ export namespace foundation::gui
                     continue;
                 if (uinode != nullptr && uinode->SetMarkupAttribute(name, value))
                     continue;
-                if (!IsStyleName(uinode, name, value))
+                if (!IsStyleName(uinode, name))
                     Report(GuiDiagnostic::Severity::Warning, attr->Line(),
                            core::Format(u8"<{}> has no attribute or style property '{}'", element.TagName(), name));
                 inlineStyle.Set(name, value); // an inline CSS property
@@ -235,12 +235,10 @@ export namespace foundation::gui
         // Whether an attribute names something a style sets: a property the sheets know, a shorthand
         // for such properties, a custom property, or a property the widget's type takes by its CSS
         // name.
-        [[nodiscard]] static bool IsStyleName(const UINode* node, core::StringView name, core::StringView value)
+        [[nodiscard]] static bool IsStyleName(const UINode* node, core::StringView name)
         {
-            if (FindStyleProperty(name) != nullptr || (name.Size() > 2 && name[0] == u8'-' && name[1] == u8'-'))
-                return true;
-            Array<StyleLonghand> longhands;
-            if (ExpandStyleShorthand(name, value, longhands) && !(longhands.Size() == 1 && longhands[0].Name.AsView() == name))
+            // A shorthand by its name: a value holding var() is only expanded once substituted.
+            if (FindStyleProperty(name) != nullptr || IsStyleShorthand(name) || (name.Size() > 2 && name[0] == u8'-' && name[1] == u8'-'))
                 return true;
             return node != nullptr && detail::FindCssProperty(*node, name) != nullptr;
         }

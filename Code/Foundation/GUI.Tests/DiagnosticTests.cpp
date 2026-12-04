@@ -107,3 +107,54 @@ TEST_CASE("diagnostics: a sheet's property names are checked against the style t
     CHECK(Says(said, u8"'opactiy'"));
     CHECK_FALSE(Says(said, u8"nav-up")); // an element type accepts it by its CSS name
 }
+
+TEST_CASE("diagnostics: a shorthand whose value holds var() is known by its name, in a sheet and in markup")
+{
+    RegisterGuiElements();
+    core::Array<GuiDiagnostic> said;
+    const StyleSheet sheet = CSSParser::Parse(SV(u8":root { --ink: #2B2350; --lift: 6px; }\n"
+                                                 u8".a { border: 4px solid var(--ink); padding: var(--lift) 12px; "
+                                                 u8"transition: transform 120ms var(--curve, ease-out); boder: 1px solid var(--ink); }"));
+    CheckStyleSheetNames(sheet, said);
+    REQUIRE(said.Size() == 1);
+    CHECK(Says(said, u8"'boder'")); // a typo stays a typo, var() or not
+
+    said.Clear();
+    static const ElementSet elements = ElementSet::All();
+    MarkupLoader loader(elements, core::DefaultAllocator());
+    loader.SetDiagnostics(&said);
+    REQUIRE(loader.LoadFromString(SV(u8"<Panel border=\"4px solid var(--ink)\" padding=\"var(--lift)\"/>")));
+    CHECK(said.IsEmpty());
+}
+
+TEST_CASE("diagnostics: every shorthand named in the table is one the expansion expands")
+{
+    // A value each parses: the check knows shorthands by name, so the table and the expansion
+    // must agree.
+    const auto sample = [](core::StringView name) -> core::StringView
+    {
+        if (name == SV(u8"transition") || name == SV(u8"animation"))
+            return SV(u8"opacity 1s");
+        if (name == SV(u8"flex") || name == SV(u8"overflow") || name == SV(u8"gap") || name == SV(u8"padding") ||
+            name == SV(u8"margin") || name == SV(u8"inset") || name == SV(u8"border-width") || name == SV(u8"border-radius") ||
+            name == SV(u8"padding-inline") || name == SV(u8"margin-inline") || name == SV(u8"inset-inline"))
+            return SV(u8"4px");
+        if (name == SV(u8"flex-flow"))
+            return SV(u8"row wrap");
+        if (name == SV(u8"border-color") || name == SV(u8"background"))
+            return SV(u8"red");
+        if (name == SV(u8"border-style"))
+            return SV(u8"solid");
+        return SV(u8"1px solid red"); // border and its sides
+    };
+    for (const char8_t* shorthand : kStyleShorthands)
+    {
+        INFO(reinterpret_cast<const char*>(shorthand));
+        core::Array<StyleLonghand> longhands;
+        REQUIRE(ExpandStyleShorthand(SV(shorthand), sample(SV(shorthand)), longhands));
+        REQUIRE_FALSE(longhands.IsEmpty());
+        CHECK_FALSE((longhands.Size() == 1 && longhands[0].Name.AsView() == SV(shorthand)));
+    }
+    CHECK_FALSE(IsStyleShorthand(SV(u8"color")));
+    CHECK_FALSE(IsStyleShorthand(SV(u8"border-top-width")));
+}
