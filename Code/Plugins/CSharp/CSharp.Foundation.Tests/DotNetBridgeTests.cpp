@@ -87,6 +87,44 @@ TEST_CASE("dotnet bridge: reflected methods and properties called through the ta
     CHECK(engine.methodAt(float3, 100000) == nullptr);
 }
 
+namespace
+{
+    // Only the derived type is registered, as the GUI registers ProgressBar and not RangeWidget.
+    class Beam : public Object
+    {
+        RTTI_OBJECT(Beam, Object)
+    public:
+        f32 reach = 10.0f;
+    };
+
+    class Spotlight : public Beam
+    {
+        RTTI_OBJECT(Spotlight, Beam)
+    };
+}
+REFLECT_MEMBERS(Beam, "rtti::tests::dotnetbridge")
+{
+    builder.Property<&Beam::reach>("reach");
+}
+REFLECT_MEMBERS(Spotlight, "rtti::tests::dotnetbridge")
+{
+}
+
+// A C# class carries what its type inherits, and finds it on the base that declares it: the bridge
+// finds that base by id although only the derived type is registered.
+TEST_CASE("dotnet bridge: the base of a registered type is found by id, with its members")
+{
+    RegisterCoreTypes();
+    GlobalTypeRegistry().Register(Spotlight::StaticType());
+    REQUIRE(GlobalTypeRegistry().FindById(Beam::StaticType().id) == nullptr);
+    const DotNetEngineFunctions& engine = EngineFunctions(DefaultAllocator());
+    const TypeInfo* beam = engine.typeById(Beam::StaticType().id);
+    REQUIRE(beam == &Beam::StaticType());
+    const PropertyInfo* reach = engine.propertyAt(beam, 0);
+    REQUIRE(reach != nullptr);
+    CHECK(StringView(reinterpret_cast<const utf8char*>(reach->name)) == StringView(u8"reach"));
+}
+
 // An enum argument (the bindings pass its bytes under the enum's type) becomes its underlying
 // integer, as the other script languages pass it, which a reflected call converts back to the enum.
 TEST_CASE("dotnet bridge: an enum argument crosses as its underlying integer")

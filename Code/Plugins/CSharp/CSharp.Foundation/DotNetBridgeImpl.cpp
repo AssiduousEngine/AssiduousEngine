@@ -133,13 +133,25 @@ namespace csharp
                 if (scalar->id == id)
                     return scalar;
             // A type the bindings reach through the registered ones (a component's enum, an
-            // EntityRef), found as the generator found it; walked again when the registry grows.
+            // EntityRef), found as the generator found it, and the bases of those, which declare
+            // what a class inherits (a ProgressBar's value is its RangeWidget's); walked again when
+            // the registry grows.
             thread_local Array<const TypeInfo*> t_reached;
             thread_local usize t_registered = ~usize{0};
             const Array<const TypeInfo*> registered = GlobalTypeRegistry().All();
             if (registered.Size() != t_registered)
             {
                 t_reached = ReachableTypes(Span<const TypeInfo* const>{registered.Data(), registered.Size()});
+                const usize count = t_reached.Size();
+                for (usize i = 0; i < count; ++i)
+                    for (const TypeInfo* base = t_reached[i]->base; base != nullptr; base = base->base)
+                    {
+                        bool known = false;
+                        for (const TypeInfo* t : t_reached)
+                            known = known || t->id == base->id;
+                        if (!known)
+                            t_reached.PushBack(base);
+                    }
                 t_registered = registered.Size();
             }
             for (const TypeInfo* reached : t_reached)

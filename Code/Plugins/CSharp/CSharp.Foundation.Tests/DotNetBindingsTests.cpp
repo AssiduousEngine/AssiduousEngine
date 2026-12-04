@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
 #include "Core/Reflection/Reflect.h"
+#include <cstdio>
 #include <string>
 
 import foundation.core;
@@ -170,6 +171,71 @@ REFLECT_VALUE(Shelf, "rtti::tests::dotnetbindings")
     builder.Method<&Shelf::Titles>("Titles").Method<&Shelf::Count>("Count", {"weights"}).Method<&Shelf::Nested>("Nested", {"grid"});
     // Twice registered twice: the second has the first's C# signature.
     builder.Method<&Shelf::Twice>("Twice").Method<&Shelf::Twice>("Twice");
+}
+
+namespace
+{
+    class Lamp : public Object
+    {
+        RTTI_OBJECT(Lamp, Object)
+    public:
+        f32 brightness = 1.0f;
+        i32 Toggle() { return 1; }
+        i32 Dim() { return 2; }
+        static i32 Count() { return 0; }
+    };
+
+    class DeskLamp : public Lamp
+    {
+        RTTI_OBJECT(DeskLamp, Lamp)
+    public:
+        i32 Toggle() { return 3; }
+        i32 Tilt() { return 4; }
+    };
+}
+REFLECT_MEMBERS(Lamp, "rtti::tests::dotnetbindings")
+{
+    builder.Property<&Lamp::brightness>("brightness");
+    builder.Method<&Lamp::Toggle>("Toggle").Method<&Lamp::Dim>("Dim").Method<&Lamp::Count>("Count");
+}
+REFLECT_MEMBERS(DeskLamp, "rtti::tests::dotnetbindings")
+{
+    builder.Method<&DeskLamp::Toggle>("Toggle").Method<&DeskLamp::Tilt>("Tilt");
+}
+
+// A C# class derives from none of its bases, so an engine object's class carries what it inherits,
+// as the script languages bind it: a ProgressBar's value is its RangeWidget's. The bridge finds an
+// inherited member on the type that declares it; an override is written once, the derived type's;
+// a base's static stays on the base.
+TEST_CASE("dotnet bindings: an engine object's class carries the members it inherits")
+{
+    RegisterCoreTypes();
+    GlobalTypeRegistry().Register(Lamp::StaticType());
+    GlobalTypeRegistry().Register(DeskLamp::StaticType());
+    const TypeInfo* types[] = {&DeskLamp::StaticType()};
+    Array<String> leftOut;
+    const String source = GenerateCSharpBindings(Span<const TypeInfo* const>{types, 1}, &leftOut);
+    INFO(std::string(reinterpret_cast<const char*>(source.Data()), source.Size()));
+    const StringView text = source.AsView();
+    const usize start = text.Find(u8"partial class DeskLamp");
+    REQUIRE(start != StringView::kNotFound);
+    const usize end = text.Find(u8"\n}\n", start);
+    const StringView desk = text.SubStr(start, end - start);
+    CHECK(desk.Contains(u8"public float brightness"));
+    char hex[17];
+    std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(Lamp::StaticType().id));
+    const String lampType = Format(u8"Types.Get(0x{}ul)", StringView(reinterpret_cast<const utf8char*>(hex)));
+    CHECK(desk.Contains(Format(u8"Bridge.PropertyAt({}, 0)", lampType).AsView()));
+    CHECK(desk.Contains(u8"public int Dim()"));
+    CHECK(desk.Contains(Format(u8"Bridge.MethodAt({}, 1)", lampType).AsView()));
+    CHECK(desk.Contains(u8"public int Tilt()"));
+    CHECK(desk.Contains(u8"Bridge.MethodAt(EngineType, 0)")); // its own Toggle
+    usize toggles = 0;
+    for (usize at = desk.Find(u8"public int Toggle()"); at != StringView::kNotFound; at = desk.Find(u8"public int Toggle()", at + 1))
+        ++toggles;
+    CHECK(toggles == 1u);
+    CHECK_FALSE(desk.Contains(u8"Count()"));
+    CHECK(leftOut.IsEmpty());
 }
 
 // A list crosses as a C# array (a result taken and given back, an argument packed for the call); an

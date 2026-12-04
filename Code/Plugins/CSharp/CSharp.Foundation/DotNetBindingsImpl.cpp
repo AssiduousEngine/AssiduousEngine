@@ -441,6 +441,51 @@ namespace csharp
                 leftOut->PushBack(Format(u8"{}.{}: {}", b.name, member, why));
         }
 
+        // A member of a bound type, its own or one it inherits: the type that declares it and its
+        // index there, which is how the bridge finds it.
+        struct Member
+        {
+            const TypeInfo* owner = nullptr;
+            u32 index = 0;
+        };
+
+        // The properties a bound type offers: its own and, on an engine object, its bases' too,
+        // derived first, as the script languages bind them (a C# class derives from none of its
+        // bases, so what it inherits is written on it). A base's property of a name the derived
+        // type already has is shadowed.
+        Array<Member> PropertiesOf(const Bound& b)
+        {
+            Array<Member> out;
+            for (const TypeInfo* owner = b.type; owner != nullptr; owner = b.shape == Shape::Class ? owner->base : nullptr)
+                for (u32 i = 0; i < owner->propertyCount; ++i)
+                {
+                    bool shadowed = false;
+                    for (const Member& seen : out)
+                        shadowed = shadowed || NameOf(seen.owner->properties[seen.index].name) == NameOf(owner->properties[i].name);
+                    if (!shadowed)
+                        out.PushBack(Member{owner, i});
+                }
+            return out;
+        }
+
+        // The methods a bound type offers: its own and, on an engine object, its bases' instance
+        // methods, derived first.
+        Array<Member> MethodsOf(const Bound& b)
+        {
+            Array<Member> out;
+            for (const TypeInfo* owner = b.type; owner != nullptr; owner = b.shape == Shape::Class ? owner->base : nullptr)
+                for (u32 m = 0; m < owner->methodCount; ++m)
+                    if (owner == b.type || !owner->methods[m].isStatic)
+                        out.PushBack(Member{owner, m});
+            return out;
+        }
+
+        // How the generated code names a member's declaring type to the bridge.
+        String OwnerExpression(const Bound& b, const Member& member)
+        {
+            return member.owner == b.type ? String(u8"EngineType") : TypeExpression(*member.owner);
+        }
+
         void EmitMembers(String& out, const Surface& surface, const Bound& b, Array<String>* leftOut)
         {
             const TypeInfo& type = *b.type;
@@ -449,9 +494,12 @@ namespace csharp
             // Properties: on a class or an opaque value, through the bridge (a struct's are fields).
             if (b.shape == Shape::Class || b.shape == Shape::Opaque || b.shape == Shape::Component)
             {
-                for (u32 i = 0; i < type.propertyCount; ++i)
+                const Array<Member> properties = PropertiesOf(b);
+                for (u32 i = 0; i < properties.Size(); ++i)
                 {
-                    const PropertyInfo& property = type.properties[i];
+                    const PropertyInfo& property = properties[i].owner->properties[properties[i].index];
+                    const String owner = OwnerExpression(b, properties[i]);
+                    const u32 index = properties[i].index;
                     const StringView rawName = NameOf(property.name);
                     const Shape shape = surface.ShapeOf(property.type, true);
                     if (!IsIdentifier(rawName) || shape == Shape::None || shape == Shape::Void || rawName == b.name.AsView())
@@ -468,7 +516,7 @@ namespace csharp
                     AppendFormat(out, u8"\n    static nint s_p{};\n    public {}{} {}\n    {{\n        get\n        {{\n", i,
                                  b.shape == Shape::Component ? StringView(u8"readonly ") : StringView(u8""),
                                  surface.DeclaredName(property.type), Identifier(rawName));
-                    AppendFormat(out, u8"        if (s_p{} == 0) s_p{} = Bridge.PropertyAt(EngineType, {});\n", i, i, i);
+                    AppendFormat(out, u8"        if (s_p{} == 0) s_p{} = Bridge.PropertyAt({}, {});\n", i, i, owner, index);
                     EmitSelf(out, b);
                     EmitCallAndReturn(out, surface, property.type, Format(u8"Bridge.GetProperty(s_p{}, &self, ", i).AsView());
                     out.Append(StringView(u8"        }\n"));
@@ -478,8 +526,8 @@ namespace csharp
                                           shape == Shape::List || shape == Shape::Reference;
                     if (!readOnly && (b.shape == Shape::Class || b.shape == Shape::Component))
                     {
-                        AppendFormat(out, u8"        set\n        {{\n        if (s_p{} == 0) s_p{} = Bridge.PropertyAt(EngineType, {});\n", i,
-                                     i, i);
+                        AppendFormat(out, u8"        set\n        {{\n        if (s_p{} == 0) s_p{} = Bridge.PropertyAt({}, {});\n", i,
+                                     i, owner, index);
                         out.Append(StringView(u8"        DotNetValue* args = stackalloc DotNetValue[1];\n"));
                         EmitArgument(out, surface, *property.type, 0, u8"value");
                         EmitSelf(out, b);
@@ -490,9 +538,11 @@ namespace csharp
             }
             // Methods, and the operators they implement (written after them).
             String operators;
-            for (u32 m = 0; m < type.methodCount; ++m)
+            const Array<Member> methods = MethodsOf(b);
+            for (u32 m = 0; m < methods.Size(); ++m)
             {
-                const MethodInfo& method = type.methods[m];
+                const MethodInfo& method = methods[m].owner->methods[methods[m].index];
+                const bool inherited = methods[m].owner != b.type;
                 const StringView rawName = NameOf(ScriptMethodName(method));
                 if (!method.isStatic && b.shape == Shape::Enum)
                     continue; // a C# enum has no members
@@ -536,6 +586,8 @@ namespace csharp
                 bool overload = true;
                 for (const String& s : signatures)
                     overload = overload && s.AsView() != signature.AsView(); // C# overloads by types, not staticness
+                if (!overload && inherited)
+                    continue; // the derived type's own takes its place (an override)
                 if (!overload)
                 {
                     LeaveOut(leftOut, b, rawName, u8"another overload takes the same C# types");
@@ -586,7 +638,8 @@ namespace csharp
                     AppendFormat(out, u8"{}{} {}", p > 0 ? StringView(u8", ") : StringView(u8""), surface.DeclaredName(method.params[p].type()),
                                  ParamName(method, p));
                 out.Append(StringView(u8")\n    {\n"));
-                AppendFormat(out, u8"        if (s_m{} == 0) s_m{} = Bridge.MethodAt(EngineType, {});\n", m, m, m);
+                AppendFormat(out, u8"        if (s_m{} == 0) s_m{} = Bridge.MethodAt({}, {});\n", m, m, OwnerExpression(b, methods[m]),
+                             methods[m].index);
                 AppendFormat(out, u8"        DotNetValue* args = stackalloc DotNetValue[{}];\n", method.paramCount > 0 ? method.paramCount : 1u);
                 for (u32 p = 0; p < method.paramCount; ++p)
                     EmitArgument(out, surface, *method.params[p].type(), p, ParamName(method, p).AsView());
