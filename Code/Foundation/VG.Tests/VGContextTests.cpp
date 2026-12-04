@@ -639,6 +639,27 @@ TEST_CASE("vg.context: a box's borders on a scaled canvas are whole device pixel
     CHECK(v.borders.w == doctest::Approx(0.0f)); // none stays none
 }
 
+// A box between pixels (a lifted card on a canvas at 0.78) and a fill laid against its inside (a
+// bar's): the border's inner edge is snapped where it falls, so the fill, snapped on its own, starts
+// on the same pixel and no strip of the box shows between them.
+TEST_CASE("vg.context: a border's inner edge snaps where a box against it snaps")
+{
+    VGContext ctx;
+    ctx.SetAnalyticBoxes(true);
+    ctx.Scale(0.78f, 0.78f);
+    const f32 y = 8.3f / 0.78f; // the box's top at 8.3 device pixels, snapped to 8
+    ctx.DrawBox(Rectangle{10, y, 100, 16}, CornerRadii(), Color::Red, foundation::vg::BorderWidths(3.0f), Color::Blue);
+    ctx.DrawBox(Rectangle{13, y + 3.0f, 20, 10}, CornerRadii(), Color::Green); // the fill, at the inner edge
+    const VGBatch& batch = ctx.GetBatch();
+    REQUIRE(batch.boxVertices.Size() == 12u);
+    // 3 x 0.78 = 2.34 alone would round to 2; the inner edge falls at 10.64, so on pixel 11.
+    CHECK(batch.boxVertices[0].borders.x == doctest::Approx(3.0f));
+    f32 fillTop = 1e9f;
+    for (usize i = 6; i < 12; ++i)
+        fillTop = Min(fillTop, batch.boxVertices[i].position.y);
+    CHECK(fillTop + 1.0f == doctest::Approx(8.0f + batch.boxVertices[0].borders.x)); // one pixel of AA margin
+}
+
 TEST_CASE("vg.context: without analytic boxes, DrawBox tessellates its fill and border")
 {
     VGContext ctx; // analytic boxes off (the default)

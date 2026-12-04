@@ -869,10 +869,19 @@ export namespace foundation::vg
                 box.halfSize = Float2{(x1 - x0) * 0.5f, (y1 - y0) * 0.5f};
                 box.radii = Float4{radii.topLeft * r, radii.topRight * r, radii.bottomRight * r, radii.bottomLeft * r};
                 // Each border a whole number of device pixels, never thinner than one: a 2 px
-                // border on a canvas scaled to 0.48 is one crisp pixel, not a 0.96 px blur.
-                const auto snapWidth = [](f32 w, f32 s) { return w > 0.0f ? Max(1.0f, Round(w * s)) : 0.0f; };
-                box.borders = Float4{snapWidth(borders.top, scale.y), snapWidth(borders.right, scale.x),
-                                     snapWidth(borders.bottom, scale.y), snapWidth(borders.left, scale.x)};
+                // border on a canvas scaled to 0.48 is one crisp pixel, not a 0.96 px blur. Its
+                // inner edge is snapped where it falls (the outer edge plus its width), not its
+                // width alone, so what lies against it (a bar's fill, a child at the padding edge),
+                // snapped on its own, lands on the same pixel at any fraction of a position.
+                const f32 top = Min(p0.y, p1.y);
+                const f32 bottom = Max(p0.y, p1.y);
+                const f32 left = Min(p0.x, p1.x);
+                const f32 right = Max(p0.x, p1.x);
+                const auto inner = [](f32 w, f32 snapped) { return w > 0.0f ? Max(1.0f, snapped) : 0.0f; };
+                box.borders = Float4{inner(borders.top, Round(top + borders.top * scale.y) - y0),
+                                     inner(borders.right, x1 - Round(right - borders.right * scale.x)),
+                                     inner(borders.bottom, y1 - Round(bottom - borders.bottom * scale.y)),
+                                     inner(borders.left, Round(left + borders.left * scale.x) - x0)};
                 const Float2 center{(x0 + x1) * 0.5f, (y0 + y1) * 0.5f};
                 const f32 margin = 1.0f; // one device pixel for the AA ramp
                 const Float2 h{box.halfSize.x + margin, box.halfSize.y + margin};

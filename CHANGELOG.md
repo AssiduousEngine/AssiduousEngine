@@ -17,6 +17,9 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   the border at a rounded corner.
 - Editor: a GUI document's or sheet's preview clips to rounded corners and fills complex paths as the
   game draws them; it drew without a stencil, so a rounded clip was square there.
+- GUI: on a scaled screen, what lies against a border's inside (a progress bar's fill, a child at the
+  padding edge) meets it at any position; a box between pixels showed a pixel-wide strip of itself
+  between its border and a fill.
 - Scripts: a C# class has the members its engine type inherits, as AngelScript and Luau do: a
   `ProgressBar`'s `value`, a `Button`'s `text` and `addClass`. C# had only each type's own.
 
