@@ -411,6 +411,61 @@ TEST_CASE("vg.renderer: texture cache detects address reuse via ImageData::Insta
     device.DestroyShaderModule(fs);
 }
 
+TEST_CASE("vg.renderer: hundreds of images keep one cache entry each across frames and evictions")
+{
+    rhi::null::NullDevice device{DefaultAllocator()};
+    rhi::ShaderModuleHandle vs = MakeModule(device);
+    rhi::ShaderModuleHandle fs = MakeModule(device);
+    REQUIRE(vs.IsValid());
+    REQUIRE(fs.IsValid());
+
+    VGRenderer renderer{DefaultAllocator()};
+    REQUIRE(renderer.Initialize(device, vs, fs, rhi::TextureFormat::BGRA8UnormSrgb, 1).IsOk());
+
+    // An asset browser's worth of thumbnails: enough that the cache grows well past any
+    // initial capacity.
+    constexpr usize kImages = 300;
+    Array<UniquePtr<image::OwnedImageData>> images;
+    for (usize i = 0; i < kImages; ++i)
+    {
+        Array<u8> pixels(4 * 4 * 4);
+        images.PushBack(MakeUnique<image::OwnedImageData>(DefaultAllocator(), 4, 4, image::PixelFormat::RGBA8, Move(pixels)));
+    }
+
+    // One image first: the count then holds it and the batch's own sources.
+    VGContext ctx;
+    ctx.DrawImage(images[0].Get(), Float2{0, 0});
+    renderer.BeginFrame(0);
+    (void)renderer.Prepare(ctx.GetBatch(), 0, 100, 100);
+    const usize baseline = renderer.CachedTextureCount() - 1u; // the batch's own sources
+
+    ctx.Clear();
+    for (const auto& img : images)
+        ctx.DrawImage(img.Get(), Float2{0, 0});
+    renderer.BeginFrame(0);
+    (void)renderer.Prepare(ctx.GetBatch(), 0, 100, 100);
+    CHECK(renderer.CachedTextureCount() == baseline + kImages);
+
+    // The same images next frame find their entries: nothing is added.
+    renderer.BeginFrame(0);
+    (void)renderer.Prepare(ctx.GetBatch(), 0, 100, 100);
+    CHECK(renderer.CachedTextureCount() == baseline + kImages);
+
+    // Evicting one image takes exactly its entry; drawing them all again recreates only it.
+    VGBatch evictionBatch;
+    evictionBatch.evictedTextures.PushBack(images[kImages / 2].Get());
+    renderer.BeginFrame(0);
+    (void)renderer.Prepare(evictionBatch, 0, 100, 100);
+    CHECK(renderer.CachedTextureCount() == baseline + kImages - 1u);
+    renderer.BeginFrame(0);
+    (void)renderer.Prepare(ctx.GetBatch(), 0, 100, 100);
+    CHECK(renderer.CachedTextureCount() == baseline + kImages);
+
+    renderer.Dispose();
+    device.DestroyShaderModule(vs);
+    device.DestroyShaderModule(fs);
+}
+
 TEST_CASE("vg.renderer: stencil target config builds the stencil-then-cover pipelines")
 {
     rhi::null::NullDevice device{DefaultAllocator()};

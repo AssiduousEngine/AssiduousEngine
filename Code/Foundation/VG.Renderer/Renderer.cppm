@@ -663,8 +663,8 @@ export namespace foundation::vg::renderer
         /// Clear all cached GPU textures.
         void ClearTextureCache()
         {
-            for (usize i = 0; i < m_textureCache.Size(); ++i)
-                DisposeCachedTexture(*m_textureCache[i]);
+            for (auto& entry : m_textureCache)
+                DisposeCachedTexture(*entry.value);
             m_textureCache.Clear();
         }
 
@@ -676,15 +676,12 @@ export namespace foundation::vg::renderer
         {
             if (key == nullptr)
                 return;
-            for (usize i = 0; i < m_textureCache.Size(); ++i)
-            {
-                if (m_textureCache[i]->source != key || m_textureCache[i]->external)
-                    continue;
-                // A submitted frame may still bind its groups: the device keeps them until it has run.
-                DisposeCachedTexture(*m_textureCache[i]);
-                m_textureCache.RemoveAt(i);
+            UniquePtr<CachedTexture>* found = m_textureCache.Find(key);
+            if (found == nullptr || (*found)->external)
                 return;
-            }
+            // A submitted frame may still bind its groups: the device keeps them until it has run.
+            DisposeCachedTexture(**found);
+            m_textureCache.Remove(key);
         }
 
         /// Cache introspection (tests and diagnostics).
@@ -706,11 +703,9 @@ export namespace foundation::vg::renderer
             if (key == nullptr || !view.IsValid() || m_device == nullptr)
                 return;
 
-            for (usize i = 0; i < m_textureCache.Size(); ++i)
+            if (UniquePtr<CachedTexture>* found = m_textureCache.Find(key))
             {
-                if (m_textureCache[i]->source != key)
-                    continue;
-                CachedTexture& c = *m_textureCache[i];
+                CachedTexture& c = **found;
                 for (usize f = 0; f < c.bindGroups.Size(); ++f)
                 {
                     if (c.bindGroups[f].IsValid())
@@ -731,7 +726,7 @@ export namespace foundation::vg::renderer
             cached->external = true;
             cached->bindGroups.Resize(static_cast<usize>(m_frameCount) *
                                       kSpreadCount); // nullptr-filled, built lazily
-            m_textureCache.PushBack(Move(cached));
+            m_textureCache.InsertOrAssign(key, Move(cached));
         }
 
         /// Drop a registered external texture. Tears down its per-frame
@@ -741,13 +736,10 @@ export namespace foundation::vg::renderer
         {
             if (key == nullptr)
                 return;
-            for (usize i = 0; i < m_textureCache.Size(); ++i)
+            if (UniquePtr<CachedTexture>* found = m_textureCache.Find(key))
             {
-                if (m_textureCache[i]->source != key)
-                    continue;
-                DisposeCachedTexture(*m_textureCache[i]);
-                m_textureCache.RemoveAt(i);
-                return;
+                DisposeCachedTexture(**found);
+                m_textureCache.Remove(key);
             }
         }
 
@@ -756,10 +748,8 @@ export namespace foundation::vg::renderer
         {
             if (key == nullptr)
                 return false;
-            for (usize i = 0; i < m_textureCache.Size(); ++i)
-                if (m_textureCache[i]->source == key)
-                    return m_textureCache[i]->external;
-            return false;
+            const UniquePtr<CachedTexture>* found = m_textureCache.Find(key);
+            return found != nullptr && (*found)->external;
         }
 
         void Dispose()
@@ -1677,20 +1667,17 @@ export namespace foundation::vg::renderer
             if (texture == nullptr)
                 return nullptr;
 
-            for (usize i = 0; i < m_textureCache.Size(); ++i)
+            if (UniquePtr<CachedTexture>* found = m_textureCache.Find(texture))
             {
-                if (m_textureCache[i]->source != texture)
-                    continue;
-                if (m_textureCache[i]->sourceId == texture->InstanceId())
-                    return m_textureCache[i].Get();
+                if ((*found)->sourceId == texture->InstanceId())
+                    return found->Get();
                 // Same address, different instance: the cached image was deleted and the
                 // allocator reused its address. Dispose of the stale entry (the device keeps its GPU
                 // objects while in-flight frames use them) and build a fresh one below.
-                if (m_textureCache[i]->external)
+                if ((*found)->external)
                     return nullptr; // owner must re-register the external view
-                DisposeCachedTexture(*m_textureCache[i]);
-                m_textureCache.RemoveAt(i);
-                break;
+                DisposeCachedTexture(**found);
+                m_textureCache.Remove(texture);
             }
 
             const Span<const u8> pixels = texture->PixelData();
@@ -1746,26 +1733,28 @@ export namespace foundation::vg::renderer
             cached->bindGroups.Resize(static_cast<usize>(m_frameCount) *
                                       kSpreadCount); // nullptr-filled
             CachedTexture* raw = cached.Get();
-            m_textureCache.PushBack(Move(cached));
+            m_textureCache.InsertOrAssign(texture, Move(cached));
             return raw;
         }
 
-        void UpdateTextureBindGroup(i32 textureIndex, i32 frameIndex,
-                                    vg::VGGradientSpread spread = vg::VGGradientSpread::Pad)
+        // The texture's cache entry with its bind group for (frame, spread) built; null when the
+        // texture has no GPU view.
+        CachedTexture* UpdateTextureBindGroup(i32 textureIndex, i32 frameIndex,
+                                              vg::VGGradientSpread spread = vg::VGGradientSpread::Pad)
         {
             if (textureIndex >= static_cast<i32>(m_batchTextures.Size()))
-                return;
+                return nullptr;
             const image::ImageData* texture = m_batchTextures[static_cast<usize>(textureIndex)];
             if (texture == nullptr)
-                return;
+                return nullptr;
 
             CachedTexture* cached = GetOrCreateCachedTexture(texture);
             if (cached == nullptr || !cached->view.IsValid())
-                return;
+                return nullptr;
             const usize slot =
                 static_cast<usize>(frameIndex) * kSpreadCount + static_cast<usize>(spread);
             if (cached->bindGroups[slot].IsValid())
-                return; // already built
+                return cached; // already built
 
             rhi::BindGroupEntry entries[3];
             entries[0] = rhi::BindGroupEntry::BufferEntry(
@@ -1779,6 +1768,7 @@ export namespace foundation::vg::renderer
             rhi::BindGroupHandle group{};
             if (m_device->CreateBindGroup(desc, group).IsOk())
                 cached->bindGroups[slot] = group;
+            return cached;
         }
 
         rhi::BindGroupHandle GetBindGroupForTexture(i32 textureIndex, i32 frameIndex,
@@ -1797,13 +1787,12 @@ export namespace foundation::vg::renderer
 
             // Pad groups are built eagerly in Prepare; the rarer repeat and mirror groups
             // build on first use (a device call, legal while the pass records).
-            UpdateTextureBindGroup(effectiveIndex, frameIndex, spread);
+            CachedTexture* cached = UpdateTextureBindGroup(effectiveIndex, frameIndex, spread);
+            if (cached == nullptr)
+                return {};
             const usize slot =
                 static_cast<usize>(frameIndex) * kSpreadCount + static_cast<usize>(spread);
-            for (usize i = 0; i < m_textureCache.Size(); ++i)
-                if (m_textureCache[i]->source == texture)
-                    return m_textureCache[i]->bindGroups[slot];
-            return {};
+            return cached->bindGroups[slot];
         }
 
         // Blur a drawn layer's target into `intoIndex` (itself, or a copy): across into a scratch
@@ -2059,7 +2048,9 @@ export namespace foundation::vg::renderer
         bool m_capacityWarned = false;            // one-shot warn when a batch exceeds the hard ceiling
         bool m_uniformSlotsWarned = false;        // one-shot warn when a frame's uniform slots run out
 
-        Array<UniquePtr<CachedTexture>> m_textureCache;
+        // By the image it uploads (an identity, never dereferenced here): looked up for every texture
+        // a frame's draws switch to, so a map, not a list, as an editor draws thousands of thumbnails.
+        HashMap<const image::ImageData*, UniquePtr<CachedTexture>> m_textureCache{*m_allocator};
         Array<const image::ImageData*> m_batchTextures;
         Array<foundation::vg::VGCommand> m_drawCommands;
         Array<PreparedLayer> m_layers;     // this frame's slices' layers (VGRenderSlice::layerStart)
