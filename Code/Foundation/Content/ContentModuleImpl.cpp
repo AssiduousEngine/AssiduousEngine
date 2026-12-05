@@ -196,32 +196,6 @@ namespace foundation::content
         return nullptr;
     }
 
-    static bool NamesEqualIgnoringCase(StringView a, StringView b)
-    {
-        if (a.Size() != b.Size())
-        {
-            return false;
-        }
-        for (usize i = 0; i < a.Size(); ++i)
-        {
-            utf8char ca = a[i];
-            utf8char cb = b[i];
-            if (ca >= utf8char('A') && ca <= utf8char('Z'))
-            {
-                ca = static_cast<utf8char>(ca + 32);
-            }
-            if (cb >= utf8char('A') && cb <= utf8char('Z'))
-            {
-                cb = static_cast<utf8char>(cb + 32);
-            }
-            if (ca != cb)
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
     Group* Group::GetGroupIgnoringCase(StringView name) const
     {
         for (Group* group : m_groups)

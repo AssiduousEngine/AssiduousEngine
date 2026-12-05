@@ -2365,6 +2365,90 @@ TEST_CASE("model-import: a material named like the model leaves the manifest its
     (void)RemoveDirectoryRecursive(u8"scratch_gltf_samename_src");
 }
 
+TEST_CASE("model-import: a part named like the model in another case leaves the manifest its own name")
+{
+    // The database holds names case aside ("Skeleton" and "skeleton" are one file on some file
+    // systems), and the importer compared them case and all: a model file named Skeleton with an
+    // unnamed skin gave its skeleton "skeleton", and then the manifest's "Skeleton" was refused,
+    // failing the import with nothing in the log.
+    using namespace editor;
+
+    pipeline::RegisterModelManifestAsset();
+    pipeline::RegisterTextureAsset();
+    pipeline::RegisterMeshAssets();
+    pipeline::RegisterMaterialAsset();
+    pipeline::RegisterAnimationAssets();
+
+    const String dir(u8"scratch_gltf_casename_project");
+    const String src(u8"scratch_gltf_casename_src");
+    (void)RemoveDirectoryRecursive(dir.AsView());
+    (void)RemoveDirectoryRecursive(src.AsView());
+    REQUIRE(CreateDirectories(src.AsView()));
+    REQUIRE(EditorProject::Create(DefaultAllocator(), dir.AsView(), u8"P").IsOk());
+    UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir.AsView());
+    REQUIRE(static_cast<bool>(project));
+    pipeline::ModelFileImporter importer;
+    const auto import = [&](StringView source) -> foundation::content::Instance*
+    {
+        Result<foundation::content::Instance*> imported =
+            importer.Import(source, pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()},
+                            *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
+        REQUIRE(imported.HasValue());
+        return imported.Value();
+    };
+
+    // A skinned model whose file is named like its unnamed skin's skeleton, in another case.
+    Result<Array<byte>> skinned = ReadFile(MiGlb().AsView());
+    REQUIRE(skinned.HasValue());
+    const String skeletonFile = PathJoin(src.AsView(), u8"Skeleton.glb");
+    REQUIRE(WriteFile(skeletonFile.AsView(), skinned.Value().AsSpan()).IsOk());
+    foundation::content::Instance* model = import(skeletonFile.AsView());
+    REQUIRE(model != nullptr);
+    CHECK(model->Name() == u8"Skeleton");
+    RefPtr<ISerializable> object = model->ReadObject();
+    auto* manifest = Cast<pipeline::ModelManifestAsset>(object.Get());
+    REQUIRE(manifest != nullptr);
+    foundation::content::Instance* skeleton = project->SourceDb().GetInstance(manifest->manifest.skeletonGuid);
+    REQUIRE(skeleton != nullptr);
+    CHECK(skeleton->Name() == u8"skeleton.2");
+
+    // A material named like the model in another case takes a suffix the same way.
+    const String gemFile = PathJoin(src.AsView(), u8"Gem.gltf");
+    const StringView gltf =
+        u8R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+"nodes":[{"name":"Gem","mesh":0}],
+"meshes":[{"name":"Shard","primitives":[{"attributes":{"POSITION":0},"material":0}]}],
+"materials":[{"name":"gem","pbrMetallicRoughness":{"baseColorFactor":[0.1,0.5,0.7,1]}}],
+"buffers":[{"byteLength":36,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}],
+"bufferViews":[{"buffer":0,"byteLength":36}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}]})";
+    REQUIRE(WriteFile(gemFile.AsView(), Span<const byte>(reinterpret_cast<const byte*>(gltf.Data()), gltf.Size()))
+                .IsOk());
+    foundation::content::Instance* gem = import(gemFile.AsView());
+    REQUIRE(gem != nullptr);
+    CHECK(gem->Name() == u8"Gem");
+    RefPtr<ISerializable> gemObject = gem->ReadObject();
+    auto* gemManifest = Cast<pipeline::ModelManifestAsset>(gemObject.Get());
+    REQUIRE(gemManifest != nullptr);
+    REQUIRE(gemManifest->manifest.materialGuids.Size() == 1u);
+    foundation::content::Instance* material = project->SourceDb().GetInstance(gemManifest->manifest.materialGuids[0]);
+    REQUIRE(material != nullptr);
+    CHECK(material->Name() == u8"gem.2");
+
+    // Imported again, each part keeps its instance.
+    foundation::content::Instance* again = import(skeletonFile.AsView());
+    REQUIRE(again != nullptr);
+    CHECK(again->Id() == model->Id());
+    RefPtr<ISerializable> againObject = again->ReadObject();
+    auto* againManifest = Cast<pipeline::ModelManifestAsset>(againObject.Get());
+    REQUIRE(againManifest != nullptr);
+    CHECK(againManifest->manifest.skeletonGuid == manifest->manifest.skeletonGuid);
+
+    project = nullptr;
+    (void)RemoveDirectoryRecursive(dir.AsView());
+    (void)RemoveDirectoryRecursive(src.AsView());
+}
+
 TEST_CASE("model-import: the skeleton's parent node is the skin's root joint's parent")
 {
     // The prefab puts skinned meshes at identity under this node,

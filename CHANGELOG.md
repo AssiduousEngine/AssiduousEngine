@@ -22,6 +22,10 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   between its border and a fill.
 - Scripts: a C# class has the members its engine type inherits, as AngelScript and Luau do: a
   `ProgressBar`'s `value`, a `Button`'s `text` and `addClass`. C# had only each type's own.
+- Import: a model whose parts are named like it in another case imports. A file named `Skeleton` with
+  an unnamed skin gave the skeleton `skeleton`, and the project then refused the model's own
+  `Skeleton` (one name, case aside, so it moves between file systems), failing with nothing in the
+  log; the parts now take a suffix (`skeleton.2`), and a model that cannot be named says so.
 
 ## 0.1.0-beta.6 - 2026-12-02
 

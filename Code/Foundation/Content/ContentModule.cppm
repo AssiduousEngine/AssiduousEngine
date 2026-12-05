@@ -29,6 +29,35 @@ using namespace foundation::vfs;
 
 export namespace foundation::content
 {
+    /// Whether two names of one group's children are one entry: they differ at most in the case of
+    /// ASCII letters. A project moves between file systems that do and do not tell "Rock" from
+    /// "rock", so the database holds one of them; a tool picking a free name asks the same.
+    [[nodiscard]] inline bool NamesEqualIgnoringCase(StringView a, StringView b) noexcept
+    {
+        if (a.Size() != b.Size())
+        {
+            return false;
+        }
+        for (usize i = 0; i < a.Size(); ++i)
+        {
+            utf8char ca = a[i];
+            utf8char cb = b[i];
+            if (ca >= utf8char('A') && ca <= utf8char('Z'))
+            {
+                ca = static_cast<utf8char>(ca + 32);
+            }
+            if (cb >= utf8char('A') && cb <= utf8char('Z'))
+            {
+                cb = static_cast<utf8char>(cb + 32);
+            }
+            if (ca != cb)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     class ContentDatabase;
     class Group;
 

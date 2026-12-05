@@ -132,6 +132,7 @@ export namespace pipeline
     class ModelManifestAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &ModelManifestAsset::StaticType();
@@ -929,19 +930,22 @@ export namespace pipeline
             // Reuse a previous import's manifest (its guid survives a re-import); a different type
             // holding the name (left by an import that did not reserve it) keeps its instance, and
             // the manifest takes the next free name.
-            content::Instance* instance = modelGroup->GetInstance(stem);
+            content::Instance* instance = modelGroup->GetInstanceIgnoringCase(stem);
             if (instance == nullptr)
             {
                 instance = modelGroup->CreateInstance(stem, ModelManifestAsset::StaticType());
             }
-            else if (instance->TypeName() !=
-                     StringView(reinterpret_cast<const utf8char*>(ModelManifestAsset::StaticType().name)))
+            else if (instance->Name() != stem ||
+                     instance->TypeName() !=
+                         StringView(reinterpret_cast<const utf8char*>(ModelManifestAsset::StaticType().name)))
             {
                 instance = modelGroup->CreateInstance(modelGroup->UniqueInstanceName(stem).AsView(),
                                                       ModelManifestAsset::StaticType());
             }
             if (instance == nullptr)
             {
+                LOG_ERROR(u8"Import", u8"'{}': no free name for its manifest in '{}'",
+                          fileName.Value().AsView(), modelGroup->Path().AsView());
                 return Err(ErrorCode::Unknown);
             }
             const Status written = instance->WriteObject(manifestAsset);
@@ -1048,7 +1052,8 @@ export namespace pipeline
         // previous import is reused. Its guid survives, so cooked products overwrite in place
         // and everything referencing it (materials, prefabs, placed scenes) follows the
         // re-imported content. Names already claimed this run (two source textures named
-        // alike) or held by a different type get numeric suffixes.
+        // alike) or held by a different type get numeric suffixes. Names compare as the database
+        // holds them, case aside: "Skeleton" taken, "skeleton" is taken too.
         [[nodiscard]] static content::Instance* ClaimInstance(content::Group& group,
                                                               StringView base, const TypeInfo& type,
                                                               Array<String>& claimed)
@@ -1059,7 +1064,7 @@ export namespace pipeline
                 bool taken = false;
                 for (const String& c : claimed)
                 {
-                    if (c.AsView() == name.AsView())
+                    if (content::NamesEqualIgnoringCase(c.AsView(), name.AsView()))
                     {
                         taken = true;
                         break;
@@ -1067,9 +1072,10 @@ export namespace pipeline
                 }
                 if (!taken)
                 {
-                    content::Instance* existing = group.GetInstance(name.AsView());
+                    // One held in another case is another entry's: the database will not make this.
+                    content::Instance* existing = group.GetInstanceIgnoringCase(name.AsView());
                     const StringView typeName(reinterpret_cast<const utf8char*>(type.name));
-                    if (existing == nullptr || existing->TypeName() == typeName)
+                    if (existing == nullptr || (existing->Name() == name.AsView() && existing->TypeName() == typeName))
                     {
                         content::Instance* instance =
                             (existing != nullptr) ? existing
