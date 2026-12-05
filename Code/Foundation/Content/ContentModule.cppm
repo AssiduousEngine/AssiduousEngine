@@ -141,6 +141,13 @@ export namespace foundation::content
         // The raw on-disk envelope (identity header, primary object, stream directory); the
         // cook driver hashes it as the asset's settings and content fingerprint.
         [[nodiscard]] UniquePtr<IStream> OpenEnvelope() const;
+        // The envelope's size and last write, without reading it: the cook keeps what it learnt
+        // from an envelope while these hold. False on a mount that cannot say (a pak) or with no
+        // envelope written.
+        [[nodiscard]] bool StatEnvelope(vfs::FileStatInfo& out) const;
+        // A data stream's sidecar's size and last write, the one ReadData would open; false when
+        // the stream is absent or the mount cannot say.
+        [[nodiscard]] bool StatData(StringView streamName, vfs::FileStatInfo& out) const;
 
         // --- tooling / write ---
         [[nodiscard]] Status WriteObject(ISerializable& object);

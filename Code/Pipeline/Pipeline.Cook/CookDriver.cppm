@@ -52,6 +52,22 @@ export namespace pipeline
         i64 hashedAt = 0;
     };
 
+    /// What a builder's scan found in an asset, kept with the envelope it was read from (its size,
+    /// last write and hash): a later plan takes it again while the envelope is unchanged, without
+    /// reading the asset (IAssetBuilder::ScanReadsOnlyTheAsset). The envelope's hash and the
+    /// declared streams' hashes are kept for every asset, the scan only where its builder allows.
+    struct CookScanMemo
+    {
+        CookFileMemo envelope;           // path empty: nothing kept (a mount that cannot stat)
+        bool kept = false;               // the scan below may be taken again
+        String fileName;                 // the asset's own source file
+        Array<String> files;             // AssetDependencies::files
+        Array<String> streams;           // AssetDependencies::sourceStreams
+        Array<Guid> reads;
+        Array<Guid> references;
+        Array<CookFileMemo> streamMemos; // each declared stream's sidecar, by stream name
+    };
+
     /// One source asset's last cook.
     struct CookRecord
     {
@@ -66,6 +82,7 @@ export namespace pipeline
         Array<CookFileMemo> files;
         Array<Guid> reads;
         Array<Guid> references;
+        CookScanMemo scan; // what planning last learnt from the asset's envelope
     };
 
     inline void Serialize(ISerializer& ar, CookFileMemo& m)
@@ -77,6 +94,18 @@ export namespace pipeline
         foundation::core::Serialize(ar, "hashedAt", m.hashedAt);
     }
 
+    inline void Serialize(ISerializer& ar, CookScanMemo& m)
+    {
+        Serialize(ar, m.envelope);
+        foundation::core::Serialize(ar, "kept", m.kept);
+        foundation::core::Serialize(ar, "fileName", m.fileName);
+        foundation::core::Serialize(ar, "files", m.files);
+        foundation::core::Serialize(ar, "streams", m.streams);
+        foundation::core::Serialize(ar, "reads", m.reads);
+        foundation::core::Serialize(ar, "references", m.references);
+        foundation::core::Serialize(ar, "streamMemos", m.streamMemos);
+    }
+
     /// The persisted pipeline state (.cache/cook.db): source Guid -> CookRecord.
     class CookDb
     {
@@ -84,7 +113,7 @@ export namespace pipeline
         // The allocator (required; the owner decides) backs the cook records.
         explicit CookDb(IAllocator& allocator) noexcept : m_allocator(&allocator) {}
 
-        static constexpr u32 kVersion = 3; // 2: a file memo records when it was hashed; 3: a record says it was skipped
+        static constexpr u32 kVersion = 4; // 2: a file memo records when it was hashed; 3: a record says it was skipped; 4: a record keeps its scan
         // Annotated on the member, not the class: dllexport on a class emits every
         // implicit member (CookDb holds move-only UniquePtr storage, so its copy constructor is
         // deleted) and flags each non-exported member type C4251.
@@ -154,6 +183,7 @@ export namespace pipeline
         RefPtr<ISerializable> asset; // deserialized source object (kept for Build)
         u64 recipeHash = 0;
         AssetDependencies deps;
+        CookScanMemo scan; // kept in the record once the item cooks
         i32 level = 0; // dependency depth (items cook level-by-level, parallel within)
         foundation::content::Instance* product = nullptr; // pre-created serially before workers run
         foundation::content::Instance* sourceInstance = nullptr; // snapshotted in PrepareProducts
@@ -278,11 +308,27 @@ export namespace pipeline
         [[nodiscard]] u64 HashSourceFile(StringView path, const CookRecord* previous,
                                          Array<CookFileMemo>& outMemos);
 
+        // What planning knows of one asset: its scan, its envelope's hash and its declared streams'
+        // hashes, from its record while its envelope is unchanged, else read. No object is kept,
+        // so a plan's memory does not grow with the project: a dirty item reads its object again.
+        struct PlannedScan
+        {
+            bool readable = true; // false: the asset did not read (an unknown type, another version)
+            bool notAsset = false;
+            String fileName;
+            AssetDependencies deps;
+            u64 envelopeHash = 0;
+            Array<u64> streamHashes; // deps.sourceStreams', in order
+            CookScanMemo memo;       // what to keep in the record
+        };
+
+        // The asset's scan for this plan, worked out once per plan.
+        [[nodiscard]] const PlannedScan& ScanOf(content::Instance& instance, IAssetBuilder& builder);
+
         // The recipe hash: envelope bytes, file contents, builder version and
         // read-dependency recipes, folded in order. Guarded against read-dependency cycles.
-        [[nodiscard]] u64 ComputeRecipe(content::Instance& instance, const Asset& asset,
-                                        IAssetBuilder& builder, const AssetDependencies& deps,
-                                        i32 depth);
+        [[nodiscard]] u64 ComputeRecipe(content::Instance& instance, IAssetBuilder& builder,
+                                        const PlannedScan& scan, i32 depth);
 
         // Depth of the read-dependency chain (level 0 cooks first).
         [[nodiscard]] i32 ReadDepth(const Guid& source, const AssetDependencies& deps,
@@ -322,6 +368,7 @@ export namespace pipeline
 
         CookDb m_db{*m_allocator};
         HashMap<Guid, u64> m_recipeMemo;                   // per-Plan recipe cache
+        HashMap<Guid, UniquePtr<PlannedScan>> m_scans;     // per-Plan scans (ScanOf)
         HashMap<Guid, Array<CookFileMemo>> m_pendingMemos; // file memos gathered during Plan
         Mutex m_recordMutex;                               // record updates from worker threads
     };

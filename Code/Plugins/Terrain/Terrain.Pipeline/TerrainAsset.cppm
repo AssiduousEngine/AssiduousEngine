@@ -211,6 +211,7 @@ export namespace terrain
     class TerrainAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &TerrainAsset::StaticType();
@@ -573,6 +574,7 @@ export namespace terrain
     class SplatmapAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &SplatmapAsset::StaticType();

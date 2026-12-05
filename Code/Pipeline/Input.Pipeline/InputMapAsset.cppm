@@ -64,6 +64,7 @@ export namespace pipeline{
     class InputMapAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &InputMapAsset::StaticType();

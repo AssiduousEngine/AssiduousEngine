@@ -183,6 +183,13 @@ export namespace pipeline
         // change recooks. 0, the default, folds nothing.
         [[nodiscard]] virtual u64 EnvironmentHash() const { return 0; }
 
+        // Whether ScanDependencies reads nothing but the asset it is given: no other instance, no
+        // folder listing, no file. The cook then keeps a scan with the asset's envelope and takes
+        // it again while the envelope is unchanged, without reading the asset; a project's every
+        // recook otherwise reads every asset in it. False, the default, scans every time: a
+        // builder whose scan looks anything up says nothing here.
+        [[nodiscard]] virtual bool ScanReadsOnlyTheAsset() const { return false; }
+
         // Declare extra dependencies (Asset::fileName is implicit). Default: none.
         virtual void ScanDependencies(const Asset& asset, AssetBuildContext& ctx,
                                       AssetDependencies& out)

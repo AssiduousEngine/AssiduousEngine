@@ -183,6 +183,7 @@ export namespace pipeline{
         // version is refused by the reader, so the recipe hash must change to re-cook it.
         [[nodiscard]] u32 Version() const override { return 2; }
 
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &StaticMeshAsset::StaticType();
@@ -231,6 +232,7 @@ export namespace pipeline{
         // version is refused by the reader, so the recipe hash must change to re-cook it.
         [[nodiscard]] u32 Version() const override { return 2; }
 
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &SkinnedMeshAsset::StaticType();

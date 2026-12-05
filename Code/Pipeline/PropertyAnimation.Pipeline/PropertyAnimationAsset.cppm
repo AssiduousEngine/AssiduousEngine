@@ -47,6 +47,7 @@ export namespace pipeline
     class PropertyAnimationClipAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &PropertyAnimationClipAsset::StaticType();

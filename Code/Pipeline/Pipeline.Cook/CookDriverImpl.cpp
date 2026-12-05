@@ -150,11 +150,13 @@ namespace pipeline
         Serialize(ar, "files", r.files);
         Serialize(ar, "reads", r.reads);
         Serialize(ar, "references", r.references);
+        Serialize(ar, r.scan);
     }
     CookPlan CookDriver::PlanFor(Span<const Guid> roots, bool force)
     {
         CookPlan plan;
         m_recipeMemo.Clear();
+        m_scans.Clear();
 
         Array<Guid> queue;
         Array<Guid> visited;
@@ -217,6 +219,7 @@ namespace pipeline
     {
         CookPlan plan;
         m_recipeMemo.Clear();
+        m_scans.Clear();
 
         // Gather every buildable source instance.
         Array<content::Instance*> instances;
@@ -260,53 +263,177 @@ namespace pipeline
         item.source = instance->Id();
         item.path = instance->Path();
         item.builder = builder;
-        item.asset = instance->ReadObject();
-        if (item.asset.Get() == nullptr)
+        const PlannedScan& scan = ScanOf(*instance, *builder);
+        if (!scan.readable)
         {
-            // Deserialization failed: an unknown type identity, or a source written under
-            // another data version (the engine supports only the current one). Print the
-            // stored identity and guid so the failure is debuggable from the log alone.
-            LOG_WARNING(u8"Cook",
-                                 u8"'{}' failed to deserialize - stored type '{}'::'{}', guid {} "
-                                 u8"(unknown type name or a stale data version; delete + re-import "
-                                 u8"if re-cooking does not recover it)",
-                                 item.path, instance->TypeNamespace(), instance->TypeName(),
-                                 instance->Id());
+            if (scan.notAsset)
+            {
+                LOG_WARNING(u8"Cook", u8"'{}' has a builder but is not an Asset", item.path);
+            }
+            else
+            {
+                // Deserialization failed: an unknown type identity, or a source written under
+                // another data version (the engine supports only the current one). Print the
+                // stored identity and guid so the failure is debuggable from the log alone.
+                LOG_WARNING(u8"Cook",
+                            u8"'{}' failed to deserialize - stored type '{}'::'{}', guid {} "
+                            u8"(unknown type name or a stale data version; delete + re-import "
+                            u8"if re-cooking does not recover it)",
+                            item.path, instance->TypeNamespace(), instance->TypeName(),
+                            instance->Id());
+            }
             ++plan.unreadable;
             return;
         }
-        Asset* asset = Cast<Asset>(item.asset.Get());
-        if (asset == nullptr)
-        {
-            LOG_WARNING(u8"Cook", u8"'{}' has a builder but is not an Asset", item.path);
-            ++plan.unreadable;
-            return;
-        }
-
-        AssetBuildContext scanCtx{*m_allocator};
-        scanCtx.sources = m_sources;
-        scanCtx.db = m_sourceDb;
-        builder->ScanDependencies(*asset, scanCtx, item.deps);
+        item.deps = scan.deps;
+        item.scan = scan.memo;
         if (outDeps != nullptr)
         {
             *outDeps = item.deps;
         }
 
-        item.recipeHash = ComputeRecipe(*instance, *asset, *builder, item.deps, 0);
+        item.recipeHash = ComputeRecipe(*instance, *builder, scan, 0);
         item.level = ReadDepth(item.source, item.deps, levels, 0);
 
-        const CookRecord* record = m_db.Find(item.source);
+        CookRecord* record = m_db.Find(item.source);
         const bool productExists = m_cookedDb->GetInstance(item.source) != nullptr;
         const bool clean = !force && record != nullptr && !record->failed &&
                            record->recipeHash == item.recipeHash && (productExists || record->skipped);
         if (clean)
         {
+            // Nothing cooks, so the record keeps what this plan learnt here.
+            record->scan = Move(item.scan);
             ++plan.upToDate;
+            return;
+        }
+        // The build needs the object, which the plan does not keep.
+        item.asset = instance->ReadObject();
+        if (Cast<Asset>(item.asset.Get()) == nullptr)
+        {
+            LOG_WARNING(u8"Cook", u8"'{}' did not read for its build", item.path);
+            ++plan.unreadable;
+            return;
+        }
+        plan.dirty.PushBack(Move(item));
+    }
+
+    const CookDriver::PlannedScan& CookDriver::ScanOf(content::Instance& instance, IAssetBuilder& builder)
+    {
+        if (const UniquePtr<PlannedScan>* known = m_scans.Find(instance.Id()))
+        {
+            return **known;
+        }
+        UniquePtr<PlannedScan> made = MakeUnique<PlannedScan>(*m_allocator);
+        PlannedScan& scan = *made;
+        const CookRecord* record = m_db.Find(instance.Id());
+        const CookScanMemo* previous = record != nullptr ? &record->scan : nullptr;
+
+        // The envelope is unchanged when its size and last write are as kept, and it was last
+        // written before the second its hash was taken (one written in that second could have
+        // changed after the hash and kept both).
+        vfs::FileStatInfo stat;
+        const bool hasStat = instance.StatEnvelope(stat);
+        const bool unchanged = hasStat && previous != nullptr && !previous->envelope.path.IsEmpty() &&
+                               previous->envelope.size == stat.size &&
+                               previous->envelope.modifiedTime == stat.modifiedTime &&
+                               previous->envelope.modifiedTime < previous->envelope.hashedAt;
+        if (unchanged && previous->kept && builder.ScanReadsOnlyTheAsset())
+        {
+            scan.fileName = previous->fileName;
+            for (const String& file : previous->files)
+            {
+                scan.deps.files.PushBack(foundation::vfs::SourcePath(file.AsView()));
+            }
+            scan.deps.sourceStreams = previous->streams;
+            scan.deps.reads = previous->reads;
+            scan.deps.references = previous->references;
+            scan.envelopeHash = previous->envelope.contentHash;
+            scan.memo.envelope = previous->envelope;
         }
         else
         {
-            plan.dirty.PushBack(Move(item));
+            RefPtr<ISerializable> object = instance.ReadObject();
+            const Asset* asset = Cast<Asset>(object.Get());
+            if (asset == nullptr)
+            {
+                scan.readable = false;
+                scan.notAsset = object.Get() != nullptr;
+                return *m_scans.InsertOrAssign(instance.Id(), Move(made));
+            }
+            AssetBuildContext scanCtx{*m_allocator};
+            scanCtx.sources = m_sources;
+            scanCtx.db = m_sourceDb;
+            builder.ScanDependencies(*asset, scanCtx, scan.deps);
+            scan.fileName = String(asset->fileName.View());
+            if (unchanged)
+            {
+                scan.envelopeHash = previous->envelope.contentHash;
+                scan.memo.envelope = previous->envelope;
+            }
+            else
+            {
+                UniquePtr<IStream> envelope = instance.OpenEnvelope();
+                scan.envelopeHash = envelope.Get() != nullptr ? detail::HashStream(*envelope) : 0;
+                if (hasStat)
+                {
+                    scan.memo.envelope.path = instance.Path();
+                    scan.memo.envelope.size = stat.size;
+                    scan.memo.envelope.modifiedTime = stat.modifiedTime;
+                    scan.memo.envelope.contentHash = scan.envelopeHash;
+                    scan.memo.envelope.hashedAt = GetUnixTime();
+                }
+            }
         }
+        scan.memo.kept = !scan.memo.envelope.path.IsEmpty() && builder.ScanReadsOnlyTheAsset();
+        scan.memo.fileName = scan.fileName;
+        for (const foundation::vfs::SourcePath& file : scan.deps.files)
+        {
+            scan.memo.files.PushBack(String(file.View()));
+        }
+        scan.memo.streams = scan.deps.sourceStreams;
+        scan.memo.reads = scan.deps.reads;
+        scan.memo.references = scan.deps.references;
+
+        // The declared streams (sidecar files the envelope hash doesn't cover), each kept by its
+        // size and last write as the envelope is.
+        for (const String& streamName : scan.deps.sourceStreams)
+        {
+            vfs::FileStatInfo streamStat;
+            const bool streamHasStat = instance.StatData(streamName.AsView(), streamStat);
+            const CookFileMemo* old = nullptr;
+            if (streamHasStat && previous != nullptr)
+            {
+                for (const CookFileMemo& m : previous->streamMemos)
+                {
+                    if (m.path == streamName && m.size == streamStat.size &&
+                        m.modifiedTime == streamStat.modifiedTime && m.modifiedTime < m.hashedAt)
+                    {
+                        old = &m;
+                        break;
+                    }
+                }
+            }
+            if (old != nullptr)
+            {
+                scan.streamHashes.PushBack(old->contentHash);
+                scan.memo.streamMemos.PushBack(*old);
+                continue;
+            }
+            UniquePtr<IStream> stream = instance.ReadData(streamName.AsView());
+            const u64 hash = stream.Get() != nullptr ? detail::HashStream(*stream) : 0;
+            scan.streamHashes.PushBack(hash);
+            if (streamHasStat)
+            {
+                CookFileMemo memo;
+                memo.path = streamName;
+                memo.size = streamStat.size;
+                memo.modifiedTime = streamStat.modifiedTime;
+                memo.contentHash = hash;
+                memo.hashedAt = GetUnixTime();
+                scan.memo.streamMemos.PushBack(Move(memo));
+            }
+        }
+        return *m_scans.InsertOrAssign(instance.Id(), Move(made));
     }
 
     CookStats CookDriver::Execute(CookPlan& plan, const CookProgress* progress)
@@ -369,6 +496,7 @@ namespace pipeline
             }
             record.reads = item.deps.reads;
             record.references = item.deps.references;
+            record.scan = item.scan;
             return true;
         }
         return false;
@@ -516,8 +644,8 @@ namespace pipeline
         return hash;
     }
 
-    u64 CookDriver::ComputeRecipe(content::Instance& instance, const Asset& asset,
-                                  IAssetBuilder& builder, const AssetDependencies& deps, i32 depth)
+    u64 CookDriver::ComputeRecipe(content::Instance& instance, IAssetBuilder& builder,
+                                  const PlannedScan& scan, i32 depth)
     {
         if (const u64* memo = m_recipeMemo.Find(instance.Id()))
         {
@@ -532,32 +660,25 @@ namespace pipeline
         u64 h = HashBytes(nullptr, 0);
 
         // 1. The source envelope (import settings, identity, embedded stream directory).
-        {
-            UniquePtr<IStream> envelope = instance.OpenEnvelope();
-            const u64 envelopeHash =
-                (envelope.Get() != nullptr) ? detail::HashStream(*envelope) : 0;
-            h = detail::FoldHash(h, 'E', envelopeHash);
-        }
+        h = detail::FoldHash(h, 'E', scan.envelopeHash);
 
         // 2. Source files: the implicit fileName and declared extras, in declaration order.
         const CookRecord* previous = m_db.Find(instance.Id());
         Array<CookFileMemo> memos;
-        if (!asset.fileName.IsEmpty())
+        if (!scan.fileName.IsEmpty())
         {
-            h = detail::FoldHash(h, 'F', HashSourceFile(asset.fileName.View(), previous, memos));
+            h = detail::FoldHash(h, 'F', HashSourceFile(scan.fileName.AsView(), previous, memos));
         }
-        for (const foundation::vfs::SourcePath& file : deps.files)
+        for (const foundation::vfs::SourcePath& file : scan.deps.files)
         {
             h = detail::FoldHash(h, 'F', HashSourceFile(file.View(), previous, memos));
         }
         m_pendingMemos.InsertOrAssign(instance.Id(), Move(memos));
 
         // 2b. Declared embedded streams (sidecar files the envelope hash doesn't cover).
-        for (const String& streamName : deps.sourceStreams)
+        for (const u64 streamHash : scan.streamHashes)
         {
-            UniquePtr<IStream> stream = instance.ReadData(streamName.AsView());
-            h = detail::FoldHash(h, 'S',
-                                 (stream.Get() != nullptr) ? detail::HashStream(*stream) : 0);
+            h = detail::FoldHash(h, 'S', streamHash);
         }
 
         // 3. Builder version, and the data version of what it writes (the product type and its
@@ -585,7 +706,7 @@ namespace pipeline
         }
 
         // 4. Read deps (sorted by Guid for determinism), chained recursively.
-        Array<Guid> reads(deps.reads);
+        Array<Guid> reads(scan.deps.reads);
         SortGuids(reads);
         for (const Guid& read : reads)
         {
@@ -594,16 +715,10 @@ namespace pipeline
             {
                 if (IAssetBuilder* depBuilder = m_builders->FindByTypeName(dep->TypeName()))
                 {
-                    RefPtr<ISerializable> depObject = dep->ReadObject();
-                    if (Asset* depAsset = Cast<Asset>(depObject.Get()))
+                    const PlannedScan& depScan = ScanOf(*dep, *depBuilder);
+                    if (depScan.readable)
                     {
-                        AssetBuildContext scanCtx{*m_allocator};
-                        scanCtx.sources = m_sources;
-                        scanCtx.db = m_sourceDb;
-                        AssetDependencies depDeps;
-                        depBuilder->ScanDependencies(*depAsset, scanCtx, depDeps);
-                        readRecipe =
-                            ComputeRecipe(*dep, *depAsset, *depBuilder, depDeps, depth + 1);
+                        readRecipe = ComputeRecipe(*dep, *depBuilder, depScan, depth + 1);
                     }
                 }
             }
@@ -640,18 +755,12 @@ namespace pipeline
             {
                 continue;
             }
-            RefPtr<ISerializable> depObject = dep->ReadObject();
-            Asset* depAsset = Cast<Asset>(depObject.Get());
-            if (depAsset == nullptr)
+            const PlannedScan& depScan = ScanOf(*dep, *depBuilder);
+            if (!depScan.readable)
             {
                 continue;
             }
-            AssetBuildContext scanCtx{*m_allocator};
-            scanCtx.sources = m_sources;
-            scanCtx.db = m_sourceDb;
-            AssetDependencies depDeps;
-            depBuilder->ScanDependencies(*depAsset, scanCtx, depDeps);
-            const i32 depLevel = ReadDepth(read, depDeps, levels, depth + 1);
+            const i32 depLevel = ReadDepth(read, depScan.deps, levels, depth + 1);
             if (depLevel + 1 > level)
             {
                 level = depLevel + 1;
@@ -774,6 +883,7 @@ namespace pipeline
         }
         record.reads = item.deps.reads;
         record.references = item.deps.references;
+        record.scan = item.scan;
         if (record.failed)
         {
             LOG_ERROR(u8"Cook", u8"'{}' failed to cook", item.path);

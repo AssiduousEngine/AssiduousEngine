@@ -1351,6 +1351,7 @@ export namespace pipeline{
     class NativeBehaviorAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override { return &NativeBehaviorAsset::StaticType(); }
         [[nodiscard]] const TypeInfo* ProductType() const override { return &BehaviorClassSource::StaticType(); }
         [[nodiscard]] u32 Version() const override { return 1; }

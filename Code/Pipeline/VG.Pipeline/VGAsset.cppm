@@ -44,6 +44,7 @@ export namespace pipeline
     class VectorImageAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &VectorImageAsset::StaticType();

@@ -134,6 +134,7 @@ export namespace pipeline
     class EnvironmentProfileAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &EnvironmentProfileAsset::StaticType();
@@ -169,6 +170,7 @@ export namespace pipeline
     class PostProcessProfileAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &PostProcessProfileAsset::StaticType();
@@ -202,6 +204,7 @@ export namespace pipeline
     class RenderQualityAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override { return &RenderQualityAsset::StaticType(); }
         [[nodiscard]] const TypeInfo* ProductType() const override
         {

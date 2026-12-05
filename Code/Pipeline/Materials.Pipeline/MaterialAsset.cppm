@@ -240,6 +240,7 @@ export namespace pipeline{
         // Version 4: MaterialSource 4, the effect groups, with PBR's wind lanes migrated into one.
         [[nodiscard]] u32 Version() const override { return 4; }
 
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &MaterialAsset::StaticType();

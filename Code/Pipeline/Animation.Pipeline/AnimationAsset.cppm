@@ -83,6 +83,7 @@ export namespace pipeline{
     class SkeletonAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &SkeletonAsset::StaticType();
@@ -102,6 +103,7 @@ export namespace pipeline{
     class AnimationClipAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &AnimationClipAsset::StaticType();
@@ -210,6 +212,7 @@ export namespace pipeline{
     class AnimationGraphAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &AnimationGraphAsset::StaticType();

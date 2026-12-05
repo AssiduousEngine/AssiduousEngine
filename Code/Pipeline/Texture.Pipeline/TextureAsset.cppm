@@ -369,6 +369,7 @@ export namespace pipeline{
             return pipeline::BuildVariance::PlatformVariant;
         }
 
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &TextureAsset::StaticType();
@@ -1670,6 +1671,7 @@ export namespace pipeline{
     class RenderTextureAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &RenderTextureAsset::StaticType();

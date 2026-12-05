@@ -198,6 +198,7 @@ void Surface(SurfaceInput input, inout SurfaceOutput surface)
         {
         }
 
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &ShaderAsset::StaticType();

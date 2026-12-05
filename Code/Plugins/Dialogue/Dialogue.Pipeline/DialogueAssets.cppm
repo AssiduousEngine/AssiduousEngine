@@ -129,6 +129,7 @@ export namespace dialogue
     class DialogueCastBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override { return &DialogueCastAsset::StaticType(); }
         [[nodiscard]] const TypeInfo* ProductType() const override { return &DialogueCastSource::StaticType(); }
         void ScanDependencies(const pipeline::Asset& asset, pipeline::AssetBuildContext& ctx,

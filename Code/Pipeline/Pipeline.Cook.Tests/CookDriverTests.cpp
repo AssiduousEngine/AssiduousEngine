@@ -112,6 +112,10 @@ namespace
     class ChainBuilder final : public DefaultAssetBuilder
     {
     public:
+        static inline bool readsOnlyTheAsset = false;
+        static inline u32 scans = 0; // how many times ScanDependencies ran
+
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return readsOnlyTheAsset; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &ChainAsset::StaticType();
@@ -123,6 +127,7 @@ namespace
         void ScanDependencies(const Asset& asset, AssetBuildContext&,
                               AssetDependencies& out) override
         {
+            ++scans;
             const ChainAsset& ca = static_cast<const ChainAsset&>(asset);
             if (ca.readDep != Guid{})
             {
@@ -238,6 +243,8 @@ namespace
             CookWidgetBuilder::environment = 0;
             CookWidgetBuilder::fail = false;
             CookWidgetBuilder::unavailable = false;
+            ChainBuilder::readsOnlyTheAsset = false;
+            ChainBuilder::scans = 0;
         }
 
         ~Fixture() { RemoveTree(); }
@@ -335,6 +342,18 @@ namespace
             (void)RemoveDirectory(root.AsView());
         }
     };
+
+    // Waits into the next whole second: what was written before it reads as unchanged since a
+    // hash taken now (a file's time is in whole seconds, and one written in the second of its hash
+    // is not trusted).
+    void NextSecond()
+    {
+        const i64 now = GetUnixTime();
+        while (GetUnixTime() == now)
+        {
+            SleepMilliseconds(20);
+        }
+    }
 
     usize PlanDirty(CookDriver& driver)
     {
@@ -771,4 +790,69 @@ TEST_CASE("cook: a same-size rewrite in the second of the last cook recooks; a p
     product.dataVersion = was + 1;
     CHECK(driver.Plan().dirty.Size() == 1u);
     product.dataVersion = was;
+}
+
+TEST_CASE("cook: a scan its builder keeps is taken again while the asset's envelope is unchanged")
+{
+    // Every recook read and scanned every asset, so one import in a project of thousands of assets
+    // waited tens of seconds for the cook.
+    Fixture fx(u8"scratch_cook_test_kept_scan");
+    ChainBuilder::readsOnlyTheAsset = true;
+    const Guid w = fx.AddWidget(u8"W", 1);
+    const Guid c = fx.AddChain(u8"C", w);
+    NextSecond();
+    {
+        CookDriver driver = fx.MakeDriver();
+        CookPlan plan = driver.Plan();
+        CHECK(plan.dirty.Size() == 2u);
+        (void)driver.Execute(plan);
+
+        ChainBuilder::scans = 0;
+        CHECK(PlanDirty(driver) == 0u);
+        CHECK(ChainBuilder::scans == 0u);
+    }
+
+    // A new session takes it from the cook db.
+    fx.Reopen();
+    CookDriver driver = fx.MakeDriver();
+    CHECK(PlanDirty(driver) == 0u);
+    CHECK(ChainBuilder::scans == 0u);
+
+    // What it reads changing still recooks it: the read's recipe is chained as before.
+    content::Instance* widget = fx.sourceDb->GetInstance(w);
+    REQUIRE(widget != nullptr);
+    CookWidgetAsset changed;
+    changed.quality = 2;
+    REQUIRE(widget->WriteObject(changed).IsOk());
+    CookPlan reread = driver.Plan();
+    CHECK(reread.dirty.Size() == 2u);
+    CHECK(ChainBuilder::scans == 0u);
+    (void)driver.Execute(reread);
+
+    // Its own envelope changing reads and scans it again.
+    content::Instance* chain = fx.sourceDb->GetInstance(c);
+    REQUIRE(chain != nullptr);
+    ChainAsset moved;
+    moved.readDep = w;
+    moved.refDep = w;
+    REQUIRE(chain->WriteObject(moved).IsOk());
+    CookPlan rescanned = driver.Plan();
+    CHECK(ChainBuilder::scans == 1u);
+    REQUIRE(rescanned.dirty.Size() == 1u);
+    CHECK(rescanned.dirty[0].source == c);
+    CHECK(rescanned.dirty[0].deps.references.Size() == 1u);
+}
+
+TEST_CASE("cook: a builder that does not keep its scan scans every plan")
+{
+    Fixture fx(u8"scratch_cook_test_rescan");
+    const Guid w = fx.AddWidget(u8"W", 1);
+    (void)fx.AddChain(u8"C", w);
+    NextSecond();
+    CookDriver driver = fx.MakeDriver();
+    CookPlan plan = driver.Plan();
+    (void)driver.Execute(plan);
+    ChainBuilder::scans = 0;
+    CHECK(PlanDirty(driver) == 0u);
+    CHECK(ChainBuilder::scans == 1u);
 }

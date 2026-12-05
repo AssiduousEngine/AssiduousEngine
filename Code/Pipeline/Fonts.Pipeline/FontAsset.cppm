@@ -108,6 +108,7 @@ export namespace pipeline{
         // from each would race another worker's shaper lookup.
         FontAssetBuilder() { HarfBuzzShaping::Install(); }
 
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &FontAsset::StaticType();

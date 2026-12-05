@@ -663,6 +663,24 @@ namespace foundation::content
         return m_db->Mount().Open(EnvelopePath().AsView(), FileMode::Read);
     }
 
+    bool Instance::StatEnvelope(vfs::FileStatInfo& out) const
+    {
+        vfs::IStatFileSystem* stat = m_db->Mount().AsStat();
+        return stat != nullptr && stat->Stat(EnvelopePath().AsView(), out);
+    }
+
+    bool Instance::StatData(StringView streamName, vfs::FileStatInfo& out) const
+    {
+        vfs::IStatFileSystem* stat = m_db->Mount().AsStat();
+        if (stat == nullptr || !IsStreamName(streamName))
+        {
+            return false;
+        }
+        // The text sidecar first, as ReadData probes.
+        return stat->Stat(DataPath(streamName, StreamEncoding::Text).AsView(), out) ||
+               stat->Stat(DataPath(streamName, StreamEncoding::Binary).AsView(), out);
+    }
+
     Instance* ContentDatabase::CloneInstance(const Guid& id, StringView newName)
     {
         Instance* src = GetInstance(id);

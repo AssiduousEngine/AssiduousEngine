@@ -312,6 +312,45 @@ TEST_CASE("content: Instance::DeleteData removes exactly one stream sidecar, ide
     RemoveTree(dir);
 }
 
+TEST_CASE("content: an instance states its envelope and a stream's sidecar without reading them")
+{
+    GlobalTypeRegistry().Register(MaterialResource::StaticType());
+    RegisterSerializable<MaterialResource>();
+
+    const StringView dir = u8"scratch_content_stat_db";
+    const auto clean = [dir]()
+    {
+        FileDelete(JoinPath(dir, u8"thing.xasset"));
+        FileDelete(JoinPath(dir, u8"thing.alpha.bin"));
+        RemoveDirectory(dir);
+    };
+    clean();
+    NativeFileSystem mount(dir, DefaultAllocator());
+    ContentDatabase db(DefaultAllocator(), mount, BinarySerializerFactory(), u8".xasset");
+
+    foundation::content::Instance* inst =
+        db.RootGroup()->CreateInstance(u8"thing", MaterialResource::StaticType());
+    REQUIRE(inst != nullptr);
+    MaterialResource material;
+    REQUIRE(inst->WriteObject(material).IsOk());
+    const byte bytes[] = {byte{7}, byte{8}, byte{9}};
+    REQUIRE(inst->WriteData(u8"alpha", Span<const byte>(bytes, 3)).IsOk());
+
+    foundation::vfs::FileStatInfo envelope;
+    REQUIRE(inst->StatEnvelope(envelope));
+    foundation::vfs::FileStatInfo direct;
+    REQUIRE(mount.Stat(u8"thing.xasset", direct));
+    CHECK(envelope.size == direct.size);
+    CHECK(envelope.modifiedTime == direct.modifiedTime);
+
+    foundation::vfs::FileStatInfo alpha;
+    REQUIRE(inst->StatData(u8"alpha", alpha));
+    CHECK(alpha.size == 3u);
+    CHECK_FALSE(inst->StatData(u8"never-written", alpha));
+
+    clean();
+}
+
 namespace
 {
     // The text-stream tests create their own instances; RemoveTree only knows the steel

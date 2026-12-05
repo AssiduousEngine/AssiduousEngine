@@ -45,6 +45,7 @@ export namespace pipeline
     class SequenceAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override { return &SequenceAsset::StaticType(); }
         [[nodiscard]] const TypeInfo* ProductType() const override { return &sequence::SequenceSource::StaticType(); }
         [[nodiscard]] u32 Version() const override { return 2; }

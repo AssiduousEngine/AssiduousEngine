@@ -166,6 +166,7 @@ export namespace pipeline{
     class AudioClipAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &AudioClipAsset::StaticType();
@@ -565,6 +566,7 @@ export namespace pipeline{
     class AudioBusLayoutAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &AudioBusLayoutAsset::StaticType();
@@ -767,6 +769,7 @@ export namespace pipeline{
     class SoundCueAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &SoundCueAsset::StaticType();
