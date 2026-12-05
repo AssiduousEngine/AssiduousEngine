@@ -1490,6 +1490,9 @@ TEST_CASE("editor-project: placing files reads no asset that names none")
         asset.fileName = foundation::vfs::SourcePath(u8"Lone.png");
         REQUIRE(named->WriteObject(asset).IsOk());
     }
+    // A Sources/Code folder from before Code/ was the code's: the open renames it and repoints the
+    // assets naming files in it, again reading only those.
+    REQUIRE(CreateDirectories(PathJoin(dir, u8"Sources/Code").AsView()));
 
     // Opened again, as a project is: each asset's header is read by the scan, and only the one
     // naming a file is read whole.
@@ -1498,6 +1501,7 @@ TEST_CASE("editor-project: placing files reads no asset that names none")
     UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
     REQUIRE(static_cast<bool>(project));
     CHECK(FileExists(PathJoin(dir, u8"Sources/Art/Lone.png").AsView()));
+    CHECK(DirectoryExists(PathJoin(dir, u8"Sources/Code.moved").AsView())); // the rename ran
     CHECK(CountedAsset::unnamedReads == 0u);
     CHECK(CountedAsset::namedReads > 0u);
 
