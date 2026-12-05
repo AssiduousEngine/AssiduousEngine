@@ -2424,6 +2424,12 @@ TEST_CASE("model-import: a part named like the model in another case leaves the 
 "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}]})";
     REQUIRE(WriteFile(gemFile.AsView(), Span<const byte>(reinterpret_cast<const byte*>(gltf.Data()), gltf.Size()))
                 .IsOk());
+    // A mesh of the same type left in the model's folder under the mesh's name in another case is
+    // another entry's: the mesh takes a suffix rather than reusing it.
+    foundation::content::Group* gemGroup = project->SourceDb().RootGroup()->CreateGroup(u8"Gem");
+    REQUIRE(gemGroup != nullptr);
+    foundation::content::Instance* stray = gemGroup->CreateInstance(u8"SHARD", pipeline::StaticMeshAsset::StaticType());
+    REQUIRE(stray != nullptr);
     foundation::content::Instance* gem = import(gemFile.AsView());
     REQUIRE(gem != nullptr);
     CHECK(gem->Name() == u8"Gem");
@@ -2434,6 +2440,25 @@ TEST_CASE("model-import: a part named like the model in another case leaves the 
     foundation::content::Instance* material = project->SourceDb().GetInstance(gemManifest->manifest.materialGuids[0]);
     REQUIRE(material != nullptr);
     CHECK(material->Name() == u8"gem.2");
+    REQUIRE(gemManifest->manifest.meshGuids.Size() == 1u);
+    foundation::content::Instance* shard = project->SourceDb().GetInstance(gemManifest->manifest.meshGuids[0]);
+    REQUIRE(shard != nullptr);
+    CHECK(shard != stray);
+    CHECK(shard->Name() == u8"Shard.2");
+
+    // A manifest held under the model's name in another case is another entry's too: the import
+    // names its own manifest with a suffix rather than writing into it.
+    const String lampFile = PathJoin(src.AsView(), u8"Lamp.gltf");
+    REQUIRE(WriteFile(lampFile.AsView(), Span<const byte>(reinterpret_cast<const byte*>(gltf.Data()), gltf.Size()))
+                .IsOk());
+    foundation::content::Group* lampGroup = project->SourceDb().RootGroup()->CreateGroup(u8"Lamp");
+    REQUIRE(lampGroup != nullptr);
+    foundation::content::Instance* held = lampGroup->CreateInstance(u8"LAMP", pipeline::ModelManifestAsset::StaticType());
+    REQUIRE(held != nullptr);
+    foundation::content::Instance* lamp = import(lampFile.AsView());
+    REQUIRE(lamp != nullptr);
+    CHECK(lamp != held);
+    CHECK(lamp->Name() == u8"Lamp.2");
 
     // Imported again, each part keeps its instance.
     foundation::content::Instance* again = import(skeletonFile.AsView());

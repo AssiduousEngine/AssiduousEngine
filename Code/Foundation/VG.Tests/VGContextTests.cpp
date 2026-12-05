@@ -654,6 +654,11 @@ TEST_CASE("vg.context: a border's inner edge snaps where a box against it snaps"
     REQUIRE(batch.boxVertices.Size() == 12u);
     // 3 x 0.78 = 2.34 alone would round to 2; the inner edge falls at 10.64, so on pixel 11.
     CHECK(batch.boxVertices[0].borders.x == doctest::Approx(3.0f));
+    // The other edges by the same rule: right 85.8 - 2.34 falls on 83 against an outer edge at 86,
+    // bottom 20.78 - 2.34 on 18 against 21, left 7.8 + 2.34 on 10 against 8.
+    CHECK(batch.boxVertices[0].borders.y == doctest::Approx(3.0f));
+    CHECK(batch.boxVertices[0].borders.z == doctest::Approx(3.0f));
+    CHECK(batch.boxVertices[0].borders.w == doctest::Approx(2.0f));
     f32 fillTop = 1e9f;
     for (usize i = 6; i < 12; ++i)
         fillTop = Min(fillTop, batch.boxVertices[i].position.y);

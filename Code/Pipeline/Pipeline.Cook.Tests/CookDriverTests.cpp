@@ -114,6 +114,7 @@ namespace
     public:
         static inline bool readsOnlyTheAsset = false;
         static inline u32 scans = 0; // how many times ScanDependencies ran
+        static inline bool declaresStream = false; // a "sidecar" stream beside the envelope
 
         [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return readsOnlyTheAsset; }
         [[nodiscard]] const TypeInfo* AssetType() const override
@@ -128,6 +129,10 @@ namespace
                               AssetDependencies& out) override
         {
             ++scans;
+            if (declaresStream)
+            {
+                out.sourceStreams.PushBack(String(u8"sidecar"));
+            }
             const ChainAsset& ca = static_cast<const ChainAsset&>(asset);
             if (ca.readDep != Guid{})
             {
@@ -245,6 +250,7 @@ namespace
             CookWidgetBuilder::unavailable = false;
             ChainBuilder::readsOnlyTheAsset = false;
             ChainBuilder::scans = 0;
+            ChainBuilder::declaresStream = false;
         }
 
         ~Fixture() { RemoveTree(); }
@@ -855,4 +861,48 @@ TEST_CASE("cook: a builder that does not keep its scan scans every plan")
     ChainBuilder::scans = 0;
     CHECK(PlanDirty(driver) == 0u);
     CHECK(ChainBuilder::scans == 1u);
+
+    // The builder starting to keep it: the record holds no kept scan yet, so the plan scans once
+    // and the clean item's record keeps what it found; the next plan takes that.
+    ChainBuilder::readsOnlyTheAsset = true;
+    CHECK(PlanDirty(driver) == 0u);
+    CHECK(ChainBuilder::scans == 2u);
+    CHECK(PlanDirty(driver) == 0u);
+    CHECK(ChainBuilder::scans == 2u);
+
+    // And stopping: a scan the record keeps is not taken for a builder that no longer allows it.
+    ChainBuilder::readsOnlyTheAsset = false;
+    CHECK(PlanDirty(driver) == 0u);
+    CHECK(ChainBuilder::scans == 3u);
+}
+
+TEST_CASE("cook: a declared stream rewritten under an unchanged envelope recooks its asset")
+{
+    // The envelope's kept scan is taken again, but the stream it names is checked on its own.
+    Fixture fx(u8"scratch_cook_test_kept_stream");
+    ChainBuilder::readsOnlyTheAsset = true;
+    ChainBuilder::declaresStream = true;
+    const Guid w = fx.AddWidget(u8"W", 1);
+    const Guid c = fx.AddChain(u8"C", w);
+    content::Instance* chain = fx.sourceDb->GetInstance(c);
+    REQUIRE(chain != nullptr);
+    const byte first[] = {byte{1}, byte{2}, byte{3}};
+    REQUIRE(chain->WriteData(u8"sidecar", Span<const byte>(first, 3)).IsOk());
+    NextSecond();
+    CookDriver driver = fx.MakeDriver();
+    CookPlan plan = driver.Plan();
+    CHECK(plan.dirty.Size() == 2u);
+    (void)driver.Execute(plan);
+    ChainBuilder::scans = 0;
+    CHECK(PlanDirty(driver) == 0u);
+    CHECK(ChainBuilder::scans == 0u);
+
+    // The same size, other bytes, a later second: the envelope is untouched, the stream is not.
+    NextSecond();
+    const byte second[] = {byte{4}, byte{5}, byte{6}};
+    REQUIRE(chain->WriteData(u8"sidecar", Span<const byte>(second, 3)).IsOk());
+    CookPlan rewritten = driver.Plan();
+    CHECK(ChainBuilder::scans == 0u);
+    REQUIRE(rewritten.dirty.Size() == 1u);
+    CHECK(rewritten.dirty[0].source == c);
 }
