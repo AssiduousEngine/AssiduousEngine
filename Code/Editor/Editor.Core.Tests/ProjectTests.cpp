@@ -87,10 +87,28 @@ namespace
             return companions;
         }
     };
+
+    // An asset that counts its reads: one naming no file (a model's clip) must not be read to
+    // place the files.
+    class CountedAsset final : public pipeline::Asset
+    {
+        RTTI_OBJECT(CountedAsset, pipeline::Asset)
+    public:
+        static inline u32 unnamedReads = 0; // reads of one that names no file
+        static inline u32 namedReads = 0;
+
+        void Serialize(ISerializer& ar) override
+        {
+            pipeline::Asset::Serialize(ar);
+            if (ar.Mode() == SerializeMode::Read)
+                ++(fileName.IsEmpty() ? unnamedReads : namedReads);
+        }
+    };
 }
 
 RTTI_DEFINE_OBJECT(TestMaterial, "rtti::editor::editor::test")
 RTTI_DEFINE_OBJECT(TestModelAsset, "rtti::editor::editor::test")
+RTTI_DEFINE_OBJECT(CountedAsset, "rtti::editor::editor::test")
 
 TEST_CASE("editor-project: create scaffolds the layout and open round-trips the manifest")
 {
@@ -1439,6 +1457,63 @@ TEST_CASE("editor-project: an asset's file follows it into its group's folder")
 // A file another file names beside it (a model's texture under tex/) moves only with that file, so
 // its relative path holds: placing the folders leaves it where its owner points. A file two owners
 // in different groups share keeps both owners where they are.
+// Placing the files reads only the assets whose header names one: a project of thousands of a
+// model's clips, meshes and materials, which name none, read them all at each open and each group
+// rename, for minutes.
+TEST_CASE("editor-project: placing files reads no asset that names none")
+{
+    GlobalTypeRegistry().Register(CountedAsset::StaticType());
+    RegisterSerializable<CountedAsset>();
+    const StringView dir = u8"scratch_editor_place_reads";
+    (void)RemoveDirectoryRecursive(dir);
+    REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P").IsOk());
+    {
+        UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
+        REQUIRE(static_cast<bool>(project));
+        foundation::content::Group* clips = project->SourceDb().RootGroup()->CreateGroup(u8"Clips");
+        REQUIRE(clips != nullptr);
+        for (u32 i = 0; i < 20; ++i)
+        {
+            foundation::content::Instance* clip =
+                clips->CreateInstance(Format(u8"Clip {}", i).AsView(), CountedAsset::StaticType());
+            REQUIRE(clip != nullptr);
+            CountedAsset asset;
+            REQUIRE(clip->WriteObject(asset).IsOk());
+        }
+        // One asset whose file is out of its group's folder, which the next open places.
+        foundation::content::Group* art = project->SourceDb().RootGroup()->CreateGroup(u8"Art");
+        foundation::content::Instance* named = art->CreateInstance(u8"Lone", CountedAsset::StaticType());
+        REQUIRE(named != nullptr);
+        const String file = PathJoin(dir, u8"Sources/Lone.png");
+        REQUIRE(WriteFile(file.AsView(), Span<const byte>(reinterpret_cast<const byte*>("png"), 3)).IsOk());
+        CountedAsset asset;
+        asset.fileName = foundation::vfs::SourcePath(u8"Lone.png");
+        REQUIRE(named->WriteObject(asset).IsOk());
+    }
+
+    // Opened again, as a project is: each asset's header is read by the scan, and only the one
+    // naming a file is read whole.
+    CountedAsset::unnamedReads = 0;
+    CountedAsset::namedReads = 0;
+    UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
+    REQUIRE(static_cast<bool>(project));
+    CHECK(FileExists(PathJoin(dir, u8"Sources/Art/Lone.png").AsView()));
+    CHECK(CountedAsset::unnamedReads == 0u);
+    CHECK(CountedAsset::namedReads > 0u);
+
+    // A rename of the clips' group reads none of them either.
+    Array<foundation::content::Instance*> all;
+    foundation::content::Group* clips = project->SourceDb().RootGroup()->GetGroup(u8"Clips");
+    REQUIRE(clips != nullptr);
+    for (u32 i = 0; i < 20; ++i)
+        all.PushBack(clips->GetInstance(Format(u8"Clip {}", i).AsView()));
+    CountedAsset::unnamedReads = 0;
+    CHECK(project->PlaceInGroupFolders(Span<foundation::content::Instance* const>{all.Data(), all.Size()}) == 0u);
+    CHECK(CountedAsset::unnamedReads == 0u);
+    project.Reset();
+    (void)RemoveDirectoryRecursive(dir);
+}
+
 TEST_CASE("editor-project: a companion file moves with its owner, never on its own")
 {
     GlobalTypeRegistry().Register(TestModelAsset::StaticType()); // read back as itself

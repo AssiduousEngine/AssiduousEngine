@@ -91,7 +91,9 @@ namespace editor
     {
         const String ledger = pipeline::ImportLedgerPath(CacheRoot().AsView());
         // Every asset's file and the folder its group asks for, across the whole project: a file
-        // moves only when every asset naming it asks for the same folder.
+        // moves only when every asset naming it asks for the same folder. Only an asset whose
+        // header names a file is read: most (a model's clips, meshes and materials) name none, and
+        // reading them all held each open and each group rename for minutes in a large project.
         struct Use
         {
             foundation::content::Instance* instance = nullptr;
@@ -102,6 +104,8 @@ namespace editor
         CollectInstances(*SourceDb().RootGroup(), all);
         for (foundation::content::Instance* instance : all)
         {
+            if (instance->SourceName().IsEmpty())
+                continue;
             RefPtr<ISerializable> object = instance->ReadObject();
             const auto* asset = Cast<pipeline::Asset>(object.Get());
             if (asset == nullptr || asset->fileName.IsEmpty())
@@ -161,6 +165,8 @@ namespace editor
         Array<String> done(*m_allocator);
         for (foundation::content::Instance* instance : assets)
         {
+            if (instance->SourceName().IsEmpty())
+                continue;
             RefPtr<ISerializable> object = instance->ReadObject();
             const auto* asset = Cast<pipeline::Asset>(object.Get());
             if (asset == nullptr || asset->fileName.IsEmpty())
@@ -387,9 +393,11 @@ namespace editor
             LOG_WARNING(u8"Project", u8"Sources/{} is now Sources/{}: Code/ is the project's code folder", code, renamed);
             for (foundation::content::Instance* instance : instances)
             {
+                StringView rest;
+                if (!foundation::vfs::AfterFolder(instance->SourceName(), code, rest))
+                    continue;
                 RefPtr<ISerializable> object = instance->ReadObject();
                 auto* asset = Cast<pipeline::Asset>(object.Get());
-                StringView rest;
                 if (asset != nullptr && foundation::vfs::AfterFolder(asset->fileName.View(), code, rest))
                     (void)Repoint(*instance, object, *asset, PathJoin(renamed.AsView(), rest).AsView());
             }

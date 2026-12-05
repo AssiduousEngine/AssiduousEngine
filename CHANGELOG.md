@@ -26,6 +26,10 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   in a project of thousands of assets (a creature pack's models, clips and materials) waited half a
   minute for the cook it set off; a builder keeps its dependency scan with the asset's file while that
   file is unchanged, and the first cook after updating plans everything once.
+- Editor: opening a large project, renaming a group and moving assets no longer read every asset in
+  the project. Placing files in their groups' folders read each asset whole to learn the file it
+  names, though most (a model's clips, meshes and materials) name none; a project of thousands of
+  assets took minutes to open. Only the assets whose header names a file are read now.
 - Editor, games: drawing GUI and VG with many images (an asset browser's thumbnails) no longer slows
   every frame. The renderer looked up each image's GPU texture by scanning every image it had drawn,
   twice per texture switch; an idle editor on a project of thousands of assets spent about a sixth of
