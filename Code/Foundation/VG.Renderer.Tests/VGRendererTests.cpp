@@ -400,10 +400,19 @@ TEST_CASE("vg.renderer: texture cache detects address reuse via ImageData::Insta
     ctx.Clear();
     ctx.DrawImage(second, Float2{0, 0});
     renderer.BeginFrame(0);
+    const u64 beforeSecond = device.Counters().transferBytes;
     (void)renderer.Prepare(ctx.GetBatch(), 0, 100, 100);
+    const u64 secondFrame = device.Counters().transferBytes - beforeSecond;
     // The stale entry was retired and the new identity replaced it (count unchanged);
     // a pointer-only key would have served the dead image's texture instead.
     CHECK(renderer.CachedTextureCount() == baseline);
+    // And the new image's pixels went up: the same batch again uploads only its vertices, so the
+    // frame that met the new image uploaded its 16 x 16 RGBA8 more.
+    renderer.BeginFrame(0);
+    const u64 beforeAgain = device.Counters().transferBytes;
+    (void)renderer.Prepare(ctx.GetBatch(), 0, 100, 100);
+    const u64 againFrame = device.Counters().transferBytes - beforeAgain;
+    CHECK(secondFrame == againFrame + 16u * 16u * 4u);
 
     second->~OwnedImageData();
     renderer.Dispose();
@@ -708,10 +717,14 @@ TEST_CASE("vg.renderer: every blend x draw mode, stencil phase x rule x clip, an
         REQUIRE(slice.isValid);
         NullPass pass;
         REQUIRE(pass.Begin(device));
+        const u64 bindsBefore = device.Counters().bindGroupBinds;
         renderer.Render(*pass.pass, 64, 64, 0, slice);
         pass.End(device);
         CHECK(renderer.LastRenderStats().skipped == 0);
         CHECK(renderer.LastRenderStats().drawn == live);
+        // Each texture and spread the draws switch to is bound: a lookup that found no group
+        // would draw with whatever was bound before.
+        CHECK(device.Counters().bindGroupBinds > bindsBefore);
         renderer.Dispose();
     }
 
