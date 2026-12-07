@@ -373,11 +373,10 @@ namespace
             sawToggles.Clear();
             if (request.options.Get() != nullptr)
             {
-                const Instance target(request.options.Get(), request.options->GetType());
-                for (const PropertyInfo* setting : request.options->Settings())
+                for (const pipeline::ImportSetting& setting : request.options->Settings())
                 {
-                    const StringView label = pipeline::ImportOptions::SettingLabel(*setting);
-                    const bool value = setting->type == &TypeOf<bool>() && *static_cast<const bool*>(setting->address(target));
+                    const StringView label = pipeline::ImportOptions::SettingLabel(*setting.property);
+                    const bool value = setting.property->type == &TypeOf<bool>() && *static_cast<const bool*>(setting.Address());
                     sawToggles.PushBack(String(label));
                     sawCollision = label == StringView(u8"Generate collision") ? value : sawCollision;
                     sawPrefab = label == StringView(u8"Generate prefab") ? value : sawPrefab;

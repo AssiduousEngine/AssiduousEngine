@@ -75,17 +75,72 @@ export namespace pipeline
         }
     };
 
-    /// What kind of asset an import-plan entry would create (the review dialog's grouping).
+    /// What kind of asset an import-plan entry would create (the review dialog's grouping). The
+    /// built-in kinds are named here; others are registered (ImportResourceKinds: a plugin's part
+    /// of a model import) and take values from kFirstRegistered up, which differ between runs, so
+    /// a stored plan names a registered kind by its id.
     enum class ImportResourceKind : u8
     {
-        Texture,
-        Material,
-        Mesh,
-        Skeleton,
-        AnimationClip,
-        Collision,
-        Asset, // a single-asset importer's one product (a texture, image, audio, font, ... file)
+        Texture = 0,
+        Material = 1,
+        Mesh = 2,
+        Skeleton = 3,
+        AnimationClip = 4,
+        Collision = 5,
+        Asset = 6, // a single-asset importer's one product (a texture, image, audio, font, ... file)
+        kFirstRegistered = 32,
     };
+
+    /// A registered kind: its id (stable, stored), how a heading over its parts reads ("Collision")
+    /// and what one of them is called ("Collision shape").
+    struct ImportResourceKindInfo
+    {
+        ImportResourceKind kind = ImportResourceKind::kFirstRegistered;
+        String id;
+        String label;
+        String name;
+    };
+
+    /// The kinds registered beside the built-in ones. Defined in ImporterImpl.cpp, not inline: a
+    /// plugin's library registers and the editor's reads, one registry in a shared-library build.
+    class ImportResourceKinds
+    {
+    public:
+        [[nodiscard]] static ImportResourceKinds& Get();
+
+        /// Registers the kind `id`, or returns it when it is registered already (its label and name
+        /// replaced). Its value stays the same for the run, unregistered or not.
+        ImportResourceKind Register(StringView id, StringView label, StringView name);
+        /// Removes `id` from the kinds shown (its value stays reserved); false when it is not there.
+        bool Unregister(StringView id);
+        /// The kind registered as `id`; false when none is.
+        [[nodiscard]] bool Find(StringView id, ImportResourceKind& out) const;
+        /// The registered kind `kind`, or null (a built-in kind, or one unregistered).
+        [[nodiscard]] const ImportResourceKindInfo* Info(ImportResourceKind kind) const;
+        /// The registered kinds, in the order they were first registered.
+        [[nodiscard]] Array<ImportResourceKind> Registered() const;
+
+    private:
+        Array<ImportResourceKindInfo> m_kinds; // every kind ever registered this run
+        Array<bool> m_live;                    // beside m_kinds: registered now
+    };
+
+    /// Every kind a plan may hold, in the order the import window shows them: the built-in ones,
+    /// then the registered ones, then a single-asset import's.
+    [[nodiscard]] inline Array<ImportResourceKind> ImportResourceKindsInOrder()
+    {
+        Array<ImportResourceKind> kinds;
+        kinds.PushBack(ImportResourceKind::Mesh);
+        kinds.PushBack(ImportResourceKind::Material);
+        kinds.PushBack(ImportResourceKind::Texture);
+        kinds.PushBack(ImportResourceKind::Skeleton);
+        kinds.PushBack(ImportResourceKind::AnimationClip);
+        kinds.PushBack(ImportResourceKind::Collision);
+        for (const ImportResourceKind kind : ImportResourceKinds::Get().Registered())
+            kinds.PushBack(kind);
+        kinds.PushBack(ImportResourceKind::Asset);
+        return kinds;
+    }
 
     [[nodiscard]] inline StringView ImportResourceKindLabel(ImportResourceKind kind) noexcept
     {
@@ -98,7 +153,10 @@ export namespace pipeline
         case ImportResourceKind::AnimationClip: return u8"Animation Clips";
         case ImportResourceKind::Collision: return u8"Collision";
         case ImportResourceKind::Asset: return u8"Asset";
+        default: break;
         }
+        if (const ImportResourceKindInfo* info = ImportResourceKinds::Get().Info(kind))
+            return info->label.AsView();
         return u8"Resources";
     }
 
@@ -114,7 +172,10 @@ export namespace pipeline
         case ImportResourceKind::AnimationClip: return u8"Animation clip";
         case ImportResourceKind::Collision: return u8"Collision shape";
         case ImportResourceKind::Asset: return u8"Asset";
+        default: break;
         }
+        if (const ImportResourceKindInfo* info = ImportResourceKinds::Get().Info(kind))
+            return info->name.AsView();
         return u8"Resource";
     }
 
@@ -156,19 +217,52 @@ export namespace pipeline
         }
     };
 
-    inline void Serialize(ISerializer& ar, ImportPlanEntry& e)
+    // A plan entry stores a built-in kind by its value and a registered one by its id ("kindId",
+    // empty for a built-in one). An entry whose kind is not registered this run reads with
+    // `known` false and is left out of the plan it is in.
+    struct StoredPlanEntry
     {
+        ImportPlanEntry entry;
+        bool known = true;
+    };
+
+    inline void Serialize(ISerializer& ar, StoredPlanEntry& stored)
+    {
+        ImportPlanEntry& e = stored.entry;
         u8 kind = static_cast<u8>(e.kind);
+        String kindId;
+        if (ar.Mode() == SerializeMode::Write)
+            if (const ImportResourceKindInfo* info = ImportResourceKinds::Get().Info(e.kind))
+                kindId = info->id;
         foundation::core::Serialize(ar, "kind", kind);
-        e.kind = static_cast<ImportResourceKind>(kind);
         foundation::core::Serialize(ar, "sourceName", e.sourceName);
         foundation::core::Serialize(ar, "targetName", e.targetName);
         foundation::core::Serialize(ar, "enabled", e.enabled);
+        SerializeAppended(ar, "kindId", kindId); // before it: built-in kinds only
+        if (ar.Mode() == SerializeMode::Write)
+            return;
+        if (kindId.IsEmpty())
+        {
+            e.kind = static_cast<ImportResourceKind>(kind);
+            stored.known = kind < static_cast<u8>(ImportResourceKind::kFirstRegistered);
+        }
+        else
+            stored.known = ImportResourceKinds::Get().Find(kindId.AsView(), e.kind);
     }
 
     inline void Serialize(ISerializer& ar, ImportPlan& p)
     {
-        foundation::core::Serialize(ar, "entries", p.entries);
+        Array<StoredPlanEntry> stored;
+        if (ar.Mode() == SerializeMode::Write)
+            for (const ImportPlanEntry& e : p.entries)
+                stored.PushBack(StoredPlanEntry{e, true});
+        foundation::core::Serialize(ar, "entries", stored);
+        if (ar.Mode() == SerializeMode::Write)
+            return;
+        p.entries.Clear();
+        for (StoredPlanEntry& s : stored)
+            if (s.known)
+                p.entries.PushBack(Move(s.entry));
     }
 
     /// Re-import memory: overlay the stored decisions of a previous import onto a freshly
@@ -209,26 +303,67 @@ export namespace pipeline
         String value;
     };
 
+    /// One setting of an import's options: its property, and the object holding it (the options
+    /// themselves, or settings something else added to them, ImportOptions::AddSettings).
+    struct ImportSetting
+    {
+        Object* owner = nullptr;
+        const PropertyInfo* property = nullptr;
+
+        [[nodiscard]] explicit operator bool() const noexcept { return property != nullptr; }
+        [[nodiscard]] void* Address() const { return property->address(Instance(owner, owner->GetType())); }
+        [[nodiscard]] StringView Name() const { return StringView(reinterpret_cast<const utf8char*>(property->name)); }
+    };
+
     /// An importer's options for one import, shown in the import window before it runs: its
     /// settings (a subclass's reflected properties, Settings) and the plan's per-resource choices
-    /// (selection). The base has no settings.
+    /// (selection). The base has no settings. Others may add settings of their own beside the
+    /// importer's (AddSettings: a plugin's part of a model import), each a reflected object under
+    /// an id; a setting's name is unique across them all.
     class ImportOptions : public ISerializable
     {
         RTTI_OBJECT(ImportOptions, ISerializable)
     public:
-        /// The settings an importer's options declare: the reflected properties of the options'
-        /// type and its bases, in order. Each is labelled by its `displayName` and explained by its
-        /// `description`; the import window draws them with the property editors and an agent sets
-        /// them by label (asset_import's `options`).
-        [[nodiscard]] Array<const PropertyInfo*> Settings() const
+        /// Settings added beside the importer's, under the id of what added them.
+        struct AddedSettings
         {
-            Array<const PropertyInfo*> settings;
-            Array<const TypeInfo*> chain; // base first, so a base's settings come before its subclass's
-            for (const TypeInfo* t = GetType(); t != nullptr; t = t->base)
-                chain.Insert(0, t);
-            for (const TypeInfo* t : chain)
-                for (u32 i = 0; i < t->propertyCount; ++i)
-                    settings.PushBack(&t->properties[i]);
+            String id;
+            RefPtr<Object> settings;
+        };
+
+        /// Adds `settings` (a reflected object) under `id`, replacing any added under it before.
+        void AddSettings(StringView id, RefPtr<Object> settings)
+        {
+            for (AddedSettings& added : m_added)
+                if (added.id.AsView() == id)
+                {
+                    added.settings = Move(settings);
+                    return;
+                }
+            m_added.PushBack(AddedSettings{String(id), Move(settings)});
+        }
+        /// The settings added under `id`, or null.
+        [[nodiscard]] Object* Added(StringView id) const
+        {
+            for (const AddedSettings& added : m_added)
+                if (added.id.AsView() == id)
+                    return added.settings.Get();
+            return nullptr;
+        }
+        /// Every set of added settings, in the order they were added.
+        [[nodiscard]] Span<const AddedSettings> Added() const noexcept { return m_added.AsSpan(); }
+
+        /// The settings an importer's options declare, then those added to them: the reflected
+        /// properties of each object's type and its bases, in order. Each is labelled by its
+        /// `displayName` and explained by its `description`; the import window draws them with the
+        /// property editors and an agent sets them by label (asset_import's `options`).
+        [[nodiscard]] Array<ImportSetting> Settings() const
+        {
+            Array<ImportSetting> settings;
+            AppendSettings(const_cast<ImportOptions*>(this), settings);
+            for (const AddedSettings& added : m_added)
+                if (added.settings)
+                    AppendSettings(added.settings.Get(), settings);
             return settings;
         }
         /// What a setting is called: its `displayName`, else its name.
@@ -240,8 +375,8 @@ export namespace pipeline
             return StringView(reinterpret_cast<const utf8char*>(setting.name));
         }
         /// The setting labelled `label`, case and spaces ignored ("generate collision" finds
-        /// "Generate collision"); null when there is none.
-        [[nodiscard]] const PropertyInfo* FindSetting(StringView label) const
+        /// "Generate collision"); empty when there is none.
+        [[nodiscard]] ImportSetting FindSetting(StringView label) const
         {
             const auto squeeze = [](StringView text)
             {
@@ -252,60 +387,70 @@ export namespace pipeline
                 return out;
             };
             const String wanted = squeeze(label);
-            for (const PropertyInfo* setting : Settings())
-                if (squeeze(SettingLabel(*setting)) == wanted)
+            for (const ImportSetting& setting : Settings())
+                if (squeeze(SettingLabel(*setting.property)) == wanted)
                     return setting;
-            return nullptr;
+            return {};
+        }
+        /// The setting named `name` (its property's name, as SettingsText writes it); empty when
+        /// there is none.
+        [[nodiscard]] ImportSetting FindSettingNamed(StringView name) const
+        {
+            for (const ImportSetting& setting : Settings())
+                if (setting.Name() == name)
+                    return setting;
+            return {};
         }
 
-        /// The settings as text, a line each, "name=value": a flag true or false, a number, a choice
-        /// by its value's name. An import records them beside what it made (RecordImportSettings),
-        /// so a reimport starts from them.
         /// The bool setting `name`, for a caller that reads or flips it (the import window's kind rows);
         /// null when the options have no bool setting of that name.
         [[nodiscard]] bool* FindBoolSetting(StringView name)
         {
-            const String key(name);
-            const PropertyInfo* setting = FindProperty(*GetType(), reinterpret_cast<const char*>(key.CStr()));
-            if (setting == nullptr || setting->type != &TypeOf<bool>())
+            const ImportSetting setting = FindSettingNamed(name);
+            if (!setting || setting.property->type != &TypeOf<bool>())
                 return nullptr;
-            const Instance self(this, GetType());
-            return static_cast<bool*>(setting->address(self));
+            return static_cast<bool*>(setting.Address());
         }
 
+        /// The settings as text, a line each, "name=value": a flag true or false, a number, a choice
+        /// by its value's name. An import records them beside what it made (RecordImportSettings),
+        /// so a reimport starts from them. Lines read that named no setting here (one added by a
+        /// plugin the project has turned off) are written back as they were, so they apply again
+        /// when it is on.
         [[nodiscard]] String SettingsText() const
         {
             String text;
-            const Instance self(const_cast<ImportOptions*>(this), GetType());
-            for (const PropertyInfo* setting : Settings())
+            for (const ImportSetting& setting : Settings())
             {
-                const void* address = setting->address(self);
+                const void* address = setting.Address();
                 String value;
-                if (setting->type == &TypeOf<bool>())
+                if (setting.property->type == &TypeOf<bool>())
                     value = String(*static_cast<const bool*>(address) ? StringView(u8"true") : StringView(u8"false"));
-                else if (setting->type == &TypeOf<f32>())
+                else if (setting.property->type == &TypeOf<f32>())
                     value = Format(u8"{}", *static_cast<const f32*>(address));
-                else if (IsEnum(*setting->type))
+                else if (IsEnum(*setting.property->type))
                 {
-                    const char* name = EnumValueName(*setting->type, ReadEnumValue(address, *setting->type));
+                    const char* name = EnumValueName(*setting.property->type, ReadEnumValue(address, *setting.property->type));
                     if (name == nullptr)
                         continue;
                     value = String(StringView(reinterpret_cast<const utf8char*>(name)));
                 }
                 else
                     continue; // not a kind a setting is yet
-                text += StringView(reinterpret_cast<const utf8char*>(setting->name));
+                text += setting.Name();
                 text += u8"=";
                 text += value;
                 text += u8"\n";
             }
+            text += m_unread;
             return text;
         }
-        /// Takes settings from SettingsText's text. A line naming no setting, or a value that does
-        /// not read, is skipped: what an older import recorded still applies as far as it goes.
+        /// Takes settings from SettingsText's text. A value that does not read is skipped: what an
+        /// older import recorded still applies as far as it goes. A line naming no setting is kept
+        /// for SettingsText to write back.
         void ReadSettingsText(StringView text)
         {
-            const Instance self(this, GetType());
+            m_unread.Clear();
             usize start = 0;
             while (start < text.Size())
             {
@@ -319,12 +464,16 @@ export namespace pipeline
                     ++eq;
                 if (eq == 0 || eq >= line.Size())
                     continue;
-                const String name(line.SubStr(0, eq));
                 const StringView value = line.SubStr(eq + 1, line.Size() - eq - 1);
-                const PropertyInfo* setting = FindProperty(*GetType(), reinterpret_cast<const char*>(name.CStr()));
-                if (setting == nullptr)
+                const ImportSetting found = FindSettingNamed(line.SubStr(0, eq));
+                if (!found)
+                {
+                    m_unread += line;
+                    m_unread += u8"\n";
                     continue;
-                void* address = setting->address(self);
+                }
+                const PropertyInfo* setting = found.property;
+                void* address = found.Address();
                 if (setting->type == &TypeOf<bool>())
                 {
                     if (value == StringView(u8"true") || value == StringView(u8"false"))
@@ -351,10 +500,11 @@ export namespace pipeline
         {
             if (other.GetType() != GetType() || &other == this)
                 return &other == this;
-            const Instance from(const_cast<ImportOptions*>(&other), other.GetType());
-            const Instance to(this, GetType());
-            for (const PropertyInfo* setting : Settings())
-                (void)SetProperty(*setting, to, GetProperty(*setting, from));
+            CopyProperties(other, *this);
+            for (const AddedSettings& added : m_added)
+                if (Object* from = other.Added(added.id.AsView()); from != nullptr && added.settings && from->GetType() == added.settings->GetType())
+                    CopyProperties(*from, *added.settings);
+            m_unread = other.m_unread;
             return true;
         }
 
@@ -384,6 +534,31 @@ export namespace pipeline
             return (e != nullptr && !e->targetName.IsEmpty()) ? e->targetName.AsView()
                                                               : sourceName;
         }
+
+    private:
+        // The settings of `object`'s type and its bases, base first.
+        static void AppendSettings(Object* object, Array<ImportSetting>& out)
+        {
+            Array<const TypeInfo*> chain; // base first, so a base's settings come before its subclass's
+            for (const TypeInfo* t = object->GetType(); t != nullptr; t = t->base)
+                chain.Insert(0, t);
+            for (const TypeInfo* t : chain)
+                for (u32 i = 0; i < t->propertyCount; ++i)
+                    out.PushBack(ImportSetting{object, &t->properties[i]});
+        }
+        // Every setting property of `from` into `to`, an object of the same type.
+        static void CopyProperties(const Object& from, Object& to)
+        {
+            Array<ImportSetting> settings;
+            AppendSettings(&to, settings);
+            const Instance source(const_cast<Object*>(&from), from.GetType());
+            const Instance target(&to, to.GetType());
+            for (const ImportSetting& setting : settings)
+                (void)SetProperty(*setting.property, target, GetProperty(*setting.property, source));
+        }
+
+        Array<AddedSettings> m_added;
+        String m_unread; // lines ReadSettingsText found no setting for, written back by SettingsText
     };
 
     /// A bulk write an importer defers to the worker flush. Three shapes, one struct:

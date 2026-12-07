@@ -569,9 +569,9 @@ TEST_CASE("audio.pipeline: the file importer creates an AudioClipAsset with prob
     RefPtr<pipeline::ImportOptions> options = importer.CreateOptions(DefaultAllocator());
     REQUIRE(options.Get() != nullptr);
     CHECK(options->Settings().Size() == 5u);
-    REQUIRE(options->FindSetting(u8"force MONO") != nullptr); // case and spaces ignored
-    CHECK(pipeline::ImportOptions::SettingLabel(*options->FindSetting(u8"forcemono")) == StringView(u8"Force mono"));
-    CHECK(options->FindSetting(u8"Generate collision") == nullptr);
+    REQUIRE(options->FindSetting(u8"force MONO")); // case and spaces ignored
+    CHECK(pipeline::ImportOptions::SettingLabel(*options->FindSetting(u8"forcemono").property) == StringView(u8"Force mono"));
+    CHECK_FALSE(options->FindSetting(u8"Generate collision"));
 
     FileDelete(u8"scratch_audiopipe_short.wav");
     FileDelete(u8"scratch_audiopipe_long.wav");
@@ -883,7 +883,7 @@ TEST_CASE("audio importer: each setting says what it does to this sound, or why 
     REQUIRE(prepared.Get() != nullptr);
     RefPtr<pipeline::ImportOptions> options = importer.CreateOptions(DefaultAllocator());
     REQUIRE(options.Get() != nullptr);
-    const auto note = [&](StringView label) { return importer.DescribeSetting(path, *options, prepared.Get(), *options->FindSetting(label)); };
+    const auto note = [&](StringView label) { return importer.DescribeSetting(path, *options, prepared.Get(), *options->FindSetting(label).property); };
 
     CHECK(note(u8"Force mono").reason == StringView(u8"It is mono already"));
     // The trim keeps the last audible frame (8000) and a 10 ms pad: it cuts 3920 of 12000 frames.
@@ -895,7 +895,7 @@ TEST_CASE("audio importer: each setting says what it does to this sound, or why 
     CHECK(note(u8"Stream").reason.IsEmpty());
     CHECK(note(u8"Loop").reason.IsEmpty());
     // Without the facts (a headless import), nothing to say either.
-    CHECK(importer.DescribeSetting(path, *options, nullptr, *options->FindSetting(u8"Force mono")).reason.IsEmpty());
+    CHECK(importer.DescribeSetting(path, *options, nullptr, *options->FindSetting(u8"Force mono").property).reason.IsEmpty());
     FileDelete(path);
 }
 

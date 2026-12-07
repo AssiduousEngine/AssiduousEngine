@@ -1130,9 +1130,9 @@ TEST_CASE("model-import: options gate textures/materials/animations")
     CHECK_FALSE(options->generateCollision); // opt-in
     CHECK_FALSE(options->collisionConvex);
     CHECK(options->Settings().Size() == 11u); // Scale and Up axis first, then Root motion and Generate LODs among the rest
-    CHECK(pipeline::ImportOptions::SettingLabel(*options->Settings()[0]) == StringView(u8"Scale"));
-    CHECK(pipeline::ImportOptions::SettingLabel(*options->Settings()[2]) == StringView(u8"Textures"));
-    CHECK(options->FindSetting(u8"Generate collision") != nullptr);
+    CHECK(pipeline::ImportOptions::SettingLabel(*options->Settings()[0].property) == StringView(u8"Scale"));
+    CHECK(pipeline::ImportOptions::SettingLabel(*options->Settings()[2].property) == StringView(u8"Textures"));
+    CHECK(options->FindSetting(u8"Generate collision"));
 
     // Geometry-only import: no textures, no materials, no skeleton or clips in the fan-out.
     options->importTextures = false;
@@ -3117,9 +3117,9 @@ TEST_CASE("model importer: the scale's note says how tall the model comes in")
     RefPtr<ImportOptions> base = importer.CreateOptions(DefaultAllocator());
     auto* options = static_cast<ModelImportOptions*>(base.Get());
     options->scale = 0.01f; // the Fox is about 79 units tall
-    const ImportSettingNote note = importer.DescribeSetting(MiFoxNested().AsView(), *options, prepared.Get(), *options->FindSetting(u8"Scale"));
+    const ImportSettingNote note = importer.DescribeSetting(MiFoxNested().AsView(), *options, prepared.Get(), *options->FindSetting(u8"Scale").property);
     CHECK(note.effect == StringView(u8"Makes it 0.790 m tall"));
-    CHECK(importer.DescribeSetting(MiFoxNested().AsView(), *options, prepared.Get(), *options->FindSetting(u8"Textures")).effect.IsEmpty());
+    CHECK(importer.DescribeSetting(MiFoxNested().AsView(), *options, prepared.Get(), *options->FindSetting(u8"Textures").property).effect.IsEmpty());
 }
 
 TEST_CASE("import options: the settings as text, a line each, read back into fresh options; a line naming nothing is skipped")

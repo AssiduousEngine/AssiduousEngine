@@ -525,6 +525,8 @@ export namespace pipeline
             }
             case pipeline::ImportResourceKind::Asset:
                 break;
+            default:
+                break;
             }
             return facts;
         }

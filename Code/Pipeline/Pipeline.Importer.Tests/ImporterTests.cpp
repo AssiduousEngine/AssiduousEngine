@@ -7,11 +7,14 @@
 #include <doctest/doctest.h>
 
 #include "Core/Prelude.h"
+#include "Core/Reflection/Reflect.h"
 #include <initializer_list>
 
 import foundation.core;
 import foundation.content;
 import pipeline.importer;
+import foundation.xml;
+import foundation.xml.serialization;
 
 using namespace foundation::core;
 using namespace pipeline;
@@ -295,4 +298,131 @@ TEST_CASE("importer: the type a file is listed by is its one asset's, unless the
 {
     FakeImporter fake;
     CHECK(fake.ListedTypeName(u8"a.fak") == fake.AssetTypeName(u8"a.fak")); // the default follows the asset it makes
+}
+
+// Settings added beside an importer's own (a plugin's part of an import), and the kinds of part
+// registered beside the built-in ones.
+namespace
+{
+    class TestImportOptions final : public ImportOptions
+    {
+        RTTI_OBJECT(TestImportOptions, ImportOptions)
+    public:
+        bool alpha = false;
+        f32 beta = 1.0f;
+    };
+    class TestAddedSettings final : public Object
+    {
+        RTTI_OBJECT(TestAddedSettings, Object)
+    public:
+        bool gamma = false;
+    };
+
+    REFLECT_MEMBERS(TestImportOptions, "rtti::tests::importer")
+    {
+        builder.Property<&TestImportOptions::alpha>("alpha")
+            .PropAttribute("displayName", String(u8"Alpha"))
+            .Property<&TestImportOptions::beta>("beta")
+            .PropAttribute("displayName", String(u8"Beta"));
+    }
+    REFLECT_MEMBERS(TestAddedSettings, "rtti::tests::importer")
+    {
+        builder.Property<&TestAddedSettings::gamma>("gamma").PropAttribute("displayName", String(u8"Gamma ray"));
+    }
+}
+
+TEST_CASE("import options: settings added beside the importer's are found, written and copied with them")
+{
+    TestImportOptions options;
+    CHECK(options.Settings().Size() == 2u);
+    RefPtr<TestAddedSettings> added = MakeRef<TestAddedSettings>(DefaultAllocator());
+    options.AddSettings(u8"test.added", RefPtr<Object>(added.Get()));
+    REQUIRE(options.Added(u8"test.added") == added.Get());
+    CHECK(options.Added(u8"test.other") == nullptr);
+
+    // One list, the importer's first, each found by its label or its name, owner and all.
+    REQUIRE(options.Settings().Size() == 3u);
+    CHECK(options.Settings()[2].owner == added.Get());
+    const ImportSetting gamma = options.FindSetting(u8"gamma RAY");
+    REQUIRE(gamma);
+    CHECK(gamma.owner == added.Get());
+    CHECK(options.FindSettingNamed(u8"gamma").property == gamma.property);
+    bool* flag = options.FindBoolSetting(u8"gamma");
+    REQUIRE(flag == &added->gamma);
+    *flag = true;
+    options.alpha = true;
+
+    // As text with the importer's, and read back into fresh options that have the same added.
+    const String text = options.SettingsText();
+    CHECK(text.AsView().Contains(u8"alpha=true\n"));
+    CHECK(text.AsView().Contains(u8"gamma=true\n"));
+    TestImportOptions read;
+    RefPtr<TestAddedSettings> readAdded = MakeRef<TestAddedSettings>(DefaultAllocator());
+    read.AddSettings(u8"test.added", RefPtr<Object>(readAdded.Get()));
+    read.ReadSettingsText(text.AsView());
+    CHECK(read.alpha);
+    CHECK(readAdded->gamma);
+
+    // Options without the added settings keep their line and write it back as it was.
+    TestImportOptions without;
+    without.ReadSettingsText(text.AsView());
+    CHECK(without.alpha);
+    CHECK_FALSE(without.FindSetting(u8"Gamma ray"));
+    CHECK(without.SettingsText().AsView().Contains(u8"gamma=true\n"));
+
+    // Copied along with the importer's.
+    TestImportOptions copy;
+    RefPtr<TestAddedSettings> copyAdded = MakeRef<TestAddedSettings>(DefaultAllocator());
+    copy.AddSettings(u8"test.added", RefPtr<Object>(copyAdded.Get()));
+    REQUIRE(copy.CopySettingsFrom(options));
+    CHECK(copy.alpha);
+    CHECK(copyAdded->gamma);
+}
+
+TEST_CASE("import kinds: a registered kind has its label, keeps its value, and a stored plan names it by id")
+{
+    const ImportResourceKind kind = ImportResourceKinds::Get().Register(u8"test.kind", u8"Widgets", u8"Widget");
+    CHECK(kind >= ImportResourceKind::kFirstRegistered);
+    CHECK(ImportResourceKindLabel(kind) == StringView(u8"Widgets"));
+    CHECK(ImportResourceKindName(kind) == StringView(u8"Widget"));
+    CHECK(ImportResourceKinds::Get().Register(u8"test.kind", u8"Widgets", u8"Widget") == kind); // once
+    bool listed = false;
+    for (const ImportResourceKind each : ImportResourceKindsInOrder())
+        listed = listed || each == kind;
+    CHECK(listed);
+
+    ImportPlan plan;
+    plan.entries.PushBack(ImportPlanEntry{ImportResourceKind::Mesh, String(u8"Crate"), String(u8"Crate"), true, {}});
+    plan.entries.PushBack(ImportPlanEntry{kind, String(u8"Crate.widget"), String(u8"Lid"), false, {}});
+    String text;
+    {
+        foundation::xml::XmlSerializer writer(DefaultAllocator());
+        Serialize(writer, plan);
+        writer.GetOutput(text);
+    }
+    const auto read = [&text]()
+    {
+        foundation::xml::XmlDocument doc(DefaultAllocator());
+        REQUIRE(doc.Parse(text.AsView()) == foundation::xml::XmlResult::Ok);
+        foundation::xml::XmlSerializer reader(doc);
+        ImportPlan back;
+        Serialize(reader, back);
+        CHECK(reader.IsOk());
+        return back;
+    };
+    const ImportPlan back = read();
+    REQUIRE(back.entries.Size() == 2u);
+    CHECK(back.entries[1].kind == kind);
+    CHECK(back.entries[1].targetName.AsView() == StringView(u8"Lid"));
+    CHECK_FALSE(back.entries[1].enabled);
+
+    // Unregistered (its plugin gone): no label, not listed, and a stored plan leaves its entries out.
+    REQUIRE(ImportResourceKinds::Get().Unregister(u8"test.kind"));
+    CHECK(ImportResourceKinds::Get().Info(kind) == nullptr);
+    const ImportPlan without = read();
+    REQUIRE(without.entries.Size() == 1u);
+    CHECK(without.entries[0].kind == ImportResourceKind::Mesh);
+    // Registered again: the same value.
+    CHECK(ImportResourceKinds::Get().Register(u8"test.kind", u8"Widgets", u8"Widget") == kind);
+    (void)ImportResourceKinds::Get().Unregister(u8"test.kind");
 }
