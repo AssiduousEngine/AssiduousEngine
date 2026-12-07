@@ -369,6 +369,67 @@ TEST_CASE("physics.scene: cooked collision shape drives a body via the component
     CHECK(play.scene.GetWorldPosition(crate).y == doctest::Approx(1.0f).epsilon(0.08));
 }
 
+TEST_CASE("physics.scene: bodies naming one collision shape share the world's shape, let go with the resource")
+{
+    Array<Float3> corners;
+    const f32 ends[2] = {-0.5f, 0.5f};
+    for (f32 x : ends)
+        for (f32 y : ends)
+            for (f32 z : ends)
+            {
+                corners.PushBack(Float3{x, y, z});
+            }
+    CookedShape cooked;
+    REQUIRE(CookConvexHull(Span<const Float3>(corners.Data(), corners.Size()), cooked));
+    RefPtr<CollisionShape> shape = MakeRef<CollisionShape>(DefaultAllocator());
+    shape->Assign(cooked);
+
+    // Two crates over the one resource, the second twice the size.
+    PlayScene play;
+    play.AddFloor();
+    const scene::EntityHandle small = play.AddBox(3.0f);
+    const scene::EntityHandle large = play.AddBox(6.0f);
+    play.scene.SetLocalPosition(large, Float3{4.0f, 6.0f, 0.0f});
+    auto* bodies = play.scene.GetSystem<RigidBodyComponentManager>();
+    const scene::EntityHandle crates[] = {small, large};
+    for (const scene::EntityHandle crate : crates)
+    {
+        RigidBodyComponent* body = bodies->Edit(crate);
+        REQUIRE(body != nullptr);
+        body->shape = ShapeKind::Cooked;
+        body->collisionShape = shape;
+    }
+    Transform t = play.scene.GetLocalTransform(large);
+    t.scale = Float3{2.0f, 2.0f, 2.0f};
+    play.scene.SetLocalTransform(large, t);
+    play.Start();
+    CHECK(play.physics->SharedShapeCount() == 1u);
+    CHECK(play.physics->World()->ShapeCount() == 1u);
+    // Each body's mass is its own: the large crate holds eight times the volume.
+    const BodyId smallBody = bodies->Get(small)->body;
+    const BodyId largeBody = bodies->Get(large)->body;
+    CHECK(play.physics->World()->BodyMass(largeBody) == doctest::Approx(8.0f * play.physics->World()->BodyMass(smallBody)).epsilon(0.02));
+    play.Step(300);
+    play.physics->ApplyInterpolation(1.0f);
+    play.scene.UpdateTransforms();
+    CHECK(play.scene.GetWorldPosition(small).y == doctest::Approx(0.5f).epsilon(0.08));
+    CHECK(play.scene.GetWorldPosition(large).y == doctest::Approx(1.0f).epsilon(0.08));
+
+    // A new resource for both (as a reload makes): the old one, held by nothing else, is let go.
+    RefPtr<CollisionShape> replaced = MakeRef<CollisionShape>(DefaultAllocator());
+    replaced->Assign(cooked);
+    for (const scene::EntityHandle crate : crates)
+    {
+        bodies->Edit(crate)->collisionShape = replaced;
+    }
+    shape = nullptr;
+    play.Step(2);
+    CHECK(play.physics->SharedShapeCount() == 1u);
+    CHECK(play.physics->World()->ShapeCount() == 1u);
+    CHECK(bodies->Get(small)->body.IsValid());
+    CHECK(bodies->Get(large)->body.IsValid());
+}
+
 TEST_CASE("physics.scene: a heightfield collider drives a body via the component ref (no terrain)")
 {
     // A flat 65x65 heightfield whose surface sits at world Y = 2, handed to the component directly

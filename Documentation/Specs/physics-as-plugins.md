@@ -157,7 +157,7 @@ public:
     // shape needs alive until the handle is destroyed; many bodies may share one handle.
     virtual ShapeHandle CreateShape(const ShapeGeometry&, Span<const u8> cache) = 0;
     virtual void DestroyShape(ShapeHandle) = 0;
-    // Bodies name their shapes by handle; a body description carries no shape data.
+    // A body names a shared shape by handle, or carries the data of one used by it alone.
     virtual BodyId CreateBody(const BodyDesc&) = 0;
     // ... the rest of PhysicsWorld's surface, trimmed against Box3D (below).
 };
@@ -170,6 +170,14 @@ public:
   that keeps pointing at the shared `b3MeshData`, `b3HullData` or `b3HeightFieldData`
   (`box3d.h:908-921`), so its handle owns that data, and a body attaching it gets its own
   `b3ShapeId`. Either way one cooked shape is prepared once for every body that uses it.
+- **Handle or data (decided 2026-12-07).** A body description may still carry a cooked shape's
+  data, which the world prepares for that body alone and frees with it, so one description of a
+  body serves both body creation (with the handle) and the navigation bake, which has no world
+  and reads the geometry. The scene system always shares: one handle per collision shape
+  resource. Primitives (box, sphere, capsule, plane) stay values in the description; neither
+  backend shares them. A heightfield goes as data: it is one body's, and terrain edits it in place.
+- **Density.** A shared shape cannot carry each body's density, so convex shapes are prepared at
+  unit density and a body's mass and inertia are scaled to its own.
 - **Body ids are opaque 64-bit handles.** `BodyId` widens from 32 bits to 64, and nothing outside
   the backend reads its bits. Box3D's ids (index, world, generation) fit in it as they are; Jolt's
   `BodyID` is stored in the low bits. No backend keeps a mapping table.

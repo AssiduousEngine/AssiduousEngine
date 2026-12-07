@@ -297,7 +297,7 @@ namespace engine::physics
     }
 
     bool DescribeBody(scene::Scene& scene, const RigidBodyComponent& c, scene::EntityHandle e, BodyDesc& out,
-                      BodyBuffers& buffers)
+                      BodyBuffers& buffers, ISharedCookedShapes* shared)
     {
         auto* colliders = scene.GetSystem<ColliderComponentManager>();
         out.motion = c.motion;
@@ -389,6 +389,7 @@ namespace engine::physics
             }
             own.geometry = ViewOf(cooked->geometry);
             own.cache = cooked->CacheFor(PhysicsBackendId());
+            own.shape = shared != nullptr ? shared->ShapeFor(*cooked) : ShapeHandle{};
             own.scale = scale; // cooked geometry is authored unit-scale
         }
         else if (c.shape != ShapeKind::Heightfield)
@@ -467,6 +468,7 @@ namespace engine::physics
                         }
                         shape.geometry = ViewOf(cooked->geometry);
                         shape.cache = cooked->CacheFor(PhysicsBackendId());
+                        shape.shape = shared != nullptr ? shared->ShapeFor(*cooked) : ShapeHandle{};
                         shape.scale = ls;
                     }
                     else if (extra.shape != ShapeKind::Heightfield)

@@ -85,14 +85,24 @@ export namespace engine::physics
         Array<Array<u32>> rimIndices;
     };
 
+    /// The shapes a world shares among the bodies whose colliders name one collision shape resource.
+    class ISharedCookedShapes
+    {
+    public:
+        virtual ~ISharedCookedShapes() = default;
+        /// The world's shape for `shape`, prepared on first ask; invalid when it builds nothing.
+        [[nodiscard]] virtual ShapeHandle ShapeFor(CollisionShape& shape) = 0;
+    };
+
     /// The body a RigidBodyComponent makes on `entity`: its settings, the entity's world pose, its
     /// own shape and the ColliderComponents under it (a compound at their offsets). Heightfield
     /// samples and a holed heightfield's rim are kept in `buffers`, which the desc points into and
     /// which must outlive it. False (logged) when the transform does not decompose or a shape's
     /// resource is missing. Body creation and the static geometry the navigation bake reads both
-    /// describe bodies here.
+    /// describe bodies here. With `shared`, a cooked shape also names the world's shared shape for
+    /// its resource (a body uses that); its geometry is described either way (the bake reads it).
     [[nodiscard]] bool DescribeBody(scene::Scene& scene, const RigidBodyComponent& c, scene::EntityHandle entity,
-                                    BodyDesc& out, BodyBuffers& buffers);
+                                    BodyDesc& out, BodyBuffers& buffers, ISharedCookedShapes* shared = nullptr);
 
     /// The entity events physics posts to its scene (Scene::PostEntityEvent), one to each side of a
     /// contact, which an entity's behaviors hear as on<Name>. A collision's arguments are the other
@@ -104,9 +114,37 @@ export namespace engine::physics
     inline constexpr StringView kTriggerEnterEvent = u8"triggerEnter";
     inline constexpr StringView kTriggerExitEvent = u8"triggerExit";
 
-    class PhysicsSceneSystem final : public scene::SceneSystem, public scene::ISceneRayQuery, public IPhysicsReleaser
+    class PhysicsSceneSystem final : public scene::SceneSystem, public scene::ISceneRayQuery, public IPhysicsReleaser,
+                                     public ISharedCookedShapes
     {
     public:
+        // ISharedCookedShapes: one world shape per collision shape resource, which every collider
+        // naming it uses. The entry holds the resource, so a reloaded one (a new product) is a new
+        // entry and never the old one's address reused; an entry only it still holds is let go at
+        // the next reconcile.
+        [[nodiscard]] ShapeHandle ShapeFor(CollisionShape& shape) override
+        {
+            for (const SharedShape& entry : m_sharedShapes)
+            {
+                if (entry.resource.Get() == &shape)
+                {
+                    return entry.handle;
+                }
+            }
+            if (m_world.Get() == nullptr)
+            {
+                return {};
+            }
+            ShapeDesc data;
+            data.kind = ShapeKind::Cooked;
+            data.geometry = ViewOf(shape.geometry);
+            data.cache = shape.CacheFor(PhysicsBackendId());
+            const ShapeHandle handle = m_world->CreateShape(data);
+            m_sharedShapes.PushBack(SharedShape{RefPtr<CollisionShape>(&shape), handle});
+            return handle;
+        }
+        [[nodiscard]] usize SharedShapeCount() const noexcept { return m_sharedShapes.Size(); }
+
         // IPhysicsReleaser: what a removed component held, dropped at the next reconcile.
         void ReleaseBody(BodyId body) override { m_releasedBodies.PushBack(body); }
         void ReleaseCharacter(CharacterId character) override { m_releasedCharacters.PushBack(character); }
@@ -220,6 +258,7 @@ export namespace engine::physics
             m_pendingCapsuleSources.Clear(); // the capsule bodies drop with the world
             m_capsuleWait = 0.0f;
             m_warnedCapsules = false;
+            m_sharedShapes.Clear(); // the world's shapes go with it
             m_world = nullptr;
         }
 
@@ -768,6 +807,7 @@ export namespace engine::physics
                 m_world->DestroyCharacter(character);
             }
             m_releasedCharacters.Clear();
+            ReleaseUnheldShapes();
             if (auto* bodies = scene.GetSystem<RigidBodyComponentManager>())
             {
                 bodies->ForEachEdit(
@@ -1065,6 +1105,20 @@ export namespace engine::physics
             return h;
         }
 
+        // Lets go of shared shapes whose resource nothing else holds (released, or replaced by a
+        // reload): the bodies made with them keep theirs.
+        void ReleaseUnheldShapes()
+        {
+            for (usize i = m_sharedShapes.Size(); i-- > 0;)
+            {
+                if (m_sharedShapes[i].resource->RefCount() == 1)
+                {
+                    m_world->DestroyShape(m_sharedShapes[i].handle);
+                    m_sharedShapes.RemoveAt(i);
+                }
+            }
+        }
+
         void CreateBodyForEntity(RigidBodyComponent& c, scene::EntityHandle e)
         {
             scene::Scene& scene = *m_scene;
@@ -1073,7 +1127,7 @@ export namespace engine::physics
                     // Heightfield samples and rims kept alive until CreateBody, where Jolt copies them.
                     BodyBuffers buffers;
                     BodyDesc desc;
-                    if (!DescribeBody(scene, c, e, desc, buffers))
+                    if (!DescribeBody(scene, c, e, desc, buffers, this))
                     {
                         return;
                     }
@@ -1153,6 +1207,12 @@ export namespace engine::physics
         PhysicsSceneSettings m_settings;
         UniquePtr<PhysicsWorld> m_world;
         Array<ContactEvent> m_events;
+        struct SharedShape
+        {
+            RefPtr<CollisionShape> resource;
+            ShapeHandle handle;
+        };
+        Array<SharedShape> m_sharedShapes;
         Array<BodyId> m_releasedBodies;           // removed components' bodies, dropped at the next reconcile
         Array<CharacterId> m_releasedCharacters;
         Array<JointId> m_releasedJoints;

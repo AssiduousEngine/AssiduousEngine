@@ -512,7 +512,26 @@ namespace foundation::physics
             return result.IsValid() ? result.Get() : JPH::Ref<JPH::Shape>{};
         }
 
-        [[nodiscard]] JPH::Ref<JPH::Shape> BuildOne(const ShapeDesc& desc, f32 density)
+        // A shape a world prepared for its bodies to share (CreateShape).
+        struct ShapeSlot
+        {
+            JPH::Ref<JPH::Shape> shape;
+        };
+        using ShapePool = HandlePool<ShapeTag, ShapeSlot>;
+
+        // A convex shape is built at unit density, so a shape several bodies share is never
+        // changed for one of them: CreateBody scales the mass to the body's own density.
+        void MakeUnitDensity(JPH::Shape* shape)
+        {
+            if (shape != nullptr && shape->GetType() == JPH::EShapeType::Convex)
+            {
+                static_cast<JPH::ConvexShape*>(shape)->SetDensity(1.0f);
+            }
+        }
+
+        // One shape of a body; `shapes` resolves a shared shape (null where there is no world: the
+        // shape is then built from its data).
+        [[nodiscard]] JPH::Ref<JPH::Shape> BuildOne(const ShapeDesc& desc, const ShapePool* shapes)
         {
             JPH::Ref<JPH::Shape> shape;
             switch (desc.kind)
@@ -538,7 +557,16 @@ namespace foundation::physics
                 shape = new JPH::CapsuleShape(desc.halfHeight, desc.radius);
                 break;
             case ShapeKind::Cooked:
-                shape = BuildCooked(desc);
+                if (desc.shape.IsValid() && shapes != nullptr)
+                {
+                    const ShapeSlot* shared = shapes->Get(desc.shape);
+                    shape = shared != nullptr ? shared->shape : JPH::Ref<JPH::Shape>{};
+                }
+                else
+                {
+                    shape = BuildCooked(desc);
+                    MakeUnitDensity(shape.GetPtr());
+                }
                 break;
             case ShapeKind::Plane:
                 shape = new JPH::PlaneShape(
@@ -549,10 +577,9 @@ namespace foundation::physics
                 shape = BuildHeightfield(desc);
                 break;
             }
-            // Density drives CalculateMassAndInertia (kg/m^3); only convex shapes carry it.
-            if (shape != nullptr && shape->GetType() == JPH::EShapeType::Convex && density > 0.0f)
+            if (desc.kind != ShapeKind::Cooked)
             {
-                static_cast<JPH::ConvexShape*>(shape.GetPtr())->SetDensity(density);
+                MakeUnitDensity(shape.GetPtr());
             }
             if (shape != nullptr &&
                 (desc.scale.x != 1.0f || desc.scale.y != 1.0f || desc.scale.z != 1.0f))
@@ -562,7 +589,7 @@ namespace foundation::physics
             return shape;
         }
 
-        [[nodiscard]] JPH::Ref<JPH::Shape> BuildShape(const BodyDesc& desc)
+        [[nodiscard]] JPH::Ref<JPH::Shape> BuildShape(const BodyDesc& desc, const ShapePool* shapes)
         {
             if (desc.shapes.IsEmpty())
             {
@@ -576,12 +603,12 @@ namespace foundation::physics
                 desc.shapes[0].localPosition.y == 0.0f && desc.shapes[0].localPosition.z == 0.0f &&
                 !loneRotated)
             {
-                return BuildOne(desc.shapes[0], desc.density);
+                return BuildOne(desc.shapes[0], shapes);
             }
             JPH::StaticCompoundShapeSettings compound;
             for (const ShapeDesc& child : desc.shapes)
             {
-                JPH::Ref<JPH::Shape> shape = BuildOne(child, desc.density);
+                JPH::Ref<JPH::Shape> shape = BuildOne(child, shapes);
                 if (shape == nullptr)
                 {
                     return nullptr;
@@ -890,7 +917,7 @@ namespace foundation::physics
             JPH::Float3 buffer[3 * JPH::Shape::cGetTrianglesMinTrianglesRequested];
             for (const BodyDesc& body : bodies)
             {
-                JPH::Ref<JPH::Shape> shape = BuildShape(body);
+                JPH::Ref<JPH::Shape> shape = BuildShape(body, nullptr);
                 if (shape == nullptr)
                 {
                     ++failed;
@@ -946,7 +973,7 @@ namespace foundation::physics
 
     struct PhysicsWorld::Impl
     {
-        explicit Impl(core::IAllocator& allocator) : joints(allocator), characters(allocator) {}
+        explicit Impl(core::IAllocator& allocator) : shapes(allocator), joints(allocator), characters(allocator) {}
 
         BroadPhaseLayers broadPhaseLayers;
         ObjectVsBroadPhase objectVsBroadPhase;
@@ -959,6 +986,8 @@ namespace foundation::physics
         u32 saidUpdateErrors = 0;
         u32 maxBodies = 0;
         UniquePtr<JPH::PhysicsSystem> system;
+        ShapePool shapes;
+        usize shapeCount = 0;
         // A joint's slot. The two body IDs are kept in the slot so
         // DestroyJoint can wake the surviving bodies by ID through the body manager: the
         // constraint's raw Body pointers dangle if a connected body was destroyed first (as when
@@ -1015,9 +1044,39 @@ namespace foundation::physics
     void PhysicsWorld::SetGravity(Float3 gravity) { m_impl->system->SetGravity(ToJph(gravity)); }
     Float3 PhysicsWorld::Gravity() const { return FromJph(m_impl->system->GetGravity()); }
 
+    ShapeHandle PhysicsWorld::CreateShape(const ShapeDesc& desc)
+    {
+        if (desc.kind != ShapeKind::Cooked)
+        {
+            return {};
+        }
+        JPH::Ref<JPH::Shape> shape = BuildCooked(desc);
+        if (shape == nullptr)
+        {
+            return {};
+        }
+        MakeUnitDensity(shape.GetPtr()); // before any body shares it
+        ++m_impl->shapeCount;
+        return m_impl->shapes.Allocate(ShapeSlot{shape});
+    }
+
+    void PhysicsWorld::DestroyShape(ShapeHandle id)
+    {
+        // The bodies made with it hold their own reference to Jolt's shape.
+        if (m_impl->shapes.Free(id))
+        {
+            --m_impl->shapeCount;
+        }
+    }
+
+    usize PhysicsWorld::ShapeCount() const
+    {
+        return m_impl->shapeCount;
+    }
+
     BodyId PhysicsWorld::CreateBody(const BodyDesc& desc)
     {
-        JPH::Ref<JPH::Shape> shape = BuildShape(desc);
+        JPH::Ref<JPH::Shape> shape = BuildShape(desc, &m_impl->shapes);
         if (shape == nullptr)
         {
             return BodyId{};
@@ -1068,12 +1127,23 @@ namespace foundation::physics
             // keeps simulating; the warning points at the data.
             const JPH::MassProperties derived = shape->GetMassProperties();
             const bool shapeDerivesMass = derived.mMass > 0.0f && std::isfinite(derived.mMass);
+            const f32 density = desc.density > 0.0f ? desc.density : 1000.0f;
+            if (shapeDerivesMass)
+            {
+                // Its convex leaves are at unit density, so the derived mass is the volume: scaling
+                // to volume times density scales the inertia with it, as a shape at that density
+                // would give.
+                JPH::MassProperties scaled = derived;
+                scaled.ScaleToMass(derived.mMass * density);
+                settings.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
+                settings.mMassPropertiesOverride = scaled;
+            }
             if (!shapeDerivesMass)
             {
                 JPH::Vec3 size = shape->GetLocalBounds().GetSize();
                 size = JPH::Vec3::sMax(size, JPH::Vec3::sReplicate(0.01f)); // never a zero side
                 JPH::MassProperties box;
-                box.SetMassAndInertiaOfSolidBox(size, desc.density > 0.0f ? desc.density : 1000.0f);
+                box.SetMassAndInertiaOfSolidBox(size, density);
                 if (desc.massOverride > 0.0f)
                 {
                     box.ScaleToMass(desc.massOverride);

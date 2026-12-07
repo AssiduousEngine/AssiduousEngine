@@ -757,6 +757,74 @@ TEST_CASE("physics: cooked triangle mesh carries per-face material slots to ray 
     CHECK(hit.surface == 3);
 }
 
+TEST_CASE("physics: a shape prepared once serves many bodies, each with its own density and scale")
+{
+    CookedShape cooked;
+    const Array<Float3> corners = CubeCorners(0.5f);
+    REQUIRE(CookConvexHull(Span<const Float3>(corners.Data(), corners.Size()), cooked));
+
+    PhysicsWorld world(DefaultAllocator());
+    (void)world.CreateBody(FloorDesc());
+    ShapeDesc box;
+    box.kind = ShapeKind::Box;
+    CHECK_FALSE(world.CreateShape(box).IsValid()); // only cooked data is prepared
+    const ShapeHandle hull = world.CreateShape(CookedDesc(cooked));
+    REQUIRE(hull.IsValid());
+    CHECK(world.ShapeCount() == 1u);
+
+    ShapeDesc named;
+    named.kind = ShapeKind::Cooked;
+    named.shape = hull; // no geometry: the shape alone
+    BodyDesc light;
+    light.position = Float3{-2.0f, 3.0f, 0.0f};
+    light.density = 500.0f;
+    light.shapes.PushBack(named);
+    BodyDesc heavy = light;
+    heavy.position = Float3{2.0f, 3.0f, 0.0f};
+    heavy.density = 2000.0f;
+    heavy.shapes[0].scale = Float3{2.0f, 2.0f, 2.0f};
+    const BodyId lightBody = world.CreateBody(light);
+    const BodyId heavyBody = world.CreateBody(heavy);
+    REQUIRE(lightBody.IsValid());
+    REQUIRE(heavyBody.IsValid());
+    CHECK(world.BodyMass(lightBody) == doctest::Approx(500.0f).epsilon(0.02));
+    CHECK(world.BodyMass(heavyBody) == doctest::Approx(16000.0f).epsilon(0.02)); // 8 m^3 at 2000
+
+    // Let go while the bodies use it: they keep it; a new body may not name it.
+    world.DestroyShape(hull);
+    CHECK(world.ShapeCount() == 0u);
+    CHECK_FALSE(world.CreateBody(light).IsValid());
+    for (int i = 0; i < 300; ++i)
+    {
+        world.Step(1.0f / 60.0f);
+    }
+    Float3 position;
+    Quaternion rotation;
+    world.GetBodyTransform(lightBody, position, rotation);
+    CHECK(position.y == doctest::Approx(0.5f).epsilon(0.05));
+    world.GetBodyTransform(heavyBody, position, rotation);
+    CHECK(position.y == doctest::Approx(1.0f).epsilon(0.05));
+}
+
+TEST_CASE("physics: density sets a body's mass alone and in a compound, as before shapes were shared")
+{
+    PhysicsWorld world(DefaultAllocator());
+    BodyDesc cube = BoxAt(5.0f);
+    cube.density = 250.0f;
+    CHECK(world.BodyMass(world.CreateBody(cube)) == doctest::Approx(250.0f).epsilon(0.01));
+    // A unit cube and a sphere of radius 0.5 beside it, both at 250 kg/m^3.
+    BodyDesc pair = BoxAt(5.0f);
+    pair.density = 250.0f;
+    pair.shapes[0].localPosition = Float3{-1.0f, 0.0f, 0.0f};
+    ShapeDesc ball;
+    ball.kind = ShapeKind::Sphere;
+    ball.radius = 0.5f;
+    ball.localPosition = Float3{1.0f, 0.0f, 0.0f};
+    pair.shapes.PushBack(ball);
+    const f32 sphere = 4.0f / 3.0f * 3.14159265f * 0.125f;
+    CHECK(world.BodyMass(world.CreateBody(pair)) == doctest::Approx(250.0f * (1.0f + sphere)).epsilon(0.01));
+}
+
 TEST_CASE("physics: a mesh cook leaves out triangles with no area, keeping each kept one's slot")
 {
     const Float3 positions[] = {

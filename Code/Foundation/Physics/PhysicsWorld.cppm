@@ -98,6 +98,11 @@ export namespace foundation::physics
     /// `cacheBackend` names it.
     [[nodiscard]] StringView PhysicsBackendId();
 
+    /// A shape a world prepared once from a cooked shape's data (PhysicsWorld::CreateShape), for
+    /// any number of bodies to use: stale once destroyed, as a joint's.
+    struct ShapeTag;
+    using ShapeHandle = core::Handle<ShapeTag>;
+
     // One shape (a body carries one or more; more than one makes a compound).
     struct ShapeDesc
     {
@@ -115,6 +120,10 @@ export namespace foundation::physics
         /// Both are only read during CreateBody; the caller keeps ownership (resource memory).
         ShapeGeometryView geometry;
         Span<const byte> cache;
+        /// ShapeKind::Cooked: a shape the world prepared from this data before (CreateShape), used
+        /// in place of building it again; `geometry` and `cache` are then not read by the world.
+        /// Scale and placement are still this description's.
+        ShapeHandle shape;
         /// Non-uniform shape scale (cooked level and prop geometry authored at unit scale);
         /// {1,1,1} = none. Triangle meshes accept any scale, convex hulls only near-uniform ones.
         Float3 scale{1.0f, 1.0f, 1.0f};
@@ -354,6 +363,17 @@ export namespace foundation::physics
 
         void SetGravity(Float3 gravity);
         [[nodiscard]] Float3 Gravity() const;
+
+        // ---- shapes ----
+        /// Prepares a Cooked `desc`'s data (its geometry, from the cache when it loads) once, for
+        /// bodies to share through ShapeDesc::shape; its scale and placement are each body's own.
+        /// The data is only read during the call. Invalid for another kind, or data that builds
+        /// nothing.
+        [[nodiscard]] ShapeHandle CreateShape(const ShapeDesc& desc);
+        /// Lets the shape go: a body made with it keeps it until the body is destroyed, and no new
+        /// body may name it.
+        void DestroyShape(ShapeHandle id);
+        [[nodiscard]] usize ShapeCount() const;
 
         // ---- bodies ----
         [[nodiscard]] BodyId CreateBody(const BodyDesc& desc);

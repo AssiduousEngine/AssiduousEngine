@@ -118,7 +118,11 @@ against solid bodies, triggers never; foot IK finds the ground through it).
   mesh's vertices, triangles with no area left out, and a material slot per triangle) and Jolt's
   `SaveBinaryState` bytes as a cache, named by `cacheBackend`. A world loads the cache when its
   backend made it and builds from the geometry otherwise (or when the cache does not load). The
-  outline the gizmo, the page and the thumbnail draw is the geometry's triangles. (Convex
+  outline the gizmo, the page and the thumbnail draw is the geometry's triangles. The scene system
+  prepares one world shape per collision shape resource (`PhysicsWorld::CreateShape`) and every
+  collider naming it uses that handle; the world builds convex shapes at unit density and scales
+  each body's mass and inertia to its own density, so a shared shape is never changed for one
+  body. (Convex
   decomposition is NOT built - see backlog.)
 - **`PhysicalMaterial`** (cooked product) - friction / restitution with combine modes, density, and a
   gameplay `tag`, applied through Jolt's combine callbacks.
