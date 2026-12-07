@@ -5,6 +5,9 @@
 > first, so a project can run on Jolt or Box3D. This reverses the 2026-11-26 ruling that physics
 > stays in the engine ([systems-as-plugins.md](systems-as-plugins.md), Decided 1); the user
 > reopened it with the conditions below.
+>
+> AMENDED 2026-12-07 (user) after reading Box3D's API: cooked shapes hold neutral geometry, shapes
+> are handles the backend owns, and body ids are 64-bit handles (Design 2 and 3).
 
 ## Goal
 
@@ -142,13 +145,34 @@ public:
     virtual StringView Id() const = 0;                        // "jolt", "box3d"
     virtual PhysicsFeatures Features() const = 0;             // what it supports (below)
     virtual UniquePtr<IPhysicsWorld> CreateWorld(const PhysicsWorldSettings&, IAllocator&) = 0;
-    // Cooks a shape from neutral source data into the backend's own blob.
-    virtual Status CookTriangleMesh(const CookInput&, Array<u8>& blob) = 0;
-    virtual Status CookConvexHull(const CookInput&, Array<u8>& blob) = 0;
-    // Triangles of a cooked blob, for the outline and the thumbnail.
-    virtual bool ShapeTriangles(Span<const byte> blob, Array<Float3>& out) = 0;
+    // Optional: the backend's own prepared form of neutral geometry (Design 3), cached beside
+    // the cooked shape. A backend with nothing to prepare returns false.
+    virtual bool PrepareShape(const ShapeGeometry&, Array<u8>& cache) = 0;
+};
+
+class IPhysicsWorld
+{
+public:
+    // Shapes are the backend's, made from neutral geometry. The backend keeps whatever data the
+    // shape needs alive until the handle is destroyed; many bodies may share one handle.
+    virtual ShapeHandle CreateShape(const ShapeGeometry&, Span<const u8> cache) = 0;
+    virtual void DestroyShape(ShapeHandle) = 0;
+    // Bodies name their shapes by handle; a body description carries no shape data.
+    virtual BodyId CreateBody(const BodyDesc&) = 0;
+    // ... the rest of PhysicsWorld's surface, trimmed against Box3D (below).
 };
 ```
+
+- **Shapes are handles.** `ShapeGeometry` is a sphere, box, capsule, cylinder, convex hull
+  points, triangles with material slots, or a height grid. `CreateShape` returns a `ShapeHandle`
+  to the backend's prepared geometry, which bodies attach. Jolt's handle holds a `ShapeRefC`,
+  shared by the bodies as it is. Box3D makes a shape per body (`b3CreateMeshShape(bodyId, ...)`)
+  that keeps pointing at the shared `b3MeshData`, `b3HullData` or `b3HeightFieldData`
+  (`box3d.h:908-921`), so its handle owns that data, and a body attaching it gets its own
+  `b3ShapeId`. Either way one cooked shape is prepared once for every body that uses it.
+- **Body ids are opaque 64-bit handles.** `BodyId` widens from 32 bits to 64, and nothing outside
+  the backend reads its bits. Box3D's ids (index, world, generation) fit in it as they are; Jolt's
+  `BodyID` is stored in the low bits. No backend keeps a mapping table.
 
 - `IPhysicsWorld` takes `PhysicsWorld`'s present public surface as its first
   draft, then is trimmed against Box3D's API before it is fixed. Read Box3D first; an interface
@@ -165,15 +189,28 @@ public:
   meaning ("held force", "continuous collision", "no surface at this sample"), and each backend
   maps it.
 
-### 3. Cooked shapes per backend
+### 3. Cooked shapes hold neutral geometry
 
-The source asset stays as it is. The cooked output is the backend's:
+The source asset stays as it is. The cooked shape holds geometry no backend owns, and a backend
+may add its own prepared form beside it:
 
-- `CollisionShapeSource` gains `backend` (the id that cooked it); `shapeBlob` is that backend's.
-- The cook key includes the backend id, so the cooked caches of two backends never mix and
-  switching recooks every shape once. Nothing under `Content/` changes.
-- A world given a blob from another backend refuses it with a message naming both ids (a stale
-  cache, not a crash).
+- `CollisionShapeSource` replaces `shapeBlob` with the geometry: hull points for a convex hull;
+  vertices, triangles and a material slot per triangle for a mesh. The heightfield resource
+  already is a height grid. This is the truth every backend builds its shape from.
+- **The cache.** `CollisionShapeSource` may carry one backend's prepared bytes (`cacheBackend`,
+  `cache`): Jolt's saved shape state, so loading skips building the hull or the mesh tree. A
+  world uses the cache only when `cacheBackend` is its own id and otherwise builds from the
+  geometry, so a project that switches backends loads every shape without a recook, only slower
+  until it cooks again. The cook key includes the backend id, so the caches of two backends
+  never mix.
+- The cook builds the geometry itself (hull reduction, welding, degenerate triangles) in
+  `physics`, so both backends start from the same points. Backend limits (Box3D hulls take at
+  most 128 points, meshes at most 256 material slots) are in `PhysicsFeatures`; the cook reduces
+  to the active backend's limit and says so in the log.
+- The navigation bake and the editor's outline and thumbnail read the plain triangles, with no
+  backend in them.
+- A data version bump on the cooked shape; existing cooked shapes recook. Nothing under
+  `Content/` changes.
 
 ### 4. Plugins
 
@@ -219,8 +256,8 @@ Each step lands on master with its tests and leaves every lane green.
    by name, and physics' collision moved onto it while physics is still in the engine. This
    removes core's knowledge of physics from import before anything moves.
 2. **The backend interface, in the engine.** `IPhysicsBackend` and `IPhysicsWorld` behind
-   `PhysicsSceneSystem`, `PhysicsFeatures`, cooking through the backend, `backend` on the cooked
-   shape. Jolt is the only backend. The physics suites must pass unchanged: that is the proof the
+   `PhysicsSceneSystem`, `PhysicsFeatures`, shape handles, 64-bit body ids, and the cooked shape
+   as neutral geometry with Jolt's cache beside it. Jolt is the only backend. The physics suites must pass unchanged: that is the proof the
    interface changed nothing.
 3. **Slot dependencies** in the manifest and `PluginHost`, with their tests.
 4. **The move.** `physics` and `physics-jolt` become plugins; the core imports and links in the
@@ -235,6 +272,8 @@ Steps 1 and 2 are worth having even if the move waits.
 
 1. **The character without a backend controller.** Build it in `physics` from shape casts (one
    behaviour everywhere, more code), or let the component be unsupported on such a backend.
+   Box3D has none, only mover building blocks (a mover cast and solve, a ground spring ray) that
+   its docs call experimental; slopes, stairs and push strength would be ours, a few hundred lines.
 2. **One backend per project, or per platform.** Slots are already per platform; a project could
    run Jolt on desktop and Box3D on the web. Allow it, or require one backend everywhere?
 3. **Both backends in one editor at once,** for side-by-side comparison. The slot rule forbids two
@@ -247,8 +286,10 @@ Steps 1 and 2 are worth having even if the move waits.
 - Step 1: the model importer suite (collision on, off, a manifest keeping extras with physics
   off, migration of an old manifest and old import settings), the import dialog listing
   contributor rows, Integration.Mcp's sample cooks.
-- Step 2: Physics.Tests and Engine.Physics.Tests unchanged and green; a fake backend in the tests
-  that reports fewer features, to check the inspector and script failure paths.
+- Step 2: Physics.Tests and Engine.Physics.Tests green with only the changes the new ids and shape
+  handles force on them; a fake backend in the tests that reports fewer features, to check the
+  inspector and script failure paths; a cooked shape built from its geometry with and without the
+  cache gives the same contacts; an old cooked shape recooks.
 - Step 4: every lane (clang, gcc, clang-shared, wasm, Android, ASAN); every sample opened, cooked
   and played; an export of a project without physics, checked to carry no Jolt symbols.
 - How bodies and the character feel is the user's to check in play, on each backend.
