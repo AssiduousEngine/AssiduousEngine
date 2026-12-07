@@ -52,7 +52,7 @@ Code/Foundation/Model.Resource/ModelResource.cppm
 Code/Plugins/Particles/Particles.Foundation/ParticleEffect.cppm
 Code/Plugins/Particles/Particles.Foundation/ParticleStreams.cppm
 Code/Plugins/Particles/Particles.Foundation/ParticleEffectResource.cppm
-Code/Foundation/Physics/PhysicsWorldImpl.cpp
+Code/Foundation/Physics.Jolt/JoltWorldImpl.cpp
 Code/Foundation/Physics.Resource/PhysicsResource.cppm
 Code/Foundation/Profiler.Capture/ProfilerCaptureImpl.cpp
 Code/Foundation/Profiler/ProfilerImpl.cpp

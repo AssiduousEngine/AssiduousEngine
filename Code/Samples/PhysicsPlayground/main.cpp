@@ -28,6 +28,7 @@ import engine.scene;
 import engine.render;
 import imgui.engine;
 import foundation.physics;
+import foundation.physics.jolt; // the Jolt backend
 import foundation.physics.resource;
 import engine.physics;
 import foundation.gui;

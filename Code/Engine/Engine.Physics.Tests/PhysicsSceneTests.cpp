@@ -14,6 +14,7 @@ import foundation.core;
 import foundation.scene;
 import foundation.scene.resource; // SerializeScene (the wire round-trip test)
 import foundation.physics;
+import foundation.physics.jolt; // the Jolt backend
 import foundation.physics.resource;
 import foundation.heightfield;
 import foundation.heightfield.resource; // kHeightfieldResourceModule (the domain owns it)

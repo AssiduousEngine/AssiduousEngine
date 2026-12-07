@@ -3,7 +3,7 @@ add_executable(Engine.Physics.Tests
     PhysicsSceneTests.cpp)
 
 target_link_libraries(Engine.Physics.Tests PRIVATE
-    Engine::Physics Foundation::Scene Engine::Scene Foundation::Scene.Resource
+    Engine::Physics Foundation::Physics.Jolt Foundation::Scene Engine::Scene Foundation::Scene.Resource
     Foundation::Script Foundation::Xml Foundation::Xml.Serialization doctest::doctest)
 
 target_compile_definitions(Engine.Physics.Tests PRIVATE

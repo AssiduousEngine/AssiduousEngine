@@ -37,6 +37,7 @@ import foundation.input.resource;
 import input.pipeline;
 import modelimporter;
 import foundation.physics;
+import foundation.physics.jolt; // the Jolt backend
 import foundation.physics.resource;
 import physics.pipeline;
 import render.pipeline;

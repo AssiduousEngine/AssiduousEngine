@@ -13,7 +13,7 @@ target_link_libraries(PhysicsPlayground PRIVATE
     Foundation::Scene
     Engine::Scene
     Engine::Render
-    Foundation::Physics Foundation::Physics.Resource Engine::Physics
+    Foundation::Physics Foundation::Physics.Jolt Foundation::Physics.Resource Engine::Physics
     Foundation::GUI Foundation::GUI.Resources Engine::GUI # the HUD canvas, the nameplate billboard, the kiosk panel
     Foundation::Policy)
 util_copy_sdl3_dll(PhysicsPlayground)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026-Present Robert Campbell
 
-// Foundation::Physics - PhysicsWorld implementation (a module implementation unit).
+// Foundation::Physics.Jolt - PhysicsWorld implementation (a module implementation unit).
 //
 // All Jolt code lives here. The interface stays JPH-free, both to keep the API clean and because
 // GCC's module serializer cannot digest Jolt's headers in an interface unit's global fragment.
@@ -48,9 +48,10 @@ module;
 #include <cmath>
 #include <cstring>
 
-module foundation.physics;
+module foundation.physics.jolt;
 
 import foundation.core;
+import foundation.physics;
 
 using namespace foundation::core;
 

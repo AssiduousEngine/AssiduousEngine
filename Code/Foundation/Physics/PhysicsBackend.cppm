@@ -94,9 +94,4 @@ export namespace foundation::physics
         String m_active;
     };
 
-    /// Registers the Jolt backend (idempotent): PhysicsWorld's worlds, every feature. The allocator
-    /// (the host's) backs the backend object.
-    void RegisterJoltPhysicsBackend(IAllocator& allocator);
-    /// Takes it out again.
-    void UnregisterJoltPhysicsBackend();
 }

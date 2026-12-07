@@ -35,6 +35,7 @@ import engine.physics;
 import engine.animation;
 import foundation.animation; // Skeleton (a bone name's choices)
 import foundation.physics;
+import foundation.physics.jolt; // the Jolt backend
 import engine.behavior;
 import foundation.run; // the page's run and the registry it joins
 import foundation.script.resource;

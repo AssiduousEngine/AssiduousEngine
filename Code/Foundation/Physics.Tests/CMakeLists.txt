@@ -3,7 +3,7 @@ add_executable(Physics.Tests
     PhysicsTests.cpp)
 
 target_link_libraries(Physics.Tests PRIVATE
-    Foundation::Physics doctest::doctest)
+    Foundation::Physics Foundation::Physics.Jolt doctest::doctest)
 
 target_compile_definitions(Physics.Tests PRIVATE
     DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS)

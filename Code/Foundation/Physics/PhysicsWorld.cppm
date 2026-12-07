@@ -3,15 +3,14 @@
 
 // Foundation::Physics - :world partition.
 //
-// IPhysicsWorld: what a physics backend's world does; PhysicsWorld is the Jolt backend's. JPH
-// types never appear here: this interface unit is Jolt-free (all Jolt code lives in
-// PhysicsWorldImpl.cpp, a module implementation unit), both to keep the API clean and because
-// GCC's C++20 module serializer chokes on Jolt's headers in an interface unit's global fragment. Bodies are BodyId handles; shapes, queries and events use engine types; the per-body
-// u64 user data carries the scene-entity reverse map. One world per scene; stepping is driven
-// from the engine's fixed-update lane.
+// IPhysicsWorld: what a physics backend's world does, and the vocabulary it is spoken in. No
+// backend is here (Jolt's world is foundation.physics.jolt's). Bodies are BodyId handles;
+// shapes, queries and events use engine types; the per-body u64 user data carries the
+// scene-entity reverse map. One world per scene; stepping is driven from the engine's
+// fixed-update lane.
 //
 // Layers: a fixed semantic table (Static, Dynamic, Kinematic, Trigger) with a hard-coded
-// collision matrix. Triggers are Jolt sensors: overlap events, no response.
+// collision matrix. Triggers are sensors: overlap events, no response.
 
 module;
 #include "Core/Prelude.h"
@@ -93,8 +92,6 @@ export namespace foundation::physics
         Array<byte> cache;
     };
 
-    /// The Jolt backend's id, as its worlds and the caches its cook makes name it.
-    inline constexpr const char8_t* kJoltBackendId = u8"jolt";
 
     /// A shape a world prepared once from a cooked shape's data (PhysicsWorld::CreateShape), for
     /// any number of bodies to use: stale once destroyed, as a joint's.
@@ -134,14 +131,14 @@ export namespace foundation::physics
         f32 planeHalfExtent = 1000.0f;
         /// ShapeKind::Heightfield: a square grid of world-Y height floats (row-major,
         /// heightSampleCount^2), spanning heightWorldSize over XZ centred on the shape origin.
-        /// Jolt builds a HeightFieldShape and self-pads the sample count to its block size with
-        /// no-collision values (the footprint stays exactly heightWorldSize). Like `cooked`, the
-        /// span is only read during CreateBody; the caller keeps ownership. Static or kinematic only.
+        /// The footprint is exactly heightWorldSize, whatever a backend pads the grid to. Like the
+        /// geometry, the span is only read during CreateBody; the caller keeps ownership. Static or
+        /// kinematic only.
         Span<const f32> heightSamples;
         u32 heightSampleCount = 0;
         Float2 heightWorldSize{0.0f, 0.0f};
-        /// A height sample with no surface (Jolt's cNoCollisionValue, FLT_MAX): no triangle
-        /// touching it is collidable, which is how terrain holes are cut.
+        /// A height sample with no surface (FLT_MAX): no triangle touching it is collidable, which
+        /// is how terrain holes are cut. Each backend maps it to its own.
         static constexpr f32 kNoCollisionHeight = kShapeDescNoCollisionHeight;
     };
 
@@ -152,13 +149,13 @@ export namespace foundation::physics
         Array<ShapeDesc> shapes; // >= 1; several = compound
         Float3 position{0.0f, 0.0f, 0.0f};
         Quaternion rotation = Quaternion::Identity;
-        f32 density = 1000.0f; // kg/m^3 (Jolt convention)
+        f32 density = 1000.0f; // kg/m^3
         f32 friction = 0.5f;
         f32 restitution = 0.0f;
         f32 linearDamping = 0.05f;
         f32 angularDamping = 0.05f;
         bool isTrigger = false; // sensor (forces layer Trigger)
-        /// Continuous collision (Jolt LinearCast): fast small dynamic bodies stop tunneling
+        /// Continuous collision (where the backend has it): fast small dynamic bodies stop tunneling
         /// through thin geometry. Opt-in: it costs an extra cast per fast body per step.
         bool continuousCollision = false;
         /// Explicit mass in kg for dynamic bodies (for feel: a light-looking prop that shoves
@@ -224,9 +221,8 @@ export namespace foundation::physics
         /// have no manifold). `point` and `normal` are world-space (normal points from body B
         /// toward body A). `speed` is the impact approach speed: the magnitude of the two
         /// bodies' relative velocity projected onto the contact normal, or how hard they hit.
-        /// It is not a solver impulse: Jolt does not surface the true impulse cleanly in
-        /// OnContactAdded, so approach speed is the physically meaningful value available
-        /// (see OnContactAdded in WorldImpl.cpp).
+        /// It is not a solver impulse, which not every backend gives when a contact begins
+        /// (Jolt does not), so approach speed is the value every backend can give.
         Float3 point{0, 0, 0};
         Float3 normal{0, 0, 0};
         f32 speed = 0.0f;
@@ -268,7 +264,7 @@ export namespace foundation::physics
     struct JointTag;
     using JointId = core::Handle<JointTag>;
 
-    // ---- character controller: Jolt CharacterVirtual ----
+    // ---- character controller ----
     // Not a rigid body: a kinematic capsule swept by UpdateCharacter with slope and step
     // handling; pushes dynamic bodies up to maxStrength. The caller owns the velocity
     // policy (gravity and jump folded into SetCharacterVelocity each step; the component
@@ -316,23 +312,6 @@ export namespace foundation::physics
             0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
             0xFFFFFFFFu, 0xFFFFFFFFu};
     };
-
-    // ---- offline shape cooking (builder and editor side; feeds ShapeKind::Cooked) ----
-    // The geometry is the cooked shape's truth; the cache is Jolt's binary shape state, versioned
-    // by Jolt, so a Jolt upgrade recooks through the asset pipeline's builder-version bump.
-
-    /// Convex hull from a point cloud: its corners and faces, and Jolt's shape as the cache.
-    /// `hullTolerance` trades vertex count for fidelity (points may sit this far outside the hull;
-    /// larger = simpler hull). False on degenerate input (< 4 non-coplanar points).
-    [[nodiscard]] bool CookConvexHull(Span<const Float3> points, CookedShape& out,
-                                      f32 hullTolerance = 1.0e-3f);
-
-    /// Static triangle mesh. `triangleMaterialSlots` (optional: empty = all 0) carries one
-    /// material-slot index per triangle, surfaced on ray hits as RayHit::surface. Triangles with
-    /// no area are left out. `indices` size must be a multiple of 3. False on empty or malformed
-    /// input, or when no triangle has area.
-    [[nodiscard]] bool CookTriangleMesh(Span<const Float3> positions, Span<const u32> indices,
-                                        Span<const u32> triangleMaterialSlots, CookedShape& out);
 
     /// The triangles of a geometry, 3 positions each, appended to `outTriangles`: what an outline
     /// or a thumbnail draws.
@@ -470,74 +449,4 @@ export namespace foundation::physics
         virtual void DrainContacts(Array<ContactEvent>& out) = 0;
     };
 
-    /// The Jolt world: the `jolt` backend's IPhysicsWorld (see IPhysicsWorld for each call).
-    class PhysicsWorld final : public IPhysicsWorld
-    {
-    public:
-        // The allocator (required; the owner chooses it) backs the Jolt system,
-        // temp allocator, and job system boxes.
-        explicit PhysicsWorld(core::IAllocator& allocator,
-                              const PhysicsWorldSettings& settings = {});
-        ~PhysicsWorld();
-        PhysicsWorld(const PhysicsWorld&) = delete;
-        PhysicsWorld& operator=(const PhysicsWorld&) = delete;
-
-        [[nodiscard]] StringView BackendId() const override;
-
-        void SetGravity(Float3 gravity) override;
-        [[nodiscard]] Float3 Gravity() const override;
-        [[nodiscard]] ShapeHandle CreateShape(const ShapeDesc& desc) override;
-        void DestroyShape(ShapeHandle id) override;
-        [[nodiscard]] usize ShapeCount() const override;
-        [[nodiscard]] BodyId CreateBody(const BodyDesc& desc) override;
-        void DestroyBody(BodyId id) override;
-        [[nodiscard]] usize BodyCount() const override;
-        void Step(f32 deltaTime, i32 collisionSteps = 1) override;
-        void GetBodyTransform(BodyId id, Float3& outPosition, Quaternion& outRotation) const override;
-        [[nodiscard]] bool IsBodyActive(BodyId id) const override;
-        void SetBodyTransform(BodyId id, Float3 position, Quaternion rotation) override;
-        void MoveKinematic(BodyId id, Float3 position, Quaternion rotation, f32 deltaTime) override;
-        [[nodiscard]] MotionKind MotionOf(BodyId id) const override;
-        void SetLinearVelocity(BodyId id, Float3 velocity) override;
-        [[nodiscard]] f32 BodyMass(BodyId id) const override;
-        [[nodiscard]] Float3 LinearVelocity(BodyId id) const override;
-        void AddImpulse(BodyId id, Float3 impulse) override;
-        void AddForce(BodyId id, Float3 force) override;
-        [[nodiscard]] bool IsActive(BodyId id) const override;
-        [[nodiscard]] u64 UserData(BodyId id) const override;
-        [[nodiscard]] bool RayCast(Float3 from, Float3 direction, f32 maxDistance, RayHit& out,
-                                   u32 groupMask = 0xFFFFFFFFu, bool skipTriggers = false,
-                                   Optional<u64> ignoreUserData = {}) const override;
-        void QueryPoint(Float3 point, Array<BodyId>& out, u32 groupMask = 0xFFFFFFFFu) const override;
-        [[nodiscard]] bool ShapeCast(const QueryShape& shape, Float3 from, Quaternion rotation,
-                                     Float3 direction, f32 maxDistance, RayHit& out,
-                                     u32 groupMask = 0xFFFFFFFFu,
-                                     Optional<u64> ignoreUserData = {}) const override;
-        void ShapeOverlap(const QueryShape& shape, Float3 position, Quaternion rotation,
-                          Array<BodyId>& out, u32 groupMask = 0xFFFFFFFFu) const override;
-        [[nodiscard]] JointId CreateJoint(const JointDesc& desc) override;
-        void DestroyJoint(JointId id) override;
-        void SetJointMotor(JointId id, bool enabled, f32 targetVelocity) override;
-        [[nodiscard]] bool JointHolds(JointId id, BodyId body) const override;
-        [[nodiscard]] CharacterId CreateCharacter(const CharacterDesc& desc) override;
-        void DestroyCharacter(CharacterId id) override;
-        void SetCharacterVelocity(CharacterId id, Float3 velocity) override;
-        [[nodiscard]] Float3 CharacterVelocity(CharacterId id) const override;
-        void SetCharacterStrength(CharacterId id, f32 strength) override;
-        void UpdateCharacter(CharacterId id, f32 deltaTime) override;
-        [[nodiscard]] Float3 CharacterPosition(CharacterId id) const override;
-        void SetCharacterPosition(CharacterId id, Float3 position) override;
-        [[nodiscard]] CharacterGround GetCharacterGround(CharacterId id) const override;
-        [[nodiscard]] Float3 CharacterGroundNormal(CharacterId id) const override;
-        void DrainContacts(Array<ContactEvent>& out) override;
-
-    private:
-        // After a character's sweep: the triggers it now stands inside against those of the last
-        // sweep, as TriggerEnter and TriggerExit events in the contact stream (the trigger on side A,
-        // the character's user word on side B).
-        void SenseTriggers(CharacterId id);
-
-        struct Impl;
-        UniquePtr<Impl> m_impl;
-    };
 }

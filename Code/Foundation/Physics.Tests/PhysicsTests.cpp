@@ -13,6 +13,7 @@
 
 import foundation.core;
 import foundation.physics;
+import foundation.physics.jolt; // the Jolt backend
 
 using namespace foundation::core;
 using namespace foundation::physics;

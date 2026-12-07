@@ -17,6 +17,7 @@ import foundation.geometry;
 import geometry.pipeline;
 import foundation.geometry.resource;
 import foundation.physics;
+import foundation.physics.jolt; // the Jolt backend
 import foundation.physics.resource;
 import physics.pipeline;
 

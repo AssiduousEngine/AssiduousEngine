@@ -506,7 +506,8 @@ add_subdirectory(Code/Foundation/PropertyAnimation.Resource) # cooked property-c
 add_subdirectory(Code/Foundation/Sequence) # cutscene timelines: tracks bound by name, holds, the play that runs them
 add_subdirectory(Code/Foundation/Sequence.Resource) # cooked sequence resource, its loader and the nested sequence track
 add_subdirectory(Code/Foundation/Animation.Resource)
-add_subdirectory(Code/Foundation/Physics)   # Jolt-backed rigid-body core (world/bodies/queries/events; JPH never public)
+add_subdirectory(Code/Foundation/Physics)   # rigid-body core with no backend in it (world interface, backends, shapes)
+add_subdirectory(Code/Foundation/Physics.Jolt) # the Jolt backend (its world and cook; JPH never public)
 add_subdirectory(Code/Foundation/Physics.Resource)  # cooked collision shapes and physical materials
 add_subdirectory(Code/Foundation/Audio)     # miniaudio-backed audio engine core (voices/buses/handles; ma_* never public)
 add_subdirectory(Code/Foundation/Audio.Resource)    # cooked audio clips and factory

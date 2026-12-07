@@ -13,7 +13,7 @@ target_link_libraries(Pipeline.Registration PUBLIC
     Pipeline::Animation Pipeline::PropertyAnimation Pipeline::Sequence Pipeline::Materials Pipeline::Shaders
     Foundation::Input Foundation::Input.Resource Pipeline::Input
     Pipeline::ModelImporter Foundation::Image.Resource Foundation::Heightfield.Resource
-    Foundation::Physics Foundation::Physics.Resource Pipeline::Physics
+    Foundation::Physics Foundation::Physics.Jolt Foundation::Physics.Resource Pipeline::Physics
     Pipeline::Render
     Foundation::Audio Foundation::Audio.Resource Pipeline::Audio
     Foundation::Script

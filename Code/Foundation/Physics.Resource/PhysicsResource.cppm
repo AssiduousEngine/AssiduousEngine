@@ -7,7 +7,7 @@
 //   * CollisionShapeSource  - the cooked record: the shape's geometry in no backend's terms
 //     (from CookConvexHull or CookTriangleMesh), and one backend's prepared form of it as a cache.
 //   * CollisionShape        - the runtime product a component's Ref<> binds; hands the geometry,
-//     and the cache when the world's backend made it, to PhysicsWorld as ShapeKind::Cooked. Its
+//     and the cache when the world's backend made it, to the world as ShapeKind::Cooked. Its
 //     outline (gizmos, the page, the thumbnail) is the geometry's triangles.
 //   * PhysicalMaterialSource / PhysicalMaterial - surface properties a RigidBody can
 //     reference instead of authoring friction and restitution inline.

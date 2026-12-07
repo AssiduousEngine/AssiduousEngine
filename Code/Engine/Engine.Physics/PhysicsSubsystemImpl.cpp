@@ -23,6 +23,7 @@ import foundation.runtime;
 import foundation.scene;
 import foundation.resource;
 import foundation.physics;
+import foundation.physics.jolt; // the Jolt backend
 import foundation.physics.resource;
 import foundation.heightfield;
 import foundation.heightfield.resource; // the heightfield collider's resource module
