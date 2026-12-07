@@ -50,6 +50,10 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Added
 
+- Plugins: a dependency in `Plugin.xml` may name a slot instead of a plugin (`slot`, such as
+  `physics.backend`): whichever enabled plugin provides the slot loads first, and with none enabled
+  the dependent is refused, saying a provider is needed. Manifests are written at data version 2;
+  version 1 manifests still read.
 - Scripts: C# sees the official plugins' facades and components as it sees the engine's (the
   `Dialogue` facade, `ParticleEffectComponent`, `scene.particles`): the bindings are generated with
   every official plugin loaded. A project's own packages are not in them yet.

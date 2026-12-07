@@ -73,7 +73,7 @@ file(WRITE "${UTIL_PLUGIN_ROLES_FILE}" "${_util_roles}")
 # util_read_plugin_manifest(<file> <prefix>)
 #
 # Sets <prefix>_ID (the plugin id), <prefix>_PARTS (the part kinds, as written) and
-# <prefix>_DEPENDS (the ids it depends on) in the caller's scope.
+# <prefix>_DEPENDS (the ids it depends on; a dependency on a slot names none) in the caller's scope.
 function(util_read_plugin_manifest file prefix)
     if(NOT EXISTS "${file}")
         message(FATAL_ERROR "util_read_plugin_manifest: ${file} does not exist")
@@ -103,7 +103,9 @@ function(util_read_plugin_manifest file prefix)
                 set(_id "${_value}")
             elseif(_path STREQUAL "parts/object" AND _key STREQUAL "kind")
                 list(APPEND _parts "${_value}")
-            elseif(_path STREQUAL "dependsOn/object" AND _key STREQUAL "id")
+            elseif(_path STREQUAL "dependsOn/object" AND _key STREQUAL "id" AND NOT _value STREQUAL "")
+                # A dependency on a slot has no id: it names no plugin to link, whichever provides
+                # the slot is loaded first at run time (the plugin host), so the build skips it.
                 list(APPEND _depends "${_value}")
             endif()
         endif()

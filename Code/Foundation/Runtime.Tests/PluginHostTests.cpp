@@ -139,6 +139,9 @@ namespace
     constexpr char8_t kLoopB[] = u8"loop_b";
     constexpr char8_t kImpostor[] = u8"impostor";
     constexpr char8_t kRegistrar[] = u8"registrar";
+    constexpr char8_t kLobby[] = u8"lobby";             // needs an online.backend, whichever
+    constexpr char8_t kOldOnline[] = u8"online_old";    // an online.backend for an older engine
+    constexpr char8_t kMatchmaking[] = u8"matchmaking"; // needs lobby
 
     // The registrar's Engine part registers a serializable type and adds a subsystem.
     void LoadRegistrar(PluginContext& context)
@@ -261,6 +264,15 @@ namespace
     {
         Array<PluginDependency> dependsOn;
         dependsOn.PushBack(PluginDependency{String(id), String(version)});
+        return dependsOn;
+    }
+
+    [[nodiscard]] Array<PluginDependency> DependsOnSlot(StringView slot)
+    {
+        Array<PluginDependency> dependsOn;
+        PluginDependency dependency;
+        dependency.slot = String(slot);
+        dependsOn.PushBack(Move(dependency));
         return dependsOn;
     }
 
@@ -493,6 +505,81 @@ TEST_CASE("plugin host: one provider per slot, the first enabled keeps it")
     const PluginLoadReport report = LoadIds(host, Span<const StringView>(enabled, 2));
     CHECK(Same(report.loaded, Strings({kSteam})));
     CHECK(RefusedWith(report, kLocal, u8"provides 'online.backend', which 'online_steam' already provides"));
+}
+
+namespace
+{
+    // lobby needs whichever plugin provides online.backend; matchmaking needs lobby.
+    void AddSlotDependents(Linked& linked)
+    {
+        linked.Add({.id = kLobby, .dependsOn = DependsOnSlot(u8"online.backend"), .parts = Parts({PluginPartKind::Engine})},
+                   {&Part<kLobby, PluginPartKind::Engine>});
+        linked.Add({.id = kMatchmaking, .dependsOn = DependsOn(kLobby), .parts = Parts({PluginPartKind::Engine})},
+                   {&Part<kMatchmaking, PluginPartKind::Engine>});
+        linked.Add({.id = kOldOnline, .engineVersion = u8"0.0", .provides = Provides(u8"online.backend"),
+                    .parts = Parts({PluginPartKind::Engine})},
+                   {&Part<kOldOnline, PluginPartKind::Engine>});
+    }
+}
+
+TEST_CASE("plugin host: a slot dependency loads after the slot's provider, whichever it is, and unloads before it")
+{
+    Linked linked;
+    AddStandardPlugins(linked);
+    AddSlotDependents(linked);
+    const StringView providers[] = {kSteam, kLocal};
+    for (const StringView provider : providers)
+    {
+        CAPTURE(provider);
+        Log().Clear();
+        SubsystemManager subsystems(DefaultAllocator());
+        PluginHost host(DefaultAllocator(), subsystems, HostRole::Player, u8"0.1.0");
+        REQUIRE(host.AddLinked(linked.List()).IsOk());
+        const StringView enabled[] = {kMatchmaking, kLobby, provider}; // listed dependents first
+        const PluginLoadReport report = LoadIds(host, Span<const StringView>(enabled, 3));
+        CHECK(report.refused.IsEmpty());
+        REQUIRE(report.loaded.Size() == 3u);
+        CHECK(report.loaded[0] == String(provider));
+        CHECK(report.loaded[1] == String(kLobby));
+        CHECK(report.loaded[2] == String(kMatchmaking));
+        host.Unload();
+        const Array<String>& log = Log();
+        REQUIRE(log.Size() == 6u);
+        CHECK(log[3] == String(u8"unload:matchmaking:Engine"));
+        CHECK(log[4] == String(u8"unload:lobby:Engine"));
+        CHECK(log[5] == Format(u8"unload:{}:Engine", provider));
+    }
+}
+
+TEST_CASE("plugin host: a slot dependent with no provider, or a refused one, is refused and so are its dependents")
+{
+    Linked linked;
+    AddStandardPlugins(linked);
+    AddSlotDependents(linked);
+    {
+        Log().Clear();
+        SubsystemManager subsystems(DefaultAllocator());
+        PluginHost host(DefaultAllocator(), subsystems, HostRole::Player, u8"0.1.0");
+        REQUIRE(host.AddLinked(linked.List()).IsOk());
+        const StringView enabled[] = {kLobby, kMatchmaking, kAlpha};
+        const PluginLoadReport report = LoadIds(host, Span<const StringView>(enabled, 3));
+        CHECK(Same(report.loaded, Strings({kAlpha})));
+        CHECK(RefusedWith(report, kLobby, u8"needs a provider of 'online.backend', and none is enabled"));
+        CHECK(RefusedWith(report, kMatchmaking, u8"needs 'lobby', which was refused"));
+        CHECK(Same(Log(), Strings({u8"load:alpha:Engine"})));
+    }
+    {
+        Log().Clear();
+        SubsystemManager subsystems(DefaultAllocator());
+        PluginHost host(DefaultAllocator(), subsystems, HostRole::Player, u8"0.1.0");
+        REQUIRE(host.AddLinked(linked.List()).IsOk());
+        const StringView enabled[] = {kOldOnline, kLobby};
+        const PluginLoadReport report = LoadIds(host, Span<const StringView>(enabled, 2));
+        CHECK(report.loaded.IsEmpty());
+        CHECK(RefusedWith(report, kOldOnline, u8"needs engine 0.0"));
+        CHECK(RefusedWith(report, kLobby, u8"needs a provider of 'online.backend'; 'online_old' provides it and was refused"));
+        CHECK(Log().IsEmpty());
+    }
 }
 
 TEST_CASE("plugin host: refused before anything loads - unknown, wrong engine, cycle, impostor entry")

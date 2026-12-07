@@ -43,6 +43,9 @@ namespace
         manifest.engineVersion = String(u8"0.1");
         manifest.dependsOn.PushBack(PluginDependency{String(u8"online"), String(u8"0.1")});
         manifest.dependsOn.PushBack(PluginDependency{String(u8"other_thing"), String(u8"2.0.1")});
+        PluginDependency backend;
+        backend.slot = String(u8"physics.backend");
+        manifest.dependsOn.PushBack(Move(backend));
         manifest.provides.PushBack(String(u8"online.backend"));
         for (PluginPartKind kind : kPluginPartKinds)
         {
@@ -159,9 +162,13 @@ TEST_CASE("plugin manifest: written and read back, every field survives")
     CHECK(read.name == written.name);
     CHECK(read.version == written.version);
     CHECK(read.engineVersion == written.engineVersion);
-    REQUIRE(read.dependsOn.Size() == 2u);
+    REQUIRE(read.dependsOn.Size() == 3u);
     CHECK(read.dependsOn[1].id == String(u8"other_thing"));
     CHECK(read.dependsOn[1].version == String(u8"2.0.1"));
+    CHECK_FALSE(read.dependsOn[1].IsSlot());
+    CHECK(read.dependsOn[2].IsSlot());
+    CHECK(read.dependsOn[2].slot == String(u8"physics.backend"));
+    CHECK(read.dependsOn[2].id.IsEmpty());
     REQUIRE(read.provides.Size() == 1u);
     CHECK(read.provides[0] == String(u8"online.backend"));
     for (PluginPartKind kind : kPluginPartKinds)
@@ -210,6 +217,38 @@ TEST_CASE("plugin manifest: a package's Plugin.xml is loaded from its folder, No
     PluginManifest none;
     CHECK(LoadPluginManifest(FixturePath(u8"NoSuchPackage").AsView(), none, DefaultAllocator()).Code() ==
           ErrorCode::NotFound);
+}
+
+TEST_CASE("plugin manifest: a version 1 manifest, before dependencies named slots, reads its dependencies as ids")
+{
+    const char8_t* text = u8"<root>\n"
+                          u8"\t<array name=\"dataVersions\" count=\"1\">\n"
+                          u8"\t\t<u64 name=\"type\">10998758824331725369</u64>\n"
+                          u8"\t\t<u32 name=\"version\">1</u32>\n"
+                          u8"\t</array>\n"
+                          u8"\t<string name=\"id\">older</string>\n"
+                          u8"\t<string name=\"name\">Older</string>\n"
+                          u8"\t<string name=\"version\">0.1.0</string>\n"
+                          u8"\t<string name=\"engineVersion\">0.1</string>\n"
+                          u8"\t<array name=\"dependsOn\" count=\"1\">\n"
+                          u8"\t\t<object>\n"
+                          u8"\t\t\t<string name=\"id\">online</string>\n"
+                          u8"\t\t\t<string name=\"version\">0.1</string>\n"
+                          u8"\t\t</object>\n"
+                          u8"\t</array>\n"
+                          u8"\t<array name=\"provides\" count=\"0\"/>\n"
+                          u8"\t<array name=\"parts\" count=\"0\"/>\n"
+                          u8"\t<array name=\"platforms\" count=\"0\"/>\n"
+                          u8"</root>\n";
+    const StringView view(text);
+    MemoryStream stream;
+    (void)stream.Write(view.Data(), view.Size());
+    (void)stream.Seek(0, SeekOrigin::Begin);
+    PluginManifest manifest;
+    REQUIRE(ReadPluginManifest(stream, manifest).IsOk());
+    REQUIRE(manifest.dependsOn.Size() == 1u);
+    CHECK(manifest.dependsOn[0].id == String(u8"online"));
+    CHECK_FALSE(manifest.dependsOn[0].IsSlot());
 }
 
 TEST_CASE("plugin manifest: versions are major.minor or major.minor.patch")
@@ -326,6 +365,50 @@ TEST_CASE("plugin manifest: a valid manifest passes, and each broken field is re
         badVersion.dependsOn.PushBack(PluginDependency{String(u8"online"), String(u8"soon")});
         CHECK_FALSE(CheckPluginManifest(badVersion, u8"0.1.0", whyNot));
     }
+    SUBCASE("a slot dependency is a slot's name alone, and not one the plugin provides")
+    {
+        PluginManifest slot;
+        Valid(slot);
+        PluginDependency backend;
+        backend.slot = String(u8"physics.backend");
+        slot.dependsOn.PushBack(backend);
+        CHECK(CheckPluginManifest(slot, u8"0.1.0", whyNot));
+
+        PluginManifest both;
+        Valid(both);
+        PluginDependency named = backend;
+        named.id = String(u8"physics_jolt");
+        both.dependsOn.PushBack(named);
+        CHECK_FALSE(CheckPluginManifest(both, u8"0.1.0", whyNot));
+        CHECK(whyNot.AsView().Contains(u8"also names a plugin or a version"));
+        PluginManifest versioned;
+        Valid(versioned);
+        PluginDependency atLeast = backend;
+        atLeast.version = String(u8"0.1");
+        versioned.dependsOn.PushBack(atLeast);
+        CHECK_FALSE(CheckPluginManifest(versioned, u8"0.1.0", whyNot));
+
+        const StringView badNames[] = {u8"Physics.Backend", u8"physics.", u8".backend", u8"physics..backend", u8"physics backend"};
+        for (const StringView name : badNames)
+        {
+            CAPTURE(name);
+            PluginManifest bad;
+            Valid(bad);
+            PluginDependency dependency;
+            dependency.slot = String(name);
+            bad.dependsOn.PushBack(dependency);
+            CHECK_FALSE(CheckPluginManifest(bad, u8"0.1.0", whyNot));
+        }
+        CHECK(IsValidSlotName(u8"online.backend"));
+        CHECK(IsValidSlotName(u8"physics"));
+
+        PluginManifest own;
+        Valid(own);
+        own.provides.PushBack(String(u8"physics.backend"));
+        own.dependsOn.PushBack(backend);
+        CHECK_FALSE(CheckPluginManifest(own, u8"0.1.0", whyNot));
+        CHECK(whyNot.AsView().Contains(u8"which it provides itself"));
+    }
 }
 
 // It reads this checkout's fixtures or this build tree's own records, which a phone running the
@@ -356,7 +439,10 @@ TEST_CASE("plugin manifest: the build read every manifest the way the C++ reader
         Array<String> depends;
         for (const PluginDependency& dependency : manifest.dependsOn)
         {
-            depends.PushBack(dependency.id);
+            if (!dependency.IsSlot()) // a slot names no plugin to link: the build reads ids alone
+            {
+                depends.PushBack(dependency.id);
+            }
         }
         CHECK(Join(depends) == line.depends);
         sawFixture = sawFixture || manifest.id == String(u8"everything");

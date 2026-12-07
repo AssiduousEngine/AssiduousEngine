@@ -157,15 +157,47 @@ export namespace foundation::runtime
         return true;
     }
 
+    // A slot's name: plugin-id-like segments joined by dots ("online.backend", "physics.backend").
+    [[nodiscard]] constexpr bool IsValidSlotName(StringView slot) noexcept
+    {
+        usize start = 0;
+        for (usize i = 0; i <= slot.Size(); ++i)
+        {
+            if (i == slot.Size() || slot[i] == u8'.')
+            {
+                if (!IsValidPluginId(slot.SubStr(start, i - start)))
+                {
+                    return false;
+                }
+                start = i + 1;
+            }
+        }
+        return true;
+    }
+
+    // What a plugin needs loaded before it: one plugin by id, at least `version`, or whichever
+    // enabled plugin provides `slot` ("physics.backend"), any version. One of `id` and `slot`.
     struct PluginDependency
     {
         String id;      // the plugin depended on
         String version; // its minimum version
+        String slot{};  // or the slot depended on, filled by any one provider
+
+        [[nodiscard]] bool IsSlot() const noexcept { return !slot.IsEmpty(); }
+        // What the dependency names in a message: the plugin's id, or "a provider of 'slot'".
+        [[nodiscard]] String Named() const
+        {
+            return IsSlot() ? Format(u8"a provider of '{}'", slot) : Format(u8"'{}'", id);
+        }
 
         void Serialize(ISerializer& ar)
         {
             foundation::core::Serialize(ar, "id", id);
             foundation::core::Serialize(ar, "version", version);
+            if (ar.Mode() == SerializeMode::Write || ar.Version() >= 2) // a version 1 manifest has none
+            {
+                foundation::core::Serialize(ar, "slot", slot);
+            }
         }
     };
 
@@ -311,6 +343,32 @@ export namespace foundation::runtime
         }
         for (const PluginDependency& dependency : manifest.dependsOn)
         {
+            if (dependency.IsSlot())
+            {
+                if (!dependency.id.IsEmpty() || !dependency.version.IsEmpty())
+                {
+                    whyNot = Format(u8"plugin '{}': the dependency on slot '{}' also names a plugin or a version; it is any "
+                                    u8"provider of the slot",
+                                    manifest.id, dependency.slot);
+                    return false;
+                }
+                if (!IsValidSlotName(dependency.slot.AsView()))
+                {
+                    whyNot = Format(u8"plugin '{}': slot '{}' is not dot-separated lower case names", manifest.id,
+                                    dependency.slot);
+                    return false;
+                }
+                for (const String& provided : manifest.provides)
+                {
+                    if (provided == dependency.slot)
+                    {
+                        whyNot = Format(u8"plugin '{}' depends on slot '{}', which it provides itself", manifest.id,
+                                        dependency.slot);
+                        return false;
+                    }
+                }
+                continue;
+            }
             if (!IsValidPluginId(dependency.id.AsView()) || dependency.id == manifest.id)
             {
                 whyNot = Format(u8"plugin '{}': dependency '{}' is not another plugin's id", manifest.id,
@@ -374,5 +432,16 @@ export namespace foundation::runtime
         return Status{};
     }
 
-    RTTI_DEFINE_OBJECT_VERSIONED(PluginManifest, "rtti::foundation::runtime", 1)
+    // Data version 2: a dependency may name a slot. A version 1 manifest (ids alone) still reads.
+    const TypeInfo& PluginManifest::StaticType() noexcept
+    {
+        static const TypeInfo info = []()
+        {
+            TypeInfo type = MakeTypeInfo<PluginManifest>("PluginManifest", "rtti::foundation::runtime",
+                                                         &PluginManifest::Super::StaticType(), 2);
+            KeepLegacyReader(type, 1);
+            return type;
+        }();
+        return info;
+    }
 }
