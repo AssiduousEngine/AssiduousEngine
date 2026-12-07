@@ -89,6 +89,16 @@ export namespace engine::physics
     /// with none registered the engine's own, Jolt, is registered (backed by `allocator`) and used.
     [[nodiscard]] IPhysicsBackend* ActivePhysicsBackend(IAllocator& allocator);
 
+    /// What the backend `backend` (with `features`) cannot run of a component as authored, said for the log and the inspector, or
+    /// empty when it runs all of it. A shape kind it lacks leaves the body (or the collider) out; a
+    /// body asking continuous collision of a backend without it runs without; a character or a joint
+    /// kind it lacks is not made, so the component does nothing and its script calls return their
+    /// failure values.
+    [[nodiscard]] String RigidBodyUnsupported(StringView backend, const PhysicsFeatures& features, const RigidBodyComponent& c);
+    [[nodiscard]] String ColliderUnsupported(StringView backend, const PhysicsFeatures& features, const ColliderComponent& c);
+    [[nodiscard]] String JointUnsupported(StringView backend, const PhysicsFeatures& features, const JointComponent& c);
+    [[nodiscard]] String CharacterUnsupported(StringView backend, const PhysicsFeatures& features);
+
     /// The shapes a world shares among the bodies whose colliders name one collision shape resource.
     class ISharedCookedShapes
     {
@@ -105,8 +115,10 @@ export namespace engine::physics
     /// resource is missing. Body creation and the static geometry the navigation bake reads both
     /// describe bodies here. With `shared`, a cooked shape also names the world's shared shape for
     /// its resource (a body uses that); its geometry is described either way (the bake reads it).
+    /// With `features`, a collider of a shape kind the backend lacks is left out (said in the log).
     [[nodiscard]] bool DescribeBody(scene::Scene& scene, const RigidBodyComponent& c, scene::EntityHandle entity,
-                                    BodyDesc& out, BodyBuffers& buffers, ISharedCookedShapes* shared = nullptr);
+                                    BodyDesc& out, BodyBuffers& buffers, ISharedCookedShapes* shared = nullptr,
+                                    const PhysicsFeatures* features = nullptr);
 
     /// The entity events physics posts to its scene (Scene::PostEntityEvent), one to each side of a
     /// contact, which an entity's behaviors hear as on<Name>. A collision's arguments are the other
@@ -223,6 +235,8 @@ export namespace engine::physics
                 LOG_ERROR(u8"Physics", u8"the '{}' physics backend made no world: the scene runs without physics", backend->Id());
                 return;
             }
+            m_backendId = String(backend->Id());
+            m_features = backend->Features();
             SetReleasers(this); // a component removed while the world runs gives its body back
             BuildBodies();
             BuildStaticCapsules();
@@ -583,6 +597,15 @@ export namespace engine::physics
         void CreateJointForEntity(JointComponent& c, scene::EntityHandle e, bool logFailures)
         {
             scene::Scene& scene = *m_scene;
+            const String unsupported = JointUnsupported(m_backendId.AsView(), m_features, c);
+            if (!unsupported.IsEmpty())
+            {
+                if (logFailures)
+                {
+                    LOG_WARNING(u8"Physics", u8"'{}': {}", scene.GetEntityName(e), unsupported.AsView());
+                }
+                return;
+            }
             auto* bodies = scene.GetSystem<RigidBodyComponentManager>();
             if (bodies == nullptr)
             {
@@ -794,8 +817,9 @@ export namespace engine::physics
                     {
                         const bool eff = scene.IsEffectivelyActive(e);
                         c.simActive = eff;
-                        const bool want = eff && JointBodyReady(e) && JointTargetReady(c) &&
-                                          !HoldsReleasedBody(c.joint);
+                        // A joint kind the backend lacks is never made (said once, at start).
+                        const bool want = eff && m_features.HasJoint(c.kind) && JointBodyReady(e) &&
+                                          JointTargetReady(c) && !HoldsReleasedBody(c.joint);
                         const bool have = c.joint.IsValid();
                         if (want == have)
                         {
@@ -933,6 +957,12 @@ export namespace engine::physics
         void CreateCharacterForEntity(CharacterComponent& c, scene::EntityHandle e)
         {
             scene::Scene& scene = *m_scene;
+            const String unsupported = CharacterUnsupported(m_backendId.AsView(), m_features);
+            if (!unsupported.IsEmpty())
+            {
+                LOG_WARNING(u8"Physics", u8"'{}': {}", scene.GetEntityName(e), unsupported.AsView());
+                return;
+            }
             {
                 {
                     Float3 position, scale;
@@ -1142,9 +1172,22 @@ export namespace engine::physics
                     // Heightfield samples and rims kept alive until CreateBody, where Jolt copies them.
                     BodyBuffers buffers;
                     BodyDesc desc;
-                    if (!DescribeBody(scene, c, e, desc, buffers, this))
+                    const String unsupported = RigidBodyUnsupported(m_backendId.AsView(), m_features, c);
+                    if (!unsupported.IsEmpty())
+                    {
+                        LOG_WARNING(u8"Physics", u8"'{}': {}", scene.GetEntityName(e), unsupported.AsView());
+                        if (c.shape == ShapeKind::Plane || c.shape == ShapeKind::Heightfield)
+                        {
+                            return; // its own shape is one the backend lacks
+                        }
+                    }
+                    if (!DescribeBody(scene, c, e, desc, buffers, this, &m_features))
                     {
                         return;
+                    }
+                    if (!m_features.continuousCollision)
+                    {
+                        desc.continuousCollision = false;
                     }
                     const Float3 position = desc.position;
                     const Quaternion rotation = desc.rotation;
@@ -1221,6 +1264,8 @@ export namespace engine::physics
         scene::Scene* m_scene = nullptr; // set by OnSceneCreate
         PhysicsSceneSettings m_settings;
         UniquePtr<IPhysicsWorld> m_world;
+        String m_backendId;         // the backend the world came from
+        PhysicsFeatures m_features; // and what it supports
         Array<ContactEvent> m_events;
         struct SharedShape
         {

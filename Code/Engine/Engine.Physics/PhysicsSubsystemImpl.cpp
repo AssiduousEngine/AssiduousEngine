@@ -296,6 +296,63 @@ namespace engine::physics
         return !indices.IsEmpty();
     }
 
+    namespace
+    {
+        // A shape kind only some backends have.
+        [[nodiscard]] bool LacksShape(const PhysicsFeatures& features, ShapeKind shape)
+        {
+            return (shape == ShapeKind::Heightfield && !features.heightfields) || (shape == ShapeKind::Plane && !features.planes);
+        }
+
+        [[nodiscard]] StringView ShapeName(ShapeKind shape)
+        {
+            return shape == ShapeKind::Plane ? StringView(u8"plane") : StringView(u8"heightfield");
+        }
+
+        [[nodiscard]] StringView JointKindName(JointKind kind)
+        {
+            switch (kind)
+            {
+            case JointKind::Fixed: return u8"fixed";
+            case JointKind::Point: return u8"point";
+            case JointKind::Hinge: return u8"hinge";
+            case JointKind::Slider: return u8"slider";
+            case JointKind::Distance: return u8"distance";
+            }
+            return u8"this";
+        }
+    }
+
+    String RigidBodyUnsupported(StringView backend, const PhysicsFeatures& features, const RigidBodyComponent& c)
+    {
+        if (LacksShape(features, c.shape))
+            return Format(u8"The '{}' physics backend has no {} shape: this body is left out.", backend, ShapeName(c.shape));
+        if (c.continuousCollision && !features.continuousCollision)
+            return Format(u8"The '{}' physics backend has no continuous collision: this body runs without it.", backend);
+        return String{};
+    }
+
+    String ColliderUnsupported(StringView backend, const PhysicsFeatures& features, const ColliderComponent& c)
+    {
+        if (LacksShape(features, c.shape))
+            return Format(u8"The '{}' physics backend has no {} shape: this collider is left out.", backend, ShapeName(c.shape));
+        return String{};
+    }
+
+    String JointUnsupported(StringView backend, const PhysicsFeatures& features, const JointComponent& c)
+    {
+        if (features.HasJoint(c.kind))
+            return String{};
+        return Format(u8"The '{}' physics backend has no {} joint: this joint is not made.", backend, JointKindName(c.kind));
+    }
+
+    String CharacterUnsupported(StringView backend, const PhysicsFeatures& features)
+    {
+        if (features.characterController)
+            return String{};
+        return Format(u8"The '{}' physics backend has no character controller: this character is not made.", backend);
+    }
+
     IPhysicsBackend* ActivePhysicsBackend(IAllocator& allocator)
     {
         PhysicsBackends& backends = PhysicsBackends::Get();
@@ -307,7 +364,7 @@ namespace engine::physics
     }
 
     bool DescribeBody(scene::Scene& scene, const RigidBodyComponent& c, scene::EntityHandle e, BodyDesc& out,
-                      BodyBuffers& buffers, ISharedCookedShapes* shared)
+                      BodyBuffers& buffers, ISharedCookedShapes* shared, const PhysicsFeatures* features)
     {
         auto* colliders = scene.GetSystem<ColliderComponentManager>();
         out.motion = c.motion;
@@ -452,6 +509,12 @@ namespace engine::physics
                 {
                     if (!IsDescendantOf(scene, child, e))
                     {
+                        return;
+                    }
+                    if (features != nullptr && LacksShape(*features, extra.shape))
+                    {
+                        LOG_WARNING(u8"Physics", u8"'{}': the physics backend has no {} shape: this collider is left out",
+                                    scene.GetEntityName(child), ShapeName(extra.shape));
                         return;
                     }
                     Float3 wp, ls;

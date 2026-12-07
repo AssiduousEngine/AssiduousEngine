@@ -122,6 +122,101 @@ TEST_CASE("physics.scene: a scene's world comes from the active backend")
     CHECK(backends.Unregister(u8"counting"));
 }
 
+namespace
+{
+    // A backend that runs Jolt's worlds but claims none of the features only some backends have.
+    class PlainBackend final : public IPhysicsBackend
+    {
+    public:
+        [[nodiscard]] StringView Id() const override { return u8"plain"; }
+        [[nodiscard]] PhysicsFeatures Features() const override
+        {
+            PhysicsFeatures features;
+            features.jointKinds = 1u << static_cast<u32>(JointKind::Fixed);
+            return features;
+        }
+        [[nodiscard]] UniquePtr<IPhysicsWorld> CreateWorld(const PhysicsWorldSettings& settings, IAllocator& allocator) override
+        {
+            return MakeUnique<PhysicsWorld>(allocator, allocator, settings);
+        }
+    };
+}
+
+TEST_CASE("physics.scene: what a backend lacks is said, left out or made without, never half made")
+{
+    const PhysicsFeatures none = PlainBackend{}.Features();
+    PhysicsFeatures all = none;
+    all.characterController = all.continuousCollision = all.heightfields = all.planes = true;
+    all.jointKinds = PhysicsFeatures::AllJoints();
+    RigidBodyComponent planeBody;
+    planeBody.shape = ShapeKind::Plane;
+    RigidBodyComponent fast;
+    fast.continuousCollision = true;
+    ColliderComponent field;
+    field.shape = ShapeKind::Heightfield;
+    JointComponent hinge;
+    hinge.kind = JointKind::Hinge;
+    JointComponent fixed;
+    CHECK(RigidBodyUnsupported(u8"plain", none, planeBody) == String(u8"The 'plain' physics backend has no plane shape: this body is left out."));
+    CHECK(RigidBodyUnsupported(u8"plain", none, fast) == String(u8"The 'plain' physics backend has no continuous collision: this body runs without it."));
+    CHECK(ColliderUnsupported(u8"plain", none, field) == String(u8"The 'plain' physics backend has no heightfield shape: this collider is left out."));
+    CHECK(JointUnsupported(u8"plain", none, hinge) == String(u8"The 'plain' physics backend has no hinge joint: this joint is not made."));
+    CHECK(JointUnsupported(u8"plain", none, fixed).IsEmpty());
+    CHECK(CharacterUnsupported(u8"plain", none) == String(u8"The 'plain' physics backend has no character controller: this character is not made."));
+    CHECK(RigidBodyUnsupported(u8"all", all, planeBody).IsEmpty());
+    CHECK(RigidBodyUnsupported(u8"all", all, fast).IsEmpty());
+    CHECK(ColliderUnsupported(u8"all", all, field).IsEmpty());
+    CHECK(JointUnsupported(u8"all", all, hinge).IsEmpty());
+    CHECK(CharacterUnsupported(u8"all", all).IsEmpty());
+
+    PhysicsBackends& backends = PhysicsBackends::Get();
+    REQUIRE(ActivePhysicsBackend(DefaultAllocator()) != nullptr);
+    const String before(backends.Active()->Id());
+    backends.Register(MakeUnique<PlainBackend>(DefaultAllocator()));
+    REQUIRE(backends.SetActive(u8"plain"));
+    {
+        PlayScene play;
+        play.scene.AddSystem<JointComponentManager>();
+        play.scene.AddSystem<CharacterComponentManager>();
+        auto* bodies = play.scene.GetSystem<RigidBodyComponentManager>();
+        // A plane body: left out.
+        const scene::EntityHandle ground = play.scene.CreateEntity(u8"plane ground");
+        RigidBodyComponent& groundBody = bodies->Add(ground);
+        groundBody.motion = MotionKind::Static;
+        groundBody.layer = PhysicsLayer::Static;
+        groundBody.shape = ShapeKind::Plane;
+        // A box body with a plane collider under it: the box alone.
+        const scene::EntityHandle crate = play.AddBox(3.0f, MotionKind::Static);
+        const scene::EntityHandle flat = play.scene.CreateEntity(u8"flat");
+        play.scene.SetParent(flat, crate);
+        play.scene.GetSystem<ColliderComponentManager>()->Add(flat).shape = ShapeKind::Plane;
+        // A fast body: made, without continuous collision.
+        const scene::EntityHandle bullet = play.AddBox(6.0f);
+        bodies->Edit(bullet)->continuousCollision = true;
+        // A hinge to the world, and a fixed joint: the hinge not made.
+        const scene::EntityHandle door = play.AddBox(9.0f);
+        play.scene.GetSystem<JointComponentManager>()->Add(door).kind = JointKind::Hinge;
+        const scene::EntityHandle post = play.AddBox(12.0f);
+        play.scene.GetSystem<JointComponentManager>()->Add(post).kind = JointKind::Fixed;
+        // A character: not made.
+        const scene::EntityHandle hero = play.scene.CreateEntity(u8"hero");
+        play.scene.GetSystem<CharacterComponentManager>()->Add(hero);
+        play.Start();
+        play.Step(2);
+
+        CHECK_FALSE(bodies->Get(ground)->body.IsValid());
+        CHECK(bodies->Get(crate)->body.IsValid());
+        CHECK(bodies->Get(bullet)->body.IsValid());
+        CHECK_FALSE(play.scene.GetSystem<JointComponentManager>()->Get(door)->joint.IsValid());
+        CHECK(play.scene.GetSystem<JointComponentManager>()->Get(post)->joint.IsValid());
+        const CharacterComponent* character = play.scene.GetSystem<CharacterComponentManager>()->Get(hero);
+        CHECK_FALSE(character->character.IsValid());
+        CHECK_FALSE(character->grounded()); // a script reads the failure value
+    }
+    REQUIRE(backends.SetActive(before.AsView()));
+    CHECK(backends.Unregister(u8"plain"));
+}
+
 TEST_CASE("physics.scene: components build bodies at Start; dynamics fall and land")
 {
     PlayScene play;

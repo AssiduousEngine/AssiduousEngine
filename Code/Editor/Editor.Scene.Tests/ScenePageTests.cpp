@@ -1588,6 +1588,62 @@ TEST_CASE("inspector: a component's extras under its header: a rigid body's noti
     page->OnClose();
 }
 
+namespace
+{
+    // A backend that runs Jolt's worlds but has no continuous collision.
+    class NoContinuousBackend final : public foundation::physics::IPhysicsBackend
+    {
+    public:
+        [[nodiscard]] StringView Id() const override { return u8"no-ccd"; }
+        [[nodiscard]] foundation::physics::PhysicsFeatures Features() const override
+        {
+            foundation::physics::PhysicsFeatures features;
+            features.characterController = true;
+            features.jointKinds = foundation::physics::PhysicsFeatures::AllJoints();
+            features.heightfields = features.planes = true;
+            return features;
+        }
+        [[nodiscard]] UniquePtr<foundation::physics::IPhysicsWorld> CreateWorld(const foundation::physics::PhysicsWorldSettings& settings,
+                                                                                 IAllocator& allocator) override
+        {
+            return MakeUnique<foundation::physics::PhysicsWorld>(allocator, allocator, settings);
+        }
+    };
+}
+
+TEST_CASE("inspector: a physics component the active backend cannot run as authored has a note saying so")
+{
+    Bed bed;
+    RegisterBuiltinExtras();
+    UniquePtr<SceneEditorPage> page = bed.Open(*bed.level);
+    SceneInspectorView* inspector = page->Inspector();
+    page->EditContext().EntitySelection().Set(bed.crate);
+    page->OnUpdate(bed.host, 1.0f / 60.0f);
+    REQUIRE(inspector->AddComponent(u8"RigidBodyComponent"));
+    auto* bodies = page->ScenePtr()->GetSystem<engine::physics::RigidBodyComponentManager>();
+    REQUIRE(bodies != nullptr);
+    bodies->Edit(page->ScenePtr()->FindEntity(bed.crate))->continuousCollision = true;
+    page->OnUpdate(bed.host, 1.0f / 60.0f);
+    const String title = String(TypeAttrString(TypeOf<engine::physics::RigidBodyComponent>(), "displayName", u8"Rigid Body"));
+    foundation::physics::PhysicsBackends& backends = foundation::physics::PhysicsBackends::Get();
+    REQUIRE(engine::physics::ActivePhysicsBackend(DefaultAllocator()) != nullptr);
+    const String before(backends.Active()->Id());
+    CHECK(inspector->ExtraText(title.AsView(), u8"Physics backend").IsEmpty()); // Jolt has it
+
+    backends.Register(MakeUnique<NoContinuousBackend>(DefaultAllocator()));
+    REQUIRE(backends.SetActive(u8"no-ccd"));
+    page->OnUpdate(bed.host, 1.0f / 60.0f);
+    CHECK(inspector->ExtraText(title.AsView(), u8"Physics backend") ==
+          String(u8"The 'no-ccd' physics backend has no continuous collision: this body runs without it."));
+    bodies->Edit(page->ScenePtr()->FindEntity(bed.crate))->continuousCollision = false;
+    page->OnUpdate(bed.host, 1.0f / 60.0f);
+    CHECK(inspector->ExtraText(title.AsView(), u8"Physics backend").IsEmpty());
+
+    REQUIRE(backends.SetActive(before.AsView()));
+    CHECK(backends.Unregister(u8"no-ccd"));
+    page->OnClose();
+}
+
 TEST_CASE("script behaviors: a list of behaviours, each its script, Enabled and interval; every edit one undo step; a revert its default")
 {
     Bed bed;

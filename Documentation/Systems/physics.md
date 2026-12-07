@@ -17,9 +17,13 @@ the one backend, registered by the engine when none is, and others may be added
 - **`foundation.physics`** (`Code/Foundation/Physics`) - `IPhysicsWorld` and `IPhysicsBackend`
   with `PhysicsFeatures` (what a backend supports: the character, joints by kind, continuous
   collision, heightfields, planes, hull and slot limits) and the `PhysicsBackends` registry; and the
-  Jolt backend: `PhysicsWorld`,
-  `ShapeKind`/`ShapeDesc`, bodies, queries, layer/group filtering, contact buffering, temp
-  allocation, the job adapter. `ObjectLayer = (broadphaseLayer << 8) | (group & 0x1F)`.
+  Jolt backend: `PhysicsWorld`, `ShapeKind`/`ShapeDesc`, bodies, queries, layer/group filtering,
+  contact buffering, temp allocation, the job adapter. `ObjectLayer = (broadphaseLayer << 8) |
+  (group & 0x1F)`. What the active backend lacks is never half made: a body or collider of a shape
+  it lacks is left out, a body runs without continuous collision, and a character or a joint kind it
+  lacks is not made (its script calls return their failure values); each says so in the log
+  (`RigidBodyUnsupported` and its siblings, in `engine.physics`) and in a "Physics backend" note in
+  the inspector.
 - **`foundation.physics.resource`** (`Code/Foundation/Physics.Resource`) - `CollisionShape`, the
   cooked shape product (neutral geometry, with Jolt's `SaveBinaryState` bytes as a cache) + its
   runtime factory.

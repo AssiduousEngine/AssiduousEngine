@@ -7,6 +7,9 @@
 // into the inspector's registry by RegisterSceneEditor:
 //   - a rigid body whose shape is Cooked with no collision shape set has no collider, and a note
 //     under its header says so while that holds (it follows an edit, not only a rebuild);
+//   - a physics component the active backend cannot run as authored (a character with no
+//     character controller, a joint kind, a plane or heightfield shape, continuous collision) has
+//     a note saying what happens to it instead;
 //   - a script component's behaviours, as a source of their own (BehaviorsSource);
 //   - a navigation zone's Bake, which bakes the static geometry inside the zone, writes it into
 //     the zone's asset and reports the outcome. It runs at once on the main thread, as the bake's
@@ -54,6 +57,10 @@ export namespace editor
         static void Register(InspectorExtrasRegistry& registry)
         {
             registry.Register(TypeOf<engine::physics::RigidBodyComponent>(), [](InspectorExtras& extras) { AddNoCollider(extras); });
+            registry.Register(TypeOf<engine::physics::RigidBodyComponent>(), [](InspectorExtras& extras) { AddUnsupported<engine::physics::RigidBodyComponentManager>(extras); });
+            registry.Register(TypeOf<engine::physics::ColliderComponent>(), [](InspectorExtras& extras) { AddUnsupported<engine::physics::ColliderComponentManager>(extras); });
+            registry.Register(TypeOf<engine::physics::JointComponent>(), [](InspectorExtras& extras) { AddUnsupported<engine::physics::JointComponentManager>(extras); });
+            registry.Register(TypeOf<engine::physics::CharacterComponent>(), [](InspectorExtras& extras) { AddUnsupported<engine::physics::CharacterComponentManager>(extras); });
             registry.Register(TypeOf<engine::behavior::BehaviorComponent>(), [](InspectorExtras& extras) { AddBehaviors(extras); });
             registry.Register(TypeOf<engine::physics::PhysicsSceneSettings>(), [](InspectorExtras& extras) { AddCollisionGroups(extras); });
             registry.Register(TypeOf<engine::behavior::SceneBehaviorSettings>(), [](InspectorExtras& extras) { AddLevelProperties(extras); });
@@ -124,6 +131,53 @@ export namespace editor
                                      components != nullptr && handle.IsAssigned() ? components->Get(handle) : nullptr;
                                  page->EditSequence(component != nullptr ? component->sequence.id : Guid{}, entity);
                              });
+        }
+
+        // What the active physics backend cannot run of the component, while that holds.
+        template <typename Manager>
+        static void AddUnsupported(InspectorExtras& extras)
+        {
+            InspectorExtras* at = &extras;
+            extras.AddNotice(u8"Physics backend", [at]() -> String
+                             {
+                                 foundation::physics::IPhysicsBackend* backend = engine::physics::ActivePhysicsBackend(EditorRootAllocator());
+                                 if (backend == nullptr)
+                                     return String{};
+                                 const foundation::physics::PhysicsFeatures features = backend->Features();
+                                 SceneEditContext& edit = at->Edit();
+                                 auto* components = edit.Scene().GetSystem<Manager>();
+                                 for (const Guid& id : at->Entities())
+                                 {
+                                     const foundation::scene::EntityHandle e = edit.Resolve(id);
+                                     const auto* c = components != nullptr && e.IsAssigned() ? components->Get(e) : nullptr;
+                                     if (c == nullptr)
+                                         continue;
+                                     String why = Unsupported(backend->Id(), features, *c);
+                                     if (!why.IsEmpty())
+                                         return why;
+                                 }
+                                 return String{};
+                             });
+        }
+        static String Unsupported(StringView backend, const foundation::physics::PhysicsFeatures& features,
+                                  const engine::physics::RigidBodyComponent& c)
+        {
+            return engine::physics::RigidBodyUnsupported(backend, features, c);
+        }
+        static String Unsupported(StringView backend, const foundation::physics::PhysicsFeatures& features,
+                                  const engine::physics::ColliderComponent& c)
+        {
+            return engine::physics::ColliderUnsupported(backend, features, c);
+        }
+        static String Unsupported(StringView backend, const foundation::physics::PhysicsFeatures& features,
+                                  const engine::physics::JointComponent& c)
+        {
+            return engine::physics::JointUnsupported(backend, features, c);
+        }
+        static String Unsupported(StringView backend, const foundation::physics::PhysicsFeatures& features,
+                                  const engine::physics::CharacterComponent&)
+        {
+            return engine::physics::CharacterUnsupported(backend, features);
         }
 
         static void AddNoCollider(InspectorExtras& extras)
