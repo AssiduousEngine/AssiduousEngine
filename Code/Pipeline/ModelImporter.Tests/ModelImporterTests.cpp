@@ -25,6 +25,7 @@ import foundation.image;
 import foundation.image.dds;
 import modelimporter;
 import physics.pipeline;
+import foundation.xml.serialization;
 import pipeline.core;
 import editor.core;
 import pipeline.importer;
@@ -1127,12 +1128,10 @@ TEST_CASE("model-import: options gate textures/materials/animations")
     CHECK(options->importAnimations);
     CHECK(options->generatePrefab);
     CHECK_FALSE(options->generateScene); // opt-in
-    CHECK_FALSE(options->generateCollision); // opt-in
-    CHECK_FALSE(options->collisionConvex);
-    CHECK(options->Settings().Size() == 11u); // Scale and Up axis first, then Root motion and Generate LODs among the rest
+    CHECK(options->Settings().Size() == 9u); // Scale and Up axis first, then Root motion and Generate LODs among the rest
     CHECK(pipeline::ImportOptions::SettingLabel(*options->Settings()[0].property) == StringView(u8"Scale"));
     CHECK(pipeline::ImportOptions::SettingLabel(*options->Settings()[2].property) == StringView(u8"Textures"));
-    CHECK(options->FindSetting(u8"Generate collision"));
+    CHECK_FALSE(options->FindSetting(u8"Generate collision")); // physics' setting, and physics is not here
 
     // Geometry-only import: no textures, no materials, no skeleton or clips in the fan-out.
     options->importTextures = false;
@@ -1163,7 +1162,34 @@ TEST_CASE("model-import: options gate textures/materials/animations")
     }
 }
 
-TEST_CASE("model-import: generate-collision emits CollisionShapeAssets wired to the meshes")
+namespace
+{
+    String FactOf(const Array<ImportPartFact>& facts, StringView label)
+    {
+        for (const ImportPartFact& fact : facts)
+            if (fact.label.AsView() == label)
+                return fact.value;
+        return {};
+    }
+
+    // Physics' part of a model import, registered for one test and taken out after it, so the
+    // other tests import with no contributor.
+    struct PhysicsContributors
+    {
+        PhysicsContributors() { pipeline::RegisterPhysicsModelContributors(DefaultAllocator()); }
+        ~PhysicsContributors() { pipeline::UnregisterPhysicsModelContributors(); }
+    };
+
+    const foundation::model::ModelMeshExtra* ExtraFor(const foundation::model::ModelManifestSource& manifest, StringView contributor, usize mesh)
+    {
+        for (const foundation::model::ModelMeshExtra& extra : manifest.extras)
+            if (extra.contributor.AsView() == contributor && extra.mesh == static_cast<i32>(mesh))
+                return &extra;
+        return nullptr;
+    }
+}
+
+TEST_CASE("model-import: physics' collision is a contributor's: its settings, its parts in the plan, and its shapes in the manifest")
 {
     using namespace editor;
     pipeline::RegisterModelManifestAsset();
@@ -1179,52 +1205,153 @@ TEST_CASE("model-import: generate-collision emits CollisionShapeAssets wired to 
     UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
     REQUIRE(static_cast<bool>(project));
 
-    pipeline::ModelFileImporter importer;
-    RefPtr<ImportOptions> base = importer.CreateOptions(DefaultAllocator());
-    auto* options = static_cast<pipeline::ModelImportOptions*>(base.Get());
-    options->generateCollision = true;
-    options->collisionConvex = true;
-    Result<foundation::content::Instance*> imported =
-        importer.Import(MiGlb().AsView(),
-                        pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()}, *project->SourceDb().RootGroup(), options, nullptr, nullptr);
-    REQUIRE(imported.HasValue());
-
-    RefPtr<ISerializable> object = imported.Value()->ReadObject();
-    auto* manifest = Cast<pipeline::ModelManifestAsset>(object.Get());
-    REQUIRE(manifest != nullptr);
-    // collisionGuids parallels meshGuids; static meshes get shapes (skinned stay nil).
-    REQUIRE(manifest->manifest.collisionGuids.Size() == manifest->manifest.meshGuids.Size());
-    usize shapeCount = 0;
-    for (usize i = 0; i < manifest->manifest.collisionGuids.Size(); ++i)
+    String recorded;
     {
-        const Guid& g = manifest->manifest.collisionGuids[i];
-        if (manifest->manifest.meshSkinned[i] != 0)
-        {
-            CHECK(g.IsNil());
-            continue;
-        }
-        REQUIRE(!g.IsNil());
-        ++shapeCount;
-        foundation::content::Instance* inst = project->SourceDb().GetInstance(g);
+        PhysicsContributors physics;
+        pipeline::ModelFileImporter importer;
+        RefPtr<ImportOptions> options = importer.CreateOptions(DefaultAllocator());
+        // Its settings sit beside the model's own, under its id, found by label as the model's are.
+        REQUIRE(options->Added(pipeline::kCollisionContributorId) != nullptr);
+        CHECK(options->Settings().Size() == 11u);
+        REQUIRE(options->FindSetting(u8"Generate collision"));
+        bool* generate = options->FindBoolSetting(u8"generateCollision");
+        bool* convex = options->FindBoolSetting(u8"collisionConvex");
+        REQUIRE((generate != nullptr && convex != nullptr));
+        CHECK_FALSE(*generate); // opt-in
+        *generate = true;
+        *convex = true;
+
+        // Its parts in the plan, under its registered kind, with what each is.
+        ImportResourceKind collision{};
+        REQUIRE(ImportResourceKinds::Get().Find(pipeline::kCollisionContributorId, collision));
+        CHECK(ImportResourceKindLabel(collision) == StringView(u8"Collision"));
+        RefPtr<Object> prepared = importer.PrepareOnWorker(MiDuck().AsView(), DefaultAllocator());
+        const ImportPlan plan = importer.DescribeImport(MiDuck().AsView(), options.Get(), prepared.Get());
+        const ImportPlanEntry* shape = nullptr;
+        for (const ImportPlanEntry& entry : plan.entries)
+            if (entry.kind == collision)
+                shape = &entry;
+        REQUIRE(shape != nullptr);
+        CHECK(shape->sourceName.AsView().EndsWith(u8".collision"));
+        const Array<ImportPartFact> facts = importer.DescribePart(MiDuck().AsView(), options.Get(), prepared.Get(), *shape);
+        CHECK(FactOf(facts, u8"Shape") == StringView(u8"Convex hull"));
+        CHECK_FALSE(FactOf(facts, u8"Triangles").IsEmpty());
+
+        // The import makes a shape per static mesh, recorded under the contributor's id.
+        Result<foundation::content::Instance*> imported =
+            importer.Import(MiDuck().AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()}, *project->SourceDb().RootGroup(),
+                            options.Get(), nullptr, nullptr);
+        REQUIRE(imported.HasValue());
+        RefPtr<ISerializable> object = imported.Value()->ReadObject();
+        auto* manifest = Cast<pipeline::ModelManifestAsset>(object.Get());
+        REQUIRE(manifest != nullptr);
+        REQUIRE(!manifest->manifest.meshGuids.IsEmpty());
+        const foundation::model::ModelMeshExtra* extra = ExtraFor(manifest->manifest, pipeline::kCollisionContributorId, 0);
+        REQUIRE(extra != nullptr);
+        foundation::content::Instance* inst = project->SourceDb().GetInstance(extra->guid);
         REQUIRE(inst != nullptr);
         RefPtr<ISerializable> shapeObject = inst->ReadObject();
-        auto* shape = Cast<pipeline::CollisionShapeAsset>(shapeObject.Get());
-        REQUIRE(shape != nullptr);
-        CHECK(shape->sourceMesh == manifest->manifest.meshGuids[i]);
-        CHECK(shape->cook == pipeline::CollisionCookKind::ConvexHull);
+        auto* shapeAsset = Cast<pipeline::CollisionShapeAsset>(shapeObject.Get());
+        REQUIRE(shapeAsset != nullptr);
+        CHECK(shapeAsset->sourceMesh == manifest->manifest.meshGuids[0]);
+        CHECK(shapeAsset->cook == pipeline::CollisionCookKind::ConvexHull);
+        recorded = options->SettingsText();
+        CHECK(recorded.AsView().Contains(u8"generateCollision=true\n"));
     }
-    const bool anySkinned = [&]
+
+    // Physics gone (a project that turned it off): no setting, no part, and a reimport keeps the
+    // shapes the model has and the settings that made them, for when physics is back.
     {
-        for (u8 skinned : manifest->manifest.meshSkinned)
-        {
-            if (skinned != 0)
-            {
-                return true;
-            }
-        }
-        return false;
-    }();
-    CHECK((shapeCount > 0 || anySkinned));
+        pipeline::ModelFileImporter importer;
+        RefPtr<ImportOptions> options = importer.CreateOptions(DefaultAllocator());
+        options->ReadSettingsText(recorded.AsView());
+        CHECK_FALSE(options->FindSetting(u8"Generate collision"));
+        CHECK(options->SettingsText().AsView().Contains(u8"generateCollision=true\n"));
+        const ImportPlan plan = importer.DescribeImport(MiDuck().AsView(), options.Get(), nullptr);
+        for (const ImportPlanEntry& entry : plan.entries)
+            CHECK(entry.kind < ImportResourceKind::kFirstRegistered);
+        Result<foundation::content::Instance*> imported =
+            importer.Import(MiDuck().AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()}, *project->SourceDb().RootGroup(),
+                            options.Get(), nullptr, nullptr);
+        REQUIRE(imported.HasValue());
+        RefPtr<ISerializable> object = imported.Value()->ReadObject();
+        auto* manifest = Cast<pipeline::ModelManifestAsset>(object.Get());
+        REQUIRE(manifest != nullptr);
+        CHECK(ExtraFor(manifest->manifest, pipeline::kCollisionContributorId, 0) != nullptr);
+    }
+}
+
+TEST_CASE("model-import: a manifest from before version 4 reads its collision shapes as the collision contributor's")
+{
+    pipeline::RegisterModelManifestAsset();
+    const StringView dir = u8"scratch_model_manifest_v3";
+    (void)RemoveDirectory(dir);
+    (void)CreateDirectory(dir);
+    // A version 3 manifest as an earlier import wrote it: two meshes, the first with a shape.
+    const StringView head = u8R"(<root>
+	<string name="guid">5a1f0c2e-0000-4000-8000-000000000001</string>
+	<string name="typeNamespace">rtti::pipeline::modelimporter</string>
+	<string name="typeName">ModelManifestAsset</string>
+	<string name="source">Models/Crate/Crate.glb</string>
+	<array name="dataVersions" count="1">
+		<u64 name="type">)";
+    const StringView tail = u8R"(</u64>
+		<u32 name="version">3</u32>
+	</array>
+	<object name="payload">
+		<string name="fileName">Models/Crate/Crate.glb</string>
+		<array name="meshGuids" count="2">
+			<string>5a1f0c2e-0000-4000-8000-0000000000a1</string>
+			<string>5a1f0c2e-0000-4000-8000-0000000000a2</string>
+		</array>
+		<array name="meshSkinned" count="2"><u8>0</u8><u8>0</u8></array>
+		<array name="meshMaterial" count="2"><i32>-1</i32><i32>-1</i32></array>
+		<array name="meshMaterialSlots" count="2"><object><array name="slots" count="0"/></object><object><array name="slots" count="0"/></object></array>
+		<array name="collisionGuids" count="2">
+			<string>5a1f0c2e-0000-4000-8000-0000000000c1</string>
+			<string>00000000-0000-0000-0000-000000000000</string>
+		</array>
+		<array name="materialGuids" count="0"/>
+		<array name="materialAlbedo" count="0"/>
+		<array name="nodes" count="0"/>
+		<string name="skeletonGuid">00000000-0000-0000-0000-000000000000</string>
+		<i32 name="skeletonParentNode">-1</i32>
+		<array name="animationGuids" count="0"/>
+		<object name="boundsMin"><f32 name="x">0</f32><f32 name="y">0</f32><f32 name="z">0</f32></object>
+		<object name="boundsMax"><f32 name="x">1</f32><f32 name="y">1</f32><f32 name="z">1</f32></object>
+		<array name="entries" count="1">
+			<u8 name="kind">5</u8>
+			<string name="sourceName">Crate.collision</string>
+			<string name="targetName">Crate.collision</string>
+			<bool name="enabled">false</bool>
+		</array>
+	</object>
+</root>
+)";
+    String text(head);
+    text += Format(u8"{}", pipeline::ModelManifestAsset::StaticType().id);
+    text += tail;
+    REQUIRE(WriteFile(PathJoin(dir, u8"Crate.xasset").AsView(),
+                      Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size())).IsOk());
+    PhysicsContributors physics; // the stored kind 5 reads as physics' collision kind
+    foundation::vfs::NativeFileSystem mount(dir, DefaultAllocator());
+    foundation::content::ContentDatabase db(DefaultAllocator(), mount, foundation::xml::XmlSerializerFactory(), u8".xasset");
+    foundation::content::Instance* instance = db.RootGroup()->GetInstance(u8"Crate");
+    REQUIRE(instance != nullptr);
+    RefPtr<ISerializable> object = instance->ReadObject();
+    auto* manifest = Cast<pipeline::ModelManifestAsset>(object.Get());
+    REQUIRE(manifest != nullptr);
+    REQUIRE(manifest->manifest.extras.Size() == 1u); // the nil one is no shape
+    CHECK(manifest->manifest.extras[0].contributor.AsView() == pipeline::kCollisionContributorId);
+    CHECK(manifest->manifest.extras[0].mesh == 0);
+    Guid shape;
+    REQUIRE(Guid::TryParse(u8"5a1f0c2e-0000-4000-8000-0000000000c1", shape));
+    CHECK(manifest->manifest.extras[0].guid == shape);
+    ImportResourceKind collision{};
+    REQUIRE(ImportResourceKinds::Get().Find(pipeline::kCollisionContributorId, collision));
+    REQUIRE(manifest->importSelection.entries.Size() == 1u);
+    CHECK(manifest->importSelection.entries[0].kind == collision);
+    CHECK_FALSE(manifest->importSelection.entries[0].enabled);
 }
 
 TEST_CASE("model-import: re-import WITHOUT delete reuses instances (same guids, no duplicates)")
@@ -3147,17 +3274,6 @@ TEST_CASE("import options: the settings as text, a line each, read back into fre
     CHECK(kept.scale == doctest::Approx(1.0f));
     CHECK(kept.upAxis == ModelUpAxis::Y);
     CHECK_FALSE(kept.generatePrefab);
-}
-
-namespace
-{
-    String FactOf(const Array<ImportPartFact>& facts, StringView label)
-    {
-        for (const ImportPartFact& fact : facts)
-            if (fact.label.AsView() == label)
-                return fact.value;
-        return {};
-    }
 }
 
 TEST_CASE("model importer: a part's facts come from the importer's read of the file")

@@ -121,8 +121,14 @@ against solid bodies, triggers never; foot IK finds the ground through it).
 
 ## Editor
 
-`CollisionShapePage` edits the collision-shape asset (cook type + params); the model-import path can
-emit a collision shape + rigid body on the generated prefab. The collision-group matrix is a grid
+`CollisionShapePage` edits the collision-shape asset (cook type + params). Model import reaches
+physics through contributors (`modelimporter`'s `IModelImportContributor` and `scene.pipeline`'s
+`IModelSceneContributor`, registered by `RegisterPhysicsModelContributors`, under the id
+`physics.collision`): physics adds the "Generate collision" and "Convex collision" settings and the
+Collision kind of part to a model's import, makes a collision shape per static mesh, records each in
+the manifest's `extras`, and gives the generated prefab a collider per shape and a static body on its
+root. Model import names no physics itself; without the contributor registered a model imports
+without collision, and the records a manifest already has are kept. The collision-group matrix is a grid
 editor in the inspector (`Editor.Scene`'s `CollisionMatrixEditor`, covered by
 `Editor.Scene.Tests/ScenePageTests`).
 Component gizmos draw the shape wires.

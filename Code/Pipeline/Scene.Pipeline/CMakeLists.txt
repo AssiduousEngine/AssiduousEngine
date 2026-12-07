@@ -7,13 +7,15 @@
 util_add_engine_library(Scene.Pipeline ALIAS Pipeline::Scene)
 target_link_libraries(Scene.Pipeline PUBLIC
     Foundation::Core Foundation::Content Foundation::Scene Foundation::Scene.Resource
-    Engine::Render Engine::Animation Foundation::Physics Engine::Physics Foundation::Materials
+    Engine::Render Engine::Animation Foundation::Materials
     Foundation::Resource Pipeline::Core Pipeline::Importer Pipeline::ModelImporter Foundation::Policy)
 
 target_sources(Scene.Pipeline
     PRIVATE
         SceneCreatorsImpl.cpp
+        ModelContributorsImpl.cpp # the scene contributors' registry
     PUBLIC
         FILE_SET scene_pipeline_modules TYPE CXX_MODULES FILES
+            ModelContributors.cppm
             ModelPrefab.cppm
             SceneCreators.cppm)

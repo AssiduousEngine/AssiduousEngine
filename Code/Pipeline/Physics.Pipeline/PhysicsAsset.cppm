@@ -314,4 +314,27 @@ export namespace pipeline{
 
     /// File > New's physics creators (pipeline.registration composes every domain's).
     void RegisterPhysicsCreators(AssetCreatorRegistry& registry);
+
+    /// The id physics' part of a model import goes by: its kind of part, its settings and its
+    /// records in a model's manifest.
+    inline constexpr const char8_t* kCollisionContributorId = u8"physics.collision";
+
+    /// Physics' settings in a model import: whether each static mesh gets a collision shape, and
+    /// which kind. The names are the ones the model import's own settings had, so what an import
+    /// recorded before still applies.
+    class CollisionImportSettings final : public Object
+    {
+        RTTI_OBJECT(CollisionImportSettings, Object)
+    public:
+        bool generateCollision = false; // a CollisionShapeAsset per static mesh, colliders on the prefab
+        bool collisionConvex = false;   // a convex hull (dynamic-capable) instead of the exact triangles
+    };
+
+    /// Registers physics' part of a model import (idempotent): the collision shapes a model's
+    /// static meshes get, their kind of part in the import window, and the colliders and the
+    /// root's static body they put on the model's prefab (PhysicsModelContributorsImpl.cpp). The
+    /// allocator (the host's) backs the contributors.
+    void RegisterPhysicsModelContributors(IAllocator& allocator);
+    /// Takes them out again.
+    void UnregisterPhysicsModelContributors();
 }

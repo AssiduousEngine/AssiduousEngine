@@ -43,7 +43,7 @@ import foundation.vfs;
 import foundation.content;
 import pipeline.core;
 import pipeline.importer;
-import physics.pipeline;
+import :contributors;
 import :mesh_convert;
 import :anim_convert;
 import foundation.model.resource;
@@ -204,8 +204,6 @@ export namespace pipeline
         bool importAnimations = true;   // skeleton and clips
         bool generatePrefab = true;     // hierarchy prefab beside the manifest (post-import step)
         bool generateScene = false;     // standalone scene of the same hierarchy (post-import step)
-        bool generateCollision = false; // CollisionShapeAsset per mesh and colliders on the prefab
-        bool collisionConvex = false;   // hull (dynamic-capable) instead of exact triangle mesh
         bool generateLods = true;       // auto-LOD chains for big static meshes (authored _LODn wins)
         bool rootMotion = false; // new clips extract their root's travel and turn
         f32 scale = 1.0f;                     // every length times this (a file in centimetres: 0.01)
@@ -218,15 +216,11 @@ export namespace pipeline
             u8 animations = importAnimations ? 1u : 0u;
             u8 prefab = generatePrefab ? 1u : 0u;
             u8 sceneOut = generateScene ? 1u : 0u;
-            u8 collision = generateCollision ? 1u : 0u;
-            u8 convex = collisionConvex ? 1u : 0u;
             u8 lods = generateLods ? 1u : 0u;
             foundation::core::Serialize(ar, "textures", textures);
             foundation::core::Serialize(ar, "materials", materials);
             foundation::core::Serialize(ar, "animations", animations);
             foundation::core::Serialize(ar, "prefab", prefab);
-            foundation::core::Serialize(ar, "collision", collision);
-            foundation::core::Serialize(ar, "collisionConvex", convex);
             foundation::core::Serialize(ar, "scene", sceneOut);
             foundation::core::Serialize(ar, "generateLods", lods);
             u8 motion = rootMotion ? 1u : 0u;
@@ -240,8 +234,6 @@ export namespace pipeline
             importAnimations = animations != 0;
             generatePrefab = prefab != 0;
             generateScene = sceneOut != 0;
-            generateCollision = collision != 0;
-            collisionConvex = convex != 0;
             generateLods = lods != 0;
             rootMotion = motion != 0;
         }
@@ -336,13 +328,18 @@ export namespace pipeline
 
         [[nodiscard]] RefPtr<pipeline::ImportOptions> CreateOptions(IAllocator& allocator) const override
         {
-            return RefPtr<pipeline::ImportOptions>(MakeRef<ModelImportOptions>(allocator).Get());
+            RefPtr<pipeline::ImportOptions> options(MakeRef<ModelImportOptions>(allocator).Get());
+            // Beside the model's own settings, each contributor's (physics' collision).
+            for (const pipeline::IModelImportContributor* contributor : pipeline::ModelImportContributors::Get().All())
+                if (RefPtr<Object> settings = contributor->CreateSettings(allocator))
+                    options->AddSettings(contributor->Id(), Move(settings));
+            return options;
         }
 
         /// What a part holds, read from the model the worker read: a mesh's triangles and its parts
         /// by material; a material's shading, colour, metallic, roughness, textures and the parts
         /// that draw with it; a texture's size and the materials using it; the skeleton's bones; a
-        /// clip's length; a collision shape's mesh and kind. Nothing without that read.
+        /// clip's length; a contributor's part, as it describes it. Nothing without that read.
         [[nodiscard]] Array<pipeline::ImportPartFact> DescribePart(StringView, const pipeline::ImportOptions* options, Object* prepared,
                                                                     const pipeline::ImportPlanEntry& part) const override
         {
@@ -379,26 +376,13 @@ export namespace pipeline
             switch (part.kind)
             {
             case pipeline::ImportResourceKind::Mesh:
-            case pipeline::ImportResourceKind::Collision:
             {
-                const bool collision = part.kind == pipeline::ImportResourceKind::Collision;
                 const Span<foundation::model::ModelMesh* const> meshes = model.meshes();
                 for (usize i = 0; i < meshes.Size(); ++i)
                 {
-                    String key = ImportedAssetName(meshes[i]->name(), u8"mesh", i);
-                    if (collision)
-                        key.Append(u8".collision");
-                    if (key.AsView() != name)
+                    if (ImportedAssetName(meshes[i]->name(), u8"mesh", i).AsView() != name)
                         continue;
                     const foundation::model::ModelMesh& mesh = *meshes[i];
-                    if (collision)
-                    {
-                        const auto* modelOptions = Cast<ModelImportOptions>(options);
-                        fact(u8"From the mesh", ImportedAssetName(mesh.name(), u8"mesh", i));
-                        fact(u8"Shape", String(modelOptions != nullptr && modelOptions->collisionConvex ? StringView(u8"Convex hull") : StringView(u8"Triangle mesh")));
-                        fact(u8"Triangles", grouped(meshTriangles(mesh)));
-                        break;
-                    }
                     fact(u8"Triangles", grouped(meshTriangles(mesh)));
                     fact(u8"Skinned", String(IsSkinnedMesh(mesh) ? StringView(u8"Yes") : StringView(u8"No")));
                     fact(u8"Parts", grouped(mesh.parts().Size()));
@@ -526,7 +510,25 @@ export namespace pipeline
             case pipeline::ImportResourceKind::Asset:
                 break;
             default:
+            {
+                // A contributor's part: the mesh it is made from, described by the contributor.
+                const pipeline::IModelImportContributor* contributor = pipeline::ModelImportContributors::Get().ForKind(part.kind);
+                if (contributor == nullptr)
+                    break;
+                const Object* settings = options != nullptr ? options->Added(contributor->Id()) : nullptr;
+                const Span<foundation::model::ModelMesh* const> meshes = model.meshes();
+                Array<String> parts;
+                for (usize i = 0; i < meshes.Size(); ++i)
+                {
+                    const String meshName = ImportedAssetName(meshes[i]->name(), u8"mesh", i);
+                    parts.Clear();
+                    contributor->PlanMesh(*meshes[i], meshName.AsView(), IsSkinnedMesh(*meshes[i]) && model.skins().Size() > 0, settings, parts);
+                    for (const String& made : parts)
+                        if (made.AsView() == name)
+                            return contributor->DescribePart(*meshes[i], meshName.AsView(), settings, name);
+                }
                 break;
+            }
             }
             return facts;
         }
@@ -699,19 +701,22 @@ export namespace pipeline
             Array<i32> lodOf;
             Array<Array<usize>> lodLevels;
             ComputeLodFold(model, /*logMismatch*/ false, lodOf, lodLevels);
+            const Array<pipeline::IModelImportContributor*> contributors = pipeline::ModelImportContributors::Get().All();
+            Array<String> parts;
             for (usize i = 0; i < meshes.Size(); ++i)
             {
                 if (lodOf[i] >= 0)
                 {
                     continue; // folds into its base's LOD chain, not an asset of its own
                 }
-                add(pipeline::ImportResourceKind::Mesh,
-                    ImportedAssetName(meshes[i]->name(), u8"mesh", i));
-                if (opt.generateCollision && !(IsSkinnedMesh(*meshes[i]) && hasSkin))
+                const String meshName = ImportedAssetName(meshes[i]->name(), u8"mesh", i);
+                add(pipeline::ImportResourceKind::Mesh, meshName);
+                for (const pipeline::IModelImportContributor* contributor : contributors)
                 {
-                    String key = ImportedAssetName(meshes[i]->name(), u8"mesh", i);
-                    key.Append(u8".collision");
-                    add(pipeline::ImportResourceKind::Collision, Move(key));
+                    parts.Clear();
+                    contributor->PlanMesh(*meshes[i], meshName.AsView(), IsSkinnedMesh(*meshes[i]) && hasSkin, opt.Added(contributor->Id()), parts);
+                    for (String& made : parts)
+                        add(contributor->Kind(), Move(made));
                 }
             }
             return plan;
@@ -858,7 +863,7 @@ export namespace pipeline
             i64 phaseMaterialsMs = 0;
             i64 phaseAnimationsMs = 0;
             i64 phaseMeshesMs = 0;
-            i64 phaseCollisionMs = 0;
+            i64 phaseContributorsMs = 0;
             const auto lap = [&phaseClock](i64& into)
             {
                 into = static_cast<i64>(phaseClock.Elapsed().AsMilliseconds());
@@ -908,7 +913,7 @@ export namespace pipeline
                 ImportSkeletonAndClips(model, *modelGroup, manifest, claimed, opt);
             }
             lap(phaseAnimationsMs);
-            Array<String> meshSourceNames; // per manifest mesh slot (collision's plan keys)
+            Array<String> meshSourceNames; // per manifest mesh slot (what contributors key their parts on)
             // The prepared model outlives the deferred flush (the editor's job captures it),
             // so the mesh conversion and LOD chains run inside the deferred writes; an inline
             // model dies with this call, so its writes are produced here.
@@ -921,12 +926,9 @@ export namespace pipeline
                 return Err(meshes.Code());
             }
             lap(phaseMeshesMs);
-            if (opt.generateCollision)
-            {
-                ImportCollisionShapes(*modelGroup, manifest, opt.collisionConvex, claimed, opt,
-                                      meshSourceNames);
-            }
-            lap(phaseCollisionMs);
+            ImportContributions(*modelGroup, manifest, claimed, opt, meshSourceNames);
+            KeepAbsentContributions(*modelGroup, stem, manifest);
+            lap(phaseContributorsMs);
             ImportNodes(model, manifest);
 
             // Reuse a previous import's manifest (its guid survives a re-import); a different type
@@ -957,11 +959,11 @@ export namespace pipeline
             }
             LOG_INFO(u8"Import",
                      u8"'{}' phases (this thread, ms): textures {} materials {} animations {} "
-                     u8"meshes {} collision {} nodes+manifest {}",
+                     u8"meshes {} contributors {} nodes+manifest {}",
                      fileName.Value().AsView(), phaseTexturesMs,
                      phaseMaterialsMs - phaseTexturesMs, phaseAnimationsMs - phaseMaterialsMs,
-                     phaseMeshesMs - phaseAnimationsMs, phaseCollisionMs - phaseMeshesMs,
-                     static_cast<i64>(phaseClock.Elapsed().AsMilliseconds()) - phaseCollisionMs);
+                     phaseMeshesMs - phaseAnimationsMs, phaseContributorsMs - phaseMeshesMs,
+                     static_cast<i64>(phaseClock.Elapsed().AsMilliseconds()) - phaseContributorsMs);
             return instance;
         }
 
@@ -1883,68 +1885,73 @@ export namespace pipeline
             return Status{};
         }
 
-        // One CollisionShapeAsset per static mesh (skinned meshes don't get collision);
-        // the guid lands in manifest.collisionGuids (parallel; nil means none) for the
-        // prefab generator to wire colliders from.
-        static void ImportCollisionShapes(content::Group& group, ModelManifestSource& manifest,
-                                          bool convex, Array<String>& claimed,
-                                          const pipeline::ImportOptions& sel,
-                                          const Array<String>& meshSourceNames)
+        // What each contributor makes for the meshes (physics' collision shapes), recorded in the
+        // manifest's extras. The mesh slots held for a LOD chain or left out are not offered.
+        static void ImportContributions(content::Group& group, ModelManifestSource& manifest, Array<String>& claimed,
+                                        const pipeline::ImportOptions& options, const Array<String>& meshSourceNames)
         {
+            manifest.extras.Clear();
+            const Array<pipeline::IModelImportContributor*> contributors = pipeline::ModelImportContributors::Get().All();
+            if (contributors.IsEmpty())
+                return;
+            Array<pipeline::ContributedMesh> meshes;
             for (usize i = 0; i < manifest.meshGuids.Size(); ++i)
             {
-                if (manifest.meshSkinned[i] != 0 || manifest.meshGuids[i].IsNil())
-                {
-                    manifest.collisionGuids.PushBack(Guid{});
+                if (manifest.meshGuids[i].IsNil())
                     continue;
-                }
-                // Plan key: the mesh's source base and ".collision" (stable under mesh renames;
-                // the created name below still derives from the live mesh instance name, so a
-                // renamed mesh cascades to its shape's name).
-                String selKey(i < meshSourceNames.Size() ? meshSourceNames[i].AsView()
-                                                         : StringView(u8"mesh"));
-                selKey.Append(u8".collision");
-                if (!sel.SelectionEnabled(pipeline::ImportResourceKind::Collision,
-                                          selKey.AsView()))
-                {
-                    manifest.collisionGuids.PushBack(Guid{});
-                    continue;
-                }
-                content::Instance* meshInstance = nullptr;
-                for (content::Instance* candidate : group.Instances())
-                {
-                    if (candidate->Id() == manifest.meshGuids[i])
+                pipeline::ContributedMesh mesh;
+                mesh.index = i;
+                mesh.guid = manifest.meshGuids[i];
+                mesh.skinned = i < manifest.meshSkinned.Size() && manifest.meshSkinned[i] != 0;
+                mesh.sourceName = i < meshSourceNames.Size() ? meshSourceNames[i] : String(u8"mesh");
+                mesh.assetName = mesh.sourceName;
+                for (const content::Instance* candidate : group.Instances())
+                    if (candidate->Id() == mesh.guid)
                     {
-                        meshInstance = candidate;
+                        mesh.assetName = String(candidate->Name());
                         break;
                     }
-                }
-                String name(meshInstance != nullptr ? meshInstance->Name() : StringView(u8"mesh"));
-                name.Append(u8".collision");
-                const StringView renamed =
-                    sel.SelectionName(pipeline::ImportResourceKind::Collision, selKey.AsView());
-                if (renamed != selKey.AsView())
-                {
-                    name = String(renamed); // explicit user rename wins over the derived name
-                }
-                content::Instance* inst =
-                    ClaimInstance(group, name.AsView(),
-                                  pipeline::CollisionShapeAsset::StaticType(), claimed);
-                if (inst == nullptr)
-                {
-                    manifest.collisionGuids.PushBack(Guid{});
+                meshes.PushBack(Move(mesh));
+            }
+            for (const pipeline::IModelImportContributor* contributor : contributors)
+            {
+                pipeline::ModelContribution contribution;
+                contribution.group = &group;
+                contribution.options = &options;
+                contribution.settings = options.Added(contributor->Id());
+                contribution.meshes = meshes.AsSpan();
+                contribution.claim = [&group, &claimed](StringView name, const TypeInfo& type) { return ClaimInstance(group, name, type, claimed); };
+                contribution.extras = &manifest.extras;
+                contributor->Import(contribution);
+            }
+        }
+
+        // What an earlier import recorded for a contributor not registered now (a plugin the
+        // project has turned off) stays in the manifest, moved to its mesh's new place (a mesh no
+        // longer there drops its records), so the contributor finds it again when it is back.
+        static void KeepAbsentContributions(content::Group& group, StringView stem, ModelManifestSource& manifest)
+        {
+            content::Instance* previous = group.GetInstance(stem);
+            if (previous == nullptr || previous->TypeName() != StringView(reinterpret_cast<const utf8char*>(ModelManifestAsset::StaticType().name)))
+                return;
+            RefPtr<ISerializable> object = previous->ReadObject();
+            const auto* before = Cast<ModelManifestAsset>(object.Get());
+            if (before == nullptr)
+                return;
+            for (const foundation::model::ModelMeshExtra& extra : before->manifest.extras)
+            {
+                if (pipeline::ModelImportContributors::Get().Find(extra.contributor.AsView()) != nullptr || extra.mesh < 0 ||
+                    static_cast<usize>(extra.mesh) >= before->manifest.meshGuids.Size())
                     continue;
-                }
-                pipeline::CollisionShapeAsset asset;
-                asset.sourceMesh = manifest.meshGuids[i];
-                asset.cook = convex ? pipeline::CollisionCookKind::ConvexHull
-                                    : pipeline::CollisionCookKind::TriangleMesh;
-                if (!inst->WriteObject(asset).IsOk())
-                {
-                    manifest.collisionGuids.PushBack(Guid{});
-                    continue;
-                }
-                manifest.collisionGuids.PushBack(inst->Id());
+                const Guid& mesh = before->manifest.meshGuids[static_cast<usize>(extra.mesh)];
+                for (usize i = 0; i < manifest.meshGuids.Size(); ++i)
+                    if (!mesh.IsNil() && manifest.meshGuids[i] == mesh)
+                    {
+                        foundation::model::ModelMeshExtra kept = extra;
+                        kept.mesh = static_cast<i32>(i);
+                        manifest.extras.PushBack(Move(kept));
+                        break;
+                    }
             }
         }
 
@@ -1969,12 +1976,14 @@ export namespace pipeline
     // Registers the manifest asset type for content-DB construction and deserialization.
     inline void RegisterModelManifestAsset()
     {
-        // Data version 3: the skeleton's parent node (v2: per-mesh material slots; v1:
-        // importSelection, the re-import memory). v1 and v2 still read (legacy readers): a v1
-        // manifest's meshes were cooked with model-wide submesh indices and the prefab builder
-        // keeps the whole list for them; a v2 one knows no skeleton parent and its prefab keeps
-        // the file's placement. No REFLECT block owns this type, so it is set on the TypeInfo.
-        const_cast<TypeInfo&>(ModelManifestAsset::StaticType()).dataVersion = 3;
+        // Data version 4: what contributors made per mesh, the collision shapes among them (v3: the
+        // skeleton's parent node; v2: per-mesh material slots; v1: importSelection, the re-import
+        // memory). v1 to v3 still read (legacy readers): a v1 manifest's meshes were cooked with
+        // model-wide submesh indices and the prefab builder keeps the whole list for them; a v2 one
+        // knows no skeleton parent and its prefab keeps the file's placement; the collision shapes
+        // of one before v4 read as the collision contributor's. No REFLECT block owns this type,
+        // so it is set on the TypeInfo.
+        const_cast<TypeInfo&>(ModelManifestAsset::StaticType()).dataVersion = 4;
         KeepLegacyReader(const_cast<TypeInfo&>(ModelManifestAsset::StaticType()), 1);
         GlobalTypeRegistry().Register(ModelManifestAsset::StaticType());
         RegisterSerializable<ModelManifestAsset>();

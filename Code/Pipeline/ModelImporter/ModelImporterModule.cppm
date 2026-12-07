@@ -13,5 +13,6 @@ export import foundation.model.resource; // the cooked-model runtime types
 export import :mesh_convert;
 export import :anim_convert;
 export import :cook;
+export import :contributors;
 export import :file_import;
 export import :load;

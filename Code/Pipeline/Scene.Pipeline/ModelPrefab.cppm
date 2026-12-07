@@ -38,11 +38,10 @@ import foundation.scene;
 import foundation.scene.resource;
 import engine.render;
 import engine.animation;
-import foundation.physics;
-import engine.physics;
 import modelimporter;
 import animation.pipeline;
 import pipeline.importer;
+import :model_contributors;
 
 using namespace foundation::core;
 
@@ -133,8 +132,9 @@ export namespace pipeline
     }
 
     /// Build the model's node hierarchy into `scene` (one entity per node with mesh/material/
-    /// collider/skeletal-anim components, plus a static compound RigidBody on the root when the
-    /// model carries collision), returning its root. Shared by the prefab and scene generators.
+    /// skeletal-anim components, and what its contributors add: physics' colliders and the root's
+    /// static body when the model carries collision), returning its root. Shared by the prefab and
+    /// scene generators.
     [[nodiscard]] inline bool BuildModelScene(foundation::content::Instance& manifestInstance,
                                               scene::Scene& scene, scene::EntityHandle& outRoot)
     {
@@ -150,12 +150,6 @@ export namespace pipeline
 
         auto* meshes = scene.AddSystem<engine::render::MeshComponentManager>();
         auto* anims = scene.AddSystem<engine::animation::SkeletalAnimationComponentManager>();
-        const bool hasCollision = !manifest.collisionGuids.IsEmpty();
-        auto* rigidBodies = hasCollision
-                                ? scene.AddSystem<engine::physics::RigidBodyComponentManager>()
-                                : nullptr;
-        auto* colliders =
-            hasCollision ? scene.AddSystem<engine::physics::ColliderComponentManager>() : nullptr;
 
         scene::EntityHandle root = scene.CreateEntity(manifestInstance.Name());
         Array<scene::EntityHandle> entities;
@@ -206,16 +200,6 @@ export namespace pipeline
                     r.SetId(g);
                 }
                 mc.materials.PushBack(r);
-            }
-
-            // Generated collision: each mesh node gets a cooked-shape collider that folds
-            // into the static RigidBody on the prefab root (hierarchy compounding).
-            if (colliders != nullptr && meshIndex < manifest.collisionGuids.Size() &&
-                !manifest.collisionGuids[meshIndex].IsNil())
-            {
-                engine::physics::ColliderComponent& cc = colliders->Add(entities[i]);
-                cc.shape = foundation::physics::ShapeKind::Cooked;
-                cc.collisionShape.SetId(manifest.collisionGuids[meshIndex]);
             }
 
             const bool skinned =
@@ -277,23 +261,12 @@ export namespace pipeline
             }
         }
 
-        if (rigidBodies != nullptr)
-        {
-            bool anyCollider = false;
-            for (const Guid& g : manifest.collisionGuids)
-            {
-                anyCollider = anyCollider || !g.IsNil();
-            }
-            if (anyCollider)
-            {
-                engine::physics::RigidBodyComponent& body = rigidBodies->Add(root);
-                body.motion = foundation::physics::MotionKind::Static;
-                body.layer = foundation::physics::PhysicsLayer::Static;
-                // The root body's own shape stays a degenerate box; the real geometry
-                // comes from the descendant cooked colliders compounding in.
-                body.halfExtents = Float3{0.01f, 0.01f, 0.01f};
-            }
-        }
+        ModelSceneBuild build;
+        build.scene = &scene;
+        build.manifest = &manifest;
+        build.nodes = entities.AsSpan();
+        build.root = root;
+        BuildModelContributions(build);
 
         outRoot = root;
         return true;

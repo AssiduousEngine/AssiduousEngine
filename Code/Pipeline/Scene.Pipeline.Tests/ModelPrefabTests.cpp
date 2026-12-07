@@ -23,6 +23,9 @@ import modelimporter;
 import pipeline.importer;
 import scene.pipeline;
 import animation.pipeline;
+import foundation.physics;
+import engine.physics;
+import physics.pipeline;
 
 using namespace foundation::core;
 namespace scene = foundation::scene;
@@ -628,4 +631,111 @@ TEST_CASE("model-prefab: an unskinned mesh under a bone gets an attachment on th
     CHECK(attachments->Get(level.FindEntityByName(u8"Hips")) == nullptr);
     CHECK(attachments->Get(level.FindEntityByName(u8"Prop")) == nullptr); // under no bone: stays put
     CHECK(attachments->Get(level.FindEntityByName(u8"Body")) == nullptr); // skinned: the palette moves it
+}
+
+TEST_CASE("model-prefab: a contributor's records become what it builds; one not registered is left out and kept")
+{
+    pipeline::RegisterModelManifestAsset();
+    engine::render::RegisterRenderComponentReflection();
+    engine::animation::RegisterAnimationComponentReflection();
+    engine::physics::RegisterPhysicsComponentReflection();
+    GlobalTypeRegistry().Register(scene::PrefabDocument::StaticType());
+    RegisterSerializable<scene::PrefabDocument>();
+
+    const StringView dir = u8"scratch_model_prefab_contributors_db";
+    RemoveTreeMP(dir);
+    (void)CreateDirectory(dir);
+    foundation::vfs::NativeFileSystem mount(dir, foundation::core::DefaultAllocator());
+    foundation::content::ContentDatabase db(foundation::core::DefaultAllocator(), mount, BinarySerializerFactory(), u8".rasset");
+
+    // Two static meshes: the first with a collision shape, the second with a record of a
+    // contributor that is not registered (a plugin turned off).
+    const Guid meshA{0x51, 0x1};
+    const Guid meshB{0x52, 0x2};
+    const Guid shapeA{0x91, 0x1};
+    const Guid other{0x92, 0x2};
+    pipeline::ModelManifestAsset asset;
+    asset.manifest.meshGuids.PushBack(meshA);
+    asset.manifest.meshGuids.PushBack(meshB);
+    asset.manifest.meshSkinned.PushBack(0);
+    asset.manifest.meshSkinned.PushBack(0);
+    asset.manifest.extras.PushBack(foundation::model::ModelMeshExtra{String(pipeline::kCollisionContributorId), 0, shapeA});
+    asset.manifest.extras.PushBack(foundation::model::ModelMeshExtra{String(u8"test.absent"), 1, other});
+    {
+        foundation::model::ModelNode rootNode;
+        rootNode.name = String(u8"Root");
+        rootNode.parentIndex = -1;
+        asset.manifest.nodes.PushBack(Move(rootNode));
+        foundation::model::ModelNode a;
+        a.name = String(u8"A");
+        a.parentIndex = 0;
+        a.meshIndex = 0;
+        asset.manifest.nodes.PushBack(Move(a));
+        foundation::model::ModelNode b;
+        b.name = String(u8"B");
+        b.parentIndex = 0;
+        b.meshIndex = 1;
+        asset.manifest.nodes.PushBack(Move(b));
+    }
+    foundation::content::Group* group = db.RootGroup()->CreateGroup(u8"Crate");
+    REQUIRE(group != nullptr);
+    foundation::content::Instance* manifestInst = group->CreateInstance(u8"Crate", pipeline::ModelManifestAsset::StaticType());
+    REQUIRE(manifestInst != nullptr);
+    REQUIRE(manifestInst->WriteObject(asset).IsOk());
+
+    // The prefab's colliders and body, spawned into a level.
+    const auto spawn = [&](usize& colliderCount, usize& bodyCount, Guid& colliderShape, String& colliderNode, bool& bodyOnRoot)
+    {
+        pipeline::ModelPrefabResult generated = pipeline::GenerateModelPrefab(DefaultAllocator(), *manifestInst);
+        REQUIRE(generated.instance != nullptr);
+        UniquePtr<IStream> payload = generated.instance->ReadData(u8"scene");
+        REQUIRE(payload.Get() != nullptr);
+        scene::Scene level(DefaultAllocator(), u8"level");
+        auto* colliders = level.AddSystem<engine::physics::ColliderComponentManager>();
+        auto* bodies = level.AddSystem<engine::physics::RigidBodyComponentManager>();
+        const scene::EntityHandle root = scene::SpawnPrefab(level, *payload, generated.instance->Id());
+        REQUIRE(root.IsAssigned());
+        colliderCount = 0;
+        bodyCount = 0;
+        colliders->ForEach([&](const engine::physics::ColliderComponent& c, scene::EntityHandle e)
+                           {
+                               ++colliderCount;
+                               colliderShape = c.collisionShape.id;
+                               colliderNode = String(level.GetEntityName(e));
+                           });
+        bodies->ForEach([&](const engine::physics::RigidBodyComponent& b, scene::EntityHandle e)
+                        {
+                            ++bodyCount;
+                            bodyOnRoot = e == root && b.motion == foundation::physics::MotionKind::Static;
+                        });
+    };
+
+    usize colliderCount = 0, bodyCount = 0;
+    Guid colliderShape;
+    String colliderNode;
+    bool bodyOnRoot = false;
+    {
+        // Without physics: nothing of it in the prefab, and the manifest keeps its records.
+        spawn(colliderCount, bodyCount, colliderShape, colliderNode, bodyOnRoot);
+        CHECK(colliderCount == 0u);
+        CHECK(bodyCount == 0u);
+        RefPtr<ISerializable> object = manifestInst->ReadObject();
+        auto* kept = Cast<pipeline::ModelManifestAsset>(object.Get());
+        REQUIRE(kept != nullptr);
+        CHECK(kept->manifest.extras.Size() == 2u);
+    }
+    {
+        // With physics: the node drawing the shape's mesh gets a collider of it, the root a static
+        // body; the other contributor's record is still left alone.
+        pipeline::RegisterPhysicsModelContributors(DefaultAllocator());
+        spawn(colliderCount, bodyCount, colliderShape, colliderNode, bodyOnRoot);
+        pipeline::UnregisterPhysicsModelContributors();
+        CHECK(colliderCount == 1u);
+        CHECK(colliderShape == shapeA);
+        CHECK(colliderNode.AsView() == StringView(u8"A"));
+        CHECK(bodyCount == 1u);
+        CHECK(bodyOnRoot);
+    }
+
+    RemoveTreeMP(dir);
 }

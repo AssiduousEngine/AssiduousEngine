@@ -14,14 +14,14 @@ target_link_libraries(ModelImporter
         Foundation::Texture.Resource  Pipeline::Texture  Foundation::Image Foundation::Image.IO
         Foundation::Animation Foundation::Animation.Resource Pipeline::Animation
         Foundation::Content   Foundation::Resource   Pipeline::Core
-        Foundation::Model.Resource
-        Foundation::Physics   Foundation::Physics.Resource  Pipeline::Physics)
+        Foundation::Model.Resource)
 
 target_sources(ModelImporter
     PRIVATE
         ModelImporterImpl.cpp # the manifest's reflection
     PUBLIC
         FILE_SET modelimporter_modules TYPE CXX_MODULES FILES
+            Contributors.cppm
             FileImport.cppm
             MeshConvert.cppm
             AnimConvert.cppm

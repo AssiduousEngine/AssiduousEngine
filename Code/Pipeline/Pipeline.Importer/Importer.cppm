@@ -86,10 +86,14 @@ export namespace pipeline
         Mesh = 2,
         Skeleton = 3,
         AnimationClip = 4,
-        Collision = 5,
+        // 5 was the model's collision shapes, a kind physics registers now
+        // (kFormerCollisionKindId); a stored plan's 5 reads as that.
         Asset = 6, // a single-asset importer's one product (a texture, image, audio, font, ... file)
         kFirstRegistered = 32,
     };
+
+    /// The id a stored plan's kind 5 (from before the collision shapes were registered) reads as.
+    inline constexpr const char8_t* kFormerCollisionKindId = u8"physics.collision";
 
     /// A registered kind: its id (stable, stored), how a heading over its parts reads ("Collision")
     /// and what one of them is called ("Collision shape").
@@ -135,7 +139,6 @@ export namespace pipeline
         kinds.PushBack(ImportResourceKind::Texture);
         kinds.PushBack(ImportResourceKind::Skeleton);
         kinds.PushBack(ImportResourceKind::AnimationClip);
-        kinds.PushBack(ImportResourceKind::Collision);
         for (const ImportResourceKind kind : ImportResourceKinds::Get().Registered())
             kinds.PushBack(kind);
         kinds.PushBack(ImportResourceKind::Asset);
@@ -151,7 +154,6 @@ export namespace pipeline
         case ImportResourceKind::Mesh: return u8"Meshes";
         case ImportResourceKind::Skeleton: return u8"Skeleton";
         case ImportResourceKind::AnimationClip: return u8"Animation Clips";
-        case ImportResourceKind::Collision: return u8"Collision";
         case ImportResourceKind::Asset: return u8"Asset";
         default: break;
         }
@@ -170,7 +172,6 @@ export namespace pipeline
         case ImportResourceKind::Mesh: return u8"Mesh";
         case ImportResourceKind::Skeleton: return u8"Skeleton";
         case ImportResourceKind::AnimationClip: return u8"Animation clip";
-        case ImportResourceKind::Collision: return u8"Collision shape";
         case ImportResourceKind::Asset: return u8"Asset";
         default: break;
         }
@@ -241,6 +242,8 @@ export namespace pipeline
         SerializeAppended(ar, "kindId", kindId); // before it: built-in kinds only
         if (ar.Mode() == SerializeMode::Write)
             return;
+        if (kind == 5 && kindId.IsEmpty())
+            kindId = String(kFormerCollisionKindId);
         if (kindId.IsEmpty())
         {
             e.kind = static_cast<ImportResourceKind>(kind);

@@ -174,6 +174,8 @@ namespace pipeline
         AddImporter<FontAssetImporter>(registry);
         AddImporter<ImageFileImporter>(registry);
         AddImporter<HeightfieldFileImporter>(registry);
+        // What physics adds to a model's import: its collision shapes and their colliders.
+        RegisterPhysicsModelContributors(registry.Allocator());
     }
 
     void AfterImport(IAllocator& allocator, foundation::content::Instance& primary,

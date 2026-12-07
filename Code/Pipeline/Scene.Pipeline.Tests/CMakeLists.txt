@@ -3,7 +3,7 @@
 add_executable(Scene.Pipeline.Tests TestsMain.cpp ModelPrefabTests.cpp)
 target_link_libraries(Scene.Pipeline.Tests PRIVATE
     Pipeline::Scene Pipeline::ModelImporter Pipeline::Importer Engine::Render Engine::Animation
-    Foundation::VFS Foundation::Content doctest::doctest)
+    Foundation::VFS Foundation::Content Pipeline::Physics Engine::Physics Foundation::Physics doctest::doctest)
 target_compile_definitions(Scene.Pipeline.Tests PRIVATE DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS)
 target_compile_options(Scene.Pipeline.Tests PRIVATE
     "$<$<CXX_COMPILER_ID:Clang>:-Wno-error=#warnings;-Wno-error=c2y-extensions>"
