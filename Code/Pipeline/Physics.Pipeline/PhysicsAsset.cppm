@@ -71,7 +71,8 @@ export namespace pipeline{
         {
             return &CollisionShapeSource::StaticType();
         }
-        [[nodiscard]] u32 Version() const override { return 1; }
+        // 2: the cooked shape holds neutral geometry with Jolt's shape as a cache.
+        [[nodiscard]] u32 Version() const override { return 2; }
 
         void ScanDependencies(const pipeline::Asset& asset,
                               pipeline::AssetBuildContext&,
@@ -186,11 +187,11 @@ export namespace pipeline{
                 positions.PushBack(position);
             }
 
-            Array<byte> blob;
+            CookedShape cooked;
             bool ok = false;
             if (settings.cook == CollisionCookKind::ConvexHull)
             {
-                ok = CookConvexHull(Span<const Float3>(positions.Data(), positions.Size()), blob,
+                ok = CookConvexHull(Span<const Float3>(positions.Data(), positions.Size()), cooked,
                                     settings.hullTolerance);
             }
             else
@@ -221,7 +222,7 @@ export namespace pipeline{
                 }
                 ok = CookTriangleMesh(Span<const Float3>(positions.Data(), positions.Size()),
                                       Span<const u32>(indices.Data(), indices.Size()),
-                                      Span<const u32>(slots.Data(), slots.Size()), blob);
+                                      Span<const u32>(slots.Data(), slots.Size()), cooked);
             }
             if (!ok)
             {
@@ -230,23 +231,7 @@ export namespace pipeline{
                 return Status{ErrorCode::InvalidArgument};
             }
 
-            out.convex = settings.cook == CollisionCookKind::ConvexHull;
-            out.shapeBlob.Clear();
-            out.shapeBlob.Resize(blob.Size());
-            MemCopy(out.shapeBlob.Data(), blob.Data(), blob.Size());
-
-            Array<Float3> triangles;
-            out.outline.Clear();
-            if (ExtractShapeTriangles(Span<const byte>(blob.Data(), blob.Size()), triangles))
-            {
-                out.outline.Reserve(triangles.Size() * 3);
-                for (const Float3& v : triangles)
-                {
-                    out.outline.PushBack(v.x);
-                    out.outline.PushBack(v.y);
-                    out.outline.PushBack(v.z);
-                }
-            }
+            out.Assign(cooked);
             return Status{};
         }
     };

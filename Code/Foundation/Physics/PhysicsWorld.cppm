@@ -57,6 +57,47 @@ export namespace foundation::physics
     /// static constexpr member from a shared library).
     inline constexpr f32 kShapeDescNoCollisionHeight = 3.402823466e38f;
 
+    /// A cooked shape's geometry, in no backend's terms: the truth every backend builds its shape
+    /// from. A convex hull is its corner points with its faces as triangles over them; a triangle
+    /// mesh is its vertices, its triangles and a material slot per triangle.
+    struct ShapeGeometry
+    {
+        bool convex = false;
+        Array<Float3> points;
+        Array<u32> indices;       // 3 per triangle, counter-clockwise seen from outside
+        Array<u32> triangleSlots; // a mesh's material slot per triangle (empty = all 0); a hull has none
+    };
+
+    /// A ShapeGeometry as a body description carries it: spans over arrays the caller keeps.
+    struct ShapeGeometryView
+    {
+        bool convex = false;
+        Span<const Float3> points;
+        Span<const u32> indices;
+        Span<const u32> triangleSlots;
+    };
+
+    [[nodiscard]] inline ShapeGeometryView ViewOf(const ShapeGeometry& geometry) noexcept
+    {
+        return ShapeGeometryView{geometry.convex, Span<const Float3>(geometry.points.Data(), geometry.points.Size()),
+                                 Span<const u32>(geometry.indices.Data(), geometry.indices.Size()),
+                                 Span<const u32>(geometry.triangleSlots.Data(), geometry.triangleSlots.Size())};
+    }
+
+    /// What a cook makes: the geometry, and the backend's prepared form of it (Jolt's saved shape),
+    /// which loads faster than building from the geometry. `cacheBackend` names the backend that
+    /// made the cache.
+    struct CookedShape
+    {
+        ShapeGeometry geometry;
+        String cacheBackend;
+        Array<byte> cache;
+    };
+
+    /// The id of the backend this library builds its worlds on ("jolt"), as a cooked shape's
+    /// `cacheBackend` names it.
+    [[nodiscard]] StringView PhysicsBackendId();
+
     // One shape (a body carries one or more; more than one makes a compound).
     struct ShapeDesc
     {
@@ -68,10 +109,12 @@ export namespace foundation::physics
         /// offset or a rotation is built as a one-child compound).
         Float3 localPosition{0.0f, 0.0f, 0.0f};
         Quaternion localRotation = Quaternion::Identity;
-        /// ShapeKind::Cooked: a blob from CookConvexHull/CookTriangleMesh (self-describing;
-        /// convex hulls may be dynamic, triangle meshes must be static or kinematic). The span
-        /// is only read during CreateBody; the caller keeps ownership (resource memory).
-        Span<const byte> cooked;
+        /// ShapeKind::Cooked: the geometry a cook made (convex hulls may be dynamic, triangle meshes
+        /// must be static or kinematic), and the cache beside it when this backend made one (empty =
+        /// build from the geometry; a cache that does not load is built from the geometry too).
+        /// Both are only read during CreateBody; the caller keeps ownership (resource memory).
+        ShapeGeometryView geometry;
+        Span<const byte> cache;
         /// Non-uniform shape scale (cooked level and prop geometry authored at unit scale);
         /// {1,1,1} = none. Triangle meshes accept any scale, convex hulls only near-uniform ones.
         Float3 scale{1.0f, 1.0f, 1.0f};
@@ -267,27 +310,26 @@ export namespace foundation::physics
             0xFFFFFFFFu, 0xFFFFFFFFu};
     };
 
-    // ---- offline shape cooking (builder and editor side; blobs feed ShapeKind::Cooked) ----
-    // The blob format is Jolt's binary shape state: self-describing (convex or mesh) and
-    // versioned by Jolt, so cooked products must recook on a Jolt upgrade, which the
-    // asset pipeline's builder-version bump handles.
+    // ---- offline shape cooking (builder and editor side; feeds ShapeKind::Cooked) ----
+    // The geometry is the cooked shape's truth; the cache is Jolt's binary shape state, versioned
+    // by Jolt, so a Jolt upgrade recooks through the asset pipeline's builder-version bump.
 
-    /// Convex hull from a point cloud. `hullTolerance` trades vertex count for fidelity
-    /// (points may sit this far outside the hull; larger = simpler hull).
-    /// False on degenerate input (< 4 non-coplanar points).
-    [[nodiscard]] bool CookConvexHull(Span<const Float3> points, Array<byte>& outBlob,
+    /// Convex hull from a point cloud: its corners and faces, and Jolt's shape as the cache.
+    /// `hullTolerance` trades vertex count for fidelity (points may sit this far outside the hull;
+    /// larger = simpler hull). False on degenerate input (< 4 non-coplanar points).
+    [[nodiscard]] bool CookConvexHull(Span<const Float3> points, CookedShape& out,
                                       f32 hullTolerance = 1.0e-3f);
 
     /// Static triangle mesh. `triangleMaterialSlots` (optional: empty = all 0) carries one
-    /// material-slot index per triangle, surfaced on ray hits as RayHit::surface.
-    /// `indices` size must be a multiple of 3. False on empty or malformed input.
+    /// material-slot index per triangle, surfaced on ray hits as RayHit::surface. Triangles with
+    /// no area are left out. `indices` size must be a multiple of 3. False on empty or malformed
+    /// input, or when no triangle has area.
     [[nodiscard]] bool CookTriangleMesh(Span<const Float3> positions, Span<const u32> indices,
-                                        Span<const u32> triangleMaterialSlots,
-                                        Array<byte>& outBlob);
+                                        Span<const u32> triangleMaterialSlots, CookedShape& out);
 
-    /// Triangles of a cooked blob (debug and gizmo outline geometry: 3 positions per triangle).
-    /// False if the blob does not restore.
-    [[nodiscard]] bool ExtractShapeTriangles(Span<const byte> blob, Array<Float3>& outTriangles);
+    /// The triangles of a geometry, 3 positions each, appended to `outTriangles`: what an outline
+    /// or a thumbnail draws.
+    void GeometryTriangles(const ShapeGeometry& geometry, Array<Float3>& outTriangles);
 
     /// The world-space triangles of bodies' collision shapes that touch `bounds`, appended to
     /// `outTriangles` (3 positions per triangle, counter-clockwise seen from outside). Each shape

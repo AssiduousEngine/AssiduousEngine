@@ -32,6 +32,19 @@ namespace
         return floor;
     }
 
+    // A cooked shape as a body carries it: the geometry, and the cache unless `withCache` is false.
+    [[nodiscard]] ShapeDesc CookedDesc(const CookedShape& cooked, bool withCache = true)
+    {
+        ShapeDesc shape;
+        shape.kind = ShapeKind::Cooked;
+        shape.geometry = ViewOf(cooked.geometry);
+        if (withCache)
+        {
+            shape.cache = Span<const byte>(cooked.cache.Data(), cooked.cache.Size());
+        }
+        return shape;
+    }
+
     [[nodiscard]] BodyDesc BoxAt(f32 y, MotionKind motion = MotionKind::Dynamic)
     {
         BodyDesc box;
@@ -654,33 +667,42 @@ namespace
     }
 }
 
-TEST_CASE("physics: cooked convex hull simulates like a box")
+TEST_CASE("physics: cooked convex hull simulates like a box, from its cache or its geometry")
 {
-    Array<byte> blob;
+    CookedShape cooked;
     const Array<Float3> corners = CubeCorners(0.5f);
-    REQUIRE(CookConvexHull(Span<const Float3>(corners.Data(), corners.Size()), blob));
-    REQUIRE(!blob.IsEmpty());
+    REQUIRE(CookConvexHull(Span<const Float3>(corners.Data(), corners.Size()), cooked));
+    CHECK(cooked.geometry.convex);
+    CHECK(cooked.geometry.points.Size() == 8u);   // the cube's corners
+    CHECK(cooked.geometry.indices.Size() == 36u); // six square faces, two triangles each
+    CHECK(cooked.geometry.triangleSlots.IsEmpty());
+    CHECK(cooked.cacheBackend.AsView() == PhysicsBackendId());
+    REQUIRE(!cooked.cache.IsEmpty());
 
-    PhysicsWorld world(DefaultAllocator());
-    (void)world.CreateBody(FloorDesc());
-    BodyDesc drop;
-    drop.position = Float3{0.0f, 5.0f, 0.0f};
-    ShapeDesc shape;
-    shape.kind = ShapeKind::Cooked;
-    shape.cooked = Span<const byte>(blob.Data(), blob.Size());
-    drop.shapes.PushBack(shape);
-    const BodyId body = world.CreateBody(drop);
-    REQUIRE(body.IsValid());
+    const bool cacheModes[] = {true, false};
 
-    for (int i = 0; i < 300; ++i)
+    for (const bool withCache : cacheModes)
     {
-        world.Step(1.0f / 60.0f);
+        CAPTURE(withCache);
+        PhysicsWorld world(DefaultAllocator());
+        (void)world.CreateBody(FloorDesc());
+        BodyDesc drop;
+        drop.position = Float3{0.0f, 5.0f, 0.0f};
+        drop.shapes.PushBack(CookedDesc(cooked, withCache));
+        const BodyId body = world.CreateBody(drop);
+        REQUIRE(body.IsValid());
+        CHECK(world.BodyMass(body) == doctest::Approx(1000.0f).epsilon(0.02)); // a 1 m cube of 1000 kg/m^3
+
+        for (int i = 0; i < 300; ++i)
+        {
+            world.Step(1.0f / 60.0f);
+        }
+        Float3 position;
+        Quaternion rotation;
+        world.GetBodyTransform(body, position, rotation);
+        // Rests with its half extent above the floor top (convex radius slop allowed).
+        CHECK(position.y == doctest::Approx(0.5f).epsilon(0.05));
     }
-    Float3 position;
-    Quaternion rotation;
-    world.GetBodyTransform(body, position, rotation);
-    // Rests with its half extent above the floor top (convex radius slop allowed).
-    CHECK(position.y == doctest::Approx(0.5f).epsilon(0.05));
 }
 
 TEST_CASE("physics: cooked triangle mesh carries per-face material slots to ray hits")
@@ -694,18 +716,15 @@ TEST_CASE("physics: cooked triangle mesh carries per-face material slots to ray 
     };
     const u32 indices[] = {0, 1, 3, 1, 2, 3}; // left tri (uses corner 0), right tri (corner 2)
     const u32 slots[] = {7, 3};
-    Array<byte> blob;
+    CookedShape cooked;
     REQUIRE(CookTriangleMesh(Span<const Float3>(positions, 4), Span<const u32>(indices, 6),
-                             Span<const u32>(slots, 2), blob));
+                             Span<const u32>(slots, 2), cooked));
 
     PhysicsWorld world(DefaultAllocator());
     BodyDesc ground;
     ground.motion = MotionKind::Static;
     ground.layer = PhysicsLayer::Static;
-    ShapeDesc shape;
-    shape.kind = ShapeKind::Cooked;
-    shape.cooked = Span<const byte>(blob.Data(), blob.Size());
-    ground.shapes.PushBack(shape);
+    ground.shapes.PushBack(CookedDesc(cooked));
     REQUIRE(world.CreateBody(ground).IsValid());
 
     RayHit hit;
@@ -726,21 +745,56 @@ TEST_CASE("physics: cooked triangle mesh carries per-face material slots to ray 
     Quaternion rotation;
     world.GetBodyTransform(box, position, rotation);
     CHECK(position.y == doctest::Approx(0.5f).epsilon(0.05));
+
+    // Built from the geometry alone, the mesh gives the same slots.
+    PhysicsWorld bare(DefaultAllocator());
+    ground.shapes.Clear();
+    ground.shapes.PushBack(CookedDesc(cooked, false));
+    REQUIRE(bare.CreateBody(ground).IsValid());
+    REQUIRE(bare.RayCast(Float3{-1.5f, 1.0f, -1.5f}, Float3{0.0f, -1.0f, 0.0f}, 5.0f, hit));
+    CHECK(hit.surface == 7);
+    REQUIRE(bare.RayCast(Float3{1.5f, 1.0f, 1.5f}, Float3{0.0f, -1.0f, 0.0f}, 5.0f, hit));
+    CHECK(hit.surface == 3);
 }
 
-TEST_CASE("physics: cooked shapes scale; garbage blobs fail gracefully")
+TEST_CASE("physics: a mesh cook leaves out triangles with no area, keeping each kept one's slot")
 {
-    Array<byte> blob;
+    const Float3 positions[] = {
+        {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f},
+    };
+    // A real triangle (slot 4), one with a repeated corner (slot 5), three corners in a line
+    // (slot 6), and another real one (slot 8).
+    const u32 indices[] = {0, 1, 2, 0, 0, 1, 0, 2, 3, 2, 1, 3};
+    const u32 slots[] = {4, 5, 6, 8};
+    CookedShape cooked;
+    REQUIRE(CookTriangleMesh(Span<const Float3>(positions, 4), Span<const u32>(indices, 12),
+                             Span<const u32>(slots, 4), cooked));
+    CHECK_FALSE(cooked.geometry.convex);
+    CHECK(cooked.geometry.points.Size() == 4u);
+    REQUIRE(cooked.geometry.indices.Size() == 6u);
+    REQUIRE(cooked.geometry.triangleSlots.Size() == 2u);
+    CHECK(cooked.geometry.triangleSlots[0] == 4u);
+    CHECK(cooked.geometry.triangleSlots[1] == 8u);
+    CHECK(cooked.geometry.indices[3] == 2u);
+
+    // Nothing with area, or an index past the points: no shape.
+    const u32 flat[] = {0, 2, 3};
+    CHECK_FALSE(CookTriangleMesh(Span<const Float3>(positions, 4), Span<const u32>(flat, 3), {}, cooked));
+    const u32 past[] = {0, 1, 9};
+    CHECK_FALSE(CookTriangleMesh(Span<const Float3>(positions, 4), Span<const u32>(past, 3), {}, cooked));
+}
+
+TEST_CASE("physics: cooked shapes scale; a cache that does not load is built from the geometry")
+{
+    CookedShape cooked;
     const Array<Float3> corners = CubeCorners(0.5f);
-    REQUIRE(CookConvexHull(Span<const Float3>(corners.Data(), corners.Size()), blob));
+    REQUIRE(CookConvexHull(Span<const Float3>(corners.Data(), corners.Size()), cooked));
 
     PhysicsWorld world(DefaultAllocator());
     (void)world.CreateBody(FloorDesc());
     BodyDesc drop;
     drop.position = Float3{0.0f, 5.0f, 0.0f};
-    ShapeDesc shape;
-    shape.kind = ShapeKind::Cooked;
-    shape.cooked = Span<const byte>(blob.Data(), blob.Size());
+    ShapeDesc shape = CookedDesc(cooked);
     shape.scale = Float3{2.0f, 2.0f, 2.0f};
     drop.shapes.PushBack(shape);
     const BodyId body = world.CreateBody(drop);
@@ -754,22 +808,20 @@ TEST_CASE("physics: cooked shapes scale; garbage blobs fail gracefully")
     world.GetBodyTransform(body, position, rotation);
     CHECK(position.y == doctest::Approx(1.0f).epsilon(0.05)); // doubled half extent
 
-    // Garbage blob: invalid body, no crash.
+    // A garbage cache: built from the geometry beside it; with no geometry, no body and no crash.
     const byte garbage[] = {byte{0xde}, byte{0xad}, byte{0xbe}, byte{0xef}};
     BodyDesc bad;
-    ShapeDesc badShape;
-    badShape.kind = ShapeKind::Cooked;
-    badShape.cooked = Span<const byte>(garbage, 4);
+    ShapeDesc badShape = CookedDesc(cooked, false);
+    badShape.cache = Span<const byte>(garbage, 4);
     bad.shapes.PushBack(badShape);
+    CHECK(world.CreateBody(bad).IsValid());
+    bad.shapes[0].geometry = ShapeGeometryView{};
     CHECK_FALSE(world.CreateBody(bad).IsValid());
 
-    // Debug outline geometry extracts from a good blob.
+    // The outline is the geometry's triangles.
     Array<Float3> triangles;
-    CHECK(ExtractShapeTriangles(Span<const byte>(blob.Data(), blob.Size()), triangles));
-    CHECK(triangles.Size() % 3 == 0);
-    CHECK(!triangles.IsEmpty());
-    Array<Float3> none;
-    CHECK_FALSE(ExtractShapeTriangles(Span<const byte>(garbage, 4), none));
+    GeometryTriangles(cooked.geometry, triangles);
+    CHECK(triangles.Size() == 36u);
 }
 
 TEST_CASE("physics: an infinite plane catches bodies anywhere within its half extent")
@@ -1184,19 +1236,14 @@ TEST_CASE("physics: a DYNAMIC body over a mesh/plane shape simulates as static, 
                                  Float3{-1, 0, 1}};
     const u32 indices[6] = {0, 2, 1, 0, 3, 2};
     const u32 slots[2] = {0, 0};
-    Array<byte> blob;
+    CookedShape cooked;
     REQUIRE(CookTriangleMesh(Span<const Float3>(positions, 4), Span<const u32>(indices, 6),
-                             Span<const u32>(slots, 2), blob));
+                             Span<const u32>(slots, 2), cooked));
 
     BodyDesc meshBody;
     meshBody.motion = MotionKind::Dynamic;
     meshBody.position = Float3{0.0f, 5.0f, 0.0f};
-    {
-        ShapeDesc shape;
-        shape.kind = ShapeKind::Cooked;
-        shape.cooked = Span<const byte>(blob.Data(), blob.Size());
-        meshBody.shapes.PushBack(shape);
-    }
+    meshBody.shapes.PushBack(CookedDesc(cooked));
     const BodyId mesh = world.CreateBody(meshBody);
     REQUIRE(mesh.IsValid());
     CHECK(world.BodyMass(mesh) == 0.0f); // static: no mass
@@ -1307,8 +1354,8 @@ TEST_CASE("physics: a dynamic body over a FLAT convex hull gets a solid-box mass
     PhysicsWorld world(DefaultAllocator());
     (void)world.CreateBody(FloorDesc());
     const Float3 quad[4] = {Float3{-1, 0, -1}, Float3{1, 0, -1}, Float3{1, 0, 1}, Float3{-1, 0, 1}};
-    Array<byte> blob;
-    if (!CookConvexHull(Span<const Float3>(quad, 4), blob))
+    CookedShape cooked;
+    if (!CookConvexHull(Span<const Float3>(quad, 4), cooked))
     {
         MESSAGE("this Jolt refuses a coplanar hull; the degenerate path is unreachable here");
         return;
@@ -1316,12 +1363,7 @@ TEST_CASE("physics: a dynamic body over a FLAT convex hull gets a solid-box mass
     BodyDesc flat;
     flat.motion = MotionKind::Dynamic;
     flat.position = Float3{0.0f, 5.0f, 0.0f};
-    {
-        ShapeDesc shape;
-        shape.kind = ShapeKind::Cooked;
-        shape.cooked = Span<const byte>(blob.Data(), blob.Size());
-        flat.shapes.PushBack(shape);
-    }
+    flat.shapes.PushBack(CookedDesc(cooked));
     const BodyId body = world.CreateBody(flat);
     REQUIRE(body.IsValid());
     CHECK(world.BodyMass(body) > 0.0f);
@@ -1367,10 +1409,10 @@ TEST_CASE("physics: triangle meshes cook in parallel with no world keeping Jolt 
                 }
                 for (int i = 0; i < 25; ++i)
                 {
-                    Array<byte> blob;
+                    CookedShape shape;
                     if (CookTriangleMesh(Span<const Float3>(positions, 4), Span<const u32>(indices, 6),
-                                         Span<const u32>{}, blob) &&
-                        !blob.IsEmpty())
+                                         Span<const u32>{}, shape) &&
+                        !shape.cache.IsEmpty())
                     {
                         cooked.fetch_add(1);
                     }

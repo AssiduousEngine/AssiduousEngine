@@ -179,7 +179,6 @@ TEST_CASE("physics.scene: descendant colliders compound into the ancestor body")
 TEST_CASE("physics.scene: a scaled body's child colliders keep their world place and size")
 {
     // A unit-cube hull, cooked once (the shape a model import's collision carries).
-    Array<byte> blob;
     Array<Float3> corners;
     const f32 ends[2] = {-0.5f, 0.5f};
     for (f32 x : ends)
@@ -188,10 +187,10 @@ TEST_CASE("physics.scene: a scaled body's child colliders keep their world place
             {
                 corners.PushBack(Float3{x, y, z});
             }
-    REQUIRE(CookConvexHull(Span<const Float3>(corners.Data(), corners.Size()), blob));
+    CookedShape cooked;
+    REQUIRE(CookConvexHull(Span<const Float3>(corners.Data(), corners.Size()), cooked));
     RefPtr<CollisionShape> hull = MakeRef<CollisionShape>(DefaultAllocator());
-    hull->blob.Resize(blob.Size());
-    MemCopy(hull->blob.Data(), blob.Data(), blob.Size());
+    hull->Assign(cooked);
 
     // A static body scaled 0.5 (a prefab scaled down), with a child 4 m out along x carrying the
     // cooked cube scaled 2: in the world the child sits 2 m out and is 1 m across (top at 0.5).
@@ -337,7 +336,6 @@ TEST_CASE("physics.scene: cooked collision shape drives a body via the component
 {
     // Cook a unit-cube hull, wrap it in a CollisionShape product, and hand it to the
     // component directly (a procedural Ref override): this harness has no content db.
-    Array<byte> blob;
     Array<Float3> corners;
     const f32 ends[2] = {-0.5f, 0.5f};
     for (f32 x : ends)
@@ -346,10 +344,10 @@ TEST_CASE("physics.scene: cooked collision shape drives a body via the component
             {
                 corners.PushBack(Float3{x, y, z});
             }
-    REQUIRE(CookConvexHull(Span<const Float3>(corners.Data(), corners.Size()), blob));
+    CookedShape cooked;
+    REQUIRE(CookConvexHull(Span<const Float3>(corners.Data(), corners.Size()), cooked));
     RefPtr<CollisionShape> shape = MakeRef<CollisionShape>(DefaultAllocator());
-    shape->blob.Resize(blob.Size());
-    MemCopy(shape->blob.Data(), blob.Data(), blob.Size());
+    shape->Assign(cooked);
 
     PlayScene play;
     play.AddFloor();

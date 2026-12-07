@@ -76,15 +76,16 @@ export namespace engine::physics
         return false;
     }
 
-    /// The body a RigidBodyComponent makes on `entity`: its settings, the entity's world pose, its
-    /// What a described body points into (heightfield samples, the cooked rim of a holed
-    /// heightfield): it must outlive the description, until the body is made.
+    /// What a described body points into (heightfield samples, the rim of a holed heightfield): it
+    /// must outlive the description, until the body is made.
     struct BodyBuffers
     {
         Array<Array<f32>> heights;
-        Array<Array<byte>> blobs;
+        Array<Array<Float3>> rimPoints;
+        Array<Array<u32>> rimIndices;
     };
 
+    /// The body a RigidBodyComponent makes on `entity`: its settings, the entity's world pose, its
     /// own shape and the ColliderComponents under it (a compound at their offsets). Heightfield
     /// samples and a holed heightfield's rim are kept in `buffers`, which the desc points into and
     /// which must outlive it. False (logged) when the transform does not decompose or a shape's

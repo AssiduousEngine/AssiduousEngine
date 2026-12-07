@@ -101,6 +101,10 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   contributor the model import asks, so a plugin can add its own part of a model the same way. A
   model's manifest is saved at data version 4, its collision shapes among `extras` (one written
   before still reads); its settings keep their names, so an import's recorded settings still apply.
+- Physics: a cooked collision shape holds its geometry (a hull's corners and faces, or a mesh's
+  triangles and material slots) with Jolt's saved shape beside it as a cache, so a shape is no longer
+  tied to one physics library. Collision shapes recook once; a mesh's triangles with no area are left
+  out.
 - Rendering: instanced meshes read each instance's offsets from a storage buffer rather than a
   per-instance vertex stream, which takes a third off the depth prepass and a quarter off shadows
   for many small meshes (100000 spheres: the GPU frame from 19 to 15.5 ms on an RTX 2060). A shader

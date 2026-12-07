@@ -4,11 +4,11 @@
 // Foundation::Physics.Resource - the `foundation.physics.resource` module.
 //
 // Cooked physics content, mirroring the mesh-resource split:
-//   * CollisionShapeSource  - the cooked record: a Jolt binary shape blob (from
-//     CookConvexHull or CookTriangleMesh) and cached debug-outline triangles (gizmos draw
-//     without restoring the shape).
-//   * CollisionShape        - the runtime product a component's Ref<> binds; hands the
-//     blob to PhysicsWorld as ShapeKind::Cooked.
+//   * CollisionShapeSource  - the cooked record: the shape's geometry in no backend's terms
+//     (from CookConvexHull or CookTriangleMesh), and one backend's prepared form of it as a cache.
+//   * CollisionShape        - the runtime product a component's Ref<> binds; hands the geometry,
+//     and the cache when the world's backend made it, to PhysicsWorld as ShapeKind::Cooked. Its
+//     outline (gizmos, the page, the thumbnail) is the geometry's triangles.
 //   * PhysicalMaterialSource / PhysicalMaterial - surface properties a RigidBody can
 //     reference instead of authoring friction and restitution inline.
 
@@ -21,27 +21,57 @@ export module foundation.physics.resource;
 import foundation.core;
 import foundation.resource;
 import foundation.content;
+import foundation.physics;
 
 using namespace foundation::core;
 namespace resource = foundation::resource;
 
 export namespace foundation::physics
 {
-    // Cooked collision shape: the Jolt binary blob and debug outline (xyz triples, 3 per
-    // triangle). Both produced by the CollisionShapeAssetBuilder.
+    // Cooked collision shape: the geometry (the truth) and a backend's cache. Points are x,y,z
+    // floats; indices are 3 per triangle (a hull's faces, or the mesh). Produced by the
+    // CollisionShapeAssetBuilder.
     class CollisionShapeSource : public ISerializable
     {
         RTTI_OBJECT(CollisionShapeSource, ISerializable)
     public:
-        bool convex = false; // informational (the blob self-describes)
-        Array<u8> shapeBlob; // Jolt binary shape state
-        Array<f32> outline;  // debug triangles: x,y,z per vertex, 9 floats per tri
+        bool convex = false;
+        Array<f32> points;
+        Array<u32> indices;
+        Array<u32> triangleSlots; // a mesh's material slot per triangle (empty = all 0)
+        String cacheBackend;      // the backend that made `cache` ("jolt"); empty = none
+        Array<u8> cache;
 
         void Serialize(ISerializer& ar) override
         {
             foundation::core::Serialize(ar, "convex", convex);
-            foundation::core::Serialize(ar, "shapeBlob", shapeBlob);
-            foundation::core::Serialize(ar, "outline", outline);
+            foundation::core::Serialize(ar, "points", points);
+            foundation::core::Serialize(ar, "indices", indices);
+            foundation::core::Serialize(ar, "triangleSlots", triangleSlots);
+            foundation::core::Serialize(ar, "cacheBackend", cacheBackend);
+            foundation::core::Serialize(ar, "cache", cache);
+        }
+
+        /// Takes a cook's result.
+        void Assign(const CookedShape& cooked)
+        {
+            convex = cooked.geometry.convex;
+            points.Clear();
+            points.Reserve(cooked.geometry.points.Size() * 3);
+            for (const Float3& p : cooked.geometry.points)
+            {
+                points.PushBack(p.x);
+                points.PushBack(p.y);
+                points.PushBack(p.z);
+            }
+            indices = cooked.geometry.indices;
+            triangleSlots = cooked.geometry.triangleSlots;
+            cacheBackend = cooked.cacheBackend;
+            cache.Resize(cooked.cache.Size());
+            if (!cooked.cache.IsEmpty())
+            {
+                MemCopy(cache.Data(), cooked.cache.Data(), cooked.cache.Size());
+            }
         }
     };
 
@@ -50,13 +80,30 @@ export namespace foundation::physics
     {
         RTTI_OBJECT(CollisionShape, Object)
     public:
-        bool convex = false;
-        Array<byte> blob;
-        Array<Float3> outline; // debug triangles (3 vertices each)
+        ShapeGeometry geometry;
+        String cacheBackend;
+        Array<byte> cache;
+        Array<Float3> outline; // the geometry's triangles (3 vertices each)
 
-        [[nodiscard]] Span<const byte> Blob() const noexcept
+        /// Takes a cook's result, its outline included (a shape cooked in place, with no content
+        /// database).
+        void Assign(const CookedShape& cooked)
         {
-            return Span<const byte>(blob.Data(), blob.Size());
+            geometry = cooked.geometry;
+            cacheBackend = cooked.cacheBackend;
+            cache = cooked.cache;
+            outline.Clear();
+            GeometryTriangles(geometry, outline);
+        }
+
+        /// The cache when `backend` made it, else empty (the world builds from the geometry).
+        [[nodiscard]] Span<const byte> CacheFor(StringView backend) const noexcept
+        {
+            if (cache.IsEmpty() || cacheBackend.AsView() != backend)
+            {
+                return {};
+            }
+            return Span<const byte>(cache.Data(), cache.Size());
         }
     };
 
@@ -81,20 +128,24 @@ export namespace foundation::physics
                 return RefPtr<Object>{};
             }
             RefPtr<CollisionShape> shape = MakeRef<CollisionShape>(DefaultAllocator());
-            shape->convex = source->convex;
-            shape->blob.Resize(source->shapeBlob.Size());
-            if (!source->shapeBlob.IsEmpty())
+            shape->geometry.convex = source->convex;
+            const usize pointCount = source->points.Size() / 3;
+            shape->geometry.points.Reserve(pointCount);
+            for (usize v = 0; v < pointCount; ++v)
             {
-                MemCopy(shape->blob.Data(), source->shapeBlob.Data(), source->shapeBlob.Size());
+                shape->geometry.points.PushBack(Float3{source->points[v * 3 + 0],
+                                                       source->points[v * 3 + 1],
+                                                       source->points[v * 3 + 2]});
             }
-            const usize vertexCount = source->outline.Size() / 3;
-            shape->outline.Reserve(vertexCount);
-            for (usize v = 0; v < vertexCount; ++v)
+            shape->geometry.indices = source->indices;
+            shape->geometry.triangleSlots = source->triangleSlots;
+            shape->cacheBackend = source->cacheBackend;
+            shape->cache.Resize(source->cache.Size());
+            if (!source->cache.IsEmpty())
             {
-                shape->outline.PushBack(Float3{source->outline[v * 3 + 0],
-                                               source->outline[v * 3 + 1],
-                                               source->outline[v * 3 + 2]});
+                MemCopy(shape->cache.Data(), source->cache.Data(), source->cache.Size());
             }
+            GeometryTriangles(shape->geometry, shape->outline);
             return shape;
         }
     };

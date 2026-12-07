@@ -3,7 +3,7 @@
 
 // Full collision pipeline: author a mesh in the source db, wrap it in a CollisionShapeAsset,
 // cook it through the builder into an output db, load the CollisionShape product through the
-// factory, and hand its blob to a live PhysicsWorld. The same for PhysicalMaterial.
+// factory, and hand its geometry and cache to a live PhysicsWorld. The same for PhysicalMaterial.
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
 #include <initializer_list>
@@ -98,23 +98,34 @@ TEST_CASE("physics.pipeline: mesh -> CollisionShapeAsset cook -> CollisionShape 
         manager.AddFactory(&factory);
         Proxy<CollisionShape> shape = manager.Bind<CollisionShape>(outInstance->Id());
         REQUIRE(shape);
-        CHECK(shape->convex == (kind == CollisionCookKind::ConvexHull));
-        REQUIRE(!shape->blob.IsEmpty());
-        REQUIRE(!shape->outline.IsEmpty());
-        CHECK(shape->outline.Size() % 3 == 0);
+        CHECK(shape->geometry.convex == (kind == CollisionCookKind::ConvexHull));
+        REQUIRE(!shape->geometry.points.IsEmpty());
+        REQUIRE(!shape->geometry.indices.IsEmpty());
+        CHECK(shape->geometry.indices.Size() % 3 == 0);
+        CHECK(shape->cacheBackend.AsView() == PhysicsBackendId());
+        REQUIRE(!shape->CacheFor(PhysicsBackendId()).IsEmpty());
+        CHECK(shape->CacheFor(u8"another").IsEmpty()); // another backend's world builds from the geometry
+        CHECK(shape->outline.Size() == shape->geometry.indices.Size());
 
-        // The blob drives a real body. Meshes must be static; hulls may fall.
-        PhysicsWorld world(DefaultAllocator());
-        BodyDesc desc;
-        desc.motion =
-            kind == CollisionCookKind::ConvexHull ? MotionKind::Dynamic : MotionKind::Static;
-        desc.layer =
-            desc.motion == MotionKind::Static ? PhysicsLayer::Static : PhysicsLayer::Dynamic;
-        ShapeDesc sd;
-        sd.kind = ShapeKind::Cooked;
-        sd.cooked = shape->Blob();
-        desc.shapes.PushBack(sd);
-        CHECK(world.CreateBody(desc).IsValid());
+        // The shape drives a real body, from its cache and from its geometry alone. Meshes must be
+        // static; hulls may fall.
+        const bool cacheModes[] = {true, false};
+        for (const bool withCache : cacheModes)
+        {
+            CAPTURE(withCache);
+            PhysicsWorld world(DefaultAllocator());
+            BodyDesc desc;
+            desc.motion =
+                kind == CollisionCookKind::ConvexHull ? MotionKind::Dynamic : MotionKind::Static;
+            desc.layer =
+                desc.motion == MotionKind::Static ? PhysicsLayer::Static : PhysicsLayer::Dynamic;
+            ShapeDesc sd;
+            sd.kind = ShapeKind::Cooked;
+            sd.geometry = ViewOf(shape->geometry);
+            sd.cache = withCache ? shape->CacheFor(PhysicsBackendId()) : Span<const byte>{};
+            desc.shapes.PushBack(sd);
+            CHECK(world.CreateBody(desc).IsValid());
+        }
     }
 
     RemoveTree(u8"scratch_physpipe_src_db");
@@ -166,8 +177,8 @@ TEST_CASE("physics.pipeline: collision cooks from the mesh PRODUCT (StaticMeshSo
     manager.AddFactory(&factory);
     Proxy<CollisionShape> shape = manager.Bind<CollisionShape>(outInstance->Id());
     REQUIRE(shape);
-    CHECK(shape->convex);
-    REQUIRE(!shape->blob.IsEmpty());
+    CHECK(shape->geometry.convex);
+    REQUIRE(!shape->geometry.points.IsEmpty());
 
     RemoveTree(u8"scratch_physpipe_prod_db");
     RemoveTree(u8"scratch_physpipe_prodout_db");

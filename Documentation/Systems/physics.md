@@ -16,7 +16,8 @@ abstraction seam (deliberate - see the design history).
   `ShapeKind`/`ShapeDesc`, bodies, queries, layer/group filtering, contact buffering, temp
   allocation, the job adapter. `ObjectLayer = (broadphaseLayer << 8) | (group & 0x1F)`.
 - **`foundation.physics.resource`** (`Code/Foundation/Physics.Resource`) - `CollisionShape`, the
-  cooked shape product (Jolt `SaveBinaryState` bytes) + its runtime factory.
+  cooked shape product (neutral geometry, with Jolt's `SaveBinaryState` bytes as a cache) + its
+  runtime factory.
 - **`physics.pipeline`** (`Code/Pipeline/Physics.Pipeline`) - `PhysicalMaterial` + the collision-
   shape / material asset builders (cook via Jolt).
 - **`engine.physics`** (`Code/Engine/Engine.Physics`) - `PhysicsSubsystem` (an `ISceneObserver`;
@@ -35,8 +36,8 @@ abstraction seam (deliberate - see the design history).
   and Jolt sets mass properties for every non-static body, so it asserts "Invalid mass" at
   creation (a release build gets a body with no inertia instead). `PhysicsWorld::CreateBody`
   demotes such a body to static with an error, and the scene system names the entity (plane
-  and heightfield from the shape kind, a cooked mesh from the collision resource's `convex`
-  flag). The world reports how a body was made (`PhysicsWorld::MotionOf`, kept as the component's
+  and heightfield from the shape kind, a cooked mesh from the collision resource's
+  `geometry.convex`). The world reports how a body was made (`PhysicsWorld::MotionOf`, kept as the component's
   `effectiveMotion`) and the subsystem drives it by that, so a demoted body is never moved as a
   kinematic one (`MoveKinematic` refuses a body that is not kinematic). A convex shape degenerate to zero volume (a hull cooked from a flat quad; Jolt refuses
   a zero scale at shape creation) still collides, so it gets the mass of a solid box over its
@@ -112,9 +113,13 @@ against solid bodies, triggers never; foot IK finds the ground through it).
 
 ## Resources + cooking
 
-- **`CollisionShape`** (cooked product) - `ConvexHull` or `TriangleMesh` cooked from a source model,
-  stored as Jolt `SaveBinaryState` bytes; the factory restores a shared `ShapeRefC` (real Jolt
-  refcounting). (Convex decomposition is NOT built - see backlog.)
+- **`CollisionShape`** (cooked product) - `ConvexHull` or `TriangleMesh` cooked from a source model.
+  It holds the geometry in no backend's terms (a hull's corners and its faces as triangles; a
+  mesh's vertices, triangles with no area left out, and a material slot per triangle) and Jolt's
+  `SaveBinaryState` bytes as a cache, named by `cacheBackend`. A world loads the cache when its
+  backend made it and builds from the geometry otherwise (or when the cache does not load). The
+  outline the gizmo, the page and the thumbnail draw is the geometry's triangles. (Convex
+  decomposition is NOT built - see backlog.)
 - **`PhysicalMaterial`** (cooked product) - friction / restitution with combine modes, density, and a
   gameplay `tag`, applied through Jolt's combine callbacks.
 - Both resolve through `resource::Ref` and stage into paks; the player needs zero cooking code.

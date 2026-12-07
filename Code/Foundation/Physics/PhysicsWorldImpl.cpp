@@ -367,7 +367,7 @@ namespace foundation::physics
             }
         }
 
-        // Cooked blobs are Jolt binary shape state; these adapters bridge it to Array<byte>.
+        // A cooked shape's cache is Jolt binary shape state; these adapters bridge it to Array<byte>.
         struct BlobOut final : JPH::StreamOut
         {
             Array<byte>& blob;
@@ -420,6 +420,76 @@ namespace foundation::physics
             return result.Get();
         }
 
+        // A convex hull over `points`; Jolt reduces them to the hull's corners within `tolerance`.
+        [[nodiscard]] JPH::Ref<JPH::Shape> MakeHull(Span<const Float3> points, f32 tolerance)
+        {
+            if (points.Size() < 4)
+            {
+                return {};
+            }
+            JPH::Array<JPH::Vec3> hull;
+            hull.reserve(points.Size());
+            for (const Float3& p : points)
+            {
+                hull.push_back(ToJph(p));
+            }
+            JPH::ConvexHullShapeSettings settings(hull);
+            settings.mHullTolerance = tolerance;
+            JPH::Shape::ShapeResult result = settings.Create();
+            return result.IsValid() ? result.Get() : JPH::Ref<JPH::Shape>{};
+        }
+
+        // A triangle mesh; each triangle's material slot rides in Jolt's per-triangle user data
+        // (RayHit::surface), Jolt's own material index staying 0 (no JPH::PhysicsMaterial).
+        [[nodiscard]] JPH::Ref<JPH::Shape> MakeMesh(Span<const Float3> points, Span<const u32> indices,
+                                                    Span<const u32> slots)
+        {
+            const usize triangleCount = indices.Size() / 3;
+            if (points.IsEmpty() || triangleCount == 0 || indices.Size() % 3 != 0 ||
+                (!slots.IsEmpty() && slots.Size() != triangleCount))
+            {
+                return {};
+            }
+            JPH::VertexList vertices;
+            vertices.reserve(points.Size());
+            for (const Float3& p : points)
+            {
+                vertices.push_back(JPH::Float3(p.x, p.y, p.z));
+            }
+            JPH::IndexedTriangleList triangles;
+            triangles.reserve(triangleCount);
+            for (usize t = 0; t < triangleCount; ++t)
+            {
+                triangles.push_back(JPH::IndexedTriangle(indices[t * 3 + 0], indices[t * 3 + 1],
+                                                         indices[t * 3 + 2], 0,
+                                                         slots.IsEmpty() ? 0 : slots[t]));
+            }
+            JPH::MeshShapeSettings settings(std::move(vertices), std::move(triangles));
+            settings.mPerTriangleUserData = true;
+            JPH::Shape::ShapeResult result = settings.Create();
+            return result.IsValid() ? result.Get() : JPH::Ref<JPH::Shape>{};
+        }
+
+        // A cooked shape: from the cache when there is one that loads, else built from the geometry.
+        // The geometry's hull points are already a hull's corners: Jolt's least tolerance keeps them.
+        [[nodiscard]] JPH::Ref<JPH::Shape> BuildCooked(const ShapeDesc& desc)
+        {
+            if (!desc.cache.IsEmpty())
+            {
+                JPH::Ref<JPH::Shape> cached = RestoreCooked(desc.cache);
+                if (cached != nullptr)
+                {
+                    return cached;
+                }
+            }
+            const ShapeGeometryView& geometry = desc.geometry;
+            if (geometry.convex)
+            {
+                return MakeHull(geometry.points, 1.0e-3f);
+            }
+            return MakeMesh(geometry.points, geometry.indices, geometry.triangleSlots);
+        }
+
         // Build a Jolt HeightFieldShape from a square grid of world-Y height floats. Jolt maps
         // sample (x, z) to world = offset + scale * (x, height, z); we centre the footprint on the
         // shape origin (offset.xz = -worldSize/2, scale.xz = worldSize/(n-1), scale.y = 1, height =
@@ -468,7 +538,7 @@ namespace foundation::physics
                 shape = new JPH::CapsuleShape(desc.halfHeight, desc.radius);
                 break;
             case ShapeKind::Cooked:
-                shape = RestoreCooked(desc.cooked);
+                shape = BuildCooked(desc);
                 break;
             case ShapeKind::Plane:
                 shape = new JPH::PlaneShape(
@@ -681,36 +751,55 @@ namespace foundation::physics
         };
     }
 
-    bool CookConvexHull(Span<const Float3> points, Array<byte>& outBlob, f32 hullTolerance)
+    StringView PhysicsBackendId()
     {
-        if (points.Size() < 4)
-        {
-            return false;
-        }
+        return u8"jolt";
+    }
+
+    bool CookConvexHull(Span<const Float3> points, CookedShape& out, f32 hullTolerance)
+    {
+        out = CookedShape{};
         AcquireJolt(); // the factory and type registry must exist for shape construction
-        JPH::Array<JPH::Vec3> hull;
-        hull.reserve(points.Size());
-        for (const Float3& p : points)
-        {
-            hull.push_back(ToJph(p));
-        }
-        JPH::ConvexHullShapeSettings settings(hull);
-        settings.mHullTolerance = hullTolerance;
-        const JPH::Shape::ShapeResult result = settings.Create();
         bool ok = false;
-        if (result.IsValid())
         {
-            BlobOut out(outBlob);
-            result.Get()->SaveBinaryState(out);
-            ok = true;
+            const JPH::Ref<JPH::Shape> shape = MakeHull(points, hullTolerance);
+            if (shape != nullptr)
+            {
+                // Jolt keeps the corners about the centre of mass; the geometry is in the points'
+                // own space. Each face is a counter-clockwise polygon, fanned into triangles.
+                const auto& hull = static_cast<const JPH::ConvexHullShape&>(*shape);
+                const JPH::Vec3 centre = hull.GetCenterOfMass();
+                out.geometry.convex = true;
+                for (JPH::uint i = 0; i < hull.GetNumPoints(); ++i)
+                {
+                    out.geometry.points.PushBack(FromJph(centre + hull.GetPoint(i)));
+                }
+                JPH::Array<JPH::uint> face;
+                for (JPH::uint f = 0; f < hull.GetNumFaces(); ++f)
+                {
+                    face.resize(hull.GetNumVerticesInFace(f));
+                    const JPH::uint count = hull.GetFaceVertices(f, static_cast<JPH::uint>(face.size()), face.data());
+                    for (JPH::uint v = 1; v + 1 < count; ++v)
+                    {
+                        out.geometry.indices.PushBack(face[0]);
+                        out.geometry.indices.PushBack(face[v]);
+                        out.geometry.indices.PushBack(face[v + 1]);
+                    }
+                }
+                out.cacheBackend = String(PhysicsBackendId());
+                BlobOut blob(out.cache);
+                shape->SaveBinaryState(blob);
+                ok = true;
+            }
         }
         ReleaseJolt();
         return ok;
     }
 
     bool CookTriangleMesh(Span<const Float3> positions, Span<const u32> indices,
-                          Span<const u32> triangleMaterialSlots, Array<byte>& outBlob)
+                          Span<const u32> triangleMaterialSlots, CookedShape& out)
     {
+        out = CookedShape{};
         if (positions.IsEmpty() || indices.IsEmpty() || indices.Size() % 3 != 0)
         {
             return false;
@@ -720,65 +809,75 @@ namespace foundation::physics
         {
             return false;
         }
-        AcquireJolt();
-        JPH::VertexList vertices;
-        vertices.reserve(positions.Size());
+        // The geometry keeps only triangles with area: a repeated corner or three in a line
+        // collides with nothing, on any backend.
+        ShapeGeometry& geometry = out.geometry;
+        geometry.points.Reserve(positions.Size());
         for (const Float3& p : positions)
         {
-            vertices.push_back(JPH::Float3(p.x, p.y, p.z));
+            geometry.points.PushBack(p);
         }
-        JPH::IndexedTriangleList triangles;
-        triangles.reserve(triangleCount);
         for (usize t = 0; t < triangleCount; ++t)
         {
-            // The material slot is stored in the per-triangle user data (RayHit::surface); Jolt's
-            // own material index stays 0 (we do not use JPH::PhysicsMaterial).
-            triangles.push_back(JPH::IndexedTriangle(
-                indices[t * 3 + 0], indices[t * 3 + 1], indices[t * 3 + 2], 0,
-                triangleMaterialSlots.IsEmpty() ? 0 : triangleMaterialSlots[t]));
+            const u32 a = indices[t * 3 + 0];
+            const u32 b = indices[t * 3 + 1];
+            const u32 c = indices[t * 3 + 2];
+            if (a >= positions.Size() || b >= positions.Size() || c >= positions.Size())
+            {
+                out = CookedShape{};
+                return false;
+            }
+            const Float3 normal = Cross(positions[b] - positions[a], positions[c] - positions[a]);
+            if (a == b || b == c || a == c || Dot(normal, normal) <= 1.0e-20f)
+            {
+                continue;
+            }
+            geometry.indices.PushBack(a);
+            geometry.indices.PushBack(b);
+            geometry.indices.PushBack(c);
+            if (!triangleMaterialSlots.IsEmpty())
+            {
+                geometry.triangleSlots.PushBack(triangleMaterialSlots[t]);
+            }
         }
-        JPH::MeshShapeSettings settings(std::move(vertices), std::move(triangles));
-        settings.mPerTriangleUserData = true;
-        const JPH::Shape::ShapeResult result = settings.Create();
-        bool ok = false;
-        if (result.IsValid())
+        if (geometry.indices.IsEmpty())
         {
-            BlobOut out(outBlob);
-            result.Get()->SaveBinaryState(out);
-            ok = true;
+            out = CookedShape{};
+            return false;
+        }
+        AcquireJolt();
+        bool ok = false;
+        {
+            const JPH::Ref<JPH::Shape> shape =
+                MakeMesh(Span<const Float3>(geometry.points.Data(), geometry.points.Size()),
+                         Span<const u32>(geometry.indices.Data(), geometry.indices.Size()),
+                         Span<const u32>(geometry.triangleSlots.Data(), geometry.triangleSlots.Size()));
+            if (shape != nullptr)
+            {
+                out.cacheBackend = String(PhysicsBackendId());
+                BlobOut blob(out.cache);
+                shape->SaveBinaryState(blob);
+                ok = true;
+            }
         }
         ReleaseJolt();
+        if (!ok)
+        {
+            out = CookedShape{};
+        }
         return ok;
     }
 
-    bool ExtractShapeTriangles(Span<const byte> blob, Array<Float3>& outTriangles)
+    void GeometryTriangles(const ShapeGeometry& geometry, Array<Float3>& outTriangles)
     {
-        AcquireJolt();
-        JPH::Ref<JPH::Shape> shape = RestoreCooked(blob);
-        bool ok = false;
-        if (shape != nullptr)
+        for (usize i = 0; i + 2 < geometry.indices.Size(); i += 3)
         {
-            JPH::Shape::GetTrianglesContext context;
-            shape->GetTrianglesStart(context, JPH::AABox::sBiggest(), JPH::Vec3::sZero(),
-                                     JPH::Quat::sIdentity(), JPH::Vec3::sOne());
-            JPH::Float3 buffer[3 * JPH::Shape::cGetTrianglesMinTrianglesRequested];
-            for (;;)
+            for (usize v = 0; v < 3; ++v)
             {
-                const int count = shape->GetTrianglesNext(
-                    context, JPH::Shape::cGetTrianglesMinTrianglesRequested, buffer);
-                if (count <= 0)
-                {
-                    break;
-                }
-                for (int v = 0; v < count * 3; ++v)
-                {
-                    outTriangles.PushBack(Float3{buffer[v].x, buffer[v].y, buffer[v].z});
-                }
+                const u32 index = geometry.indices[i + v];
+                outTriangles.PushBack(index < geometry.points.Size() ? geometry.points[index] : Float3{0, 0, 0});
             }
-            ok = !outTriangles.IsEmpty();
         }
-        ReleaseJolt();
-        return ok;
     }
 
     usize AppendBodyTriangles(Span<const BodyDesc> bodies, const AABB& bounds,

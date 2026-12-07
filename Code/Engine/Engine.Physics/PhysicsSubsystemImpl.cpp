@@ -356,16 +356,14 @@ namespace engine::physics
             {
                 return;
             }
-            buffers.blobs.PushBack(Array<byte>{});
-            Array<byte>& blob = buffers.blobs[buffers.blobs.Size() - 1];
-            if (!CookTriangleMesh(Span<const Float3>{positions.Data(), positions.Size()},
-                                  Span<const u32>{indices.Data(), indices.Size()}, {}, blob))
-            {
-                return;
-            }
+            buffers.rimPoints.PushBack(Move(positions));
+            buffers.rimIndices.PushBack(Move(indices));
+            const Array<Float3>& points = buffers.rimPoints[buffers.rimPoints.Size() - 1];
+            const Array<u32>& triangles = buffers.rimIndices[buffers.rimIndices.Size() - 1];
             ShapeDesc rim;
             rim.kind = ShapeKind::Cooked;
-            rim.cooked = Span<const byte>{blob.Data(), blob.Size()};
+            rim.geometry.points = Span<const Float3>{points.Data(), points.Size()};
+            rim.geometry.indices = Span<const u32>{triangles.Data(), triangles.Size()};
             rim.scale = field.scale;
             rim.localPosition = field.localPosition;
             rim.localRotation = field.localRotation;
@@ -389,7 +387,8 @@ namespace engine::physics
                                      scene.GetEntityName(e));
                 return false;
             }
-            own.cooked = cooked->Blob();
+            own.geometry = ViewOf(cooked->geometry);
+            own.cache = cooked->CacheFor(PhysicsBackendId());
             own.scale = scale; // cooked geometry is authored unit-scale
         }
         else if (c.shape != ShapeKind::Heightfield)
@@ -416,7 +415,7 @@ namespace engine::physics
         const bool staticOnly =
             c.shape == ShapeKind::Plane || c.shape == ShapeKind::Heightfield ||
             (c.shape == ShapeKind::Cooked && c.collisionShape.Get() != nullptr &&
-             !c.collisionShape->convex);
+             !c.collisionShape->geometry.convex);
         if (c.motion != MotionKind::Static && staticOnly)
         {
             LOG_ERROR(u8"Physics",
@@ -466,7 +465,8 @@ namespace engine::physics
                         {
                             return;
                         }
-                        shape.cooked = cooked->Blob();
+                        shape.geometry = ViewOf(cooked->geometry);
+                        shape.cache = cooked->CacheFor(PhysicsBackendId());
                         shape.scale = ls;
                     }
                     else if (extra.shape != ShapeKind::Heightfield)
