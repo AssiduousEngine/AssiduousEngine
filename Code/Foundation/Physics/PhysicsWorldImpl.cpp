@@ -778,11 +778,6 @@ namespace foundation::physics
         };
     }
 
-    StringView PhysicsBackendId()
-    {
-        return u8"jolt";
-    }
-
     bool CookConvexHull(Span<const Float3> points, CookedShape& out, f32 hullTolerance)
     {
         out = CookedShape{};
@@ -813,7 +808,7 @@ namespace foundation::physics
                         out.geometry.indices.PushBack(face[v + 1]);
                     }
                 }
-                out.cacheBackend = String(PhysicsBackendId());
+                out.cacheBackend = String(StringView(kJoltBackendId));
                 BlobOut blob(out.cache);
                 shape->SaveBinaryState(blob);
                 ok = true;
@@ -881,7 +876,7 @@ namespace foundation::physics
                          Span<const u32>(geometry.triangleSlots.Data(), geometry.triangleSlots.Size()));
             if (shape != nullptr)
             {
-                out.cacheBackend = String(PhysicsBackendId());
+                out.cacheBackend = String(StringView(kJoltBackendId));
                 BlobOut blob(out.cache);
                 shape->SaveBinaryState(blob);
                 ok = true;
@@ -1032,6 +1027,11 @@ namespace foundation::physics
         m_impl->system->SetGravity(ToJph(settings.gravity));
         m_impl->contacts.system = m_impl->system.Get(); // FinishStep reads bodies after an Update
         m_impl->system->SetContactListener(&m_impl->contacts);
+    }
+
+    StringView PhysicsWorld::BackendId() const
+    {
+        return kJoltBackendId;
     }
 
     PhysicsWorld::~PhysicsWorld()

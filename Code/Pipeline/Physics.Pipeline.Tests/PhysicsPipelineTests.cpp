@@ -102,8 +102,8 @@ TEST_CASE("physics.pipeline: mesh -> CollisionShapeAsset cook -> CollisionShape 
         REQUIRE(!shape->geometry.points.IsEmpty());
         REQUIRE(!shape->geometry.indices.IsEmpty());
         CHECK(shape->geometry.indices.Size() % 3 == 0);
-        CHECK(shape->cacheBackend.AsView() == PhysicsBackendId());
-        REQUIRE(!shape->CacheFor(PhysicsBackendId()).IsEmpty());
+        CHECK(shape->cacheBackend.AsView() == StringView(kJoltBackendId));
+        REQUIRE(!shape->CacheFor(StringView(kJoltBackendId)).IsEmpty());
         CHECK(shape->CacheFor(u8"another").IsEmpty()); // another backend's world builds from the geometry
         CHECK(shape->outline.Size() == shape->geometry.indices.Size());
 
@@ -122,7 +122,7 @@ TEST_CASE("physics.pipeline: mesh -> CollisionShapeAsset cook -> CollisionShape 
             ShapeDesc sd;
             sd.kind = ShapeKind::Cooked;
             sd.geometry = ViewOf(shape->geometry);
-            sd.cache = withCache ? shape->CacheFor(PhysicsBackendId()) : Span<const byte>{};
+            sd.cache = withCache ? shape->CacheFor(StringView(kJoltBackendId)) : Span<const byte>{};
             desc.shapes.PushBack(sd);
             CHECK(world.CreateBody(desc).IsValid());
         }

@@ -84,6 +84,44 @@ namespace
     };
 }
 
+namespace
+{
+    // A backend of its own id that runs Jolt's worlds, counting the worlds it makes.
+    class CountingBackend final : public IPhysicsBackend
+    {
+    public:
+        [[nodiscard]] StringView Id() const override { return u8"counting"; }
+        [[nodiscard]] PhysicsFeatures Features() const override { return PhysicsFeatures{}; }
+        [[nodiscard]] UniquePtr<IPhysicsWorld> CreateWorld(const PhysicsWorldSettings& settings, IAllocator& allocator) override
+        {
+            ++made;
+            return MakeUnique<PhysicsWorld>(allocator, allocator, settings);
+        }
+        int made = 0;
+    };
+}
+
+TEST_CASE("physics.scene: a scene's world comes from the active backend")
+{
+    PhysicsBackends& backends = PhysicsBackends::Get();
+    REQUIRE(ActivePhysicsBackend(DefaultAllocator()) != nullptr); // the engine's own when none is
+    const String before(backends.Active()->Id());
+    backends.Register(MakeUnique<CountingBackend>(DefaultAllocator()));
+    auto* counting = static_cast<CountingBackend*>(backends.Find(u8"counting"));
+    REQUIRE(backends.SetActive(u8"counting"));
+    {
+        PlayScene play;
+        (void)play.AddFloor();
+        (void)play.AddBox(3.0f);
+        play.Start();
+        CHECK(counting->made == 1);
+        REQUIRE(play.physics->World() != nullptr);
+        CHECK(play.physics->World()->BodyCount() == 2u);
+    }
+    REQUIRE(backends.SetActive(before.AsView()));
+    CHECK(backends.Unregister(u8"counting"));
+}
+
 TEST_CASE("physics.scene: components build bodies at Start; dynamics fall and land")
 {
     PlayScene play;

@@ -7,12 +7,17 @@
 Jolt-backed physics in the value-pool component style: rigid bodies, colliders, characters,
 joints, cooked collision shapes, a designer collision-group matrix, fixed-timestep stepping with
 render interpolation, and real queries + contact events. Shipped end to end and wired into
-`DefaultApplication`. Jolt types never leak above `foundation.physics`; there is no second-backend
-abstraction seam (deliberate - see the design history).
+`DefaultApplication`. Jolt types never leak above `foundation.physics`. A world is an
+`IPhysicsWorld` from a backend (`IPhysicsBackend`, registered with `PhysicsBackends`); Jolt is
+the one backend, registered by the engine when none is, and others may be added
+([Specs/physics-as-plugins.md](../Specs/physics-as-plugins.md)).
 
 ## Modules
 
-- **`foundation.physics`** (`Code/Foundation/Physics`) - the Jolt wrapper: `PhysicsWorld`,
+- **`foundation.physics`** (`Code/Foundation/Physics`) - `IPhysicsWorld` and `IPhysicsBackend`
+  with `PhysicsFeatures` (what a backend supports: the character, joints by kind, continuous
+  collision, heightfields, planes, hull and slot limits) and the `PhysicsBackends` registry; and the
+  Jolt backend: `PhysicsWorld`,
   `ShapeKind`/`ShapeDesc`, bodies, queries, layer/group filtering, contact buffering, temp
   allocation, the job adapter. `ObjectLayer = (broadphaseLayer << 8) | (group & 0x1F)`.
 - **`foundation.physics.resource`** (`Code/Foundation/Physics.Resource`) - `CollisionShape`, the

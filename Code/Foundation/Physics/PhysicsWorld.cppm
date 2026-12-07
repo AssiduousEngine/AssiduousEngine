@@ -3,11 +3,10 @@
 
 // Foundation::Physics - :world partition.
 //
-// PhysicsWorld: the Jolt-backed rigid-body world. Jolt is the only backend and there is no
-// abstraction layer, but JPH types never appear here: this interface unit is Jolt-free (all Jolt
-// code lives in WorldImpl.cpp, a module implementation unit), both to keep the API clean and
-// because GCC's C++20 module serializer chokes on Jolt's headers in an interface unit's global
-// fragment. Bodies are BodyId handles; shapes, queries and events use engine types; the per-body
+// IPhysicsWorld: what a physics backend's world does; PhysicsWorld is the Jolt backend's. JPH
+// types never appear here: this interface unit is Jolt-free (all Jolt code lives in
+// PhysicsWorldImpl.cpp, a module implementation unit), both to keep the API clean and because
+// GCC's C++20 module serializer chokes on Jolt's headers in an interface unit's global fragment. Bodies are BodyId handles; shapes, queries and events use engine types; the per-body
 // u64 user data carries the scene-entity reverse map. One world per scene; stepping is driven
 // from the engine's fixed-update lane.
 //
@@ -94,9 +93,8 @@ export namespace foundation::physics
         Array<byte> cache;
     };
 
-    /// The id of the backend this library builds its worlds on ("jolt"), as a cooked shape's
-    /// `cacheBackend` names it.
-    [[nodiscard]] StringView PhysicsBackendId();
+    /// The Jolt backend's id, as its worlds and the caches its cook makes name it.
+    inline constexpr const char8_t* kJoltBackendId = u8"jolt";
 
     /// A shape a world prepared once from a cooked shape's data (PhysicsWorld::CreateShape), for
     /// any number of bodies to use: stale once destroyed, as a joint's.
@@ -350,7 +348,129 @@ export namespace foundation::physics
     usize AppendBodyTriangles(Span<const BodyDesc> bodies, const AABB& bounds,
                               Array<Float3>& outTriangles);
 
-    class PhysicsWorld
+    /// A physics world: what a backend's world does, whatever library runs it. Bodies, shapes,
+    /// joints and characters are handles the world made; only it reads their bits.
+    class IPhysicsWorld
+    {
+    public:
+        virtual ~IPhysicsWorld() = default;
+
+        /// The id of the backend that made the world ("jolt"), as a cooked shape's cache names it.
+        [[nodiscard]] virtual StringView BackendId() const = 0;
+
+        virtual void SetGravity(Float3 gravity) = 0;
+        [[nodiscard]] virtual Float3 Gravity() const = 0;
+
+        // ---- shapes ----
+        /// Prepares a Cooked `desc`'s data (its geometry, from the cache when it loads) once, for
+        /// bodies to share through ShapeDesc::shape; its scale and placement are each body's own.
+        /// The data is only read during the call. Invalid for another kind, or data that builds
+        /// nothing.
+        [[nodiscard]] virtual ShapeHandle CreateShape(const ShapeDesc& desc) = 0;
+        /// Lets the shape go: a body made with it keeps it until the body is destroyed, and no new
+        /// body may name it.
+        virtual void DestroyShape(ShapeHandle id) = 0;
+        [[nodiscard]] virtual usize ShapeCount() const = 0;
+
+        // ---- bodies ----
+        [[nodiscard]] virtual BodyId CreateBody(const BodyDesc& desc) = 0;
+        virtual void DestroyBody(BodyId id) = 0;
+        [[nodiscard]] virtual usize BodyCount() const = 0;
+
+        // ---- stepping ----
+        /// One fixed step. Contact events buffered during the step are available from
+        /// DrainContacts() afterwards.
+        virtual void Step(f32 deltaTime, i32 collisionSteps = 1) = 0;
+
+        // ---- transforms and motion ----
+        virtual void GetBodyTransform(BodyId id, Float3& outPosition, Quaternion& outRotation) const = 0;
+        /// Whether the body is simulating: false once it has come to rest and fallen asleep (and for
+        /// a static body or one that does not exist).
+        [[nodiscard]] virtual bool IsBodyActive(BodyId id) const = 0;
+        /// Teleport: snaps the body (velocities untouched). Dynamic bodies mid-sim should
+        /// use this, never per-frame scene writes (transform ownership).
+        virtual void SetBodyTransform(BodyId id, Float3 position, Quaternion rotation) = 0;
+        /// Velocity-correct kinematic move over `deltaTime` (the fixed step). Refused for a body
+        /// that is not kinematic (one asked kinematic over a static-only shape was made static).
+        virtual void MoveKinematic(BodyId id, Float3 position, Quaternion rotation, f32 deltaTime) = 0;
+        /// How the body moves as it was made, which can differ from what was asked: a moving body
+        /// over a mesh, plane or heightfield shape is static (CreateBody). Static for an invalid id.
+        [[nodiscard]] virtual MotionKind MotionOf(BodyId id) const = 0;
+        virtual void SetLinearVelocity(BodyId id, Float3 velocity) = 0;
+        /// The body's actual mass in kg (0 for static, kinematic or invalid bodies): the
+        /// density-derived value, or the massOverride when one was set.
+        [[nodiscard]] virtual f32 BodyMass(BodyId id) const = 0;
+        [[nodiscard]] virtual Float3 LinearVelocity(BodyId id) const = 0;
+        virtual void AddImpulse(BodyId id, Float3 impulse) = 0;
+        virtual void AddForce(BodyId id, Float3 force) = 0;
+        [[nodiscard]] virtual bool IsActive(BodyId id) const = 0;
+        [[nodiscard]] virtual u64 UserData(BodyId id) const = 0;
+
+        // ---- queries ----
+        /// `groupMask`: bit g = consider bodies in group g (default: all groups). Triggers are hit
+        /// unless `skipTriggers` (a probe for ground wants solid surfaces only). A ray that starts
+        /// inside a body passes out of it without a hit (a character's own probe from within its
+        /// capsule), and bodies whose user word is `ignoreUserData` are passed over.
+        [[nodiscard]] virtual bool RayCast(Float3 from, Float3 direction, f32 maxDistance, RayHit& out,
+                                           u32 groupMask = 0xFFFFFFFFu, bool skipTriggers = false,
+                                           Optional<u64> ignoreUserData = {}) const = 0;
+        /// Bodies whose shapes contain `point` (triggers included). `out` is filled (cleared
+        /// first), like ShapeOverlap, so a reused array never mixes results across queries.
+        virtual void QueryPoint(Float3 point, Array<BodyId>& out, u32 groupMask = 0xFFFFFFFFu) const = 0;
+        /// Sweep `shape` (at `rotation`) from `from` along `direction` up to `maxDistance`; reports the
+        /// closest hit (like RayCast, but with a volume). `out.fraction` is the sweep fraction.
+        /// Like a ray, it passes out of the bodies it starts in, and over `ignoreUserData`'s.
+        [[nodiscard]] virtual bool ShapeCast(const QueryShape& shape, Float3 from, Quaternion rotation,
+                                             Float3 direction, f32 maxDistance, RayHit& out,
+                                             u32 groupMask = 0xFFFFFFFFu,
+                                             Optional<u64> ignoreUserData = {}) const = 0;
+        /// Bodies overlapping `shape` placed at (`position`, `rotation`), triggers included. Each body
+        /// appears once (sub-shape hits are de-duplicated). `out` is filled (cleared first), so a
+        /// reused array never mixes results across queries.
+        virtual void ShapeOverlap(const QueryShape& shape, Float3 position, Quaternion rotation,
+                                  Array<BodyId>& out, u32 groupMask = 0xFFFFFFFFu) const = 0;
+
+        // ---- joints ----
+        [[nodiscard]] virtual JointId CreateJoint(const JointDesc& desc) = 0;
+        virtual void DestroyJoint(JointId id) = 0;
+        /// Velocity-motor control on hinge and slider joints (no-op on other kinds). The
+        /// target is rad/s (hinge) or m/s (slider); `enabled` false turns the motor off.
+        virtual void SetJointMotor(JointId id, bool enabled, f32 targetVelocity) = 0;
+        /// Whether joint `id` holds `body`, as either of its two (a joint to the world holds only
+        /// its own). False for an id with no joint. A caller about to destroy a body asks it of the
+        /// joints that may hold one it did not name (a joint bound to whatever body is above it).
+        [[nodiscard]] virtual bool JointHolds(JointId id, BodyId body) const = 0;
+
+        // ---- character controllers ----
+        [[nodiscard]] virtual CharacterId CreateCharacter(const CharacterDesc& desc) = 0;
+        virtual void DestroyCharacter(CharacterId id) = 0;
+        /// The full velocity for the coming update (the caller folds gravity and jump in).
+        virtual void SetCharacterVelocity(CharacterId id, Float3 velocity) = 0;
+        [[nodiscard]] virtual Float3 CharacterVelocity(CharacterId id) const = 0;
+        /// Max push force (N) the character exerts on dynamic bodies. Set live from the component
+        /// each step so authored, inspector and runtime changes take effect (creation seeds it too).
+        virtual void SetCharacterStrength(CharacterId id, f32 strength) = 0;
+        /// Sweeps the character (slide, stairs, stick-to-floor) against the world, then raises
+        /// TriggerEnter / TriggerExit for the triggers it walked into or out of (a character is
+        /// not a body in the solver, so no contact reports them otherwise). Call once per fixed
+        /// step, after Step(); its trigger events are drained with the next step's contacts.
+        virtual void UpdateCharacter(CharacterId id, f32 deltaTime) = 0;
+        [[nodiscard]] virtual Float3 CharacterPosition(CharacterId id) const = 0;
+        virtual void SetCharacterPosition(CharacterId id, Float3 position) = 0; // teleport
+        [[nodiscard]] virtual CharacterGround GetCharacterGround(CharacterId id) const = 0;
+        /// The normal of the ground the character stands on as of its last update (unit, world
+        /// space): a board or a sled steers by it, gravity along a slope being gravity minus its
+        /// part along the normal. Straight up when the character is in the air.
+        [[nodiscard]] virtual Float3 CharacterGroundNormal(CharacterId id) const = 0;
+
+        // ---- contact events ----
+        /// Moves the events buffered since the last drain (worker-thread listeners append
+        /// under a mutex; the fixed-step driver drains on the main thread).
+        virtual void DrainContacts(Array<ContactEvent>& out) = 0;
+    };
+
+    /// The Jolt world: the `jolt` backend's IPhysicsWorld (see IPhysicsWorld for each call).
+    class PhysicsWorld final : public IPhysicsWorld
     {
     public:
         // The allocator (required; the owner chooses it) backs the Jolt system,
@@ -361,115 +481,54 @@ export namespace foundation::physics
         PhysicsWorld(const PhysicsWorld&) = delete;
         PhysicsWorld& operator=(const PhysicsWorld&) = delete;
 
-        void SetGravity(Float3 gravity);
-        [[nodiscard]] Float3 Gravity() const;
+        [[nodiscard]] StringView BackendId() const override;
 
-        // ---- shapes ----
-        /// Prepares a Cooked `desc`'s data (its geometry, from the cache when it loads) once, for
-        /// bodies to share through ShapeDesc::shape; its scale and placement are each body's own.
-        /// The data is only read during the call. Invalid for another kind, or data that builds
-        /// nothing.
-        [[nodiscard]] ShapeHandle CreateShape(const ShapeDesc& desc);
-        /// Lets the shape go: a body made with it keeps it until the body is destroyed, and no new
-        /// body may name it.
-        void DestroyShape(ShapeHandle id);
-        [[nodiscard]] usize ShapeCount() const;
-
-        // ---- bodies ----
-        [[nodiscard]] BodyId CreateBody(const BodyDesc& desc);
-        void DestroyBody(BodyId id);
-        [[nodiscard]] usize BodyCount() const;
-
-        // ---- stepping ----
-        /// One fixed step. Contact events buffered during the step are available from
-        /// DrainContacts() afterwards.
-        void Step(f32 deltaTime, i32 collisionSteps = 1);
-
-        // ---- transforms and motion ----
-        void GetBodyTransform(BodyId id, Float3& outPosition, Quaternion& outRotation) const;
-        /// Whether the body is simulating: false once it has come to rest and fallen asleep (and for
-        /// a static body or one that does not exist).
-        [[nodiscard]] bool IsBodyActive(BodyId id) const;
-        /// Teleport: snaps the body (velocities untouched). Dynamic bodies mid-sim should
-        /// use this, never per-frame scene writes (transform ownership).
-        void SetBodyTransform(BodyId id, Float3 position, Quaternion rotation);
-        /// Velocity-correct kinematic move over `deltaTime` (the fixed step). Refused for a body
-        /// that is not kinematic (one asked kinematic over a static-only shape was made static).
-        void MoveKinematic(BodyId id, Float3 position, Quaternion rotation, f32 deltaTime);
-        /// How the body moves as it was made, which can differ from what was asked: a moving body
-        /// over a mesh, plane or heightfield shape is static (CreateBody). Static for an invalid id.
-        [[nodiscard]] MotionKind MotionOf(BodyId id) const;
-        void SetLinearVelocity(BodyId id, Float3 velocity);
-        /// The body's actual mass in kg (0 for static, kinematic or invalid bodies): the
-        /// density-derived value, or the massOverride when one was set.
-        [[nodiscard]] f32 BodyMass(BodyId id) const;
-        [[nodiscard]] Float3 LinearVelocity(BodyId id) const;
-        void AddImpulse(BodyId id, Float3 impulse);
-        void AddForce(BodyId id, Float3 force);
-        [[nodiscard]] bool IsActive(BodyId id) const;
-        [[nodiscard]] u64 UserData(BodyId id) const;
-
-        // ---- queries ----
-        /// `groupMask`: bit g = consider bodies in group g (default: all groups). Triggers are hit
-        /// unless `skipTriggers` (a probe for ground wants solid surfaces only). A ray that starts
-        /// inside a body passes out of it without a hit (a character's own probe from within its
-        /// capsule), and bodies whose user word is `ignoreUserData` are passed over.
+        void SetGravity(Float3 gravity) override;
+        [[nodiscard]] Float3 Gravity() const override;
+        [[nodiscard]] ShapeHandle CreateShape(const ShapeDesc& desc) override;
+        void DestroyShape(ShapeHandle id) override;
+        [[nodiscard]] usize ShapeCount() const override;
+        [[nodiscard]] BodyId CreateBody(const BodyDesc& desc) override;
+        void DestroyBody(BodyId id) override;
+        [[nodiscard]] usize BodyCount() const override;
+        void Step(f32 deltaTime, i32 collisionSteps = 1) override;
+        void GetBodyTransform(BodyId id, Float3& outPosition, Quaternion& outRotation) const override;
+        [[nodiscard]] bool IsBodyActive(BodyId id) const override;
+        void SetBodyTransform(BodyId id, Float3 position, Quaternion rotation) override;
+        void MoveKinematic(BodyId id, Float3 position, Quaternion rotation, f32 deltaTime) override;
+        [[nodiscard]] MotionKind MotionOf(BodyId id) const override;
+        void SetLinearVelocity(BodyId id, Float3 velocity) override;
+        [[nodiscard]] f32 BodyMass(BodyId id) const override;
+        [[nodiscard]] Float3 LinearVelocity(BodyId id) const override;
+        void AddImpulse(BodyId id, Float3 impulse) override;
+        void AddForce(BodyId id, Float3 force) override;
+        [[nodiscard]] bool IsActive(BodyId id) const override;
+        [[nodiscard]] u64 UserData(BodyId id) const override;
         [[nodiscard]] bool RayCast(Float3 from, Float3 direction, f32 maxDistance, RayHit& out,
                                    u32 groupMask = 0xFFFFFFFFu, bool skipTriggers = false,
-                                   Optional<u64> ignoreUserData = {}) const;
-        /// Bodies whose shapes contain `point` (triggers included). `out` is filled (cleared
-        /// first), like ShapeOverlap, so a reused array never mixes results across queries.
-        void QueryPoint(Float3 point, Array<BodyId>& out, u32 groupMask = 0xFFFFFFFFu) const;
-        /// Sweep `shape` (at `rotation`) from `from` along `direction` up to `maxDistance`; reports the
-        /// closest hit (like RayCast, but with a volume). `out.fraction` is the sweep fraction.
-        /// Like a ray, it passes out of the bodies it starts in, and over `ignoreUserData`'s.
+                                   Optional<u64> ignoreUserData = {}) const override;
+        void QueryPoint(Float3 point, Array<BodyId>& out, u32 groupMask = 0xFFFFFFFFu) const override;
         [[nodiscard]] bool ShapeCast(const QueryShape& shape, Float3 from, Quaternion rotation,
                                      Float3 direction, f32 maxDistance, RayHit& out,
                                      u32 groupMask = 0xFFFFFFFFu,
-                                     Optional<u64> ignoreUserData = {}) const;
-        /// Bodies overlapping `shape` placed at (`position`, `rotation`), triggers included. Each body
-        /// appears once (sub-shape hits are de-duplicated). `out` is filled (cleared first), so a
-        /// reused array never mixes results across queries.
+                                     Optional<u64> ignoreUserData = {}) const override;
         void ShapeOverlap(const QueryShape& shape, Float3 position, Quaternion rotation,
-                          Array<BodyId>& out, u32 groupMask = 0xFFFFFFFFu) const;
-
-        // ---- joints ----
-        [[nodiscard]] JointId CreateJoint(const JointDesc& desc);
-        void DestroyJoint(JointId id);
-        /// Velocity-motor control on hinge and slider joints (no-op on other kinds). The
-        /// target is rad/s (hinge) or m/s (slider); `enabled` false turns the motor off.
-        void SetJointMotor(JointId id, bool enabled, f32 targetVelocity);
-        /// Whether joint `id` holds `body`, as either of its two (a joint to the world holds only
-        /// its own). False for an id with no joint. A caller about to destroy a body asks it of the
-        /// joints that may hold one it did not name (a joint bound to whatever body is above it).
-        [[nodiscard]] bool JointHolds(JointId id, BodyId body) const;
-
-        // ---- character controllers ----
-        [[nodiscard]] CharacterId CreateCharacter(const CharacterDesc& desc);
-        void DestroyCharacter(CharacterId id);
-        /// The full velocity for the coming update (the caller folds gravity and jump in).
-        void SetCharacterVelocity(CharacterId id, Float3 velocity);
-        [[nodiscard]] Float3 CharacterVelocity(CharacterId id) const;
-        /// Max push force (N) the character exerts on dynamic bodies. Set live from the component
-        /// each step so authored, inspector and runtime changes take effect (creation seeds it too).
-        void SetCharacterStrength(CharacterId id, f32 strength);
-        /// Sweeps the character (slide, stairs, stick-to-floor) against the world, then raises
-        /// TriggerEnter / TriggerExit for the triggers it walked into or out of (a character is
-        /// not a body in the solver, so no contact reports them otherwise). Call once per fixed
-        /// step, after Step(); its trigger events are drained with the next step's contacts.
-        void UpdateCharacter(CharacterId id, f32 deltaTime);
-        [[nodiscard]] Float3 CharacterPosition(CharacterId id) const;
-        void SetCharacterPosition(CharacterId id, Float3 position); // teleport
-        [[nodiscard]] CharacterGround GetCharacterGround(CharacterId id) const;
-        /// The normal of the ground the character stands on as of its last update (unit, world
-        /// space): a board or a sled steers by it, gravity along a slope being gravity minus its
-        /// part along the normal. Straight up when the character is in the air.
-        [[nodiscard]] Float3 CharacterGroundNormal(CharacterId id) const;
-
-        // ---- contact events ----
-        /// Moves the events buffered since the last drain (worker-thread listeners append
-        /// under a mutex; the fixed-step driver drains on the main thread).
-        void DrainContacts(Array<ContactEvent>& out);
+                          Array<BodyId>& out, u32 groupMask = 0xFFFFFFFFu) const override;
+        [[nodiscard]] JointId CreateJoint(const JointDesc& desc) override;
+        void DestroyJoint(JointId id) override;
+        void SetJointMotor(JointId id, bool enabled, f32 targetVelocity) override;
+        [[nodiscard]] bool JointHolds(JointId id, BodyId body) const override;
+        [[nodiscard]] CharacterId CreateCharacter(const CharacterDesc& desc) override;
+        void DestroyCharacter(CharacterId id) override;
+        void SetCharacterVelocity(CharacterId id, Float3 velocity) override;
+        [[nodiscard]] Float3 CharacterVelocity(CharacterId id) const override;
+        void SetCharacterStrength(CharacterId id, f32 strength) override;
+        void UpdateCharacter(CharacterId id, f32 deltaTime) override;
+        [[nodiscard]] Float3 CharacterPosition(CharacterId id) const override;
+        void SetCharacterPosition(CharacterId id, Float3 position) override;
+        [[nodiscard]] CharacterGround GetCharacterGround(CharacterId id) const override;
+        [[nodiscard]] Float3 CharacterGroundNormal(CharacterId id) const override;
+        void DrainContacts(Array<ContactEvent>& out) override;
 
     private:
         // After a character's sweep: the triggers it now stands inside against those of the last

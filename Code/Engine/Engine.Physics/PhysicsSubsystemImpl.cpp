@@ -44,7 +44,7 @@ namespace engine::physics
         // kinematic, yellow for a trigger.
         void DrawPhysicsDebug(PhysicsSceneSystem& system, foundation::render::debug::DebugDraw& draw)
         {
-            PhysicsWorld* world = system.World();
+            IPhysicsWorld* world = system.World();
             foundation::scene::Scene* scene = system.ScenePtr();
             if (world == nullptr || scene == nullptr)
             {
@@ -296,6 +296,16 @@ namespace engine::physics
         return !indices.IsEmpty();
     }
 
+    IPhysicsBackend* ActivePhysicsBackend(IAllocator& allocator)
+    {
+        PhysicsBackends& backends = PhysicsBackends::Get();
+        if (backends.Active() == nullptr)
+        {
+            foundation::physics::RegisterJoltPhysicsBackend(allocator);
+        }
+        return backends.Active();
+    }
+
     bool DescribeBody(scene::Scene& scene, const RigidBodyComponent& c, scene::EntityHandle e, BodyDesc& out,
                       BodyBuffers& buffers, ISharedCookedShapes* shared)
     {
@@ -388,7 +398,6 @@ namespace engine::physics
                 return false;
             }
             own.geometry = ViewOf(cooked->geometry);
-            own.cache = cooked->CacheFor(PhysicsBackendId());
             own.shape = shared != nullptr ? shared->ShapeFor(*cooked) : ShapeHandle{};
             own.scale = scale; // cooked geometry is authored unit-scale
         }
@@ -467,7 +476,6 @@ namespace engine::physics
                             return;
                         }
                         shape.geometry = ViewOf(cooked->geometry);
-                        shape.cache = cooked->CacheFor(PhysicsBackendId());
                         shape.shape = shared != nullptr ? shared->ShapeFor(*cooked) : ShapeHandle{};
                         shape.scale = ls;
                     }

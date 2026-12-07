@@ -8,8 +8,10 @@ target_link_libraries(Physics
 target_sources(Physics
     PRIVATE
         PhysicsWorldImpl.cpp   # module implementation unit: all Jolt contact (see PhysicsWorld.cppm)
+        PhysicsBackendImpl.cpp # the backend registry and the Jolt backend
     PUBLIC
         FILE_SET physics_modules TYPE CXX_MODULES FILES
             PhysicsModule.cppm
-            PhysicsWorld.cppm)
+            PhysicsWorld.cppm
+            PhysicsBackend.cppm)
 

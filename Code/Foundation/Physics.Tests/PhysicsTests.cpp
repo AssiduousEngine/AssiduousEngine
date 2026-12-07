@@ -207,6 +207,64 @@ TEST_CASE("physics: a body id is 64 bits wide, and the invalid id names no body"
     CHECK(world.MotionOf(second) == MotionKind::Dynamic);
 }
 
+namespace
+{
+    // A backend of its own id that runs Jolt's worlds and claims fewer features.
+    class TestBackend final : public IPhysicsBackend
+    {
+    public:
+        [[nodiscard]] StringView Id() const override { return u8"test"; }
+        [[nodiscard]] PhysicsFeatures Features() const override
+        {
+            PhysicsFeatures features;
+            features.jointKinds = 1u << static_cast<u32>(JointKind::Fixed);
+            features.maxHullPoints = 128;
+            return features;
+        }
+        [[nodiscard]] UniquePtr<IPhysicsWorld> CreateWorld(const PhysicsWorldSettings& settings, IAllocator& allocator) override
+        {
+            ++made;
+            return MakeUnique<PhysicsWorld>(allocator, allocator, settings);
+        }
+        int made = 0;
+    };
+}
+
+TEST_CASE("physics: backends register by id, the first is active until another is chosen")
+{
+    PhysicsBackends& backends = PhysicsBackends::Get();
+    RegisterJoltPhysicsBackend(DefaultAllocator());
+    RegisterJoltPhysicsBackend(DefaultAllocator()); // idempotent
+    IPhysicsBackend* jolt = backends.Find(kJoltBackendId);
+    REQUIRE(jolt != nullptr);
+    const PhysicsFeatures all = jolt->Features();
+    CHECK(all.characterController);
+    CHECK(all.continuousCollision);
+    CHECK(all.heightfields);
+    CHECK(all.planes);
+    CHECK(all.HasJoint(JointKind::Fixed));
+    CHECK(all.HasJoint(JointKind::Distance));
+    CHECK(all.maxHullPoints == 0u);
+    UniquePtr<IPhysicsWorld> world = jolt->CreateWorld(PhysicsWorldSettings{}, DefaultAllocator());
+    REQUIRE(world.Get() != nullptr);
+    CHECK(world->BackendId() == StringView(kJoltBackendId));
+    CHECK(world->CreateBody(BoxAt(1.0f)).IsValid());
+
+    backends.Register(MakeUnique<TestBackend>(DefaultAllocator()));
+    CHECK(backends.Active() == jolt); // still the first
+    CHECK_FALSE(backends.SetActive(u8"missing"));
+    REQUIRE(backends.SetActive(u8"test"));
+    IPhysicsBackend* test = backends.Active();
+    REQUIRE(test != nullptr);
+    CHECK(test->Id() == StringView(u8"test"));
+    CHECK(test->Features().HasJoint(JointKind::Fixed));
+    CHECK_FALSE(test->Features().HasJoint(JointKind::Hinge));
+    CHECK_FALSE(test->Features().characterController);
+    CHECK(backends.Unregister(u8"test"));
+    CHECK(backends.Active() == jolt); // the active one gone, the first left is
+    CHECK_FALSE(backends.Unregister(u8"test"));
+}
+
 TEST_CASE("physics: static-static never pairs; dynamic collides with static")
 {
     PhysicsWorld world(DefaultAllocator());
@@ -676,7 +734,7 @@ TEST_CASE("physics: cooked convex hull simulates like a box, from its cache or i
     CHECK(cooked.geometry.points.Size() == 8u);   // the cube's corners
     CHECK(cooked.geometry.indices.Size() == 36u); // six square faces, two triangles each
     CHECK(cooked.geometry.triangleSlots.IsEmpty());
-    CHECK(cooked.cacheBackend.AsView() == PhysicsBackendId());
+    CHECK(cooked.cacheBackend.AsView() == StringView(kJoltBackendId));
     REQUIRE(!cooked.cache.IsEmpty());
 
     const bool cacheModes[] = {true, false};

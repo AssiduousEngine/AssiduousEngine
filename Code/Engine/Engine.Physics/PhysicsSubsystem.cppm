@@ -3,7 +3,7 @@
 
 // Engine::Physics - the `engine.physics` module.
 //
-// Scene integration: a PhysicsSceneSystem per scene owns its PhysicsWorld; bodies build from
+// Scene integration: a PhysicsSceneSystem per scene owns its world (from the active backend); bodies build from
 // RigidBodyComponents (with descendant ColliderComponents compounding) at OnSceneStarted and tear
 // down at OnSceneStopped. Per fixed step: kinematic bodies follow the scene transforms
 // (MoveKinematic, velocity-correct), then the coalesced world step, the contact drain, and dynamic
@@ -85,6 +85,10 @@ export namespace engine::physics
         Array<Array<u32>> rimIndices;
     };
 
+    /// The backend a scene's world comes from: the active one. Physics is part of the engine, so
+    /// with none registered the engine's own, Jolt, is registered (backed by `allocator`) and used.
+    [[nodiscard]] IPhysicsBackend* ActivePhysicsBackend(IAllocator& allocator);
+
     /// The shapes a world shares among the bodies whose colliders name one collision shape resource.
     class ISharedCookedShapes
     {
@@ -138,7 +142,7 @@ export namespace engine::physics
             ShapeDesc data;
             data.kind = ShapeKind::Cooked;
             data.geometry = ViewOf(shape.geometry);
-            data.cache = shape.CacheFor(PhysicsBackendId());
+            data.cache = shape.CacheFor(m_world->BackendId());
             const ShapeHandle handle = m_world->CreateShape(data);
             m_sharedShapes.PushBack(SharedShape{RefPtr<CollisionShape>(&shape), handle});
             return handle;
@@ -185,7 +189,7 @@ export namespace engine::physics
         }
 
         [[nodiscard]] PhysicsSceneSettings& Settings() noexcept { return m_settings; }
-        [[nodiscard]] PhysicsWorld* World() noexcept { return m_world.Get(); }
+        [[nodiscard]] IPhysicsWorld* World() noexcept { return m_world.Get(); }
         [[nodiscard]] Span<const ContactEvent> Events() const noexcept
         {
             return Span<const ContactEvent>{m_events.Data(), m_events.Size()};
@@ -207,7 +211,18 @@ export namespace engine::physics
             {
                 settings.groupCollides[i] = m_settings.groupCollides[i];
             }
-            m_world = MakeUnique<PhysicsWorld>(DefaultAllocator(), DefaultAllocator(), settings);
+            IPhysicsBackend* backend = ActivePhysicsBackend(DefaultAllocator());
+            if (backend == nullptr)
+            {
+                LOG_ERROR(u8"Physics", u8"no physics backend is registered: the scene runs without physics");
+                return;
+            }
+            m_world = backend->CreateWorld(settings, DefaultAllocator());
+            if (m_world.Get() == nullptr)
+            {
+                LOG_ERROR(u8"Physics", u8"the '{}' physics backend made no world: the scene runs without physics", backend->Id());
+                return;
+            }
             SetReleasers(this); // a component removed while the world runs gives its body back
             BuildBodies();
             BuildStaticCapsules();
@@ -1205,7 +1220,7 @@ export namespace engine::physics
 
         scene::Scene* m_scene = nullptr; // set by OnSceneCreate
         PhysicsSceneSettings m_settings;
-        UniquePtr<PhysicsWorld> m_world;
+        UniquePtr<IPhysicsWorld> m_world;
         Array<ContactEvent> m_events;
         struct SharedShape
         {
@@ -1362,7 +1377,7 @@ export namespace engine::physics
                 return;
             }
             PhysicsSceneSystem* system = scene->GetSystem<PhysicsSceneSystem>();
-            PhysicsWorld* world = (system != nullptr) ? system->World() : nullptr;
+            IPhysicsWorld* world = (system != nullptr) ? system->World() : nullptr;
             if (world != nullptr)
             {
                 world->AddImpulse(body, Float3{x, y, z});
@@ -1383,7 +1398,7 @@ export namespace engine::physics
         {
             return scene != nullptr ? scene->GetSystem<PhysicsSceneSystem>() : nullptr;
         }
-        [[nodiscard]] PhysicsWorld* World() const
+        [[nodiscard]] IPhysicsWorld* World() const
         {
             PhysicsSceneSystem* system = System();
             return (system != nullptr) ? system->World() : nullptr;
@@ -1392,14 +1407,14 @@ export namespace engine::physics
         void setGravity(f32 x, f32 y, f32 z) { setGravity(Float3{x, y, z}); }
         void setGravity(Float3 gravity)
         {
-            if (PhysicsWorld* world = World())
+            if (IPhysicsWorld* world = World())
             {
                 world->SetGravity(gravity);
             }
         }
         [[nodiscard]] Float3 gravity() const
         {
-            PhysicsWorld* world = World();
+            IPhysicsWorld* world = World();
             return world != nullptr ? world->Gravity() : Float3{0.0f, 0.0f, 0.0f};
         }
         [[nodiscard]] f32 gravityY() const { return gravity().y; }
@@ -1434,7 +1449,7 @@ export namespace engine::physics
         {
             RayCastHit result;
             result.scene = scene;
-            PhysicsWorld* world = World();
+            IPhysicsWorld* world = World();
             if (world == nullptr)
             {
                 return result;
@@ -1484,7 +1499,7 @@ export namespace engine::physics
         {
             RayCastHit result;
             result.scene = scene;
-            PhysicsWorld* world = World();
+            IPhysicsWorld* world = World();
             if (world == nullptr)
             {
                 return result;
@@ -1528,7 +1543,7 @@ export namespace engine::physics
         {
             RayCastHit result;
             result.scene = scene;
-            PhysicsWorld* world = World();
+            IPhysicsWorld* world = World();
             if (world == nullptr)
             {
                 return result;
@@ -1582,7 +1597,7 @@ export namespace engine::physics
                                                                      u32 groupMask) const
         {
             Array<foundation::script::Entity> result;
-            PhysicsWorld* world = World();
+            IPhysicsWorld* world = World();
             if (world == nullptr || scene == nullptr)
             {
                 return result;
@@ -1619,7 +1634,7 @@ export namespace engine::physics
 
         [[nodiscard]] f32 bodyCount() const
         {
-            PhysicsWorld* world = World();
+            IPhysicsWorld* world = World();
             return world != nullptr ? static_cast<f32>(world->BodyCount()) : 0.0f;
         }
 
@@ -1635,7 +1650,7 @@ export namespace engine::physics
         }
         void applyImpulse(foundation::script::Entity entity, Float3 impulse)
         {
-            PhysicsWorld* world = World();
+            IPhysicsWorld* world = World();
             if (world == nullptr || scene == nullptr)
             {
                 return;
@@ -1670,7 +1685,7 @@ export namespace engine::physics
         void setVelocity(foundation::script::Entity entity, Float3 velocity)
         {
             RigidBodyComponent* body = Body(entity);
-            PhysicsWorld* world = World();
+            IPhysicsWorld* world = World();
             if (body == nullptr || world == nullptr)
             {
                 return;
@@ -1689,7 +1704,7 @@ export namespace engine::physics
         [[nodiscard]] Float3 velocity(foundation::script::Entity entity) const
         {
             const RigidBodyComponent* body = Body(entity);
-            PhysicsWorld* world = World();
+            IPhysicsWorld* world = World();
             return (body != nullptr && world != nullptr && body->body.IsValid())
                        ? world->LinearVelocity(body->body)
                        : Float3{0, 0, 0};
