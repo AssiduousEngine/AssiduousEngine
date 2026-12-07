@@ -244,6 +244,16 @@ namespace foundation::physics
         [[nodiscard]] JPH::Vec3 ToJph(Float3 v) { return JPH::Vec3(v.x, v.y, v.z); }
         [[nodiscard]] JPH::Quat ToJph(Quaternion q) { return JPH::Quat(q.x, q.y, q.z, q.w); }
         [[nodiscard]] Float3 FromJph(JPH::Vec3 v) { return Float3{v.GetX(), v.GetY(), v.GetZ()}; }
+        // A body id carries Jolt's index and sequence number in its low 32 bits; Jolt's invalid id
+        // is the engine's invalid id.
+        [[nodiscard]] JPH::BodyID ToJph(BodyId id)
+        {
+            return id.IsValid() ? JPH::BodyID(static_cast<u32>(id.value)) : JPH::BodyID();
+        }
+        [[nodiscard]] BodyId FromJph(JPH::BodyID id)
+        {
+            return id.IsInvalid() ? BodyId{} : BodyId{id.GetIndexAndSequenceNumber()};
+        }
         [[nodiscard]] Quaternion FromJph(JPH::Quat q)
         {
             return Quaternion{q.GetX(), q.GetY(), q.GetZ(), q.GetW()};
@@ -551,8 +561,8 @@ namespace foundation::physics
                 ContactEvent e;
                 e.kind =
                     a.IsSensor() || b.IsSensor() ? ContactKind::TriggerEnter : ContactKind::Begin;
-                e.bodyA = BodyId{a.GetID().GetIndexAndSequenceNumber()};
-                e.bodyB = BodyId{b.GetID().GetIndexAndSequenceNumber()};
+                e.bodyA = FromJph(a.GetID());
+                e.bodyB = FromJph(b.GetID());
                 e.userA = a.GetUserData();
                 e.userB = b.GetUserData();
                 e.normal = FromJph(manifold.mWorldSpaceNormal);
@@ -611,7 +621,7 @@ namespace foundation::physics
                 // 0: the body is gone; 1: awake; 2: asleep or static (never moves on its own).
                 const auto state = [&bodies](BodyId id) -> int
                 {
-                    JPH::BodyLockRead read(bodies, JPH::BodyID(id.value));
+                    JPH::BodyLockRead read(bodies, ToJph(id));
                     if (!read.Succeeded())
                     {
                         return 0;
@@ -998,7 +1008,7 @@ namespace foundation::physics
                       m_impl->maxBodies);
             m_impl->saidBodyLimit = true;
         }
-        return id.IsInvalid() ? BodyId{} : BodyId{id.GetIndexAndSequenceNumber()};
+        return FromJph(id);
     }
 
     void PhysicsWorld::DestroyBody(BodyId id)
@@ -1008,7 +1018,7 @@ namespace foundation::physics
             return;
         }
         JPH::BodyInterface& bodies = m_impl->system->GetBodyInterface();
-        const JPH::BodyID jolt(id.value);
+        const JPH::BodyID jolt = ToJph(id);
         bodies.RemoveBody(jolt);
         bodies.DestroyBody(jolt);
     }
@@ -1021,7 +1031,7 @@ namespace foundation::physics
         {
             return 0.0f;
         }
-        const JPH::BodyLockRead lock(m_impl->system->GetBodyLockInterface(), JPH::BodyID(id.value));
+        const JPH::BodyLockRead lock(m_impl->system->GetBodyLockInterface(), ToJph(id));
         if (!lock.Succeeded())
         {
             return 0.0f;
@@ -1067,7 +1077,7 @@ namespace foundation::physics
     void PhysicsWorld::GetBodyTransform(BodyId id, Float3& outPosition,
                                         Quaternion& outRotation) const
     {
-        const JPH::BodyID jolt(id.value);
+        const JPH::BodyID jolt = ToJph(id);
         JPH::RVec3 position;
         JPH::Quat rotation;
         m_impl->system->GetBodyInterface().GetPositionAndRotation(jolt, position, rotation);
@@ -1077,13 +1087,13 @@ namespace foundation::physics
 
     bool PhysicsWorld::IsBodyActive(BodyId id) const
     {
-        return m_impl->system->GetBodyInterface().IsActive(JPH::BodyID(id.value));
+        return m_impl->system->GetBodyInterface().IsActive(ToJph(id));
     }
 
     void PhysicsWorld::SetBodyTransform(BodyId id, Float3 position, Quaternion rotation)
     {
         m_impl->system->GetBodyInterface().SetPositionAndRotation(
-            JPH::BodyID(id.value), ToJph(position), ToJph(rotation), JPH::EActivation::Activate);
+            ToJph(id), ToJph(position), ToJph(rotation), JPH::EActivation::Activate);
     }
 
     void PhysicsWorld::MoveKinematic(BodyId id, Float3 position, Quaternion rotation, f32 deltaTime)
@@ -1094,13 +1104,13 @@ namespace foundation::physics
         {
             return;
         }
-        m_impl->system->GetBodyInterface().MoveKinematic(JPH::BodyID(id.value), ToJph(position),
+        m_impl->system->GetBodyInterface().MoveKinematic(ToJph(id), ToJph(position),
                                                          ToJph(rotation), deltaTime);
     }
 
     MotionKind PhysicsWorld::MotionOf(BodyId id) const
     {
-        const JPH::BodyID body(id.value);
+        const JPH::BodyID body = ToJph(id);
         if (!id.IsValid() || !m_impl->system->GetBodyInterface().IsAdded(body))
         {
             return MotionKind::Static;
@@ -1119,34 +1129,34 @@ namespace foundation::physics
 
     void PhysicsWorld::SetLinearVelocity(BodyId id, Float3 velocity)
     {
-        m_impl->system->GetBodyInterface().SetLinearVelocity(JPH::BodyID(id.value),
+        m_impl->system->GetBodyInterface().SetLinearVelocity(ToJph(id),
                                                              ToJph(velocity));
     }
 
     Float3 PhysicsWorld::LinearVelocity(BodyId id) const
     {
-        return FromJph(m_impl->system->GetBodyInterface().GetLinearVelocity(JPH::BodyID(id.value)));
+        return FromJph(m_impl->system->GetBodyInterface().GetLinearVelocity(ToJph(id)));
     }
 
     void PhysicsWorld::AddImpulse(BodyId id, Float3 impulse)
     {
-        m_impl->system->GetBodyInterface().AddImpulse(JPH::BodyID(id.value), ToJph(impulse));
+        m_impl->system->GetBodyInterface().AddImpulse(ToJph(id), ToJph(impulse));
     }
 
     void PhysicsWorld::AddForce(BodyId id, Float3 force)
     {
-        m_impl->system->GetBodyInterface().AddForce(JPH::BodyID(id.value), ToJph(force),
+        m_impl->system->GetBodyInterface().AddForce(ToJph(id), ToJph(force),
                                                     JPH::EActivation::Activate);
     }
 
     bool PhysicsWorld::IsActive(BodyId id) const
     {
-        return m_impl->system->GetBodyInterface().IsActive(JPH::BodyID(id.value));
+        return m_impl->system->GetBodyInterface().IsActive(ToJph(id));
     }
 
     u64 PhysicsWorld::UserData(BodyId id) const
     {
-        return m_impl->system->GetBodyInterface().GetUserData(JPH::BodyID(id.value));
+        return m_impl->system->GetBodyInterface().GetUserData(ToJph(id));
     }
 
     bool PhysicsWorld::RayCast(Float3 from, Float3 direction, f32 maxDistance, RayHit& out,
@@ -1168,7 +1178,7 @@ namespace foundation::physics
             return false;
         }
         const JPH::RayCastResult& hit = collector.mHit;
-        out.body = BodyId{hit.mBodyID.GetIndexAndSequenceNumber()};
+        out.body = FromJph(hit.mBodyID);
         out.fraction = hit.mFraction;
         out.position = Float3{from.x + direction.x * maxDistance * hit.mFraction,
                               from.y + direction.y * maxDistance * hit.mFraction,
@@ -1200,7 +1210,7 @@ namespace foundation::physics
         m_impl->system->GetNarrowPhaseQuery().CollidePoint(ToJph(point), collector, {}, filter);
         for (const JPH::CollidePointResult& result : collector.mHits)
         {
-            out.PushBack(BodyId{result.mBodyID.GetIndexAndSequenceNumber()});
+            out.PushBack(FromJph(result.mBodyID));
         }
     }
 
@@ -1223,7 +1233,7 @@ namespace foundation::physics
                 // A compound or multi-shape body can report several sub-shape hits; report each body once.
                 for (const JPH::CollideShapeResult& r : collector.mHits)
                 {
-                    const BodyId id{r.mBodyID2.GetIndexAndSequenceNumber()};
+                    const BodyId id = FromJph(r.mBodyID2);
                     bool seen = false;
                     for (const BodyId& existing : out)
                     {
@@ -1281,7 +1291,7 @@ namespace foundation::physics
                     return;
                 }
                 const JPH::ShapeCastResult& hit = collector.mHit;
-                out.body = BodyId{hit.mBodyID2.GetIndexAndSequenceNumber()};
+                out.body = FromJph(hit.mBodyID2);
                 out.fraction = hit.mFraction;
                 out.position = FromJph(hit.mContactPointOn2);
                 // mPenetrationAxis points from the query shape into the hit body; the outward
@@ -1433,7 +1443,7 @@ namespace foundation::physics
         {
             ContactEvent e;
             e.kind = kind;
-            e.bodyA = BodyId{sensor.GetIndexAndSequenceNumber()};
+            e.bodyA = FromJph(sensor);
             e.userA = m_impl->system->GetBodyInterface().GetUserData(sensor);
             e.userB = character.GetUserData();
             e.point = at;
@@ -1526,8 +1536,8 @@ namespace foundation::physics
         }
         // Main-thread creation outside Step (same threading contract as CreateBody).
         const JPH::BodyLockInterfaceNoLock& bodies = m_impl->system->GetBodyLockInterfaceNoLock();
-        JPH::Body* a = bodies.TryGetBody(JPH::BodyID(desc.bodyA.value));
-        JPH::Body* b = desc.bodyB.IsValid() ? bodies.TryGetBody(JPH::BodyID(desc.bodyB.value))
+        JPH::Body* a = bodies.TryGetBody(ToJph(desc.bodyA));
+        JPH::Body* b = desc.bodyB.IsValid() ? bodies.TryGetBody(ToJph(desc.bodyB))
                                             : &JPH::Body::sFixedToWorld;
         if (a == nullptr || b == nullptr)
         {
@@ -1619,8 +1629,8 @@ namespace foundation::physics
         }
         m_impl->system->AddConstraint(joint.GetPtr());
 
-        const JPH::BodyID idA(desc.bodyA.value);
-        const JPH::BodyID idB = desc.bodyB.IsValid() ? JPH::BodyID(desc.bodyB.value) : JPH::BodyID();
+        const JPH::BodyID idA = ToJph(desc.bodyA);
+        const JPH::BodyID idB = desc.bodyB.IsValid() ? ToJph(desc.bodyB) : JPH::BodyID();
         const JointId id = m_impl->joints.Allocate(Impl::JointSlot{joint, idA, idB});
         if (!id.IsValid())
         {
@@ -1662,7 +1672,7 @@ namespace foundation::physics
         {
             return false;
         }
-        const JPH::BodyID held(body.value);
+        const JPH::BodyID held = ToJph(body);
         return slot->bodyA == held || slot->bodyB == held;
     }
 

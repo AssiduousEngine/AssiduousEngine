@@ -175,6 +175,25 @@ TEST_CASE("physics: a heightfield hole - a sphere over the cut falls through, on
     CHECK(position.y < 0.0f); // fell through the hole
 }
 
+TEST_CASE("physics: a body id is 64 bits wide, and the invalid id names no body")
+{
+    static_assert(sizeof(BodyId) == 8, "a body id holds a backend's 64-bit handle");
+    PhysicsWorld world(DefaultAllocator());
+    const BodyId first = world.CreateBody(BoxAt(1.0f));
+    const BodyId second = world.CreateBody(BoxAt(3.0f));
+    REQUIRE(first.IsValid());
+    REQUIRE(second.IsValid());
+    CHECK_FALSE(first == second);
+    CHECK_FALSE(BodyId{}.IsValid());
+    CHECK(world.MotionOf(BodyId{}) == MotionKind::Static);
+    CHECK_FALSE(world.IsBodyActive(BodyId{}));
+    world.DestroyBody(BodyId{}); // nothing to destroy
+    CHECK(world.BodyCount() == 2u);
+    world.DestroyBody(first);
+    CHECK(world.BodyCount() == 1u);
+    CHECK(world.MotionOf(second) == MotionKind::Dynamic);
+}
+
 TEST_CASE("physics: static-static never pairs; dynamic collides with static")
 {
     PhysicsWorld world(DefaultAllocator());

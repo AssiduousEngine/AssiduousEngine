@@ -124,10 +124,12 @@ export namespace foundation::physics
 
     inline constexpr u32 kCollisionGroupCount = 32;
 
+    /// A body the world made. Opaque: only the backend that made it reads its bits (Jolt keeps its
+    /// index and sequence number in the low 32, Box3D an index, a world and a generation).
     struct BodyId
     {
-        u32 value = 0xFFFFFFFFu;
-        [[nodiscard]] bool IsValid() const noexcept { return value != 0xFFFFFFFFu; }
+        u64 value = ~0ull;
+        [[nodiscard]] bool IsValid() const noexcept { return value != ~0ull; }
         friend bool operator==(BodyId a, BodyId b) noexcept { return a.value == b.value; }
     };
 
