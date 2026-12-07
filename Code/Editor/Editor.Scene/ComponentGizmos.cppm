@@ -166,57 +166,6 @@ export namespace editor
         [[nodiscard]] bool IsOn(const GizmoContext& ctx) const override { return ctx.lodOverlay && ctx.viewCamera != nullptr; }
     };
 
-    /// Edit-time physics collider wireframe, drawn from the RigidBodyComponent's shape and the
-    /// entity transform with no physics world. Drawn for every entity when the "Show Colliders"
-    /// toggle is on (ctx.showColliders), nothing when off. This is an editor concern, distinct from
-    /// the runtime PhysicsSceneSettings.debugDraw, which draws live Jolt bodies during simulation.
-    class PhysicsColliderGizmoRenderer final : public IGizmoRenderer
-    {
-    public:
-        [[nodiscard]] const TypeInfo* ComponentType() const override;
-        void Draw(const Instance& component, scene::EntityHandle owner, GizmoContext& ctx) override;
-        [[nodiscard]] bool DrawWhenUnselected() const override { return true; }
-        [[nodiscard]] bool IsOn(const GizmoContext& ctx) const override { return ctx.showColliders; }
-    };
-
-    /// Edit-time compound-child collider wireframe (ColliderComponent). The runtime folds every
-    /// descendant ColliderComponent into the nearest ancestor body, so "Show Colliders" draws them
-    /// too; a rig that showed only the root shape would suggest the child colliders are not
-    /// registered. Drawn at the child's own entity transform, in a distinct colour (compound teal),
-    /// under the same toggle as the body renderer.
-    class ChildColliderGizmoRenderer final : public IGizmoRenderer
-    {
-    public:
-        [[nodiscard]] const TypeInfo* ComponentType() const override;
-        void Draw(const Instance& component, scene::EntityHandle owner, GizmoContext& ctx) override;
-        [[nodiscard]] bool DrawWhenUnselected() const override { return true; }
-        [[nodiscard]] bool IsOn(const GizmoContext& ctx) const override { return ctx.showColliders; }
-    };
-
-    /// Edit-time character-controller capsule (CharacterComponent), from radius and halfHeight and
-    /// the entity transform. The companion of PhysicsColliderGizmoRenderer, under the same "Show
-    /// Colliders" toggle.
-    class CharacterColliderGizmoRenderer final : public IGizmoRenderer
-    {
-    public:
-        [[nodiscard]] const TypeInfo* ComponentType() const override;
-        void Draw(const Instance& component, scene::EntityHandle owner, GizmoContext& ctx) override;
-        [[nodiscard]] bool DrawWhenUnselected() const override { return true; }
-        [[nodiscard]] bool IsOn(const GizmoContext& ctx) const override { return ctx.showColliders; }
-    };
-
-    /// Edit-time joint constraint gizmo (JointComponent): the anchor cross, a link line to the
-    /// connected target entity, and the hinge or slider axis arrow, from component data and
-    /// transforms. Same "Show Colliders" toggle and DebugView as the collider gizmos.
-    class JointGizmoRenderer final : public IGizmoRenderer
-    {
-    public:
-        [[nodiscard]] const TypeInfo* ComponentType() const override;
-        void Draw(const Instance& component, scene::EntityHandle owner, GizmoContext& ctx) override;
-        [[nodiscard]] bool DrawWhenUnselected() const override { return true; }
-        [[nodiscard]] bool IsOn(const GizmoContext& ctx) const override { return ctx.showColliders; }
-    };
-
     /// The authored spline curve and its control points, drawn whenever the owning entity is
     /// selected. The spline tool adds interaction; this keeps the curve visible under every tool.
     class SplineGizmoRenderer final : public IGizmoRenderer
@@ -261,14 +210,6 @@ export namespace editor
                                                     foundation::core::DefaultAllocator()));
         registry.Register(UniquePtr<IGizmoRenderer>(
             foundation::core::DefaultAllocator().New<LodOverlayGizmoRenderer>(), foundation::core::DefaultAllocator()));
-        registry.Register(UniquePtr<IGizmoRenderer>(
-            foundation::core::DefaultAllocator().New<PhysicsColliderGizmoRenderer>(), foundation::core::DefaultAllocator()));
-        registry.Register(UniquePtr<IGizmoRenderer>(
-            foundation::core::DefaultAllocator().New<ChildColliderGizmoRenderer>(), foundation::core::DefaultAllocator()));
-        registry.Register(UniquePtr<IGizmoRenderer>(
-            foundation::core::DefaultAllocator().New<CharacterColliderGizmoRenderer>(), foundation::core::DefaultAllocator()));
-        registry.Register(UniquePtr<IGizmoRenderer>(foundation::core::DefaultAllocator().New<JointGizmoRenderer>(),
-                                                    foundation::core::DefaultAllocator()));
         registry.Register(UniquePtr<IGizmoRenderer>(foundation::core::DefaultAllocator().New<SplineGizmoRenderer>(),
                                                     foundation::core::DefaultAllocator()));
         registry.Register(UniquePtr<IGizmoRenderer>(

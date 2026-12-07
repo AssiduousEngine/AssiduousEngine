@@ -38,8 +38,12 @@ the one backend, registered by the engine when none is, and others may be added
   install through the physics domain's scene installer - [[scene-composition]]), the components,
   fixed-step + interpolation, and the `ScenePhysics` script facade (`scene.physics`).
 - **`editor.physics`** (`Code/Editor/Editor.Physics`) - `CollisionShapePage`, the collision-shape
-  asset editor, and the collision-shape thumbnail. (The collision-group matrix grid is
-  `Editor.Scene`'s `CollisionMatrixEditor`, in the inspector.)
+  asset editor, and the collision-shape thumbnail; and what physics adds to the scene editor
+  (`RegisterPhysicsSceneEditor`, through the editor's gizmo providers and inspector extras): the
+  collider, character and joint gizmos under Show Colliders, the collision groups section of the
+  scene's settings, and the notes under a body with no collider or a component the backend cannot
+  run. The scene editor names no physics. (The collision-group matrix grid is `Editor.Scene`'s
+  `CollisionMatrixEditor`, a generic grid.)
 
 ## Components (value-pool)
 

@@ -8,13 +8,15 @@ target_link_libraries(Editor.Physics
            Foundation::Render Foundation::Graphics
            Foundation::Scene Engine::Scene Engine::Render Foundation::Geometry Foundation::Materials
            Foundation::GUI Foundation::GUI.Toolkit
-           Editor::Core Editor::App Editor::Preview
+           Editor::Core Editor::App Editor::Preview Editor::Scene
+           Foundation::Physics Engine::Physics Foundation::Heightfield
            Foundation::Policy)
 
 target_sources(Editor.Physics
     PRIVATE
         CollisionShapePageImpl.cpp
         CollisionThumbnailImpl.cpp
+        PhysicsSceneEditorImpl.cpp
     PUBLIC
         FILE_SET editor_physics_modules TYPE CXX_MODULES FILES
-            CollisionShapePage.cppm CollisionThumbnail.cppm)
+            CollisionShapePage.cppm CollisionThumbnail.cppm PhysicsSceneEditor.cppm)

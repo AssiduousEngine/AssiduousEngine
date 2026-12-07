@@ -69,7 +69,7 @@ import editor.heightfield; // RegisterHeightfieldEditor
 import editor.texture; // RegisterTextureEditor
 import editor.fonts; // RegisterFontEditor
 import editor.geometry; // RegisterMeshEditor
-import editor.physics; // RegisterCollisionShapeEditor
+import editor.physics; // RegisterCollisionShapeEditor, RegisterPhysicsSceneEditor
 import editor.materials; // RegisterMaterialEditor
 import editor.render; // RegisterSettingsProfileEditor
 import editor.audio; // RegisterAudioClipEditor
@@ -299,6 +299,7 @@ int main(int argc, char** argv)
         // The scene editor: its pages, actions, live MCP tools and services (the document types,
         // the export's scene hooks, and the prefab and scene a model import makes).
         editor::RegisterSceneEditor(app.Context(), host, app);
+        editor::RegisterPhysicsSceneEditor(); // the collider gizmos, the collision groups, physics' notes
         // Play in editor: the Game tabs (Play, Play New Instance), the game-audio preference and
         // the PIE tools.
         editor::RegisterPlayInEditor(app.Context(), host, app);

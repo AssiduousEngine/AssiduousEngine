@@ -19,6 +19,7 @@ module;
 export module editor.physics;
 
 export import :collision_thumbnail;
+export import :scene_editor;
 
 import foundation.core;
 import foundation.content;

@@ -35,6 +35,7 @@ import engine.physics;
 import engine.animation;
 import foundation.animation; // Skeleton (a bone name's choices)
 import foundation.physics;
+import editor.physics; // RegisterPhysicsSceneEditor
 import foundation.physics.jolt; // the Jolt backend
 import engine.behavior;
 import foundation.run; // the page's run and the registry it joins
@@ -1221,6 +1222,7 @@ namespace
         static const bool once = []()
         {
             BuiltinInspectorExtras::Register(InspectorExtrasRegistry::Get());
+            RegisterPhysicsSceneEditor(); // physics' notes and collision groups, as the editor adds them
             return true;
         }();
         (void)once;
@@ -1582,7 +1584,7 @@ TEST_CASE("inspector: a component's extras under its header: a rigid body's noti
     REQUIRE(bodies != nullptr);
     bodies->Edit(page->ScenePtr()->FindEntity(bed.crate))->shape = foundation::physics::ShapeKind::Cooked;
     page->OnUpdate(bed.host, 1.0f / 60.0f);
-    CHECK(inspector->ExtraText(title.AsView(), u8"Collision") == String(kBuiltinInspectorExtrasNoColliderText));
+    CHECK(inspector->ExtraText(title.AsView(), u8"Collision") == String(kPhysicsNoColliderText));
     bodies->Edit(page->ScenePtr()->FindEntity(bed.crate))->shape = foundation::physics::ShapeKind::Box;
     page->OnUpdate(bed.host, 1.0f / 60.0f);
     CHECK(inspector->ExtraText(title.AsView(), u8"Collision").IsEmpty());

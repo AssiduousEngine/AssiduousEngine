@@ -1,6 +1,6 @@
-add_executable(Editor.Physics.Tests TestsMain.cpp CollisionShapeEditorTests.cpp)
+add_executable(Editor.Physics.Tests TestsMain.cpp CollisionShapeEditorTests.cpp PhysicsGizmoTests.cpp)
 target_link_libraries(Editor.Physics.Tests PRIVATE
-    Editor::Physics Editor::App Editor::Core Foundation::Physics.Resource Pipeline::Physics Foundation::Geometry.Resource
+    Editor::Physics Editor::App Editor::Core Editor::Scene Engine::Physics Foundation::Physics Foundation::Render Foundation::Physics.Resource Pipeline::Physics Foundation::Geometry.Resource
     Foundation::GUI Foundation::GUI.Toolkit
     Foundation::Geometry Foundation::Scene Foundation::Resource Foundation::Content Foundation::VFS doctest::doctest)
 target_compile_definitions(Editor.Physics.Tests PRIVATE DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS
