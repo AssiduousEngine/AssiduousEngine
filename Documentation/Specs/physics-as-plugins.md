@@ -192,7 +192,7 @@ public:
 - **The character.** Where a backend has no character controller, `physics` supplies one built on
   the world's shape casts, so `CharacterComponent` means the same in every project. Jolt keeps
   `CharacterVirtual` behind it.
-- **Jolt-shaped details move into `physics-jolt`:** clearing and re-applying held forces,
+- **Jolt-shaped details move into `physics_jolt`:** clearing and re-applying held forces,
   `LinearCast`, heightfield block padding and the no-collision value. The components keep their
   meaning ("held force", "continuous collision", "no surface at this sample"), and each backend
   maps it.
@@ -225,15 +225,24 @@ may add its own prepared form beside it:
 | Plugin | Parts | Provides | Depends on |
 |---|---|---|---|
 | `physics` | Foundation, Engine, Pipeline, Editor | | the `physics.backend` slot |
-| `physics-jolt` | Foundation, Engine, Pipeline | `physics.backend` | `physics` |
-| `physics-box3d` (experiment) | Foundation, Engine, Pipeline | `physics.backend` | `physics` |
+| `physics_jolt` | Foundation, Engine | `physics.backend` | |
+| `physics_box3d` (experiment) | Foundation, Engine | `physics.backend` | |
 | `terrain` | as today | | `physics` |
 
+(Plugin ids are lower case with underscores, so `physics_jolt`, not `physics-jolt`.)
+
+- **The interface stays in the engine (decided 2026-12-07).** `foundation.physics` (`IPhysicsWorld`,
+  `IPhysicsBackend`, the registry, the shape and body vocabulary, shapes' geometry and their
+  triangles; about 1,100 lines linking only Core) is an engine library, as `ISceneRayQuery` and the
+  heightfield are. Backends link it and depend on no plugin; `physics` depends on the slot, so a
+  backend loads first. Had the interface moved into `physics`, each backend would depend on
+  `physics` and `physics` on the slot: a cycle the host refuses. A project without physics
+  carries those types and nothing that runs: no components, no `scene.physics`, no Jolt.
 - **`physics`** holds the components, `PhysicsSceneSystem` (over `IPhysicsWorld`), the subsystem,
   `scene.physics`, the scene capabilities it implements, the collision asset and its import
   contributor, the collision shape page, the gizmo, the inspector extras and the settings section.
 - **Backends** hold the library (Jolt is vendored under `ThirdParty/JoltPhysics`; it moves into
-  `physics-jolt`'s build and its notice stays in `cmake/ThirdPartyNotices.cmake`) and register
+  `physics_jolt`'s build and its notice stays in `cmake/ThirdPartyNotices.cmake`) and register
   their `IPhysicsBackend` when loaded.
 - **Depending on a slot.** `dependsOn` names plugin ids today. It gains slot entries (`{slot:
   "physics.backend"}`): satisfied by whichever enabled plugin provides the slot, loaded before
@@ -248,13 +257,13 @@ may add its own prepared form beside it:
 
 ### 5. Data and projects
 
-- One data version bump: projects read at older versions enable `physics` and `physics-jolt`
+- One data version bump: projects read at older versions enable `physics` and `physics_jolt`
   (`ProjectSettings::kFormerlyBuiltIn`, as particles and terrain did); manifests and import
   settings migrate as in Design 1.
 - Seven of the nine samples use physics components (PaperKid, Sky Hopper, Snowline, Lamplight,
   Holdout, Masquerade, Millbrook); each is replayed after the move. Shader Gallery and
   NativeSample have none.
-- New Project enables `physics` and `physics-jolt` by default, as it checks AngelScript.
+- New Project enables `physics` and `physics_jolt` by default, as it checks AngelScript.
 
 ## Order of work
 
@@ -268,10 +277,10 @@ Each step lands on master with its tests and leaves every lane green.
    as neutral geometry with Jolt's cache beside it. Jolt is the only backend. The physics suites must pass unchanged: that is the proof the
    interface changed nothing.
 3. **Slot dependencies** in the manifest and `PluginHost`, with their tests.
-4. **The move.** `physics` and `physics-jolt` become plugins; the core imports and links in the
+4. **The move.** `physics` and `physics_jolt` become plugins; the core imports and links in the
    list above go; the data bump enables them; terrain declares its dependency. clang and
    clang-shared on each commit (a plugin is its own library there).
-5. **Box3D, as an experiment.** `physics-box3d`, starting from what its `Features()` reports, on
+5. **Box3D, as an experiment.** `physics_box3d`, starting from what its `Features()` reports, on
    a scratch project and then a sample. Whether it becomes official is decided after.
 
 Steps 1 and 2 are worth having even if the move waits.
