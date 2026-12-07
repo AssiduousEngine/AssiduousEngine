@@ -1638,6 +1638,96 @@ TEST_CASE("physics: bodies give their world triangles touching a box, compounds 
     CHECK(triangles.IsEmpty());
 }
 
+TEST_CASE("physics: round shapes, heightfields and cooked shapes give their triangles with no backend")
+{
+    const AABB everywhere{Float3{-50.0f, -50.0f, -50.0f}, Float3{50.0f, 50.0f, 50.0f}};
+    const auto outward = [](const Float3* t, Float3 inside)
+    {
+        const Float3 normal = Cross(t[1] - t[0], t[2] - t[0]);
+        return Dot(normal, (t[0] + t[1] + t[2]) * (1.0f / 3.0f) - inside) > 0.0f;
+    };
+
+    // A sphere of radius 2 at (0, 5, 0): every corner on it, every triangle facing out.
+    BodyDesc ball;
+    ball.position = Float3{0.0f, 5.0f, 0.0f};
+    ball.shapes.PushBack(ShapeDesc{});
+    ball.shapes[0].kind = ShapeKind::Sphere;
+    ball.shapes[0].radius = 2.0f;
+    Array<Float3> triangles;
+    CHECK(AppendBodyTriangles(Span<const BodyDesc>(&ball, 1), everywhere, triangles) == 0);
+    REQUIRE(triangles.Size() >= 3u * 64u);
+    for (usize i = 0; i < triangles.Size(); i += 3)
+    {
+        for (usize v = 0; v < 3; ++v)
+        {
+            CHECK(Length(triangles[i + v] - ball.position) == doctest::Approx(2.0f).epsilon(0.001));
+        }
+        CHECK(outward(&triangles[i], ball.position));
+    }
+
+    // A capsule along y, lying along x (a quarter turn about z): it reaches 1.5 m out along x.
+    BodyDesc pill;
+    pill.shapes.PushBack(ShapeDesc{});
+    pill.shapes[0].kind = ShapeKind::Capsule;
+    pill.shapes[0].radius = 0.5f;
+    pill.shapes[0].halfHeight = 1.0f;
+    pill.rotation = Quaternion::FromAxisAngle(Float3{0.0f, 0.0f, 1.0f}, 0.5f * 3.14159265f);
+    triangles.Clear();
+    CHECK(AppendBodyTriangles(Span<const BodyDesc>(&pill, 1), everywhere, triangles) == 0);
+    f32 reach = 0.0f;
+    for (const Float3& p : triangles)
+    {
+        reach = Max(reach, Abs(p.x));
+        CHECK(Abs(p.y) <= 0.5001f);
+    }
+    CHECK(reach == doctest::Approx(1.5f).epsilon(0.001));
+
+    // A 3x3 heightfield, flat at 1, its middle sample a hole: only the cells' triangles that do not
+    // touch the middle are left, two of the eight.
+    const f32 hole = kShapeDescNoCollisionHeight;
+    const f32 heights[9] = {1.0f, 1.0f, 1.0f, 1.0f, hole, 1.0f, 1.0f, 1.0f, 1.0f};
+    BodyDesc field;
+    field.motion = MotionKind::Static;
+    field.shapes.PushBack(ShapeDesc{});
+    field.shapes[0].kind = ShapeKind::Heightfield;
+    field.shapes[0].heightSamples = Span<const f32>(heights, 9);
+    field.shapes[0].heightSampleCount = 3;
+    field.shapes[0].heightWorldSize = Float2{4.0f, 4.0f};
+    triangles.Clear();
+    CHECK(AppendBodyTriangles(Span<const BodyDesc>(&field, 1), everywhere, triangles) == 0);
+    CHECK(triangles.Size() == 6u);
+    for (usize i = 0; i < triangles.Size(); i += 3)
+    {
+        CHECK(Cross(triangles[i + 1] - triangles[i], triangles[i + 2] - triangles[i]).y > 0.0f); // up
+        for (usize v = 0; v < 3; ++v)
+        {
+            CHECK(triangles[i + v].y == doctest::Approx(1.0f));
+            CHECK(Abs(triangles[i + v].x) <= 2.0f);
+        }
+    }
+
+    // A cooked cube scaled by -1 in x: the same cube, still facing out.
+    CookedShape cooked;
+    const Array<Float3> corners = CubeCorners(0.5f);
+    REQUIRE(CookConvexHull(Span<const Float3>(corners.Data(), corners.Size()), cooked));
+    BodyDesc mirrored;
+    mirrored.shapes.PushBack(CookedDesc(cooked));
+    mirrored.shapes[0].scale = Float3{-1.0f, 1.0f, 1.0f};
+    triangles.Clear();
+    CHECK(AppendBodyTriangles(Span<const BodyDesc>(&mirrored, 1), everywhere, triangles) == 0);
+    REQUIRE(triangles.Size() == 36u);
+    for (usize i = 0; i < triangles.Size(); i += 3)
+    {
+        CHECK(outward(&triangles[i], Float3{0.0f, 0.0f, 0.0f}));
+    }
+    // With no geometry, nothing builds.
+    BodyDesc empty;
+    empty.shapes.PushBack(ShapeDesc{});
+    empty.shapes[0].kind = ShapeKind::Cooked;
+    triangles.Clear();
+    CHECK(AppendBodyTriangles(Span<const BodyDesc>(&empty, 1), everywhere, triangles) == 1);
+}
+
 namespace
 {
     // A character standing on the floor at `x` (capsule centre 0.9 above it), settled.
