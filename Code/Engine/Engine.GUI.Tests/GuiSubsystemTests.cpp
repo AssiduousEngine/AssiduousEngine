@@ -1006,6 +1006,8 @@ TEST_CASE("engine.gui: billboards live in a layer under the canvases, placed as 
     engine.gui->Render(*pass, view);
     CHECK(root->GetEventDispatcher()->NodeAt(Float2{100.0f, 40.0f}) == plate);
     CHECK_FALSE(root->GetEventDispatcher()->IsPointerOver(Float2{10.0f, 90.0f})); // nothing that takes it there
+    // Neither paints, so IsPointerOver passes them either way: the hit itself goes past both.
+    CHECK(root->GetEventDispatcher()->NodeAt(Float2{10.0f, 90.0f}) == root);
 
     level->SetLocalPosition(guard, Float3{0.0f, 0.0f, -1.0f}); // behind the camera
     level->UpdateTransforms();
