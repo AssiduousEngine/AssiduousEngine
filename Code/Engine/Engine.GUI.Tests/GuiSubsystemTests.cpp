@@ -996,6 +996,17 @@ TEST_CASE("engine.gui: billboards live in a layer under the canvases, placed as 
     CHECK(plate->GetPosition().y == doctest::Approx(30.0f)); // its bottom on 50
     CHECK(plate->IsVisible());
 
+    // A canvas over the whole view (its content passing the pointer through, as a HUD's frame
+    // does) leaves the billboard under it reachable: the canvas's host and the billboards' layer
+    // take no pointer themselves.
+    auto* canvases = level->GetSystem<engine::gui::GuiCanvasComponentManager>();
+    const scene::EntityHandle hud = level->CreateEntity(u8"hud");
+    canvases->Add(hud).document = MakeDocument(u8"<Panel pointer-events=\"none\"><Label text=\"title\"/></Panel>");
+    engine.Frame();
+    engine.gui->Render(*pass, view);
+    CHECK(root->GetEventDispatcher()->NodeAt(Float2{100.0f, 40.0f}) == plate);
+    CHECK_FALSE(root->GetEventDispatcher()->IsPointerOver(Float2{10.0f, 90.0f})); // nothing that takes it there
+
     level->SetLocalPosition(guard, Float3{0.0f, 0.0f, -1.0f}); // behind the camera
     level->UpdateTransforms();
     engine.gui->Render(*pass, view);

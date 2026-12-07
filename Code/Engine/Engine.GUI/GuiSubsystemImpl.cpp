@@ -322,7 +322,13 @@ namespace engine::gui
         class CanvasHost final : public UIWidget
         {
         public:
-            CanvasHost() { SetTag(StringView(u8"canvas")); }
+            // It paints nothing and fills the view, so only its canvas's content takes the pointer;
+            // what lies under the canvas (the billboards) is reached past it.
+            CanvasHost()
+            {
+                SetTag(StringView(u8"canvas"));
+                SetHitTestVisible(false);
+            }
 
             void Configure(i32 order, GuiScalerMode scaler, Float2 reference)
             {
@@ -1184,9 +1190,11 @@ namespace engine::gui
             Node::StyleWriteScope defaults(*tier.Root);
             tier.Root->EditLayoutStyle([](LayoutStyle& s) { s.Kind = Display::Stack; }); // each canvas fills it
         }
-        // The billboards' layer, under every canvas. It paints nothing, so it takes no pointer.
+        // The billboards' layer, under every canvas. It paints nothing and fills the view, so it takes
+        // no pointer itself; only its billboards do.
         tier.Billboards = MakeRef<UIWidget>(m_allocator);
         tier.Billboards->SetTag(StringView(u8"billboards"));
+        tier.Billboards->SetHitTestVisible(false);
         tier.Root->AddChild(tier.Billboards.Get());
         tier.Bridge = MakeBridge(*tier.Root);
         m_sceneTiers.PushBack(Move(tier));
