@@ -108,6 +108,12 @@ TEST_CASE("scripted-input: the mouse and the pads, a release-all frame, and the 
     CHECK(source.Mouse()->X() == doctest::Approx(100.0f));
     CHECK(source.Mouse()->DeltaX() == doctest::Approx(100.0f));
     CHECK(source.Mouse()->IsButtonPressed(shell::MouseButton::Left));
+    // The frame's steps, in order and where each happened.
+    REQUIRE(source.Mouse()->Steps().Size() == 2u);
+    CHECK(source.Mouse()->Steps()[0].kind == shell::MouseStepKind::Move);
+    CHECK(source.Mouse()->Steps()[1].kind == shell::MouseStepKind::Down);
+    CHECK(source.Mouse()->Steps()[1].at.x == doctest::Approx(100.0f));
+    CHECK(source.Mouse()->Steps()[1].at.y == doctest::Approx(40.0f));
     CHECK(source.GamepadCount() == 2); // the pads the timeline names: 0 and 1
     REQUIRE(source.Gamepad(1) != nullptr);
     CHECK(source.Gamepad(1)->IsButtonDown(shell::GamepadButton::South));
@@ -120,6 +126,8 @@ TEST_CASE("scripted-input: the mouse and the pads, a release-all frame, and the 
     source.ReleaseAll();
     CHECK_FALSE(source.Mouse()->IsButtonDown(shell::MouseButton::Left));
     CHECK(source.Mouse()->IsButtonReleased(shell::MouseButton::Left));
+    REQUIRE(source.Mouse()->Steps().Size() == 1u);
+    CHECK(source.Mouse()->Steps()[0].kind == shell::MouseStepKind::Up);
     CHECK_FALSE(source.Gamepad(1)->IsButtonDown(shell::GamepadButton::South));
     CHECK(source.Gamepad(1)->Axis(shell::GamepadAxis::LeftX) == doctest::Approx(0.0f));
     CHECK_FALSE(source.Keyboard()->IsKeyDown(shell::KeyCode::LeftShift));

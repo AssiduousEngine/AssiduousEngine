@@ -276,15 +276,15 @@ export namespace foundation::gui
             return routed;
         }
 
-        // Polls a gated InputSurface (its mouse is already in content space) and drives the
-        // dispatcher: hover from the cursor, clicks from press and release edges, and the wheel.
-        // This is the path for a viewport-hosted GUI: the surface handles the transform and the
-        // gating, and a fresh InjectMouseMove each frame keeps hover current. Keyboard and text
-        // still come through the event-based Dispatch() path.
+        // Reads a gated InputSurface (its mouse is already in content space) and drives the
+        // dispatcher: the frame's mouse steps in order, each where it happened, then hover where the
+        // pointer is, and the wheel. This is the path for a viewport-hosted GUI: the surface handles
+        // the transform and the gating, and a fresh InjectMouseMove each frame keeps hover current.
+        // Keyboard and text still come through the event-based Dispatch() path.
         void PumpFromSurface(shell::InputSurface& surface) { PumpDevices(surface.Mouse(), surface.Touch(), surface.Keyboard()); }
-        /// The poll behind PumpFromSurface, for devices from any source (an engine's active input
-        /// source, already in content space): the fingers, the mouse, its button edges and its
-        /// wheel. `keyboard` supplies the modifiers. Any of them may be null.
+        /// The read behind PumpFromSurface, for devices from any source (an engine's active input
+        /// source, already in content space): the fingers, the mouse's steps, its place and its
+        /// wheel. `keyboard` supplies the wheel's modifiers. Any of them may be null.
         void PumpDevices(shell::IMouse* mouse, shell::ITouch* touch, shell::IKeyboard* keyboard)
         {
             if (m_dispatcher == nullptr)
@@ -325,20 +325,28 @@ export namespace foundation::gui
                 SyncCursor();
                 return; // this frame the mouse is SDL's copy of a finger
             }
-            // Current keyboard modifiers, so a modified click or drag (Shift+click to extend a text
-            // selection, a Shift drag scrubbing finer) carries them even on the poll-based path.
             const u32 modifiers = keyboard != nullptr ? MapModifiers(keyboard->Modifiers()) : 0u;
-            m_dispatcher->InjectMouseMove(position, modifiers);
-
-            const shell::MouseButton buttons[3] = {
-                shell::MouseButton::Left, shell::MouseButton::Middle, shell::MouseButton::Right};
-            for (const shell::MouseButton button : buttons)
+            // The frame's moves and button changes in order, each where it happened and with the
+            // modifiers held then (a Shift+click extending a text selection). Polled, a click would
+            // land where the pointer ended the frame, two clicks in one frame would be one, and a
+            // release then a press would arrive as a press then a release. While the pointer is
+            // locked they happen where the lock began.
+            for (const shell::MouseStep& step : mouse->Steps())
             {
-                if (mouse->IsButtonPressed(button))
-                    m_dispatcher->InjectMouseDown(position, MapButton(button), modifiers);
-                if (mouse->IsButtonReleased(button))
-                    m_dispatcher->InjectMouseUp(position, MapButton(button), modifiers);
+                const core::Float2 at = m_pointerLocked ? m_lockedAt : step.at;
+                if (IsTouchCopy(at))
+                    continue;
+                const u32 held = MapModifiers(step.modifiers);
+                switch (step.kind)
+                {
+                case shell::MouseStepKind::Move: m_dispatcher->InjectMouseMove(at, held); break;
+                case shell::MouseStepKind::Down: m_dispatcher->InjectMouseDown(at, MapButton(step.button), held); break;
+                case shell::MouseStepKind::Up: m_dispatcher->InjectMouseUp(at, MapButton(step.button), held); break;
+                }
             }
+            // Hover where the pointer is now, also on a frame it did not move: what lies under it
+            // may have moved.
+            m_dispatcher->InjectMouseMove(position, modifiers);
 
             const f32 scrollX = mouse->ScrollX();
             const f32 scrollY = mouse->ScrollY();

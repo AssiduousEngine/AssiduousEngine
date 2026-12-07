@@ -728,6 +728,59 @@ TEST_CASE("input: a surface pressed on reads the release wherever the pointer is
     router.RemoveSurface(&surface);
 }
 
+// A surface's mouse steps are the raw mouse's in its content space, and only its own: a move or a
+// press outside it, or in another window, is left out; a release is kept, at the last place inside,
+// since the press it ends was the surface's.
+TEST_CASE("input: a surface's mouse steps are its own, in its content space")
+{
+    class Manager final : public shell::IInputManager
+    {
+    public:
+        FakeKeyboard keyboard;
+        FakeMouse mouse;
+        FakeTouch touch;
+        [[nodiscard]] shell::IKeyboard* Keyboard() override { return &keyboard; }
+        [[nodiscard]] shell::IMouse* Mouse() override { return &mouse; }
+        [[nodiscard]] shell::ITouch* Touch() override { return &touch; }
+        [[nodiscard]] i32 GamepadCount() const override { return 0; }
+        [[nodiscard]] shell::IGamepad* GetGamepad(i32) override { return nullptr; }
+        [[nodiscard]] Span<const shell::InputEvent> Events() const override { return {}; }
+        [[nodiscard]] u32 HoverWindow() const override { return 1u; }
+        [[nodiscard]] u32 FocusedWindow() const override { return 1u; }
+        void Update() override {}
+    };
+    Manager manager;
+    shell::InputSurface surface(&manager, 1u, ContentFit{});
+    surface.SetRegion(Rectangle{100.0f, 100.0f, 800.0f, 600.0f});
+    surface.SetContentSize(Float2{800.0f, 600.0f});
+    const auto step = [&](shell::MouseStepKind kind, f32 x, f32 y, u32 window = 1u)
+    { manager.mouse.steps.PushBack(shell::MouseStep{kind, shell::MouseButton::Left, Float2{x, y}, shell::KeyModifiers::None, window}); };
+
+    // Not over the surface: nothing of the frame is its.
+    step(shell::MouseStepKind::Down, 500.0f, 400.0f);
+    surface.ApplyGate(false, false, false, Float2{}, Float2{});
+    CHECK(surface.Mouse()->Steps().Size() == 0u);
+
+    manager.mouse.steps.Clear();
+    step(shell::MouseStepKind::Down, 40.0f, 40.0f);          // outside: not its press
+    step(shell::MouseStepKind::Move, 150.0f, 120.0f);        // in: content (50, 20)
+    step(shell::MouseStepKind::Down, 150.0f, 120.0f);
+    step(shell::MouseStepKind::Move, 40.0f, 40.0f);          // out again: left out
+    step(shell::MouseStepKind::Up, 40.0f, 40.0f);            // its release, at the last place in
+    step(shell::MouseStepKind::Down, 150.0f, 120.0f, 2u);    // another window's press
+    surface.ApplyGate(true, false, false, Float2{50.0f, 20.0f}, Float2{});
+    const Span<const shell::MouseStep> steps = surface.Mouse()->Steps();
+    REQUIRE(steps.Size() == 3u);
+    CHECK(steps[0].kind == shell::MouseStepKind::Move);
+    CHECK(steps[1].kind == shell::MouseStepKind::Down);
+    CHECK(steps[2].kind == shell::MouseStepKind::Up);
+    for (const shell::MouseStep& s : steps)
+    {
+        CHECK(s.at.x == doctest::Approx(50.0f));
+        CHECK(s.at.y == doctest::Approx(20.0f));
+    }
+}
+
 TEST_CASE("input: a router locks the pointer for the surface it is pinned to, while it asks, and only undoes its own lock; a drag from another passes over")
 {
     class Manager final : public shell::IInputManager

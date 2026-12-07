@@ -49,6 +49,12 @@ OS events
   `SetRegion`, `SetContentSize`, `SetFitMode` and `SetRotation` retarget it; `SetWindow` moves it
   to another OS window (a panel floated out). A surface may ask for the pointer locked while it
   holds a press (`SetPointerLock`, for a camera's look or orbit).
+- **Mouse steps** (`IMouse::Steps()`): the frame's moves and button changes in order, each where it
+  happened, in the mouse's own coordinates. The polled place and edges lose the order and the place
+  within a frame, so a reader that delivers clicks (the GUI's bridge) replays the steps instead. A
+  device records them (`MouseStepLog`: moves with no button held kept as the last, every move of a
+  drag kept); a surface's are the raw steps in its content space, without the moves and presses
+  outside it, a release kept at the last place inside; a fitted source maps each through its fit.
 - **`InputRouter`**: the single owner of hover, focus and capture across its surfaces, consulting
   `HoverWindow()` + the event stream once a frame (`Update`) and pushing each surface's gate. One
   surface is hovered, one focused (on a click, or following hover with `SetFocusFollowsHover`), and

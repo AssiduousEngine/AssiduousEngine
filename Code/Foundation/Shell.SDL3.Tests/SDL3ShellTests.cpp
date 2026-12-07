@@ -357,6 +357,77 @@ TEST_CASE("shell.sdl3: a click or a tap whose press and release share a frame re
     CHECK_FALSE(kb->IsKeyPressed(KeyCode::A));
 }
 
+TEST_CASE("shell.sdl3: the mouse keeps the frame's moves and button changes in order, each where it happened")
+{
+    SDL3Shell shell(DefaultAllocator());
+    if (shell.MainWindow() == nullptr)
+    {
+        return;
+    }
+    IMouse* mouse = shell.Input()->Mouse();
+    REQUIRE(mouse != nullptr);
+    const SDL_WindowID winId = SDL_GetWindowID(static_cast<SDL3Window*>(shell.MainWindow())->Handle());
+    const auto move = [winId](float x)
+    {
+        SDL_Event e{};
+        e.type = SDL_EVENT_MOUSE_MOTION;
+        e.motion.windowID = winId;
+        e.motion.x = x;
+        e.motion.y = x;
+        SDL_PushEvent(&e);
+    };
+    const auto button = [winId](bool down, float x)
+    {
+        SDL_Event e{};
+        e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+        e.button.windowID = winId;
+        e.button.button = SDL_BUTTON_LEFT;
+        e.button.down = down;
+        e.button.x = x;
+        e.button.y = x;
+        SDL_PushEvent(&e);
+    };
+    // One slow frame: a drag from 20 to 50, then a second click at 60, then the pointer moves on.
+    move(10.0f);
+    button(true, 20.0f);
+    move(30.0f);
+    move(40.0f);
+    button(false, 50.0f);
+    button(true, 60.0f);
+    button(false, 60.0f);
+    move(70.0f);
+    move(80.0f);
+    shell.ProcessEvents();
+
+    struct Expected
+    {
+        MouseStepKind kind;
+        float at;
+    };
+    // A drag keeps every move; moves with no button held are kept as the last.
+    const Expected expected[] = {
+        {MouseStepKind::Move, 10.0f}, {MouseStepKind::Down, 20.0f}, {MouseStepKind::Move, 30.0f}, {MouseStepKind::Move, 40.0f},
+        {MouseStepKind::Up, 50.0f},   {MouseStepKind::Down, 60.0f}, {MouseStepKind::Up, 60.0f},   {MouseStepKind::Move, 80.0f},
+    };
+    const Span<const MouseStep> steps = mouse->Steps();
+    REQUIRE(steps.Size() == sizeof(expected) / sizeof(expected[0]));
+    for (usize i = 0; i < steps.Size(); ++i)
+    {
+        CAPTURE(i);
+        CHECK(steps[i].kind == expected[i].kind);
+        CHECK(steps[i].at.x == expected[i].at);
+        CHECK(steps[i].at.y == expected[i].at);
+        CHECK(steps[i].window == static_cast<u32>(winId));
+        if (steps[i].kind != MouseStepKind::Move)
+            CHECK(steps[i].button == MouseButton::Left);
+    }
+    CHECK(mouse->X() == 80.0f); // the polled place is where the frame ended
+
+    // The next frame starts with none.
+    shell.ProcessEvents();
+    CHECK(mouse->Steps().Size() == 0u);
+}
+
 TEST_CASE("shell.sdl3: cursor state is settable")
 {
     SDL3Shell shell(DefaultAllocator());

@@ -287,6 +287,11 @@ namespace
         [[nodiscard]] bool IsButtonDown(foundation::shell::MouseButton) const override { return left; }
         [[nodiscard]] bool IsButtonPressed(foundation::shell::MouseButton) const override { return false; }
         [[nodiscard]] bool IsButtonReleased(foundation::shell::MouseButton) const override { return false; }
+        Array<foundation::shell::MouseStep> steps; // this frame's, as the test writes them
+        [[nodiscard]] Span<const foundation::shell::MouseStep> Steps() const override
+        {
+            return Span<const foundation::shell::MouseStep>(steps.Data(), steps.Size());
+        }
         [[nodiscard]] bool RelativeMode() const override { return false; }
         void SetRelativeMode(bool) override {}
         [[nodiscard]] bool CursorVisible() const override { return true; }
@@ -344,6 +349,16 @@ TEST_CASE("input: a fitted source reads the pointer in render pixels, through th
     CHECK(mouse->DeltaX() == doctest::Approx(2.0f));
     inner.mouse.left = true;
     CHECK(mouse->IsButtonDown(foundation::shell::MouseButton::Left));
+    // The frame's steps are mapped each from its own place.
+    inner.mouse.steps.PushBack(foundation::shell::MouseStep{foundation::shell::MouseStepKind::Down, foundation::shell::MouseButton::Left, Float2{640.0f, 540.0f}});
+    inner.mouse.steps.PushBack(foundation::shell::MouseStep{foundation::shell::MouseStepKind::Move, foundation::shell::MouseButton::Left, Float2{0.0f, 180.0f}});
+    const Span<const foundation::shell::MouseStep> steps = mouse->Steps();
+    REQUIRE(steps.Size() == 2u);
+    CHECK(steps[0].kind == foundation::shell::MouseStepKind::Down);
+    CHECK(steps[0].at.x == doctest::Approx(160.0f));
+    CHECK(steps[0].at.y == doctest::Approx(90.0f));
+    CHECK(steps[1].at.x == doctest::Approx(0.0f));
+    CHECK(steps[1].at.y == doctest::Approx(0.0f));
 
     inner.hasMouse = false; // no mouse below, none here
     CHECK(fitted.Mouse() == nullptr);

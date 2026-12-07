@@ -9,6 +9,11 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- GUI: a click lands where it was made, in the editor and in a game. The GUI read the mouse once a
+  frame, so on a slow frame a click landed where the pointer had moved to by the frame's end, two
+  clicks counted as one, a release then a press arrived as a press then a release (a drag never
+  started), and a drag lost the points in between. It now takes the frame's mouse events in order,
+  each at its own place.
 - GUI: a shorthand whose value holds `var()` (`border: 4px solid var(--ink)`) is no longer reported
   as a property nothing takes, by a sheet's cook, `gui_validate` or a markup attribute; it drew
   right already.

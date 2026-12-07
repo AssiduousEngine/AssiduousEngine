@@ -58,6 +58,8 @@ namespace
         }
         [[nodiscard]] bool IsButtonPressed(shell::MouseButton b) const override { return pressed[static_cast<u32>(b) & 7]; }
         [[nodiscard]] bool IsButtonReleased(shell::MouseButton b) const override { return released[static_cast<u32>(b) & 7]; }
+        Array<shell::MouseStep> steps; ///< this frame's, as the test writes them
+        [[nodiscard]] Span<const shell::MouseStep> Steps() const override { return Span<const shell::MouseStep>(steps.Data(), steps.Size()); }
         [[nodiscard]] bool RelativeMode() const override { return relative; }
         void SetRelativeMode(bool enabled) override
         {

@@ -29,6 +29,16 @@ namespace engine::input
     foundation::shell::IMouse& FittedMouse::Raw() const { return *m_source->Inner().Mouse(); }
     f32 FittedMouse::X() const { return m_source->ToContent(Float2{Raw().X(), Raw().Y()}).x; }
     f32 FittedMouse::Y() const { return m_source->ToContent(Float2{Raw().X(), Raw().Y()}).y; }
+    Span<const foundation::shell::MouseStep> FittedMouse::Steps() const
+    {
+        m_steps.Clear();
+        for (foundation::shell::MouseStep step : Raw().Steps())
+        {
+            step.at = m_source->ToContent(step.at);
+            m_steps.PushBack(step);
+        }
+        return Span<const foundation::shell::MouseStep>(m_steps.Data(), m_steps.Size());
+    }
     // Turned with the content as well as scaled: on a turned present, moving the mouse up the
     // window moves right across the game.
     f32 FittedMouse::DeltaX() const

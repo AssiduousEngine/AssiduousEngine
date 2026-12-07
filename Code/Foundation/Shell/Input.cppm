@@ -41,6 +41,60 @@ export namespace foundation::shell
         void BeginFrame() noexcept { Pressed = Released = false; }
     };
 
+    enum class MouseStepKind : core::u8
+    {
+        Move,
+        Down,
+        Up,
+    };
+
+    /// One of the frame's mouse events as a mouse keeps it: a move, or a button going down or up,
+    /// where it happened (in the mouse's own coordinates, as X and Y), with the modifiers held and
+    /// the window it came from (0 when the source names none).
+    struct MouseStep
+    {
+        MouseStepKind kind = MouseStepKind::Move;
+        MouseButton button = MouseButton::Left; // Down and Up
+        core::Float2 at{0.0f, 0.0f};
+        KeyModifiers modifiers = KeyModifiers::None;
+        core::u32 window = 0;
+    };
+
+    /// The frame's mouse steps in order, as a device records them. While no button is held, moves
+    /// in a row within one window are kept as the last, since hover needs only where the pointer
+    /// came to rest; while one is held every move is kept, so a drag or a stroke has all its
+    /// points. Where each press and release happened stays exact either way.
+    class MouseStepLog
+    {
+    public:
+        void Move(core::Float2 at, core::u32 window, KeyModifiers modifiers)
+        {
+            if (m_held == 0 && !m_steps.IsEmpty() && m_steps.Back().kind == MouseStepKind::Move && m_steps.Back().window == window)
+            {
+                m_steps.Back().at = at;
+                m_steps.Back().modifiers = modifiers;
+                return;
+            }
+            m_steps.PushBack(MouseStep{MouseStepKind::Move, MouseButton::Left, at, modifiers, window});
+        }
+        void Button(MouseButton button, bool down, core::Float2 at, core::u32 window, KeyModifiers modifiers)
+        {
+            const core::u32 bit = 1u << static_cast<core::u32>(button);
+            m_held = down ? (m_held | bit) : (m_held & ~bit);
+            m_steps.PushBack(MouseStep{down ? MouseStepKind::Down : MouseStepKind::Up, button, at, modifiers, window});
+        }
+        /// Begins the next frame's steps; the buttons held stay held.
+        void Clear() noexcept { m_steps.Clear(); }
+        [[nodiscard]] core::Span<const MouseStep> View() const noexcept
+        {
+            return core::Span<const MouseStep>(m_steps.Data(), m_steps.Size());
+        }
+
+    private:
+        core::Array<MouseStep> m_steps;
+        core::u32 m_held = 0; // the buttons down, by bit
+    };
+
     class IKeyboard
     {
     public:
@@ -72,6 +126,12 @@ export namespace foundation::shell
         [[nodiscard]] virtual bool IsButtonDown(MouseButton button) const = 0;
         [[nodiscard]] virtual bool IsButtonPressed(MouseButton button) const = 0;
         [[nodiscard]] virtual bool IsButtonReleased(MouseButton button) const = 0;
+        /// This frame's moves and button changes in order, each where it happened, in the
+        /// coordinates X and Y report. The polled position and edges lose both the order and the
+        /// place: a click lands where the pointer ended the frame, two clicks in one frame read as
+        /// one, a release then a press as a press then a release. A reader that delivers clicks
+        /// reads these instead. The span lasts until the next call or the next frame.
+        [[nodiscard]] virtual core::Span<const MouseStep> Steps() const = 0;
 
         [[nodiscard]] virtual bool RelativeMode() const = 0;
         virtual void SetRelativeMode(bool enabled) = 0;

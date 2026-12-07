@@ -166,6 +166,7 @@ export namespace foundation::shell
         [[nodiscard]] bool IsButtonDown(MouseButton b) const override { return m_buttons[Index(b)].Down; }
         [[nodiscard]] bool IsButtonPressed(MouseButton b) const override { return m_buttons[Index(b)].Pressed; }
         [[nodiscard]] bool IsButtonReleased(MouseButton b) const override { return m_buttons[Index(b)].Released; }
+        [[nodiscard]] core::Span<const MouseStep> Steps() const override { return m_steps.View(); }
         // Relative mode is the browser's pointer lock. A page may lock the pointer only from a
         // user action, so a lock asked outside one waits: the next press on the canvas asks the
         // browser (RequestLockOnPress). RelativeMode reads the lock the browser holds, which its
@@ -188,18 +189,21 @@ export namespace foundation::shell
         void SetCursor(CursorType) override {}
         void SetGlobalCapture(bool) override {}
 
-        void OnMotion(core::f32 x, core::f32 y, core::f32 dx, core::f32 dy)
+        // Each event goes to the frame's steps too; a button's at the pointer's place.
+        void OnMotion(core::f32 x, core::f32 y, core::f32 dx, core::f32 dy, core::u32 window, KeyModifiers modifiers)
         {
             m_x = x;
             m_y = y;
             m_dx += dx;
             m_dy += dy;
+            m_steps.Move(core::Float2{x, y}, window, modifiers);
         }
-        void OnButton(core::u32 button, bool down)
+        void OnButton(core::u32 button, bool down, core::u32 window, KeyModifiers modifiers)
         {
             if (button < kCount)
             {
                 m_buttons[button].Set(down);
+                m_steps.Button(static_cast<MouseButton>(button), down, core::Float2{m_x, m_y}, window, modifiers);
             }
         }
         void OnWheel(core::f32 sx, core::f32 sy)
@@ -225,6 +229,7 @@ export namespace foundation::shell
             {
                 button.BeginFrame();
             }
+            m_steps.Clear();
             m_dx = m_dy = m_sx = m_sy = 0.0f;
         }
 
@@ -237,6 +242,7 @@ export namespace foundation::shell
         }
         core::f32 m_x = 0, m_y = 0, m_dx = 0, m_dy = 0, m_sx = 0, m_sy = 0;
         ButtonLatch m_buttons[kCount] = {};
+        MouseStepLog m_steps; // this frame's
         const char* m_canvas = nullptr; // the manager's selector
         bool m_lockAsked = false;       // SetRelativeMode
         bool m_locked = false;          // the browser holds the lock for the canvas
@@ -544,7 +550,7 @@ export namespace foundation::shell
                 const core::f32 y = r.y * m_pointerScaleY;
                 const core::f32 dx = r.dx * m_pointerScaleX;
                 const core::f32 dy = r.dy * m_pointerScaleY;
-                m_mouse.OnMotion(x, y, dx, dy);
+                m_mouse.OnMotion(x, y, dx, dy, m_mainWindow, r.mods);
                 InputEvent e;
                 e.kind = InputEventKind::MouseMove;
                 e.window = m_mainWindow;
@@ -564,7 +570,7 @@ export namespace foundation::shell
                 {
                     break;
                 }
-                m_mouse.OnButton(r.button, r.down);
+                m_mouse.OnButton(r.button, r.down, m_mainWindow, r.mods);
                 InputEvent e;
                 e.kind = r.down ? InputEventKind::MouseButtonDown : InputEventKind::MouseButtonUp;
                 e.window = m_mainWindow;
@@ -673,7 +679,7 @@ export namespace foundation::shell
             }
             const core::f32 dx = px - m_mouse.X();
             const core::f32 dy = py - m_mouse.Y();
-            m_mouse.OnMotion(px, py, dx, dy);
+            m_mouse.OnMotion(px, py, dx, dy, m_mainWindow, KeyModifiers::None);
             InputEvent move;
             move.kind = InputEventKind::MouseMove;
             move.window = m_mainWindow;
@@ -691,7 +697,7 @@ export namespace foundation::shell
             {
                 m_mouseFingerDown = false;
             }
-            m_mouse.OnButton(static_cast<core::u32>(MouseButton::Left), down);
+            m_mouse.OnButton(static_cast<core::u32>(MouseButton::Left), down, m_mainWindow, KeyModifiers::None);
             InputEvent button;
             button.kind = down ? InputEventKind::MouseButtonDown : InputEventKind::MouseButtonUp;
             button.window = m_mainWindow;

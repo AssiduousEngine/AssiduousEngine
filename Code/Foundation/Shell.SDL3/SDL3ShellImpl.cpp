@@ -801,19 +801,21 @@ namespace foundation::shell
         }
     }
 
-    void SDL3Mouse::OnMotion(core::f32 x, core::f32 y, core::f32 relX, core::f32 relY)
+    void SDL3Mouse::OnMotion(core::f32 x, core::f32 y, core::f32 relX, core::f32 relY, core::u32 window, KeyModifiers modifiers)
     {
         m_x = x;
         m_y = y;
         m_dx += relX;
         m_dy += relY;
+        m_steps.Move(core::Float2{x, y}, window, modifiers);
     }
 
-    void SDL3Mouse::OnButton(core::u32 index, bool down)
+    void SDL3Mouse::OnButton(core::u32 index, bool down, core::f32 x, core::f32 y, core::u32 window, KeyModifiers modifiers)
     {
         if (index < kMouseButtonCount)
         {
             m_buttons[index].Set(down);
+            m_steps.Button(static_cast<MouseButton>(index), down, core::Float2{x, y}, window, modifiers);
         }
     }
 
@@ -829,6 +831,7 @@ namespace foundation::shell
         {
             button.BeginFrame();
         }
+        m_steps.Clear();
         m_dx = m_dy = m_sx = m_sy = 0.0f;
     }
 
@@ -1387,7 +1390,7 @@ namespace foundation::shell
                 e.modifiers = MapModifiers(SDL_GetModState()); // a Shift drag: SDL's mouse events carry none
                 m_input.EmitEvent(e);
                 m_input.MouseDevice().OnMotion(event.motion.x, event.motion.y, event.motion.xrel,
-                                               event.motion.yrel);
+                                               event.motion.yrel, e.window, e.modifiers);
                 break;
             }
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -1403,7 +1406,7 @@ namespace foundation::shell
                 e.y = event.button.y;
                 e.modifiers = MapModifiers(SDL_GetModState()); // a Shift+click
                 m_input.EmitEvent(e);
-                m_input.MouseDevice().OnButton(btn, down);
+                m_input.MouseDevice().OnButton(btn, down, e.x, e.y, e.window, e.modifiers);
                 break;
             }
             case SDL_EVENT_MOUSE_WHEEL:

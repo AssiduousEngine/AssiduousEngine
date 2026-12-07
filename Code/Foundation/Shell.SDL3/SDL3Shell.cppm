@@ -206,6 +206,7 @@ export namespace foundation::shell
         [[nodiscard]] bool IsButtonDown(MouseButton b) const override;
         [[nodiscard]] bool IsButtonPressed(MouseButton b) const override;
         [[nodiscard]] bool IsButtonReleased(MouseButton b) const override;
+        [[nodiscard]] core::Span<const MouseStep> Steps() const override { return m_steps.View(); }
         [[nodiscard]] bool RelativeMode() const override { return m_relative; }
         void SetRelativeMode(bool enabled) override;
         [[nodiscard]] bool CursorVisible() const override { return m_cursorVisible; }
@@ -217,8 +218,9 @@ export namespace foundation::shell
         // Frees the lazily-created system cursors. Called before SDL_Quit so no
         // SDL calls happen after the video subsystem is torn down.
         void ReleaseCursors();
-        void OnMotion(core::f32 x, core::f32 y, core::f32 relX, core::f32 relY);
-        void OnButton(core::u32 index, bool down);
+        // Each event's place and window, and the modifiers held, go to the frame's steps too.
+        void OnMotion(core::f32 x, core::f32 y, core::f32 relX, core::f32 relY, core::u32 window, KeyModifiers modifiers);
+        void OnButton(core::u32 index, bool down, core::f32 x, core::f32 y, core::u32 window, KeyModifiers modifiers);
         void OnWheel(core::f32 x, core::f32 y);
         void BeginFrame();
 
@@ -228,6 +230,7 @@ export namespace foundation::shell
         SDL_Window* m_window = nullptr;
         core::f32 m_x = 0, m_y = 0, m_dx = 0, m_dy = 0, m_sx = 0, m_sy = 0;
         ButtonLatch m_buttons[kMouseButtonCount] = {};
+        MouseStepLog m_steps; // this frame's
         bool m_relative = false;
         // Where relative mode began (the window the pointer was in, and its place there), to put
         // the cursor back when it ends: SDL leaves it wherever the hidden movement carried it.

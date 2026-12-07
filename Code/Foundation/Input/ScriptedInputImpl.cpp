@@ -112,10 +112,11 @@ namespace foundation::input
             m_pressed[i] = false;
             m_released[i] = false;
         }
+        m_steps.Clear();
         m_deltaX = m_deltaY = m_scrollX = m_scrollY = 0.0f;
     }
 
-    bool ScriptedMouse::SetButton(shell::MouseButton button, bool down)
+    bool ScriptedMouse::SetButton(shell::MouseButton button, bool down, shell::KeyModifiers modifiers)
     {
         const usize b = static_cast<usize>(button);
         if (b >= kCount || m_down[b] == down)
@@ -124,15 +125,17 @@ namespace foundation::input
         }
         m_down[b] = down;
         (down ? m_pressed : m_released)[b] = true;
+        m_steps.Button(button, down, Float2{m_x, m_y}, 0, modifiers);
         return true;
     }
 
-    void ScriptedMouse::MoveTo(f32 x, f32 y)
+    void ScriptedMouse::MoveTo(f32 x, f32 y, shell::KeyModifiers modifiers)
     {
         m_deltaX += x - m_x;
         m_deltaY += y - m_y;
         m_x = x;
         m_y = y;
+        m_steps.Move(Float2{x, y}, 0, modifiers);
     }
 
     void ScriptedMouse::Wheel(f32 x, f32 y)
@@ -324,7 +327,7 @@ namespace foundation::input
             event.modifiers = m_keyboard.Modifiers();
             break;
         case ScriptedInputKind::MouseButton:
-            if (!m_mouse.SetButton(input.button, input.down))
+            if (!m_mouse.SetButton(input.button, input.down, m_keyboard.Modifiers()))
             {
                 return;
             }
@@ -333,12 +336,13 @@ namespace foundation::input
             event.button = input.button;
             event.x = m_mouse.X();
             event.y = m_mouse.Y();
+            event.modifiers = m_keyboard.Modifiers();
             break;
         case ScriptedInputKind::MouseMove:
             event.kind = shell::InputEventKind::MouseMove;
             event.dx = input.x - m_mouse.X();
             event.dy = input.y - m_mouse.Y();
-            m_mouse.MoveTo(input.x, input.y);
+            m_mouse.MoveTo(input.x, input.y, m_keyboard.Modifiers());
             event.x = input.x;
             event.y = input.y;
             break;

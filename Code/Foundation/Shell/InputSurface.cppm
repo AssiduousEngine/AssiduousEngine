@@ -62,6 +62,11 @@ export namespace foundation::shell
         [[nodiscard]] bool IsButtonDown(MouseButton b) const override;
         [[nodiscard]] bool IsButtonPressed(MouseButton b) const override;
         [[nodiscard]] bool IsButtonReleased(MouseButton b) const override;
+        // The raw mouse's steps in content space, while the surface has the mouse. A move or a
+        // press outside the surface (or in another window) is not its own and is left out; a
+        // release is kept wherever it happens, at the last place inside, since the press it ends
+        // was the surface's.
+        [[nodiscard]] core::Span<const MouseStep> Steps() const override;
 
         // Cursor and relative state is global device state, so it passes through to the raw
         // mouse (the active surface drives it).
@@ -74,6 +79,7 @@ export namespace foundation::shell
 
     private:
         InputSurface* m_s;
+        mutable core::Array<MouseStep> m_steps; // the last Steps()
     };
 
     class SurfaceKeyboard final : public IKeyboard
@@ -269,6 +275,32 @@ export namespace foundation::shell
     inline bool SurfaceMouse::IsButtonReleased(MouseButton b) const
     {
         return m_s->MouseActive() && m_s->Raw()->Mouse()->IsButtonReleased(b);
+    }
+    inline core::Span<const MouseStep> SurfaceMouse::Steps() const
+    {
+        m_steps.Clear();
+        if (!m_s->MouseActive())
+        {
+            return {};
+        }
+        core::Float2 last = m_s->ContentMouse();
+        for (const MouseStep& step : m_s->Raw()->Mouse()->Steps())
+        {
+            core::Float2 at;
+            if (step.window != m_s->Window() || !m_s->Fit().ToContent(step.at, at))
+            {
+                if (step.kind != MouseStepKind::Up)
+                {
+                    continue;
+                }
+                at = last;
+            }
+            last = at;
+            MouseStep mapped = step;
+            mapped.at = at;
+            m_steps.PushBack(mapped);
+        }
+        return core::Span<const MouseStep>(m_steps.Data(), m_steps.Size());
     }
     inline bool SurfaceMouse::RelativeMode() const { return m_s->Raw()->Mouse()->RelativeMode(); }
     inline void SurfaceMouse::SetRelativeMode(bool e)

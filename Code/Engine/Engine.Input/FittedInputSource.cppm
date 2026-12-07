@@ -72,6 +72,8 @@ export namespace engine::input
         {
             return Raw().IsButtonReleased(button);
         }
+        /// The inner mouse's steps, each in the fitted content space.
+        [[nodiscard]] Span<const foundation::shell::MouseStep> Steps() const override;
         [[nodiscard]] bool RelativeMode() const override { return Raw().RelativeMode(); }
         void SetRelativeMode(bool enabled) override { Raw().SetRelativeMode(enabled); }
         [[nodiscard]] bool CursorVisible() const override { return Raw().CursorVisible(); }
@@ -82,6 +84,7 @@ export namespace engine::input
     private:
         [[nodiscard]] foundation::shell::IMouse& Raw() const; // only reached while the inner has one
         FittedInputSource* m_source;
+        mutable Array<foundation::shell::MouseStep> m_steps; // the last Steps()
     };
 
     class FittedInputSource final : public foundation::input::IInputSourceProvider

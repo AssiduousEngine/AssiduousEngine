@@ -732,6 +732,7 @@ export namespace engine::gui
         // applying its scale.
         [[nodiscard]] static Float2 ScreenPointerPoint(const ScreenTier& tier, Float2 point) noexcept;
         [[nodiscard]] InputTarget PanelUnderPointer(Float2 point, bool centreAim);
+        void MapSteps(foundation::shell::IMouse& mouse, const InputTarget& target, bool centreAim);
         [[nodiscard]] InputTarget PickInputRoot(bool pointer, Float2 point, bool centreAim);
         [[nodiscard]] bool InputReaches(const SceneTier& tier) const noexcept;
         [[nodiscard]] GuiInputBridge* BridgeOf(const SceneRoot* root) noexcept;
@@ -786,6 +787,7 @@ export namespace engine::gui
         u64 m_frameSerial = 0;
         u64 m_texturesSerial = ~0ull; // the frame RenderTextures last ran in
         Float2 m_panelPoint{0.0f, 0.0f}; // where a held press on a panel last was, in its pixels
+        Array<foundation::shell::MouseStep> m_mappedSteps{m_allocator}; // the frame's mouse steps in a mapped target's pixels
         UniquePtr<RenderState> m_render;
         render::ISceneRenderer* m_sceneRenderer = nullptr; // where the overlays are registered
         render::IScreenRenderer* m_screenRenderer = nullptr;

@@ -186,6 +186,21 @@ namespace
         {
             return b == foundation::shell::MouseButton::Left && !down && wasDown;
         }
+        // The frame's steps: those the test wrote out (a slow frame's), else a move to the place
+        // and the edge there.
+        Array<foundation::shell::MouseStep> written;
+        [[nodiscard]] Span<const foundation::shell::MouseStep> Steps() const override
+        {
+            if (!written.IsEmpty())
+                return Span<const foundation::shell::MouseStep>(written.Data(), written.Size());
+            derived.Clear();
+            derived.PushBack(foundation::shell::MouseStep{foundation::shell::MouseStepKind::Move, foundation::shell::MouseButton::Left, Float2{x, y}});
+            if (down != wasDown)
+                derived.PushBack(foundation::shell::MouseStep{down ? foundation::shell::MouseStepKind::Down : foundation::shell::MouseStepKind::Up,
+                                                              foundation::shell::MouseButton::Left, Float2{x, y}});
+            return Span<const foundation::shell::MouseStep>(derived.Data(), derived.Size());
+        }
+        mutable Array<foundation::shell::MouseStep> derived;
         [[nodiscard]] bool RelativeMode() const override { return false; }
         void SetRelativeMode(bool) override {}
         [[nodiscard]] bool CursorVisible() const override { return true; }
@@ -303,6 +318,7 @@ namespace
             context.EndFrame();
             context.BeginFrame(1.0f / 60.0f);
             devices.events.Clear();
+            devices.mouse.written.Clear();
             devices.mouse.wasDown = devices.mouse.down;
         }
         [[nodiscard]] bool PointerClaimed() const { return input->Runtime().GetConsumptionMask().pointer; }
@@ -1331,6 +1347,42 @@ TEST_CASE("engine.gui: a screen placed in the window is drawn onto a pre-rotated
     const engine::gui::GuiScreenPlacement same = GuiSubsystem::PlaceOnTarget(fitted, window, ContentRotation::None);
     CHECK(same.Rect.x == doctest::Approx(fitted.Rect.x));
     CHECK(same.Turn == fitted.Turn);
+}
+
+// A slow frame on a screen drawn at its own resolution: the press and release were over Play, and
+// the pointer had moved off it by the frame's end. Each is mapped into the tier's pixels from where
+// it happened, so the click lands on Play.
+TEST_CASE("engine.gui: at a render resolution a click lands on the button it was made over, wherever the pointer ended the frame")
+{
+    rhi::null::NullDevice device{DefaultAllocator()}; // outlives the GUI that draws on it
+    Engine engine;
+    engine.gui->EnsureRenderReady(device, 2);
+    engine.gui->SetScreenResolution(400, 300, FitMode::Letterbox);
+    RefPtr<UIWidget> menu = MakeRef<UIWidget>(DefaultAllocator());
+    RefPtr<Button> play = MakeButton(u8"play", Float2{20.0f, 20.0f}); // 20..120 by 20..60 in the tier's pixels
+    menu->AddChild(play.Get());
+    REQUIRE(engine.gui->Screens()->Push(*menu) != nullptr);
+    i32 clicks = 0;
+    (void)play->AddEventListener(EventType::MouseClick, [&](const Event&) { ++clicks; });
+    foundation::render::ScreenOverlayView view;
+    view.width = 800;
+    view.height = 600;
+    view.targetFormat = rhi::TextureFormat::RGBA8UnormSrgb;
+    rhi::null::NullCommandEncoder encoder;
+    engine.gui->PrepareOverlay(encoder, view); // the tier is placed: twice its pixels on the target
+    engine.Frame();
+
+    using foundation::shell::MouseStep;
+    using foundation::shell::MouseStepKind;
+    engine.devices.mouse.x = 700.0f; // where the frame ended: off Play
+    engine.devices.mouse.y = 500.0f;
+    engine.devices.mouse.written.PushBack(MouseStep{MouseStepKind::Down, foundation::shell::MouseButton::Left, Float2{100.0f, 60.0f}});
+    engine.devices.mouse.written.PushBack(MouseStep{MouseStepKind::Up, foundation::shell::MouseButton::Left, Float2{104.0f, 60.0f}});
+    engine.devices.mouse.written.PushBack(MouseStep{MouseStepKind::Move, foundation::shell::MouseButton::Left, Float2{700.0f, 500.0f}});
+    engine.Frame();
+    CHECK(engine.gui->ActiveInputRoot() == engine.gui->ScreenRoot());
+    CHECK(clicks == 1);
+    engine.gui->SetScreenResolution(0, 0, FitMode::Letterbox);
 }
 
 TEST_CASE("engine.gui: the screen is placed as the game's image is: fitted at its resolution, turned for its orientation")

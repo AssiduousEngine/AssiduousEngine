@@ -340,6 +340,22 @@ namespace
         {
             return b == shell::MouseButton::Right && rightReleased;
         }
+        // The frame's steps from the flags: a move to `at`, then the presses, then the release.
+        shell::KeyModifiers mods = shell::KeyModifiers::None;
+        core::u32 window = 0;
+        core::Span<const shell::MouseStep> Steps() const override
+        {
+            steps.Clear();
+            steps.PushBack(shell::MouseStep{shell::MouseStepKind::Move, shell::MouseButton::Left, at, mods, window});
+            if (leftPressed)
+                steps.PushBack(shell::MouseStep{shell::MouseStepKind::Down, shell::MouseButton::Left, at, mods, window});
+            if (rightPressed)
+                steps.PushBack(shell::MouseStep{shell::MouseStepKind::Down, shell::MouseButton::Right, at, mods, window});
+            if (rightReleased)
+                steps.PushBack(shell::MouseStep{shell::MouseStepKind::Up, shell::MouseButton::Right, at, mods, window});
+            return core::Span<const shell::MouseStep>(steps.Data(), steps.Size());
+        }
+        mutable core::Array<shell::MouseStep> steps;
         bool RelativeMode() const override { return relative; }
         void SetRelativeMode(bool) override {}
         bool CursorVisible() const override { return visible; }
@@ -377,7 +393,7 @@ namespace
     };
 }
 
-TEST_CASE("bridge: PumpFromSurface carries keyboard modifiers into a click (Shift+click)")
+TEST_CASE("bridge: PumpFromSurface carries a click's modifiers (Shift+click)")
 {
     auto root = MakeScene(core::Float2{200.0f, 200.0f});
     auto child = MakePanel(core::Float2{0.0f, 0.0f}, core::Float2{100.0f, 100.0f});
@@ -389,15 +405,20 @@ TEST_CASE("bridge: PumpFromSurface carries keyboard modifiers into a click (Shif
                             { seenMods = static_cast<const MouseEvent&>(e).Modifiers; });
 
     MockInputManager manager;
-    manager.keyboard.mods = shell::KeyModifiers::LeftShift;
+    manager.mouse.mods = shell::KeyModifiers::LeftShift; // held as the button went down
+    manager.mouse.window = 1u;
+    manager.mouse.at = core::Float2{10.0f, 10.0f};
     manager.mouse.leftPressed = true;
 
-    shell::InputSurface surface{&manager, 1u, core::ContentFit{}};
+    core::ContentFit fit{};
+    fit.region = core::Rectangle{0.0f, 0.0f, 200.0f, 200.0f};
+    fit.contentSize = core::Float2{200.0f, 200.0f};
+    shell::InputSurface surface{&manager, 1u, fit};
     // Gate the surface active (hovered + focused) with the content cursor over the child.
     surface.ApplyGate(true, true, false, core::Float2{10.0f, 10.0f}, core::Float2{0.0f, 0.0f});
 
     bridge.PumpFromSurface(surface);
-    CHECK((seenMods & KeyModShift) != 0u); // Shift reached the widget via the poll path
+    CHECK((seenMods & KeyModShift) != 0u); // Shift reached the widget with the click
 }
 
 // A right drag in a viewport locks the pointer (relative mode, hidden), and the platform still moves
@@ -445,6 +466,131 @@ TEST_CASE("bridge: while the pointer is locked the GUI keeps it where the lock b
     mouse.relative = false;
     bridge.PumpDevices(&mouse, nullptr, nullptr);
     CHECK(besideEntered == 1);
+}
+
+namespace
+{
+    // A mouse whose frame the test writes out: where the pointer ended, and the steps that led there.
+    class StepMouse final : public shell::IMouse
+    {
+    public:
+        core::Float2 at{};
+        core::Array<shell::MouseStep> steps;
+        void Move(core::f32 x, core::f32 y) { steps.PushBack(shell::MouseStep{shell::MouseStepKind::Move, shell::MouseButton::Left, {x, y}}); }
+        void Down(core::f32 x, core::f32 y) { steps.PushBack(shell::MouseStep{shell::MouseStepKind::Down, shell::MouseButton::Left, {x, y}}); }
+        void Up(core::f32 x, core::f32 y) { steps.PushBack(shell::MouseStep{shell::MouseStepKind::Up, shell::MouseButton::Left, {x, y}}); }
+        core::f32 X() const override { return at.x; }
+        core::f32 Y() const override { return at.y; }
+        core::f32 GlobalX() const override { return at.x; }
+        core::f32 GlobalY() const override { return at.y; }
+        core::f32 DeltaX() const override { return 0.0f; }
+        core::f32 DeltaY() const override { return 0.0f; }
+        core::f32 ScrollX() const override { return 0.0f; }
+        core::f32 ScrollY() const override { return 0.0f; }
+        // The polled edges a frame's steps leave, which the GUI no longer reads: a release then a
+        // press reads as pressed, released and held at once.
+        bool IsButtonDown(shell::MouseButton) const override { return false; }
+        bool IsButtonPressed(shell::MouseButton) const override { return false; }
+        bool IsButtonReleased(shell::MouseButton) const override { return false; }
+        core::Span<const shell::MouseStep> Steps() const override { return core::Span<const shell::MouseStep>(steps.Data(), steps.Size()); }
+        bool RelativeMode() const override { return false; }
+        void SetRelativeMode(bool) override {}
+        bool CursorVisible() const override { return true; }
+        void SetCursorVisible(bool) override {}
+        void SetCursor(shell::CursorType) override {}
+        void SetGlobalCapture(bool) override {}
+    };
+
+    // A button the frames click, recording what reaches it.
+    struct ClickBed
+    {
+        core::RefPtr<SceneRoot> root = MakeScene(core::Float2{400.0f, 200.0f});
+        core::RefPtr<Node> button = MakePanel(core::Float2{0.0f, 0.0f}, core::Float2{100.0f, 100.0f});
+        GuiInputBridge bridge{root->GetEventDispatcher()};
+        int clicks = 0;
+        core::Array<EventType> seen;            // the presses and releases, in order
+        core::Array<core::Float2> moves;        // where the moves over it were
+        ClickBed()
+        {
+            root->AddChild(button.Get());
+            button->AddEventListener(EventType::MouseClick, [this](const Event&) { ++clicks; });
+            button->AddEventListener(EventType::MouseDown, [this](const Event& e) { seen.PushBack(e.Type); });
+            button->AddEventListener(EventType::MouseUp, [this](const Event& e) { seen.PushBack(e.Type); });
+            button->AddEventListener(EventType::MouseMove, [this](const Event& e) { moves.PushBack(static_cast<const MouseEvent&>(e).Position); });
+        }
+        void Frame(StepMouse& mouse)
+        {
+            bridge.PumpDevices(&mouse, nullptr, nullptr);
+            mouse.steps.Clear();
+        }
+    };
+}
+
+// A slow frame: the button went down and up over the button, and the pointer had moved off it by
+// the frame's end. Polled, the click landed where the pointer ended and missed.
+TEST_CASE("bridge: a click lands where it happened, not where the pointer ended the frame")
+{
+    ClickBed bed;
+    StepMouse mouse;
+    mouse.Move(50.0f, 50.0f);
+    mouse.Down(50.0f, 50.0f);
+    mouse.Up(52.0f, 50.0f);
+    mouse.Move(300.0f, 50.0f);
+    mouse.at = core::Float2{300.0f, 50.0f};
+    bed.Frame(mouse);
+    CHECK(bed.clicks == 1);
+}
+
+TEST_CASE("bridge: two clicks in one frame are two clicks")
+{
+    ClickBed bed;
+    StepMouse mouse;
+    mouse.at = core::Float2{50.0f, 50.0f};
+    mouse.Down(50.0f, 50.0f);
+    mouse.Up(50.0f, 50.0f);
+    mouse.Down(50.0f, 50.0f);
+    mouse.Up(50.0f, 50.0f);
+    bed.Frame(mouse);
+    CHECK(bed.clicks == 2);
+}
+
+// Polled, a release then a press in one frame arrived as a press then a release: the GUI took the
+// button for up while it was held, and the real release came later with no press before it.
+TEST_CASE("bridge: a release then a press in one frame arrive in that order, and the button stays held")
+{
+    ClickBed bed;
+    StepMouse mouse;
+    mouse.at = core::Float2{50.0f, 50.0f};
+    mouse.Down(50.0f, 50.0f);
+    bed.Frame(mouse);
+    mouse.Up(50.0f, 50.0f);
+    mouse.Down(50.0f, 50.0f);
+    bed.Frame(mouse);
+    REQUIRE(bed.seen.Size() == 3u);
+    CHECK(bed.seen[0] == EventType::MouseDown);
+    CHECK(bed.seen[1] == EventType::MouseUp);
+    CHECK(bed.seen[2] == EventType::MouseDown);
+    CHECK(bed.clicks == 1);
+    // Its release, frames later, ends the held press with a second click.
+    mouse.Up(50.0f, 50.0f);
+    bed.Frame(mouse);
+    CHECK(bed.clicks == 2);
+}
+
+TEST_CASE("bridge: a drag gets every point the frame moved through")
+{
+    ClickBed bed;
+    StepMouse mouse;
+    mouse.at = core::Float2{40.0f, 50.0f};
+    mouse.Down(10.0f, 50.0f);
+    mouse.Move(20.0f, 50.0f);
+    mouse.Move(30.0f, 50.0f);
+    mouse.Move(40.0f, 50.0f);
+    bed.Frame(mouse);
+    REQUIRE(bed.moves.Size() >= 3u);
+    CHECK(bed.moves[0].x == 20.0f);
+    CHECK(bed.moves[1].x == 30.0f);
+    CHECK(bed.moves[2].x == 40.0f);
 }
 
 namespace

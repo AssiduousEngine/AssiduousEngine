@@ -281,6 +281,7 @@ export namespace foundation::shell
         [[nodiscard]] bool IsButtonDown(MouseButton) const override { return false; }
         [[nodiscard]] bool IsButtonPressed(MouseButton) const override { return false; }
         [[nodiscard]] bool IsButtonReleased(MouseButton) const override { return false; }
+        [[nodiscard]] core::Span<const MouseStep> Steps() const override { return {}; }
         [[nodiscard]] bool RelativeMode() const override { return false; }
         void SetRelativeMode(bool) override {}
         [[nodiscard]] bool CursorVisible() const override { return true; }

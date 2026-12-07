@@ -89,6 +89,7 @@ namespace
         [[nodiscard]] bool IsButtonDown(shell::MouseButton) const override { return false; }
         [[nodiscard]] bool IsButtonPressed(shell::MouseButton) const override { return false; }
         [[nodiscard]] bool IsButtonReleased(shell::MouseButton) const override { return false; }
+        [[nodiscard]] Span<const shell::MouseStep> Steps() const override { return {}; }
         [[nodiscard]] bool RelativeMode() const override { return relative; }
         void SetRelativeMode(bool enabled) override { relative = enabled; }
         [[nodiscard]] bool CursorVisible() const override { return cursorVisible; }

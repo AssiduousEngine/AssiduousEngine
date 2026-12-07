@@ -74,8 +74,9 @@ export namespace foundation::input
     {
     public:
         void BeginFrame();
-        bool SetButton(shell::MouseButton button, bool down);
-        void MoveTo(f32 x, f32 y);
+        // Each goes to the frame's steps too, with the keyboard's modifiers at the time.
+        bool SetButton(shell::MouseButton button, bool down, shell::KeyModifiers modifiers);
+        void MoveTo(f32 x, f32 y, shell::KeyModifiers modifiers);
         void Wheel(f32 x, f32 y);
 
         [[nodiscard]] f32 X() const override { return m_x; }
@@ -89,6 +90,7 @@ export namespace foundation::input
         [[nodiscard]] bool IsButtonDown(shell::MouseButton button) const override;
         [[nodiscard]] bool IsButtonPressed(shell::MouseButton button) const override;
         [[nodiscard]] bool IsButtonReleased(shell::MouseButton button) const override;
+        [[nodiscard]] Span<const shell::MouseStep> Steps() const override { return m_steps.View(); }
         [[nodiscard]] bool RelativeMode() const override { return m_relative; }
         void SetRelativeMode(bool enabled) override { m_relative = enabled; }
         [[nodiscard]] bool CursorVisible() const override { return m_cursorVisible; }
@@ -101,6 +103,7 @@ export namespace foundation::input
         bool m_down[kCount] = {};
         bool m_pressed[kCount] = {};
         bool m_released[kCount] = {};
+        shell::MouseStepLog m_steps; // this frame's
         f32 m_x = 0.0f;
         f32 m_y = 0.0f;
         f32 m_deltaX = 0.0f;

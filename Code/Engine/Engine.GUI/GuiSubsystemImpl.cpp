@@ -566,13 +566,16 @@ namespace engine::gui
 
     namespace
     {
-        // The mouse as a world panel sees it. Its position is the point where the ray crosses the
-        // panel, in the panel's pixels; its buttons, wheel and everything else come from the real
-        // mouse.
+        // The mouse as a mapped target (a world panel, a fitted screen tier) sees it. Its position
+        // and the frame's steps are in the target's pixels (where the ray crosses the panel); its
+        // buttons, wheel and everything else come from the real mouse.
         class PanelMouse final : public foundation::shell::IMouse
         {
         public:
-            PanelMouse(foundation::shell::IMouse* mouse, Float2 at) noexcept : m_mouse(mouse), m_at(at) {}
+            PanelMouse(foundation::shell::IMouse* mouse, Float2 at, Span<const foundation::shell::MouseStep> steps) noexcept
+                : m_mouse(mouse), m_at(at), m_steps(steps)
+            {
+            }
             [[nodiscard]] f32 X() const override { return m_at.x; }
             [[nodiscard]] f32 Y() const override { return m_at.y; }
             [[nodiscard]] f32 GlobalX() const override { return m_mouse->GlobalX(); }
@@ -584,6 +587,7 @@ namespace engine::gui
             [[nodiscard]] bool IsButtonDown(foundation::shell::MouseButton button) const override { return m_mouse->IsButtonDown(button); }
             [[nodiscard]] bool IsButtonPressed(foundation::shell::MouseButton button) const override { return m_mouse->IsButtonPressed(button); }
             [[nodiscard]] bool IsButtonReleased(foundation::shell::MouseButton button) const override { return m_mouse->IsButtonReleased(button); }
+            [[nodiscard]] Span<const foundation::shell::MouseStep> Steps() const override { return m_steps; }
             [[nodiscard]] bool RelativeMode() const override { return m_mouse->RelativeMode(); }
             void SetRelativeMode(bool enabled) override { m_mouse->SetRelativeMode(enabled); }
             [[nodiscard]] bool CursorVisible() const override { return m_mouse->CursorVisible(); }
@@ -594,6 +598,7 @@ namespace engine::gui
         private:
             foundation::shell::IMouse* m_mouse;
             Float2 m_at;
+            Span<const foundation::shell::MouseStep> m_steps;
         };
     }
 
@@ -1692,8 +1697,11 @@ namespace engine::gui
         {
             // A panel's pointer is where the ray crosses it. A fitted screen tier's pointer is where
             // the render-space pointer falls in its pixels. Fingers arrive as the mouse, since SDL
-            // copies them to it.
-            PanelMouse mapped(mouse, target.Point);
+            // copies them to it. The frame's steps are mapped the same way, each from its own place.
+            m_mappedSteps.Clear();
+            if (mouse != nullptr)
+                MapSteps(*mouse, target, centreAim);
+            PanelMouse mapped(mouse, target.Point, Span<const foundation::shell::MouseStep>(m_mappedSteps.Data(), m_mappedSteps.Size()));
             bridge->PumpDevices(mouse != nullptr ? &mapped : nullptr, nullptr, devices.Keyboard());
         }
         else
@@ -2096,6 +2104,28 @@ namespace engine::gui
                     break;
                 }
         return m_screen;
+    }
+
+    // Maps the mouse's steps into a mapped target's pixels: a fitted tier's by its fit, a panel's by
+    // the ray through each step's place. A move or a press off the panel is not the panel's and is
+    // left out; a release is kept, at the last place on it, since the press it ends was.
+    void GuiSubsystem::MapSteps(foundation::shell::IMouse& mouse, const InputTarget& target, bool centreAim)
+    {
+        const ScreenTier* tier = target.Panel ? nullptr : TierOfRoot(target.Root);
+        Float2 last = target.Point;
+        for (foundation::shell::MouseStep step : mouse.Steps())
+        {
+            if (tier != nullptr)
+                step.at = ScreenPointerPoint(*tier, step.at);
+            else if (const InputTarget hit = PanelUnderPointer(step.at, centreAim); hit.Root == target.Root)
+                step.at = hit.Point;
+            else if (step.kind == foundation::shell::MouseStepKind::Up)
+                step.at = last;
+            else
+                continue;
+            last = step.at;
+            m_mappedSteps.PushBack(step);
+        }
     }
 
     Float2 GuiSubsystem::ScreenPointerPoint(const ScreenTier& tier, Float2 point) noexcept

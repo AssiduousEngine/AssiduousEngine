@@ -403,6 +403,18 @@ namespace
         [[nodiscard]] bool IsButtonDown(shell::MouseButton b) const override { return b == shell::MouseButton::Left && down; }
         [[nodiscard]] bool IsButtonPressed(shell::MouseButton b) const override { return b == shell::MouseButton::Left && pressed; }
         [[nodiscard]] bool IsButtonReleased(shell::MouseButton b) const override { return b == shell::MouseButton::Left && released; }
+        // The frame's steps from the fields: a move to the place, then the edge, in `window`.
+        u32 window = 0;
+        [[nodiscard]] Span<const shell::MouseStep> Steps() const override
+        {
+            steps.Clear();
+            steps.PushBack(shell::MouseStep{shell::MouseStepKind::Move, shell::MouseButton::Left, Float2{x, y}, shell::KeyModifiers::None, window});
+            if (pressed || released)
+                steps.PushBack(shell::MouseStep{pressed ? shell::MouseStepKind::Down : shell::MouseStepKind::Up, shell::MouseButton::Left, Float2{x, y},
+                                                shell::KeyModifiers::None, window});
+            return Span<const shell::MouseStep>(steps.Data(), steps.Size());
+        }
+        mutable Array<shell::MouseStep> steps;
         [[nodiscard]] bool RelativeMode() const override { return false; }
         void SetRelativeMode(bool) override {}
         [[nodiscard]] bool CursorVisible() const override { return true; }
@@ -480,6 +492,7 @@ TEST_CASE("gui.hosting: a press's release reaches its window though the pointer 
         const auto frame = [&](u32 hover, f32 x, f32 y, bool down, bool edge)
         {
             shellDriven.input.hover = hover;
+            mouse.window = hover;
             mouse.x = x;
             mouse.y = y;
             mouse.pressed = edge && down;
@@ -561,6 +574,7 @@ TEST_CASE("gui.hosting: a window closed by a press inside it closes once the pre
         const auto frame = [&](f32 x, f32 y, bool down, bool edge)
         {
             shellDriven.input.hover = window->Window().Id();
+            mouse.window = window->Window().Id();
             mouse.x = x;
             mouse.y = y;
             mouse.pressed = edge && down;
@@ -621,6 +635,7 @@ TEST_CASE("gui.hosting: on a scaled display the GUI fills the window's pixels, a
         const auto frame = [&](f32 x, f32 y, bool down, bool edge)
         {
             shellDriven.input.hover = id;
+            mouse.window = id;
             mouse.x = x;
             mouse.y = y;
             mouse.pressed = edge && down;
