@@ -54,6 +54,18 @@ export namespace foundation::physics
         /// A new world; the allocator (the owner's) backs it.
         [[nodiscard]] virtual UniquePtr<IPhysicsWorld> CreateWorld(const PhysicsWorldSettings& settings,
                                                                     IAllocator& allocator) = 0;
+
+        // ---- cooking (the collision cook asks the project's backend; its id is in the cook key) ----
+        /// A convex hull of `points`, within this backend's limits: the hull's corners and faces as
+        /// the geometry, and the backend's own prepared form as the cache. `tolerance` trades
+        /// corners for fidelity (points may sit this far outside; larger = simpler). False on
+        /// degenerate input (fewer than 4 points not in one plane).
+        [[nodiscard]] virtual bool CookConvexHull(Span<const Float3> points, f32 tolerance, CookedShape& out) = 0;
+        /// A static triangle mesh: its triangles with area (a material slot each, `slots` empty = all
+        /// 0) as the geometry, and the backend's prepared form as the cache. False on empty or
+        /// malformed input, or when no triangle has area.
+        [[nodiscard]] virtual bool CookTriangleMesh(Span<const Float3> positions, Span<const u32> indices,
+                                                    Span<const u32> slots, CookedShape& out) = 0;
     };
 
     /// The backends registered. Defined in PhysicsBackendImpl.cpp, not inline: a backend's library

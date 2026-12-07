@@ -74,6 +74,14 @@ export namespace pipeline{
         // 2: the cooked shape holds neutral geometry with Jolt's shape as a cache.
         [[nodiscard]] u32 Version() const override { return 2; }
 
+        // The backend that cooks: a shape is reduced to its limits and carries its cache, so
+        // changing the project's backend recooks every shape.
+        [[nodiscard]] u64 EnvironmentHash() const override
+        {
+            const IPhysicsBackend* backend = PhysicsBackends::Get().Active();
+            return backend != nullptr ? HashBytes(backend->Id().Data(), backend->Id().Size()) : 0;
+        }
+
         void ScanDependencies(const pipeline::Asset& asset,
                               pipeline::AssetBuildContext&,
                               pipeline::AssetDependencies& out) override
@@ -187,12 +195,18 @@ export namespace pipeline{
                 positions.PushBack(position);
             }
 
+            IPhysicsBackend* backend = PhysicsBackends::Get().Active();
+            if (backend == nullptr)
+            {
+                LOG_ERROR(u8"Physics", u8"collision cook: no physics backend is registered to cook with");
+                return Status{ErrorCode::NotFound};
+            }
             CookedShape cooked;
             bool ok = false;
             if (settings.cook == CollisionCookKind::ConvexHull)
             {
-                ok = CookConvexHull(Span<const Float3>(positions.Data(), positions.Size()), cooked,
-                                    settings.hullTolerance);
+                ok = backend->CookConvexHull(Span<const Float3>(positions.Data(), positions.Size()),
+                                             settings.hullTolerance, cooked);
             }
             else
             {
@@ -220,9 +234,9 @@ export namespace pipeline{
                         slots.PushBack(slot);
                     }
                 }
-                ok = CookTriangleMesh(Span<const Float3>(positions.Data(), positions.Size()),
-                                      Span<const u32>(indices.Data(), indices.Size()),
-                                      Span<const u32>(slots.Data(), slots.Size()), cooked);
+                ok = backend->CookTriangleMesh(Span<const Float3>(positions.Data(), positions.Size()),
+                                               Span<const u32>(indices.Data(), indices.Size()),
+                                               Span<const u32>(slots.Data(), slots.Size()), cooked);
             }
             if (!ok)
             {

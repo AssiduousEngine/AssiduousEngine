@@ -145,6 +145,8 @@ namespace pipeline
             registry.Allocator().New<ShaderAssetBuilder>(dataRoot), registry.Allocator()));
         AddBuilder<InputMapAssetBuilder>(registry);
         AddBuilder<ModelManifestAssetBuilder>(registry);
+        // The collision cook asks the project's physics backend; Jolt is the engine's own.
+        foundation::physics::RegisterJoltPhysicsBackend(registry.Allocator());
         AddBuilder<CollisionShapeAssetBuilder>(registry);
         AddBuilder<PhysicalMaterialAssetBuilder>(registry);
         AddBuilder<EnvironmentProfileAssetBuilder>(registry);

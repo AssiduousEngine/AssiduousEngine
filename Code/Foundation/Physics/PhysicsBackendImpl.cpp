@@ -37,6 +37,17 @@ namespace foundation::physics
             {
                 return MakeUnique<PhysicsWorld>(allocator, allocator, settings);
             }
+
+            [[nodiscard]] bool CookConvexHull(Span<const Float3> points, f32 tolerance, CookedShape& out) override
+            {
+                return foundation::physics::CookConvexHull(points, out, tolerance);
+            }
+
+            [[nodiscard]] bool CookTriangleMesh(Span<const Float3> positions, Span<const u32> indices, Span<const u32> slots,
+                                                CookedShape& out) override
+            {
+                return foundation::physics::CookTriangleMesh(positions, indices, slots, out);
+            }
         };
     }
 

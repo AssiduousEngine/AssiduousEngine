@@ -28,7 +28,9 @@ the one backend, registered by the engine when none is, and others may be added
   cooked shape product (neutral geometry, with Jolt's `SaveBinaryState` bytes as a cache) + its
   runtime factory.
 - **`physics.pipeline`** (`Code/Pipeline/Physics.Pipeline`) - `PhysicalMaterial` + the collision-
-  shape / material asset builders (cook via Jolt).
+  shape / material asset builders. A collision shape is cooked by the active backend
+  (`IPhysicsBackend::CookConvexHull` / `CookTriangleMesh`, within its limits, with its cache), and
+  the backend's id is in the cook key, so changing backends recooks every shape.
 - **`engine.physics`** (`Code/Engine/Engine.Physics`) - `PhysicsSubsystem` (an `ISceneObserver`;
   its managers and the per-scene `PhysicsSceneSystem`, which owns the scene's `PhysicsWorld`,
   install through the physics domain's scene installer - [[scene-composition]]), the components,

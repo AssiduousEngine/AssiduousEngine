@@ -42,6 +42,31 @@ namespace
         }
         RemoveDirectory(dir);
     }
+
+    // A backend that cooks with Jolt's cook but names its cache as its own, counting the cooks.
+    class CookingBackend final : public IPhysicsBackend
+    {
+    public:
+        [[nodiscard]] StringView Id() const override { return u8"cooking"; }
+        [[nodiscard]] PhysicsFeatures Features() const override { return PhysicsFeatures{}; }
+        [[nodiscard]] UniquePtr<IPhysicsWorld> CreateWorld(const PhysicsWorldSettings&, IAllocator&) override { return {}; }
+        [[nodiscard]] bool CookConvexHull(Span<const Float3> points, f32 tolerance, CookedShape& out) override
+        {
+            ++cooks;
+            const bool ok = foundation::physics::CookConvexHull(points, out, tolerance);
+            out.cacheBackend = String(Id());
+            return ok;
+        }
+        [[nodiscard]] bool CookTriangleMesh(Span<const Float3> positions, Span<const u32> indices, Span<const u32> slots,
+                                            CookedShape& out) override
+        {
+            ++cooks;
+            const bool ok = foundation::physics::CookTriangleMesh(positions, indices, slots, out);
+            out.cacheBackend = String(Id());
+            return ok;
+        }
+        int cooks = 0;
+    };
 }
 
 TEST_CASE("physics.pipeline: mesh -> CollisionShapeAsset cook -> CollisionShape -> live body")
@@ -76,7 +101,8 @@ TEST_CASE("physics.pipeline: mesh -> CollisionShapeAsset cook -> CollisionShape 
         asset.cook = kind;
 
         // Dependencies: the mesh guid must be declared as a hash-chained read.
-        CollisionShapeAssetBuilder builder;
+        RegisterJoltPhysicsBackend(DefaultAllocator()); // the backend the cook asks
+    CollisionShapeAssetBuilder builder;
         pipeline::AssetBuildContext ctx{DefaultAllocator()};
         ctx.sources = &srcMount;
         ctx.db = &srcDb;
@@ -163,6 +189,7 @@ TEST_CASE("physics.pipeline: collision cooks from the mesh PRODUCT (StaticMeshSo
     asset.sourceMesh = meshInstance->Id();
     asset.cook = CollisionCookKind::ConvexHull;
 
+    RegisterJoltPhysicsBackend(DefaultAllocator()); // the backend the cook asks
     CollisionShapeAssetBuilder builder;
     pipeline::AssetBuildContext ctx{DefaultAllocator()};
     ctx.sources = &prodMount;
@@ -179,6 +206,21 @@ TEST_CASE("physics.pipeline: collision cooks from the mesh PRODUCT (StaticMeshSo
     REQUIRE(shape);
     CHECK(shape->geometry.convex);
     REQUIRE(!shape->geometry.points.IsEmpty());
+    CHECK(shape->cacheBackend == String(StringView(kJoltBackendId)));
+
+    // The project's backend cooks, and is in the cook key: another backend's cook recooks.
+    PhysicsBackends& backends = PhysicsBackends::Get();
+    const u64 joltKey = builder.EnvironmentHash();
+    CHECK(joltKey != 0u);
+    backends.Register(MakeUnique<CookingBackend>(DefaultAllocator()));
+    auto* cooking = static_cast<CookingBackend*>(backends.Find(u8"cooking"));
+    REQUIRE(backends.SetActive(u8"cooking"));
+    CHECK(builder.EnvironmentHash() != joltKey);
+    REQUIRE(builder.Build(asset, ctx).IsOk());
+    CHECK(cooking->cooks == 1);
+    REQUIRE(backends.SetActive(kJoltBackendId));
+    CHECK(builder.EnvironmentHash() == joltKey);
+    CHECK(backends.Unregister(u8"cooking"));
 
     RemoveTree(u8"scratch_physpipe_prod_db");
     RemoveTree(u8"scratch_physpipe_prodout_db");

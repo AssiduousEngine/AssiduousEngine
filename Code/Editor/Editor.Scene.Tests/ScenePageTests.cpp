@@ -1608,6 +1608,11 @@ namespace
         {
             return MakeUnique<foundation::physics::PhysicsWorld>(allocator, allocator, settings);
         }
+        [[nodiscard]] bool CookConvexHull(Span<const Float3>, f32, foundation::physics::CookedShape&) override { return false; }
+        [[nodiscard]] bool CookTriangleMesh(Span<const Float3>, Span<const u32>, Span<const u32>, foundation::physics::CookedShape&) override
+        {
+            return false;
+        }
     };
 }
 

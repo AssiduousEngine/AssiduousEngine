@@ -97,6 +97,11 @@ namespace
             ++made;
             return MakeUnique<PhysicsWorld>(allocator, allocator, settings);
         }
+        [[nodiscard]] bool CookConvexHull(Span<const Float3>, f32, CookedShape&) override { return false; }
+        [[nodiscard]] bool CookTriangleMesh(Span<const Float3>, Span<const u32>, Span<const u32>, CookedShape&) override
+        {
+            return false;
+        }
         int made = 0;
     };
 }
@@ -138,6 +143,11 @@ namespace
         [[nodiscard]] UniquePtr<IPhysicsWorld> CreateWorld(const PhysicsWorldSettings& settings, IAllocator& allocator) override
         {
             return MakeUnique<PhysicsWorld>(allocator, allocator, settings);
+        }
+        [[nodiscard]] bool CookConvexHull(Span<const Float3>, f32, CookedShape&) override { return false; }
+        [[nodiscard]] bool CookTriangleMesh(Span<const Float3>, Span<const u32>, Span<const u32>, CookedShape&) override
+        {
+            return false;
         }
     };
 }
