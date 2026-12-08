@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026-Present Robert Campbell
 
-// Foundation::Audio - :output partition.
+// Foundation::Audio.Backend - `foundation.audio.backend`.
 //
 // What the engine asks of an audio library: an output (a device, or none) mixing a small graph of
 // nodes. Groups nest and carry a gain; voices play decoded PCM or pull it from a stream the engine
@@ -12,13 +12,16 @@
 // runs and scenes, music. A backend registers an IAudioBackend; AudioFeatures says what it has,
 // and the engine asks it, never a backend's id.
 //
+// It is the engine's, with no library in it, so a backend links it and depends on no plugin, and
+// the audio plugin depends on the backend slot: the interface in the plugin would make a cycle.
+//
 // Threading: every call is on the main thread. A backend calls an IAudioDsp and reads an
 // IAudioPcmSource on its own mixing thread.
 
 module;
 #include "Core/Prelude.h"
 
-export module foundation.audio:output;
+export module foundation.audio.backend;
 
 import foundation.core;
 

@@ -5,7 +5,7 @@ add_executable(Engine.Audio.Tests
     SoundTrackTests.cpp)
 
 target_link_libraries(Engine.Audio.Tests PRIVATE
-    Engine::Audio Foundation::Audio.Resource Foundation::Scene Foundation::Scene.Resource
+    Engine::Audio Foundation::Audio.Resource Foundation::Audio.Miniaudio Foundation::Scene Foundation::Scene.Resource
     Foundation::Content Foundation::Resource Foundation::VFS Foundation::Runtime
     Foundation::Sequence doctest::doctest)
 

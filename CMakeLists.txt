@@ -512,7 +512,9 @@ add_subdirectory(Code/Foundation/Sequence.Resource) # cooked sequence resource, 
 add_subdirectory(Code/Foundation/Animation.Resource)
 add_subdirectory(Code/Foundation/Physics)   # the physics interface a backend implements (world, backends, shapes); the physics and physics_jolt plugins hold the rest
 add_subdirectory(Code/Foundation/Audio.Codec) # audio containers with no device: probe, decode, WAV, peaks
-add_subdirectory(Code/Foundation/Audio)     # miniaudio-backed audio engine core (voices/buses/handles; ma_* never public)
+add_subdirectory(Code/Foundation/Audio.Backend) # what the mixer asks of an audio library, and the backends' registry
+add_subdirectory(Code/Foundation/Audio.Miniaudio) # the miniaudio backend (ma_* never public)
+add_subdirectory(Code/Foundation/Audio)     # the engine's mixer over a backend (voices/buses/handles)
 add_subdirectory(Code/Foundation/Audio.Resource)    # cooked audio clips and factory
 add_subdirectory(Code/Foundation/Scene)     # scene / ECS foundation (entities, transforms, components, SceneSubsystem)
 add_subdirectory(Code/Engine/Engine.Scene)

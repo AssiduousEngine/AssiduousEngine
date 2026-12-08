@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026-Present Robert Campbell
 
-// Foundation::Audio - the backend registry.
+// Foundation::Audio.Backend - the backend registry.
 
 module;
 #include "Core/Prelude.h"
 
-module foundation.audio;
+module foundation.audio.backend;
 
 import foundation.core;
 

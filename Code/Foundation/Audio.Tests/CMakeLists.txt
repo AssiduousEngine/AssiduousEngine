@@ -3,7 +3,7 @@ add_executable(Audio.Tests
     AudioEngineTests.cpp)
 
 target_link_libraries(Audio.Tests PRIVATE
-    Foundation::Audio doctest::doctest)
+    Foundation::Audio Foundation::Audio.Miniaudio doctest::doctest)
 
 target_compile_definitions(Audio.Tests PRIVATE
     DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS)

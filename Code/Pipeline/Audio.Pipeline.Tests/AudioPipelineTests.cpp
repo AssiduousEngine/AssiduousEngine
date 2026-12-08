@@ -24,12 +24,19 @@ import pipeline.importer;
 import foundation.audio;
 import foundation.audio.resource;
 import audio.pipeline;
+import foundation.audio.miniaudio; // the backend registered for this suite
 
 using namespace foundation::core;
 using namespace pipeline;
 using namespace foundation::resource;
 using namespace foundation::audio;
 namespace content = foundation::content;
+
+// The backend this suite's audio engines play through, registered as its plugin's part would be.
+namespace
+{
+    [[maybe_unused]] const bool kMiniaudioBackend = (foundation::audio::RegisterMiniaudioAudioBackend(foundation::core::DefaultAllocator()), true);
+}
 
 namespace
 {

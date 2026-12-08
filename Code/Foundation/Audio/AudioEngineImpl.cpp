@@ -311,7 +311,8 @@ namespace foundation::audio
             IAudioBackend* backend = AudioBackends::Get().Active();
             if (backend == nullptr)
             {
-                backend = &BuiltinMiniaudioBackend();
+                LOG_ERROR(u8"Audio", u8"no audio backend is registered - audio disabled");
+                return;
             }
             features = backend->Features();
             headless = settings.headless;

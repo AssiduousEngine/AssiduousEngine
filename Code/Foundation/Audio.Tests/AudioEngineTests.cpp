@@ -14,9 +14,16 @@
 
 import foundation.core;
 import foundation.audio;
+import foundation.audio.miniaudio; // the backend registered for this suite
 
 using namespace foundation::core;
 using namespace foundation::audio;
+
+// The backend this suite's audio engines play through, registered as its plugin's part would be.
+namespace
+{
+    [[maybe_unused]] const bool kMiniaudioBackend = (foundation::audio::RegisterMiniaudioAudioBackend(foundation::core::DefaultAllocator()), true);
+}
 
 namespace
 {
@@ -1767,17 +1774,19 @@ TEST_CASE("audio.engine: a looping stream plays on past its end; a clip kept com
     engine.Update(0.1f);
 }
 
-TEST_CASE("audio.backends: the first registered is active until another is chosen, and leaving hands it on")
+TEST_CASE("audio.backends: the first registered stays active until another is chosen, and leaving hands it on")
 {
     AudioBackends& backends = AudioBackends::Get();
-    CHECK(backends.Active() == nullptr); // nothing registers one in this suite
-    backends.Register(UniquePtr<IAudioBackend>(DefaultAllocator().New<PlainBackend>(), DefaultAllocator()));
     REQUIRE(backends.Active() != nullptr);
-    CHECK(backends.Active()->Id() == StringView(u8"plain"));
+    CHECK(backends.Active()->Id() == kMiniaudioBackendId); // the suite's
+    backends.Register(UniquePtr<IAudioBackend>(DefaultAllocator().New<PlainBackend>(), DefaultAllocator()));
+    CHECK(backends.Active()->Id() == kMiniaudioBackendId); // a second does not take over
     CHECK(backends.Find(u8"plain") != nullptr);
     CHECK_FALSE(backends.SetActive(u8"nothing"));
+    REQUIRE(backends.SetActive(u8"plain"));
+    CHECK(backends.Active()->Id() == StringView(u8"plain"));
     CHECK(backends.Unregister(u8"plain"));
-    CHECK(backends.Active() == nullptr);
+    CHECK(backends.Active()->Id() == kMiniaudioBackendId); // the one left
     CHECK_FALSE(backends.Unregister(u8"plain"));
 }
 
@@ -1785,6 +1794,7 @@ TEST_CASE("audio.backends: the first registered is active until another is chose
 TEST_CASE("audio.engine: on a backend with no DSP stages or splitters, the reverb and the send are left out and the voices play")
 {
     AudioBackends::Get().Register(UniquePtr<IAudioBackend>(DefaultAllocator().New<PlainBackend>(), DefaultAllocator()));
+    REQUIRE(AudioBackends::Get().SetActive(u8"plain"));
     SilentOutput::dspStages = 0;
     SilentOutput::splitters = 0;
     {
@@ -1818,5 +1828,5 @@ TEST_CASE("audio.engine: on a backend with no DSP stages or splitters, the rever
     }
     CHECK(SilentOutput::dspStages == 0u);
     CHECK(SilentOutput::splitters == 0u);
-    CHECK(AudioBackends::Get().Unregister(u8"plain"));
+    CHECK(AudioBackends::Get().Unregister(u8"plain")); // miniaudio is active again
 }

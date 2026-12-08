@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026-Present Robert Campbell
 
-// Foundation::Audio - the miniaudio backend (module implementation unit): an IAudioOutput over an
+// Foundation::Audio.Miniaudio - the miniaudio backend (module implementation unit): an IAudioOutput over an
 // ma_engine. Groups are ma_sound_groups, voices ma_sounds over a buffer reference (decoded frames
 // the engine holds) or over a data source reading the engine's stream, filters and the delay
 // miniaudio's nodes, the engine's DSP stage a custom node, the splitter miniaudio's. All miniaudio
@@ -15,9 +15,10 @@ module;
 
 #include <cstring>
 
-module foundation.audio;
+module foundation.audio.miniaudio;
 
 import foundation.core;
+import foundation.audio.backend;
 
 using namespace foundation::core;
 
@@ -642,7 +643,7 @@ namespace foundation::audio
         class MiniaudioBackend final : public IAudioBackend
         {
         public:
-            [[nodiscard]] StringView Id() const noexcept override { return u8"miniaudio"; }
+            [[nodiscard]] StringView Id() const noexcept override { return kMiniaudioBackendId; }
             [[nodiscard]] AudioFeatures Features() const override
             {
                 AudioFeatures features;
@@ -659,9 +660,14 @@ namespace foundation::audio
         };
     }
 
-    IAudioBackend& BuiltinMiniaudioBackend()
+    void RegisterMiniaudioAudioBackend(IAllocator& allocator)
     {
-        static MiniaudioBackend backend;
-        return backend;
+        AudioBackends::Get().Register(UniquePtr<IAudioBackend>(allocator.New<MiniaudioBackend>(), allocator));
+        (void)AudioBackends::Get().SetActive(kMiniaudioBackendId);
+    }
+
+    bool UnregisterMiniaudioAudioBackend()
+    {
+        return AudioBackends::Get().Unregister(kMiniaudioBackendId);
     }
 }

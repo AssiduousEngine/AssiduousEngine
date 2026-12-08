@@ -20,7 +20,7 @@ module foundation.audio:stream;
 
 import foundation.core;
 import foundation.audio.codec;
-import :output;
+import foundation.audio.backend;
 import :clip;
 
 using namespace foundation::core;

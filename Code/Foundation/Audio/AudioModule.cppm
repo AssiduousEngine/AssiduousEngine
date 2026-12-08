@@ -3,18 +3,17 @@
 
 // Foundation::Audio - the `foundation.audio` module.
 //
-// The engine's wrapper over the vendored miniaudio: AudioEngine (device, node graph and
-// resource manager), the fixed bus groups (Effects, Music and UI under Master), the fixed
-// voice pool with generation-checked handles, priority stealing and recent-play dedupe,
-// fading stop and pause, the stream bridge from ma_vfs to foundation.vfs, and a headless
-// mode. miniaudio is the only backend, with no abstraction layer, but ma_* types never cross
-// the public surface. Cooked clip records and the resource factory live in
+// The engine's mixer over an audio backend (foundation.audio.backend): AudioEngine, the fixed bus
+// groups (Effects, Music and UI under Master), the fixed voice pool with generation-checked
+// handles, priority stealing and recent-play dedupe, fading stop and pause, clips decoded before
+// they play or ahead of the voice, and a headless mode. No library in it: a backend plays it
+// (foundation.audio.miniaudio). Cooked clip records and the resource factory live in
 // foundation.audio.resource; scene integration lives in engine.audio.
 
 export module foundation.audio;
 
 export import foundation.audio.codec; // probe, decode, WAV, peaks: what tooling uses with no device
-export import :output;
+export import foundation.audio.backend; // IAudioBackend, IAudioOutput, AudioBackends
 export import :clip;
 export import :cue;
 export import :engine;

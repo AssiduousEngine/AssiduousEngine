@@ -8,7 +8,7 @@
 // music, the distance low-pass and the reverb, built from the output's graph of nodes. Clips are
 // decoded by the engine (foundation.audio.codec): in full before they play, or ahead of the voice
 // for a streamed clip and one kept compressed (:stream), so every backend is handed the same samples.
-// The backend is the active one of AudioBackends, else the miniaudio backend built in.
+// The backend is the active one of AudioBackends; with none registered there is no audio.
 //
 // What it provides:
 //   * pitch resamples and doppler shifts (velocities feed the backend's spatializer);
@@ -31,7 +31,7 @@ export module foundation.audio:engine;
 
 import foundation.core;
 import :clip;
-import :output; // AudioAttenuationModel, IAudioBackend
+import foundation.audio.backend; // AudioAttenuationModel, IAudioBackend
 import :reverb; // AudioReverbParams (scene reverb)
 
 using namespace foundation::core;
@@ -426,11 +426,4 @@ export namespace foundation::audio
         struct Impl;
         UniquePtr<Impl> m_impl;
     };
-}
-
-namespace foundation::audio
-{
-    /// The miniaudio backend built into the engine, which an engine opens while no backend is
-    /// registered (MiniaudioBackend.cpp). Not exported.
-    IAudioBackend& BuiltinMiniaudioBackend();
 }

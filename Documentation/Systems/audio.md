@@ -15,27 +15,13 @@ backend's too (see below).
 
 - **`foundation.audio`** (`Code/Foundation/Audio`) - `AudioEngine` (the voice pool + `VoiceStatus`,
   spatializer config, the `AudioBus` topology + `AudioBusEffectKind` chains), `Freeverb`
-  (`AudioReverb`), `SoundCue`, the backend interface (`:output`: `IAudioBackend`, `IAudioOutput`,
-  `AudioFeatures`, the `AudioBackends` registry), the stream a clip decodes ahead into (`:stream`),
-  and the miniaudio backend (`MiniaudioBackend.cpp`), which an engine opens while no backend is
-  registered. A headless output (no device) means headless/cook/CI never touch audio hardware.
-
-## Backends
-
-An engine opens an output from the active backend of `AudioBackends` (else the built-in miniaudio
-one) and builds its mixer from the output's nodes: groups (with a gain; pausing one halts every voice
-beneath it), low-pass and high-pass filters, a delay, a DSP stage running engine code (the Freeverb),
-a two-way splitter (the reverb send), voices over decoded PCM or pulling from a stream, listeners. All
-policy stays in the engine. `AudioFeatures` says what a backend has; what it lacks (DSP stages, so
-no reverb; splitters, so no send; filters; 3D) is left out and said once in the log, and the voices
-still play.
-
-Clips are decoded by the engine, not the backend: in full before they play (`foundation.audio.codec`,
-shared by a clip's voices as one buffer), or, for a streamed clip and one kept compressed, ahead of
-the voice into an `AudioPcmStream`: a ring of blocks (about a second) with one writer and one reader
-and no locks. Its fill runs as a job on the global job system, or in `Update` where there are no
-workers (the web) or no job system (tools, tests). A seek bumps an epoch the reader drops older
-blocks by; looping and loop points are the writer's, which wraps the decoder.
+  (`AudioReverb`), `SoundCue`, and the stream a clip decodes ahead into (`:stream`). No library in it.
+  A headless output (no device) means headless/cook/CI never touch audio hardware.
+- **`foundation.audio.backend`** (`Code/Foundation/Audio.Backend`) - what the mixer asks of an audio
+  library: `IAudioBackend`, `IAudioOutput`, `AudioFeatures`, and the `AudioBackends` registry.
+- **`foundation.audio.miniaudio`** (`Code/Foundation/Audio.Miniaudio`) - the miniaudio backend,
+  registered by `RegisterMiniaudioAudioBackend`; its miniaudio is built without decoders, encoders or
+  a resource manager, since the engine decodes.
 - **`foundation.audio.codec`** (`Code/Foundation/Audio.Codec`) - audio containers with no device:
   probe, decode to 16-bit or float PCM, write WAV, waveform peaks, over wav, ogg, mp3 and flac. The
   cook, the editor's previews and thumbnails, and the engine's decode of a clip before it plays go

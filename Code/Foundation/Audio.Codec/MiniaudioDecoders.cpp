@@ -5,7 +5,7 @@
 // function here is static (MA_API static), so this copy is private to the codec and cannot clash
 // with the device and mixer of a backend's own miniaudio in the same binary. Decoding only: no
 // device, engine, resource manager, node graph or encoder. stb_vorbis keeps its own (external)
-// names: this is its one implementation, which a backend's miniaudio uses too.
+// names: this is its one implementation in a binary.
 
 #if defined(__GNUC__)
 #pragma GCC diagnostic ignored "-Wunused-parameter"

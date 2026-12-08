@@ -26,8 +26,8 @@ using namespace foundation::core;
 export namespace foundation::audio
 {
     /// A re-openable byte source for a streamed clip. Each open returns an independent
-    /// seekable stream over the same encoded container bytes (miniaudio's resource
-    /// manager opens one per playing stream voice and pages through it on job threads).
+    /// seekable stream over the same encoded container bytes (each playing stream voice opens one
+    /// and decodes ahead from it).
     class IAudioStreamSource
     {
     public:

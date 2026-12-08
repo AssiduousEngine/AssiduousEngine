@@ -23,6 +23,7 @@ import foundation.script;
 import foundation.script.facades; // ScriptRuntimeBinding, which names the run a context belongs to
 import foundation.run;
 import foundation.runtime; // SubsystemManager, on which the audio subsystem finds the runs
+import foundation.audio.miniaudio; // the backend registered for this suite
 #ifdef HAS_PLUGIN_ANGELSCRIPT
 import angelscript.foundation;
 #endif
@@ -33,6 +34,12 @@ import luau.foundation;
 using namespace foundation::core;
 using namespace engine::audio;
 using namespace foundation::audio;
+
+// The backend this suite's audio engines play through, registered as its plugin's part would be.
+namespace
+{
+    [[maybe_unused]] const bool kMiniaudioBackend = (foundation::audio::RegisterMiniaudioAudioBackend(foundation::core::DefaultAllocator()), true);
+}
 
 namespace
 {
