@@ -2,7 +2,7 @@
 // Copyright (c) 2026-Present Robert Campbell
 
 // Foundation::Audio - the one translation unit that compiles the miniaudio implementation
-// (plus stb_vorbis for Ogg Vorbis, which miniaudio picks up automatically when its
+// (with stb_vorbis's declarations for Ogg Vorbis, which miniaudio picks up automatically when its
 // header-only part is visible before the implementation). A plain TU, not a module unit:
 // vendored code stays out of the module graph entirely (GCC module hygiene) and builds
 // without our -Werror expectations applying to third-party warnings suppressed below.
@@ -29,5 +29,5 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
 
-#undef STB_VORBIS_HEADER_ONLY
-#include "stb_vorbis.c" // implementation pass
+// stb_vorbis's implementation is foundation.audio.codec's (MiniaudioDecoders.cpp), the one copy in
+// a binary; this unit uses its functions.

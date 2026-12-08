@@ -2,7 +2,7 @@
 # miniaudio is private: ma_* types never cross the module surface.
 util_add_engine_library(Audio ALIAS Foundation::Audio)
 target_link_libraries(Audio
-    PUBLIC Foundation::Core Foundation::VFS Foundation::Policy
+    PUBLIC Foundation::Core Foundation::VFS Foundation::Policy Foundation::Audio.Codec
     PRIVATE ThirdParty::Miniaudio)
 
 target_sources(Audio

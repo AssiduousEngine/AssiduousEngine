@@ -16,6 +16,12 @@ no second-backend abstraction seam - what IS abstracted is a Null/headless mode 
   pool + `VoiceStatus`, spatializer config, the `AudioBus` topology + `AudioBusEffectKind` chains,
   `Freeverb` (`AudioReverb`), `SoundCue`, and the `ma_vfs` bridge to `foundation.vfs` (streaming out
   of paks). Includes a Null device mode so headless/cook/CI never touch audio hardware.
+- **`foundation.audio.codec`** (`Code/Foundation/Audio.Codec`) - audio containers with no device:
+  probe, decode to 16-bit or float PCM, write WAV, waveform peaks, over wav, ogg, mp3 and flac. The
+  cook, the editor's previews and thumbnails, and the engine's decode of a clip before it plays go
+  through it. miniaudio's decoders are compiled privately in it (`MA_API static`), so a backend's
+  own miniaudio cannot clash with them; it holds the one stb_vorbis. `foundation.audio` exports it.
+  Fixtures in `Data/Tests/Audio` (`Code/Foundation/Audio.Codec.Tests/make-fixtures.sh`).
 - **`foundation.audio.resource`** (`Code/Foundation/Audio.Resource`) - the cooked `AudioClip` +
   `BusLayout` resources + factories.
 - **`audio.pipeline`** (`Code/Pipeline/Audio.Pipeline`) - `AudioClipAsset` + `SoundCue` asset +

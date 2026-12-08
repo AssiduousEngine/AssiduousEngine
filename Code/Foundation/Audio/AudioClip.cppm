@@ -10,9 +10,8 @@
 // bridge. The cooked record and its factory live in foundation.audio.resource; this type knows
 // nothing of the content database.
 //
-// The codec helpers (probe, decode, encode) serve the editor and the builders. They are
-// declared here and implemented in AudioEngineImpl.cpp, the module implementation unit that
-// talks to miniaudio, so tooling modules never include miniaudio themselves.
+// The codec (probe, decode, encode, peaks) is foundation.audio.codec, which foundation.audio
+// exports, so tooling reaches it with no device and never includes miniaudio itself.
 
 module;
 #include "Core/Prelude.h"
@@ -26,15 +25,6 @@ using namespace foundation::core;
 
 export namespace foundation::audio
 {
-    // Probed shape of an encoded audio payload.
-    struct AudioClipMetadata
-    {
-        u32 channels = 0;
-        u32 sampleRate = 0;
-        u64 frameCount = 0;
-        f32 durationSeconds = 0.0f;
-    };
-
     /// A re-openable byte source for a streamed clip. Each open returns an independent
     /// seekable stream over the same encoded container bytes (miniaudio's resource
     /// manager opens one per playing stream voice and pages through it on job threads).
@@ -71,24 +61,6 @@ export namespace foundation::audio
             return Span<const byte>(encodedData.Data(), encodedData.Size());
         }
     };
-
-    // ---- codec helpers (implemented over miniaudio in AudioEngineImpl.cpp) ----
-
-    /// Probes channels/rate/length of an encoded container (wav/ogg/mp3/flac).
-    /// False when the bytes are not decodable audio.
-    [[nodiscard]] bool ProbeAudioClipMetadata(Span<const byte> encodedBytes,
-                                              AudioClipMetadata& outMetadata);
-
-    /// Decodes an encoded container to interleaved 16-bit PCM. `targetChannels` 0 keeps
-    /// the source channel count; 1 downmixes to mono (the force-mono import path).
-    [[nodiscard]] bool DecodeAudioClipToPcm16(Span<const byte> encodedBytes, u32 targetChannels,
-                                              Array<i16>& outInterleavedSamples,
-                                              AudioClipMetadata& outMetadata);
-
-    /// Encodes interleaved 16-bit PCM as a WAV container. The import transforms (trim,
-    /// normalize, force-mono) write their result back through it, losslessly.
-    [[nodiscard]] bool EncodeWavFromPcm16(Span<const i16> interleavedSamples, u32 channels,
-                                          u32 sampleRate, Array<byte>& outWavBytes);
 
     RTTI_DEFINE_OBJECT(AudioClip, "rtti::audio")
 }
