@@ -162,3 +162,57 @@ TEST_CASE("audio.codec: what is not audio is refused, not misread")
     const Array<byte> wav = Fixture(u8"tone.wav");
     CHECK_FALSE(BuildWaveformPeaks(View(wav), 0, peaks));
 }
+
+// A streamed clip decodes a piece at a time: the pieces are the whole decode, from memory or from
+// a stream, and a seek lands on the frame asked for.
+TEST_CASE("audio.codec: a stream decoder reads the clip in pieces and seeks to a frame")
+{
+    const char8_t* const names[] = {u8"tone.wav", u8"tone.flac", u8"tone.ogg"};
+    for (const char8_t* name : names)
+    {
+        CAPTURE(reinterpret_cast<const char*>(name));
+        const Array<byte> bytes = Fixture(name);
+        Array<f32> whole;
+        AudioClipMetadata metadata;
+        REQUIRE(DecodeAudioClipToF32(View(bytes), 0, whole, metadata));
+
+        AudioStreamDecoder decoder;
+        REQUIRE(decoder.OpenMemory(View(bytes)));
+        CHECK(decoder.Channels() == 1u);
+        CHECK(decoder.SampleRate() == 22050u);
+        Array<f32> pieces;
+        f32 chunk[333];
+        for (;;)
+        {
+            const u64 read = decoder.Read(chunk, 333);
+            for (u64 i = 0; i < read; ++i)
+                pieces.PushBack(chunk[i]);
+            if (read < 333)
+                break;
+        }
+        REQUIRE(pieces.Size() == whole.Size());
+        CHECK(pieces[1234] == whole[1234]);
+        CHECK(pieces[pieces.Size() - 1] == whole[whole.Size() - 1]);
+
+        REQUIRE(decoder.SeekToFrame(1000));
+        f32 after[64];
+        REQUIRE(decoder.Read(after, 64) == 64u);
+        CHECK(after[0] == doctest::Approx(whole[1000]).epsilon(0.001));
+        CHECK(after[63] == doctest::Approx(whole[1063]).epsilon(0.001));
+
+        // From a stream, the same samples.
+        MemoryStream* memory = DefaultAllocator().New<MemoryStream>();
+        (void)memory->Write(bytes.Data(), bytes.Size());
+        (void)memory->Seek(0, SeekOrigin::Begin);
+        AudioStreamDecoder streamed;
+        REQUIRE(streamed.OpenStream(UniquePtr<IStream>(memory, DefaultAllocator())));
+        f32 first[16];
+        REQUIRE(streamed.Read(first, 16) == 16u);
+        CHECK(first[7] == whole[7]);
+    }
+
+    AudioStreamDecoder refused;
+    const byte garbage[64] = {};
+    CHECK_FALSE(refused.OpenMemory(Span<const byte>(garbage, 64)));
+    CHECK_FALSE(refused.IsOpen());
+}

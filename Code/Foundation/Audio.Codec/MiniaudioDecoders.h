@@ -34,7 +34,21 @@ namespace foundation::audio::codec_detail
     // `storage` (kDecoderStorageBytes, aligned to 16). `channels` 0 keeps the source's; 1 downmixes.
     bool Open(void* storage, const void* bytes, std::size_t size, SampleFormat format, std::uint32_t channels,
               DecoderInfo& info);
+    // A byte source the decoder pulls from: read up to `bytes` (returns how many) and seek
+    // (`origin` 0 from the start, 1 from the cursor, 2 from the end; false on failure).
+    struct ByteSource
+    {
+        void* user = nullptr;
+        std::size_t (*read)(void* user, void* out, std::size_t bytes) = nullptr;
+        bool (*seek)(void* user, std::int64_t offset, int origin) = nullptr;
+    };
+
+    // Opens a decoder over `source` (kept alive by the caller until Close), as Open does.
+    bool OpenSource(void* storage, const ByteSource& source, SampleFormat format, std::uint32_t channels,
+                    DecoderInfo& info);
     // Reads up to `frames` frames into `out`; returns how many it read (fewer at the end).
     std::uint64_t Read(void* storage, void* out, std::uint64_t frames);
+    // Moves to frame `frame`; false when the container cannot.
+    bool SeekToFrame(void* storage, std::uint64_t frame);
     void Close(void* storage);
 }

@@ -233,4 +233,107 @@ namespace foundation::audio
         }
         return true;
     }
+
+    // ---- AudioStreamDecoder ----
+
+    namespace
+    {
+        static_assert(kAudioDecoderStateBytes == detail::kDecoderStorageBytes, "the decoder state sizes agree");
+
+        struct MemoryCursor
+        {
+            Span<const byte>* bytes;
+            u64* position;
+        };
+    }
+
+    AudioStreamDecoder::~AudioStreamDecoder() { Close(); }
+
+    void AudioStreamDecoder::Close()
+    {
+        if (m_open)
+            detail::Close(m_state);
+        m_open = false;
+        m_stream.Reset();
+        m_bytes = {};
+        m_position = 0;
+        m_channels = 0;
+        m_sampleRate = 0;
+        m_frameCount = 0;
+    }
+
+    bool AudioStreamDecoder::OpenMemory(Span<const byte> bytes)
+    {
+        Close();
+        m_bytes = bytes;
+        static_assert(sizeof(detail::ByteSource) <= sizeof(m_source), "the byte source fits");
+        auto* source = new (m_source) detail::ByteSource{};
+        source->user = this;
+        source->read = [](void* user, void* out, usize size) -> usize
+        {
+            auto* self = static_cast<AudioStreamDecoder*>(user);
+            const u64 left = self->m_bytes.Size() - Min<u64>(self->m_position, self->m_bytes.Size());
+            const usize count = static_cast<usize>(Min<u64>(left, size));
+            if (count > 0)
+                MemCopy(out, self->m_bytes.Data() + self->m_position, count);
+            self->m_position += count;
+            return count;
+        };
+        source->seek = [](void* user, i64 offset, int origin) -> bool
+        {
+            auto* self = static_cast<AudioStreamDecoder*>(user);
+            const i64 base = origin == 0 ? 0 : origin == 1 ? static_cast<i64>(self->m_position) : static_cast<i64>(self->m_bytes.Size());
+            const i64 target = base + offset;
+            if (target < 0 || target > static_cast<i64>(self->m_bytes.Size()))
+                return false;
+            self->m_position = static_cast<u64>(target);
+            return true;
+        };
+        return Open();
+    }
+
+    bool AudioStreamDecoder::OpenStream(UniquePtr<IStream> stream)
+    {
+        Close();
+        if (!stream || !stream->IsValid())
+            return false;
+        m_stream = Move(stream);
+        auto* source = new (m_source) detail::ByteSource{};
+        source->user = this;
+        source->read = [](void* user, void* out, usize size) -> usize
+        { return static_cast<usize>(static_cast<AudioStreamDecoder*>(user)->m_stream->Read(out, size)); };
+        source->seek = [](void* user, i64 offset, int origin) -> bool
+        {
+            const SeekOrigin mapped = origin == 0 ? SeekOrigin::Begin : origin == 1 ? SeekOrigin::Current : SeekOrigin::End;
+            return static_cast<AudioStreamDecoder*>(user)->m_stream->Seek(offset, mapped) >= 0;
+        };
+        return Open();
+    }
+
+    bool AudioStreamDecoder::Open()
+    {
+        detail::DecoderInfo info;
+        m_open = detail::OpenSource(m_state, *reinterpret_cast<const detail::ByteSource*>(m_source),
+                                    detail::SampleFormat::F32, 0, info);
+        if (!m_open)
+        {
+            m_stream.Reset();
+            m_bytes = {};
+            return false;
+        }
+        m_channels = info.channels;
+        m_sampleRate = info.sampleRate;
+        m_frameCount = info.frameCount;
+        return true;
+    }
+
+    u64 AudioStreamDecoder::Read(f32* out, u64 frames)
+    {
+        return m_open && frames > 0 ? detail::Read(m_state, out, frames) : 0;
+    }
+
+    bool AudioStreamDecoder::SeekToFrame(u64 frame)
+    {
+        return m_open && detail::SeekToFrame(m_state, frame);
+    }
 }

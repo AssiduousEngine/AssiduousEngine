@@ -70,6 +70,53 @@ namespace foundation::audio::codec_detail
         return true;
     }
 
+    namespace
+    {
+        // The decoder's user data is the ByteSource, which outlives it (the caller keeps it).
+        ma_result SourceRead(ma_decoder* decoder, void* out, size_t bytes, size_t* read)
+        {
+            const ByteSource& source = *static_cast<const ByteSource*>(decoder->pUserData);
+            const std::size_t got = source.read(source.user, out, bytes);
+            if (read != nullptr)
+                *read = got;
+            return got == 0 && bytes > 0 ? MA_AT_END : MA_SUCCESS;
+        }
+
+        ma_result SourceSeek(ma_decoder* decoder, ma_int64 offset, ma_seek_origin origin)
+        {
+            const ByteSource& source = *static_cast<const ByteSource*>(decoder->pUserData);
+            const int mapped = origin == ma_seek_origin_start ? 0 : origin == ma_seek_origin_current ? 1 : 2;
+            return source.seek(source.user, offset, mapped) ? MA_SUCCESS : MA_ERROR;
+        }
+    }
+
+    bool OpenSource(void* storage, const ByteSource& source, SampleFormat format, std::uint32_t channels,
+                    DecoderInfo& info)
+    {
+        info = DecoderInfo{};
+        ma_decoder* decoder = static_cast<ma_decoder*>(storage);
+        const ma_decoder_config config =
+            ma_decoder_config_init(format == SampleFormat::F32 ? ma_format_f32 : ma_format_s16, channels, 0);
+        if (ma_decoder_init(&SourceRead, &SourceSeek, const_cast<ByteSource*>(&source), &config, decoder) != MA_SUCCESS)
+            return false;
+        info.channels = decoder->outputChannels;
+        info.sampleRate = decoder->outputSampleRate;
+        ma_uint64 frames = 0;
+        if (ma_decoder_get_length_in_pcm_frames(decoder, &frames) == MA_SUCCESS)
+            info.frameCount = frames;
+        if (info.channels == 0 || info.sampleRate == 0)
+        {
+            ma_decoder_uninit(decoder);
+            return false;
+        }
+        return true;
+    }
+
+    bool SeekToFrame(void* storage, std::uint64_t frame)
+    {
+        return ma_decoder_seek_to_pcm_frame(static_cast<ma_decoder*>(storage), frame) == MA_SUCCESS;
+    }
+
     std::uint64_t Read(void* storage, void* out, std::uint64_t frames)
     {
         ma_uint64 read = 0;
