@@ -29,13 +29,13 @@ target_link_libraries(Tools.Editor PRIVATE
     Editor::Play # the Game tabs and the PIE tools
     Editor::Spline # the scene view's spline tool
     Editor::Generic # the fallback asset page
-    Editor::Image Editor::Heightfield Editor::Texture Editor::Fonts Editor::Geometry Editor::Materials Editor::Render Editor::Audio Editor::Input Editor::Script Editor::Shaders Editor::GUI Editor::Animation # the asset pages
+    Editor::Image Editor::Heightfield Editor::Texture Editor::Fonts Editor::Geometry Editor::Materials Editor::Render Editor::Input Editor::Script Editor::Shaders Editor::GUI Editor::Animation # the asset pages
     Pipeline::Core Pipeline::Cook
     Pipeline::Registration # the composition root: every builder/importer/type registration
     Foundation::Resource Foundation::Geometry.Resource Foundation::Materials.Resource Foundation::Texture.Resource
     Pipeline::Texture Pipeline::Fonts Pipeline::Image Pipeline::Geometry
     Pipeline::Animation Pipeline::Materials Pipeline::Shaders
-    Foundation::Input Foundation::Input.Resource Pipeline::Input Engine::Input Foundation::Audio Foundation::Audio.Resource Pipeline::Audio Engine::Audio
+    Foundation::Input Foundation::Input.Resource Pipeline::Input Engine::Input
     # Script backends and cooks come with their language plugins (angelscript, luau).
     Foundation::Script Foundation::Script.Resource Foundation::Script.Facades Pipeline::Script Engine::Behavior Pipeline::ModelImporter Foundation::Image.Resource
     Foundation::Animation.Resource)

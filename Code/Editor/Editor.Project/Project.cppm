@@ -73,9 +73,10 @@ export namespace editor
     /// language a script with none recorded is written in.
     inline constexpr StringView kNewProjectLanguages[] = {u8"angelscript"};
 
-    /// The plugins every new project enables beside its languages: physics and its Jolt backend, so
-    /// a new game has rigid bodies and colliders as it had when physics was the engine's.
-    inline constexpr StringView kNewProjectPlugins[] = {u8"physics_jolt", u8"physics"};
+    /// The plugins every new project enables beside its languages: physics and its Jolt backend, and
+    /// audio and its miniaudio backend, so a new game has rigid bodies, colliders and sound as it had
+    /// when they were the engine's.
+    inline constexpr StringView kNewProjectPlugins[] = {u8"physics_jolt", u8"physics", u8"audio_miniaudio", u8"audio"};
 
     /// A script language New Project offers: its plugin id and the name its manifest gives it.
     struct ScriptLanguageChoice

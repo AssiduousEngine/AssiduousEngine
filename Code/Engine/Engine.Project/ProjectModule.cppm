@@ -172,7 +172,6 @@ export namespace engine::project
                             // player and play in editor. Nil: none.
         String runBehavior; // its source-DB path: the human-readable mirror
         Guid defaultInputMapId; // the input map the player binds at startup (nil: none)
-        Guid defaultBusLayoutId; // the audio mixer layout applied at startup (nil: built-in)
         Guid defaultUiFontId; // the cooked FontResource the game UI defaults to (nil: the dev
                               // TTF fallback path)
         Array<Guid> uiFontIds; // cooked fonts the game UI loads beside the default one, each its
@@ -402,8 +401,12 @@ export namespace engine::project
             }
             ar.Key("defaultInputMapId");
             ar.GuidValue(defaultInputMapId);
-            ar.Key("defaultBusLayoutId");
-            ar.GuidValue(defaultBusLayoutId);
+            Guid formerBusLayout; // the audio plugin's now (MoveBusLayoutIntoAudio)
+            if (reading && ar.Version() >= 9 && ar.Version() < 21 && ar.HasKey("defaultBusLayoutId"))
+            {
+                ar.Key("defaultBusLayoutId");
+                ar.GuidValue(formerBusLayout);
+            }
             if (v9)
             {
                 ar.Key("defaultUiThemeId");
@@ -467,6 +470,36 @@ export namespace engine::project
                     plugins.PushBack(Move(entry));
                 }
             }
+            if (!formerBusLayout.IsNil())
+            {
+                MoveBusLayoutIntoAudio(formerBusLayout);
+            }
+        }
+
+        /// A project written before audio was a plugin kept its bus layout here: it becomes the
+        /// audio plugin's setting (foundation::audio::AudioSettings, whose namespace and name make
+        /// the type id its settings are written under), on an entry that has none of its own.
+        void MoveBusLayoutIntoAudio(const Guid& layout)
+        {
+            foundation::runtime::EnabledPlugin* audio = nullptr;
+            for (foundation::runtime::EnabledPlugin& entry : plugins)
+            {
+                audio = entry.id.AsView() == StringView(u8"audio") ? &entry : audio;
+            }
+            if (audio == nullptr || !audio->settings.IsEmpty())
+            {
+                return;
+            }
+            utf8char text[37];
+            layout.ToChars(text);
+            const String xml = Format(u8"<array name=\"dataVersions\" count=\"1\"><u64 name=\"type\">{}</u64>"
+                                      u8"<u32 name=\"version\">1</u32></array>"
+                                      u8"<string name=\"defaultBusLayoutId\">{}</string>",
+                                      foundation::core::ComputeTypeId("rtti::audio", "AudioSettings"), StringView(text, 36));
+            for (const utf8char c : xml.AsView())
+            {
+                audio->settings.PushBack(static_cast<u8>(c));
+            }
         }
 
         /// The engine's systems that became official plugins, each with the project data version
@@ -476,9 +509,10 @@ export namespace engine::project
             StringView id;
             u32 leftAt;
         };
-        static constexpr FormerlyBuiltIn kFormerlyBuiltIn[] = {{u8"particles", 14},  {u8"terrain", 15},
-                                                               {u8"navigation", 16}, {u8"physics_jolt", 20},
-                                                               {u8"physics", 20}};
+        static constexpr FormerlyBuiltIn kFormerlyBuiltIn[] = {{u8"particles", 14},       {u8"terrain", 15},
+                                                               {u8"navigation", 16},      {u8"physics_jolt", 20},
+                                                               {u8"physics", 20},         {u8"audio_miniaudio", 21},
+                                                               {u8"audio", 21}};
 
         /// A script language that became an official plugin: its language id (its plugin's id), the
         /// project data version it left at, the extension of its project file when its classes build

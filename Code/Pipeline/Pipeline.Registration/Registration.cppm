@@ -42,7 +42,8 @@ export namespace pipeline
     void RegisterAllBuilders(BuilderRegistry& registry, StringView dataRoot);
 
     /// Populate `registry` with every OS-file importer the engine ships (the drag-drop / MCP
-    /// asset_import surface): texture, model, UI, audio, script, font.
+    /// asset_import surface): texture, model, UI, script, font. A plugin's Pipeline part adds its own
+    /// (audio's sound files).
     void RegisterAllImporters(ImporterRegistry& registry);
 
     /// Populate `registry` with every New Asset creator the pipeline domains offer (File > New,
@@ -63,8 +64,8 @@ export namespace pipeline
     // fails the test.
     /// The GUI's asset kinds (a document and a style sheet), when the GUI is built.
     inline constexpr usize kGuiAssetKinds = 2;
-    inline constexpr usize kBuilderCount = 26 + kGuiAssetKinds; // 26: particles, terrain, navigation and physics became plugins
-    inline constexpr usize kImporterCount = 11; // the splatmap and mask importers are terrain's
+    inline constexpr usize kBuilderCount = 23 + kGuiAssetKinds; // 23: particles, terrain, navigation, physics and audio became plugins
+    inline constexpr usize kImporterCount = 10; // the splatmap and mask importers are terrain's, the sound file importer audio's
     /// The creators every build has; the scripts add three per language with a cook on top.
-    inline constexpr usize kCreatorCount = 26 + kGuiAssetKinds; // 26: particles, terrain, navigation and physics became plugins
+    inline constexpr usize kCreatorCount = 24 + kGuiAssetKinds; // 24: particles, terrain, navigation, physics and audio became plugins
 }

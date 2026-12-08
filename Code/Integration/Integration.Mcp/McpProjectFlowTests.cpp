@@ -277,17 +277,18 @@ TEST_CASE("integration.mcp: project_create enables the script languages asked fo
     };
 
     CHECK_FALSE(create(u8"mcp_languages_default", nullptr).Get(u8"result").Get(u8"isError").AsBool());
-    // Physics and its Jolt backend come with every new project, beside its languages.
-    CHECK(enabled(u8"mcp_languages_default") == StringView(u8"physics_jolt,physics,angelscript"));
+    // Physics and its Jolt backend and audio and its miniaudio backend come with every new
+    // project, beside its languages.
+    CHECK(enabled(u8"mcp_languages_default") == StringView(u8"physics_jolt,physics,audio_miniaudio,audio,angelscript"));
 
     JsonValue luau = JsonValue::MakeArray();
     luau.Add(JsonValue::MakeString(u8"luau"));
     CHECK_FALSE(create(u8"mcp_languages_luau", &luau).Get(u8"result").Get(u8"isError").AsBool());
-    CHECK(enabled(u8"mcp_languages_luau") == StringView(u8"physics_jolt,physics,luau"));
+    CHECK(enabled(u8"mcp_languages_luau") == StringView(u8"physics_jolt,physics,audio_miniaudio,audio,luau"));
 
     const JsonValue none = JsonValue::MakeArray();
     CHECK_FALSE(create(u8"mcp_languages_none", &none).Get(u8"result").Get(u8"isError").AsBool());
-    CHECK(enabled(u8"mcp_languages_none") == StringView(u8"physics_jolt,physics"));
+    CHECK(enabled(u8"mcp_languages_none") == StringView(u8"physics_jolt,physics,audio_miniaudio,audio"));
 
     JsonValue unknown = JsonValue::MakeArray();
     unknown.Add(JsonValue::MakeString(u8"cobol"));
@@ -493,7 +494,7 @@ TEST_CASE("integration.mcp: script_api reports the COMPLETE engine surface, head
     // The core facades and the gameplay subsystem facades must all be present.
     CHECK(has(u8"Entity"));
     CHECK_FALSE(has(u8"RigidBodyComponent")); // physics: its plugin's, with no project loading it
-    CHECK(has(u8"Audio"));              // audio
+    CHECK_FALSE(has(u8"Audio"));        // audio: its plugin's, with no project loading it
     CHECK(has(u8"gui"));                // game GUI (scriptName alias, bound lowercase)
     CHECK(has(u8"run"));                // run/scene-load facade (ApplicationRun)
     CHECK(has(u8"Net"));                // networking

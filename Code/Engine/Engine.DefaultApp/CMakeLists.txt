@@ -9,7 +9,6 @@ target_link_libraries(Engine.DefaultApp
     PUBLIC Foundation::Core Foundation::RHI Foundation::Runtime.Client Engine::Run Foundation::Shell Foundation::Graphics
            Foundation::VFS
            Foundation::Scene Engine::Scene Engine::Render Engine::Animation
-           Foundation::Audio Foundation::Audio.Resource Foundation::Audio.Miniaudio Engine::Audio
            Foundation::Fonts.Resource
            Foundation::Input Engine::Input Foundation::Script
            Foundation::Script.Resource Engine::Behavior

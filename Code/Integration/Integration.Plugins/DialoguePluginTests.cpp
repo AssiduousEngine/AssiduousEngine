@@ -33,6 +33,18 @@ namespace
 {
     constexpr char8_t kDialogue[] = u8"dialogue";
 
+    // Dialogue depends on audio, which plays through its backend: both are enabled beside it.
+    void EnableAudio(engine::project::ProjectSettings& settings)
+    {
+        const char8_t* const ids[] = {u8"audio_miniaudio", u8"audio"};
+        for (const char8_t* id : ids)
+        {
+            runtime::EnabledPlugin entry;
+            entry.id = String(id);
+            settings.plugins.PushBack(Move(entry));
+        }
+    }
+
     [[nodiscard]] bool HasFacadeName(StringView name)
     {
         for (const StringView known : foundation::script::ExtraFacadeNames())
@@ -132,10 +144,11 @@ TEST_CASE("plugins: a project that enables dialogue loads it, its settings read 
     entry.id = String(kDialogue);
     REQUIRE(runtime::WritePluginSettings(chosen, entry.settings, DefaultAllocator()).IsOk());
     engine::project::ProjectSettings settings;
+    EnableAudio(settings);
     settings.plugins.PushBack(Move(entry));
     const runtime::PluginLoadReport report =
         engine::project::LoadProjectPlugins(*plugins, runtime::LinkedPluginList(), settings);
-    REQUIRE(report.loaded.Size() == 1u);
+    REQUIRE(report.loaded.Size() == 3u); // audio's backend, audio, dialogue
     CHECK(plugins->IsLoaded(kDialogue));
 
     const TypeInfo& type = dialogue::DialogueSettings::StaticType();
@@ -220,9 +233,10 @@ TEST_CASE("plugins: a host with no engine services loads dialogue: its cooked ty
     runtime::EnabledPlugin entry;
     entry.id = String(kDialogue);
     engine::project::ProjectSettings settings;
+    EnableAudio(settings);
     settings.plugins.PushBack(Move(entry));
     const runtime::PluginLoadReport report = engine::project::LoadProjectPlugins(plugins, runtime::LinkedPluginList(), settings);
-    REQUIRE(report.loaded.Size() == 1u);
+    REQUIRE(report.loaded.Size() == 3u); // audio's backend, audio, dialogue
     CHECK_FALSE(HasDomain(kDialogue)); // nothing to add it to
     CHECK(GlobalTypeRegistry().FindById(dialogue::DialogueSource::StaticType().id) != nullptr);
     CHECK(GlobalTypeRegistry().FindById(dialogue::DialogueCastSource::StaticType().id) != nullptr);

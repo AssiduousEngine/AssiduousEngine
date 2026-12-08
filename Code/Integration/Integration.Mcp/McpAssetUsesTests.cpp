@@ -21,7 +21,7 @@ import pipeline.core;
 import pipeline.registration;
 import materials.pipeline;
 import texture.pipeline;
-import audio.pipeline; // SoundCueAsset, for the empty-cue health warning
+import audio.pipeline; // SoundCueAsset and its builder, for the empty-cue health warning
 import engine.render;
 import engine.composition;
 import editor.project;
@@ -216,6 +216,10 @@ TEST_CASE("integration.mcp: project_health - the soundness sweep finds what brok
     pipeline::BuilderRegistry builders{DefaultAllocator()};
     pipeline::RegisterPipelineTypes();
     pipeline::RegisterAllBuilders(builders, foundation::vfs::FindDataRoot());
+    // The sound cue's builder, which flags an empty cue, is the audio plugin's: added as its
+    // Pipeline part adds it.
+    pipeline::RegisterAudioAssets();
+    builders.Register(UniquePtr<pipeline::IAssetBuilder>(DefaultAllocator().New<pipeline::SoundCueAssetBuilder>(), DefaultAllocator()));
     engine::RegisterAllSceneComponentReflection();
     editor::mcp::ProjectOwner owner;
     editor::mcp::RegisterProjectOpenTools(server, session, owner);

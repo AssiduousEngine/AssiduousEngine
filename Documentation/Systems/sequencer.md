@@ -13,7 +13,7 @@ design and what is still to come are in [Archive/sequencer-history.md](../Archiv
 | `Code/Engine/Engine.Sequence` | `engine.sequence` | `SequenceSystem`, `scene.sequences`, `SequencePlay` for script, the domain |
 | `Code/Engine/Engine.Render` | `engine.render` (`:sequence`) | `CameraCutSequenceTrack`, `FadeSequenceTrack` |
 | `Code/Engine/Engine.Animation` | `engine.animation` (`:sequence`) | `ClipSequenceTrack` |
-| `Code/Engine/Engine.Audio` | `engine.audio` (`:sequence`) | `SoundSequenceTrack` |
+| `Code/Plugins/Audio/Audio.Engine` | `engine.audio` (`:sequence`) | `SoundSequenceTrack` (the audio plugin's) |
 | `Code/Editor/Editor.Sequence` | `editor.sequence` | `SequenceDocument`, `SequencePreview`, `SequenceSource`, `SequencePanel` |
 
 None of the sequence libraries depends on render, audio, skeletal animation or physics: a domain

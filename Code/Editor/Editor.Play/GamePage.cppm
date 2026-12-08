@@ -20,7 +20,7 @@
 module;
 #include "Core/Prelude.h"
 #include "Core/Log/Log.h"
-#include "Core/Reflection/Reflect.h" // RTTI_OBJECT (the game-audio settings section)
+#include "Core/Reflection/Reflect.h"
 
 export module editor.play:game_page;
 
@@ -46,9 +46,6 @@ import foundation.shell;
 import foundation.input;
 import foundation.input.resource;
 import engine.input;
-import foundation.audio;
-import foundation.audio.resource;
-import engine.audio;
 import engine.defaultapp;
 import engine.run; // ApplicationRun: each tab drives its own run (several PIE instances)
 import editor.core;
@@ -322,10 +319,6 @@ export namespace editor
         // Play-in-editor input: the project's default map goes into the shared InputSubsystem, with
         // the devices swapped to the Game viewport's gated facades. Stop restores the shell's.
         void BindInput();
-
-        // Applies the project's default audio bus layout to the embedded engine, as the player does
-        // at startup. With none set, or one that does not resolve, the built-in neutral layout stays.
-        void BindBusLayout(runtime::IApplicationHost& host);
 
         // Resolves the startup script's source from the editor project layout. The lifecycle
         // (facades, services, launch, update and exit, fault handling) belongs to the embedded app.

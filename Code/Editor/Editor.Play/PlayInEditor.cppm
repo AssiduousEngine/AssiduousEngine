@@ -5,8 +5,7 @@
 //
 // RegisterPlayInEditor is the module's entry point, which the editor executable calls beside
 // RegisterSceneEditor. It gives the context its Game tab factory (Play and Play New Instance each
-// open a tab, built on the editor's GUI from its markup) and the game-audio preference, and
-// contributes the PIE tools to the editor's MCP host.
+// open a tab, built on the editor's GUI from its markup), and contributes the PIE tools to the editor's MCP host.
 
 module;
 #include "Core/Prelude.h"

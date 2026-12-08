@@ -15,9 +15,9 @@ target_link_libraries(AudioPlayground PRIVATE
     Foundation::Scene
     Engine::Scene
     Engine::Render
-    Foundation::Audio Engine::Audio
+    Plugins::Audio.Engine Plugins::AudioMiniaudio.Foundation
     Foundation::Policy)
 util_copy_sdl3_dll(AudioPlayground)
 
 # Dear ImGui, which the app loads as a plugin (its part linked, and the registry listing it).
-util_link_plugins(AudioPlayground ROLE player PLUGINS imgui)
+util_link_plugins(AudioPlayground ROLE player PLUGINS audio_miniaudio audio imgui)

@@ -13,35 +13,46 @@ backend's too (see below).
 
 ## Modules
 
-- **`foundation.audio`** (`Code/Foundation/Audio`) - `AudioEngine` (the voice pool + `VoiceStatus`,
-  spatializer config, the `AudioBus` topology + `AudioBusEffectKind` chains), `Freeverb`
-  (`AudioReverb`), `SoundCue`, and the stream a clip decodes ahead into (`:stream`). No library in it.
-  A headless output (no device) means headless/cook/CI never touch audio hardware.
+Audio is two official plugins over an engine interface. The engine keeps what any audio library
+is reached through, and the decoding every backend is handed:
+
 - **`foundation.audio.backend`** (`Code/Foundation/Audio.Backend`) - what the mixer asks of an audio
   library: `IAudioBackend`, `IAudioOutput`, `AudioFeatures`, and the `AudioBackends` registry.
-- **`foundation.audio.miniaudio`** (`Code/Foundation/Audio.Miniaudio`) - the miniaudio backend,
-  registered by `RegisterMiniaudioAudioBackend`; its miniaudio is built without decoders, encoders or
-  a resource manager, since the engine decodes.
 - **`foundation.audio.codec`** (`Code/Foundation/Audio.Codec`) - audio containers with no device:
   probe, decode to 16-bit or float PCM, write WAV, waveform peaks, over wav, ogg, mp3 and flac. The
   cook, the editor's previews and thumbnails, and the engine's decode of a clip before it plays go
   through it. miniaudio's decoders are compiled privately in it (`MA_API static`), so a backend's
-  own miniaudio cannot clash with them; it holds the one stb_vorbis. `foundation.audio` exports it.
-  Fixtures in `Data/Tests/Audio` (`Code/Foundation/Audio.Codec.Tests/make-fixtures.sh`).
-- **`foundation.audio.resource`** (`Code/Foundation/Audio.Resource`) - the cooked `AudioClip` +
-  `BusLayout` resources + factories.
-- **`audio.pipeline`** (`Code/Pipeline/Audio.Pipeline`) - `AudioClipAsset` + `SoundCue` asset +
-  builders + the wav/ogg/mp3/flac file importer.
-- **`engine.audio`** (`Code/Engine/Engine.Audio`) - `AudioSubsystem` + the components + scene
-  integration + the `Audio` script facade + `AudioUserSettings`.
-- **`editor.audio`** (`Code/Editor/Editor.Audio`) - `AudioClipPage`, `SoundCuePage` (real-resolution
-  audition), `BusLayoutPage`, the sound file preview and the clip thumbnail generator.
+  own miniaudio cannot clash with them; it holds the one stb_vorbis. Fixtures in `Data/Tests/Audio`
+  (`Code/Foundation/Audio.Codec.Tests/make-fixtures.sh`).
+
+The `audio` plugin (`Code/Plugins/Audio`, depending on the `audio.backend` slot):
+
+- **`foundation.audio`** and **`foundation.audio.resource`** (`Audio.Foundation`) - `AudioEngine`
+  (the voice pool + `VoiceStatus`, spatializer config, the `AudioBus` topology +
+  `AudioBusEffectKind` chains), `Freeverb` (`AudioReverb`), `SoundCue`, the stream a clip decodes
+  ahead into (`:stream`), `AudioSettings` (the plugin's project settings: the default bus layout),
+  and the cooked `AudioClip` + `BusLayout` resources + factories. No library in it; a headless
+  output (no device) means headless/cook/CI never touch audio hardware.
+- **`engine.audio`** (`Audio.Engine`) - `AudioSubsystem` + the components + scene integration + the
+  `Audio` and `scene.audio` facades + `AudioUserSettings` + the sound sequence track. Its entry adds
+  the managers, the domain and the subsystem, and hands the subsystem the project's bus layout.
+- **`audio.pipeline`** (`Audio.Pipeline`) - `AudioClipAsset` + `SoundCue` asset + builders + the
+  wav/ogg/mp3/flac file importer + File > New's creators.
+- **`editor.audio`** (`Audio.Editor`) - `AudioClipPage`, `SoundCuePage` (real-resolution audition),
+  `BusLayoutPage`, the sound file preview, the clip thumbnail generator and the "Game audio"
+  preference.
+
+The `audio_miniaudio` plugin (`Code/Plugins/AudioMiniaudio`, providing `audio.backend`):
+**`foundation.audio.miniaudio`** (`AudioMiniaudio.Foundation`), the miniaudio backend, built without
+decoders, encoders or a resource manager since the engine decodes, which its Engine part registers.
 
 ## Bus mixer (data)
 
 `AudioBus` is a fixed four-bus topology: `Master` <- {`Effects` (SFX), `Music`, `UI`}. `BusLayout` is
-the DATA layer over it: per-bus volume / mute / effect chains, cooked and referenced by a project
-`defaultBusLayoutId` (manifest), applied by the player AND the Game tab. Effect kinds
+the DATA layer over it: per-bus volume / mute / effect chains, cooked and named by the audio
+plugin's settings (`AudioSettings::defaultBusLayoutId`, in Project Settings), which the audio
+subsystem applies with the user's saved volumes when a run starts, in the player and the Game tab
+alike. Effect kinds
 (`AudioBusEffectKind`): Lowpass, Highpass, Delay, Reverb (Freeverb tail). Named custom bus trees are
 additive over the fixed four (name + parent slots on the layout, cycle-rejecting cook, reconcile-by-
 name on apply so voices survive); `busName` addressing works on params / components / script strings.

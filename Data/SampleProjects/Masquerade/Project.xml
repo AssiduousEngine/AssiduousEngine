@@ -1,7 +1,7 @@
 <root>
 	<array name="dataVersions" count="1">
 		<u64 name="type">3041078812905029385</u64>
-		<u32 name="version">20</u32>
+		<u32 name="version">21</u32>
 	</array>
 	<string name="name">Masquerade</string>
 	<string name="engineVersion">0.1.0</string>
@@ -9,7 +9,6 @@
 	<string name="defaultScene">Scenes/Palace</string>
 	<string name="runBehavior">Scripts/Masquerade</string>
 	<string name="defaultInputMapId">ae9c2367-82f0-4ff7-924f-c9b1e73acb2c</string>
-	<string name="defaultBusLayoutId">00000000-0000-0000-0000-000000000000</string>
 	<string name="runBehaviorId">f61c25d2-80ca-4a8c-9e05-706e479c8c0f</string>
 	<string name="defaultUiFontId">9e135dcf-fa34-4d1d-92f9-5e020e473353</string>
 	<array name="uiFontIds" count="0"/>
@@ -25,7 +24,19 @@
 		<string>6bd080d4-e1a9-441d-a6fb-dd7014782f16</string>
 	</array>
 	<string name="guiLoadingDocumentId">00000000-0000-0000-0000-000000000000</string>
-	<array name="plugins" count="6">
+	<array name="plugins" count="8">
+		<object>
+			<string name="id">audio_miniaudio</string>
+			<string name="path"/>
+			<array name="platforms" count="0"/>
+			<object name="settings"/>
+		</object>
+		<object>
+			<string name="id">audio</string>
+			<string name="path"/>
+			<array name="platforms" count="0"/>
+			<object name="settings"/>
+		</object>
 		<object>
 			<string name="id">particles</string>
 			<string name="path"/>

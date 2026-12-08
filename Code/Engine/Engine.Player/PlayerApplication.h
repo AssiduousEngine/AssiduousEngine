@@ -13,7 +13,7 @@
 //   foundation.runtime, foundation.runtime.client, engine.defaultapp,
 //   foundation.scene, engine.scene, foundation.scene.resource,
 //   foundation.render, foundation.script, foundation.script.resource,
-//   foundation.input, foundation.audio, foundation.audio.resource, foundation.gui.resources,
+//   foundation.input, foundation.gui.resources,
 //   engine.gui, foundation.settings, foundation.project, foundation.xml.serialization
 // The two entry points add only the platform trio (shell, runner and graphics) on top.
 
@@ -241,7 +241,7 @@ namespace engine::player
 
             // The user's settings (the saved quality choice, the mixer's volumes), read once: every
             // section is kept, and the file is written whole. The subsystems read and write their
-            // own sections through the service (the audio subsystem's volumes).
+            // own sections through the service (the audio plugin's volumes).
             LoadUserSettings();
             host.Subsystems().RegisterService(m_userSettingsService);
 
@@ -319,13 +319,6 @@ namespace engine::player
                     LOG_INFO(u8"Player", u8"present mode '{}' chosen", name);
                     return true;
                 };
-            }
-
-            // The project's default audio bus layout, which the audio subsystem applies with the
-            // user's volumes when the game's run starts.
-            if (Audio() != nullptr)
-            {
-                Audio()->SetDefaultBusLayout(m_settings.defaultBusLayoutId);
             }
 
             // The engine GUI: the project's fonts and its sheets, in order. The default font is a
@@ -484,7 +477,7 @@ namespace engine::player
         void OnShutdown(runtime::IApplicationHost& host) override
         {
             // The subsystems have shut down, each putting its own into the user's settings (the
-            // audio subsystem's volumes): written whole, beside the rest.
+            // audio plugin's volumes): written whole, beside the rest.
             host.Subsystems().UnregisterService<foundation::settings::ApplicationUserSettings>();
             SaveUserSettings();
             engine::runtime::DefaultApplication::OnShutdown(host); // releases products device-alive

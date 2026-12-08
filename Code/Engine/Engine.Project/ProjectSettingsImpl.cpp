@@ -41,8 +41,10 @@ namespace engine::project
         // which a project read from them enables as plugins; 9 to 16 had Luau, 9 to 17 AngelScript
         // and 9 to 18 C# in the engine, which a project read from them enables when its scripts use
         // it; 9 to 19 had physics, with Jolt, in the engine, which a project read from them enables
-        // as the physics and physics_jolt plugins.
-        builder.DataVersion(20).ReadsDataVersionsFrom(9);
+        // as the physics and physics_jolt plugins; 9 to 20 had audio, with miniaudio, and the bus
+        // layout in these settings, which a project read from them enables as the audio and
+        // audio_miniaudio plugins, the layout moving into audio's settings.
+        builder.DataVersion(21).ReadsDataVersionsFrom(9);
         // The enums the display settings take (their enumerators name the dialog's and the MCP
         // tools' choices): FitMode is the core's.
         RegisterCoreTypes();
@@ -72,9 +74,6 @@ namespace engine::project
         builder.Property<&ProjectSettings::defaultInputMapId>("defaultInputMapId");
         asset(u8"Default input map", u8"InputMapAsset", u8"(none)", u8"Startup");
         builder.PropAttribute(foundation::settings::kSettingSummaryAttribute, String(u8"Input map"));
-        // The cooked mixer applied at startup; nil means the built-in neutral four-bus layout.
-        builder.Property<&ProjectSettings::defaultBusLayoutId>("defaultBusLayoutId");
-        asset(u8"Default bus layout", u8"AudioBusLayoutAsset", u8"(built-in)", u8"Audio");
         // The cooked font the game UI falls back to when a document names none.
         builder.Property<&ProjectSettings::defaultUiFontId>("defaultUiFontId");
         asset(u8"Default UI font", u8"FontAsset", u8"(built-in)", u8"UI");

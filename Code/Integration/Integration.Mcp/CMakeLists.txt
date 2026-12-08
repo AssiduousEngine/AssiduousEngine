@@ -5,7 +5,7 @@ add_executable(Integration.Mcp TestsMain.cpp McpProjectFlowTests.cpp McpSceneFlo
 target_link_libraries(Integration.Mcp PRIVATE Foundation::VFS
     Editor::Mcp Foundation::Mcp.Reflection Foundation::Mcp Foundation::Json Foundation::Content
     Foundation::Scene Foundation::Scene.Resource Foundation::Net.Replication Engine::Composition
-    Foundation::Resource Foundation::Geometry.Resource Pipeline::Materials Pipeline::Texture Pipeline::Audio Engine::Render Pipeline::Script Foundation::Script.Resource
+    Foundation::Resource Foundation::Geometry.Resource Pipeline::Materials Pipeline::Texture Plugins::Audio.Pipeline Engine::Render Pipeline::Script Foundation::Script.Resource
     Pipeline::Registration Pipeline::Core Pipeline::Importer
     Foundation::Mcp.Script $<TARGET_NAME_IF_EXISTS:Plugins::AngelScript.Foundation> $<TARGET_NAME_IF_EXISTS:Plugins::AngelScript.Pipeline> $<TARGET_NAME_IF_EXISTS:Plugins::Luau.Foundation> $<TARGET_NAME_IF_EXISTS:Plugins::Luau.Pipeline> $<TARGET_NAME_IF_EXISTS:Plugins::CSharp.Pipeline>
     Engine::Behavior Foundation::Run # the C# flow runs its cooked behaviour in a headless scene

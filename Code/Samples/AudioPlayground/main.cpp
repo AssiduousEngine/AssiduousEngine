@@ -77,21 +77,24 @@ namespace
     public:
         void Configure(runtime::IApplicationHost& host) override
         {
-            engine::runtime::DefaultApplication::Configure(host); // registers AudioSubsystem
-            // Dear ImGui is a plugin: this process's host loads it, and it adds its own subsystem
-            // from what the app offers (its graphics device and data mount).
+            engine::runtime::DefaultApplication::Configure(host);
+            // Audio, its miniaudio backend and Dear ImGui are plugins: this process's host loads
+            // them, and each adds its own subsystem (audio's plays through the backend, loaded first).
             if (foundation::runtime::PluginHost* plugins = CreatePluginHost(foundation::runtime::HostRole::Player))
             {
                 (void)plugins->AddLinked(foundation::runtime::LinkedPluginList());
-                foundation::runtime::EnabledPlugin imgui;
-                imgui.id = u8"imgui";
-                (void)plugins->Load(foundation::core::Span<const foundation::runtime::EnabledPlugin>(&imgui, 1));
+                foundation::runtime::EnabledPlugin enabled[3];
+                enabled[0].id = u8"audio_miniaudio";
+                enabled[1].id = u8"audio";
+                enabled[2].id = u8"imgui";
+                (void)plugins->Load(foundation::core::Span<const foundation::runtime::EnabledPlugin>(enabled, 3));
             }
         }
 
         void OnLaunch(runtime::IApplicationHost& host) override
         {
             auto* scenes = host.Subsystems().GetSubsystem<engine::scene::SceneSubsystem>();
+            m_audio = host.Subsystems().GetSubsystem<engine::audio::AudioSubsystem>();
             if (scenes == nullptr || Audio() == nullptr)
             {
                 return;
@@ -264,6 +267,8 @@ namespace
         }
 
     private:
+        [[nodiscard]] engine::audio::AudioSubsystem* Audio() const noexcept { return m_audio; }
+        engine::audio::AudioSubsystem* m_audio = nullptr; // the audio plugin's, found at launch
         // The process's plugins (Dear ImGui): loaded in Configure, unloaded when the app shuts down.
         [[nodiscard]] f32 Random01()
         {

@@ -14,7 +14,6 @@ target_link_libraries(Pipeline.Registration PUBLIC
     Foundation::Input Foundation::Input.Resource Pipeline::Input
     Pipeline::ModelImporter Foundation::Image.Resource Foundation::Heightfield.Resource
     Pipeline::Render
-    Foundation::Audio Foundation::Audio.Resource Pipeline::Audio
     Foundation::Script
     Foundation::Script.Resource Foundation::Script.Facades
     Pipeline::Script

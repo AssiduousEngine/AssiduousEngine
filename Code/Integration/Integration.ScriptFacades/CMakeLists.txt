@@ -10,7 +10,7 @@ add_executable(Integration.ScriptFacades TestsMain.cpp
 target_link_libraries(Integration.ScriptFacades PRIVATE
     Foundation::Core Foundation::Script Foundation::Net Foundation::Net.Manager
     Foundation::Http Foundation::Http.Client Foundation::Http.Script
-    Foundation::Audio Foundation::Audio.Miniaudio Engine::Audio Foundation::Audio.Resource Engine::Render Engine::Run
+    Plugins::Audio.Engine Plugins::AudioMiniaudio.Foundation Engine::Render Engine::Run
     Foundation::Content Foundation::Resource Foundation::VFS
     Foundation::Scene Foundation::Scene.Resource Foundation::Net.Replication
     $<TARGET_NAME_IF_EXISTS:Plugins::AngelScript.Foundation> $<TARGET_NAME_IF_EXISTS:Plugins::Luau.Foundation>

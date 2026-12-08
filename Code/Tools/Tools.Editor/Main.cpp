@@ -61,7 +61,7 @@ import engine.composition; // RegisterAllScriptFacades: the complete engine faca
 import editor.core;
 import editor.app;
 import editor.scene; // RegisterSceneEditor
-import editor.play; // RegisterPlayInEditor, the game-audio preference
+import editor.play; // RegisterPlayInEditor
 import editor.spline; // RegisterSplineViewportTools
 import editor.generic; // RegisterGenericAssetEditor
 import editor.image; // RegisterImageEditor
@@ -71,7 +71,6 @@ import editor.fonts; // RegisterFontEditor
 import editor.geometry; // RegisterMeshEditor
 import editor.materials; // RegisterMaterialEditor
 import editor.render; // RegisterSettingsProfileEditor
-import editor.audio; // RegisterAudioClipEditor
 import editor.input; // RegisterInputMapEditor
 import editor.script; // RegisterScriptEditor
 import editor.shaders; // RegisterShaderEditor
@@ -91,9 +90,6 @@ import foundation.input.resource;
 import input.pipeline;
 import engine.input;
 import modelimporter;
-import foundation.audio;
-import foundation.audio.resource;
-import audio.pipeline;
 import foundation.script;
 import foundation.script.resource;
 import script.pipeline;
@@ -124,10 +120,6 @@ namespace
         // 'Transform.position'. Idempotent.
         foundation::core::RegisterCoreTypes();
         pipeline::RegisterPipelineTypes();
-        // Domain editor-settings sections register before the app starts, because the user
-        // settings file loads in the app's constructor (a plugin's section is read when its type
-        // arrives).
-        editor::RegisterGameAudioEditorSettingsTypes();
         pipeline::RegisterAllBuilders(registry, dataRoot);
         // The complete engine script surface (the run, ui, physics, audio and other facades) goes
         // into the global registry, so both the editor's cook and its live script validation
@@ -294,8 +286,7 @@ int main(int argc, char** argv)
         // The scene editor: its pages, actions, live MCP tools and services (the document types,
         // the export's scene hooks, and the prefab and scene a model import makes).
         editor::RegisterSceneEditor(app.Context(), host, app);
-        // Play in editor: the Game tabs (Play, Play New Instance), the game-audio preference and
-        // the PIE tools.
+        // Play in editor: the Game tabs (Play, Play New Instance) and the PIE tools.
         editor::RegisterPlayInEditor(app.Context(), host, app);
         // The scene view's tools by domain; the toolbar shows them in this order.
         editor::RegisterSplineViewportTools(); // the spline control-point editor
@@ -310,7 +301,6 @@ int main(int argc, char** argv)
         editor::RegisterMeshEditor(app.Context(), pageServices);        // static and skinned
         editor::RegisterMaterialEditor(app.Context(), pageServices);
         editor::RegisterSettingsProfileEditor(app.Context(), pageServices);
-        editor::RegisterAudioClipEditor(app.Context(), pageServices); // and its thumbnails
         editor::RegisterInputMapEditor(app.Context(), pageServices);
         editor::RegisterScriptEditor(app.Context(), pageServices);
         editor::RegisterShaderEditor(app.Context(), pageServices,

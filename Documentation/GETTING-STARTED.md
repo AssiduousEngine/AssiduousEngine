@@ -66,10 +66,10 @@ The roles, in dependency order (lower layers never know about higher ones):
   (vector graphics), `Fonts.*`, `GUI` and `GUI.Toolkit` (the retained-mode GUI
   the editor and games are built with), `Script.*` (the scripting backends),
   the `Content`, `VFS` and resource stack, `Image`, `Geometry`, `Texture`,
-  `Model`, `Audio`, `Input`, `Physics`, `Net`, and their `.Resource`
+  `Model`, `Audio.Backend`, `Input`, `Physics`, `Net`, and their `.Resource`
   (cooked-format) siblings.
 - **Engine/**: the runtime that composes Foundation into a game: subsystems
-  (`Engine.Render`, `Engine.Audio`, `Engine.Script`,
+  (`Engine.Render`, `Engine.Script`,
   `Engine.GUI`, `Engine.Animation`, ...), `Engine.Scene`, `Engine.Run`
   (a running game as a first-class object), `Engine.DefaultApp` (the standard
   application that both the player and the editor's embedded runtime use), and
@@ -87,7 +87,9 @@ The roles, in dependency order (lower layers never know about higher ones):
   scene (desktop + browser), `Framework/` holds the shared sample scaffolding.
 - **Integration/**: cross-cutting integration test suites (script facades,
   texture compression probes, ...).
-- **Plugins/**: optional integrations (Dear ImGui).
+- **Plugins/**: the official plugins a project enables (audio, physics, particles, terrain,
+  navigation, dialogue, the script languages, and their backends) and optional integrations
+  (Dear ImGui).
 
 Layering rules worth internalizing early: Foundation never imports Engine;
 Pipeline (and its tests) never import the GUI; editor-only state never lives in

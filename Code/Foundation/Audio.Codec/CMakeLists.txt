@@ -18,7 +18,7 @@ target_sources(Audio.Codec
 target_include_directories(Audio.Codec PRIVATE ${CMAKE_SOURCE_DIR}/ThirdParty/stb ${CMAKE_CURRENT_SOURCE_DIR})
 
 # Vendored implementation code builds without our -Werror strictness (spelled per compiler, as
-# Foundation::Audio does for its miniaudio unit).
+# the miniaudio backend does for its own).
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     set_source_files_properties(MiniaudioDecoders.cpp PROPERTIES COMPILE_OPTIONS "-Wno-error")
 elseif(MSVC)

@@ -129,8 +129,9 @@ export namespace editor::mcp
             u8"project_create",
             u8"Scaffold a new project (Project.xml manifest + the standard directory layout) at a "
             u8"directory, seeded with the editor's starter content (Roboto as the default UI font, "
-            u8"the default sky, every primitive), with physics and its Jolt backend enabled (the "
-            u8"physics and physics_jolt plugins) and the script languages it writes (default: "
+            u8"the default sky, every primitive), with physics and its Jolt backend and audio and its "
+            u8"miniaudio backend enabled (the physics, physics_jolt, audio and audio_miniaudio "
+            u8"plugins) and the script languages it writes (default: "
             u8"angelscript). Does not open it - call project_open next.",
             SchemaBuilder()
                 .Str(u8"directory", u8"path to create the project at", true)

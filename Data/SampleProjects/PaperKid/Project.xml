@@ -1,7 +1,7 @@
 <root>
 	<array name="dataVersions" count="1">
 		<u64 name="type">3041078812905029385</u64>
-		<u32 name="version">20</u32>
+		<u32 name="version">21</u32>
 	</array>
 	<string name="name">PaperKid</string>
 	<string name="engineVersion">0.1.0</string>
@@ -9,7 +9,6 @@
 	<string name="defaultScene">Scenes/Start</string>
 	<string name="runBehavior">PaperKidGame</string>
 	<string name="defaultInputMapId">be45bcb3-6c69-4b0b-aba3-b62c3f60a8eb</string>
-	<string name="defaultBusLayoutId">00000000-0000-0000-0000-000000000000</string>
 	<string name="runBehaviorId">f6302f5a-d4e6-4fde-9008-465a0e8d2fa4</string>
 	<string name="defaultUiFontId">6784980b-7ff3-41a2-9cbf-d6fe216e04f0</string>
 	<array name="uiFontIds" count="3">
@@ -29,7 +28,19 @@
 		<string>637252a2-421d-4698-9a7b-f0c3615f4a45</string>
 	</array>
 	<string name="guiLoadingDocumentId">00000000-0000-0000-0000-000000000000</string>
-	<array name="plugins" count="6">
+	<array name="plugins" count="8">
+		<object>
+			<string name="id">audio_miniaudio</string>
+			<string name="path"/>
+			<array name="platforms" count="0"/>
+			<object name="settings"/>
+		</object>
+		<object>
+			<string name="id">audio</string>
+			<string name="path"/>
+			<array name="platforms" count="0"/>
+			<object name="settings"/>
+		</object>
 		<object>
 			<string name="id">particles</string>
 			<string name="path"/>

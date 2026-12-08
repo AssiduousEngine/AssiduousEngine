@@ -42,9 +42,6 @@ import foundation.vg.resource;
 import vg.pipeline;
 import foundation.gui.resources; // the GUI's documents and sheets
 import gui.pipeline;
-import foundation.audio;
-import foundation.audio.resource;
-import audio.pipeline;
 import foundation.script;
 import foundation.script.resource;
 import script.pipeline;
@@ -105,8 +102,6 @@ namespace pipeline
         foundation::vg::RegisterVGResource();
         RegisterGuiAssets();
         foundation::gui::RegisterGuiResource();
-        RegisterAudioAssets();
-        foundation::audio::RegisterAudioResource();
         RegisterScriptAssets();
         foundation::script::RegisterScriptResource();
         // The script builder resolves a per-language cook through the registry. The languages are
@@ -146,9 +141,6 @@ namespace pipeline
         AddBuilder<VectorImageAssetBuilder>(registry);
         AddBuilder<GuiDocumentAssetBuilder>(registry);
         AddBuilder<GuiStyleSheetAssetBuilder>(registry);
-        AddBuilder<AudioClipAssetBuilder>(registry);
-        AddBuilder<AudioBusLayoutAssetBuilder>(registry);
-        AddBuilder<SoundCueAssetBuilder>(registry);
         AddBuilder<ScriptAssemblyAssetBuilder>(registry);
         AddBuilder<ScriptClassAssetBuilder>(registry);
         AddBuilder<NativeBehaviorAssetBuilder>(registry);
@@ -160,7 +152,6 @@ namespace pipeline
         AddImporter<ModelFileImporter>(registry);
         AddImporter<VectorImageFileImporter>(registry);
         AddImporter<GuiFileImporter>(registry);
-        AddImporter<AudioFileImporter>(registry);
         AddImporter<ScriptFileImporter>(registry);
         AddImporter<ScriptAssemblyFileImporter>(registry);
         AddImporter<ShaderFileImporter>(registry);
@@ -186,7 +177,6 @@ namespace pipeline
         RegisterMaterialCreators(registry);
         RegisterShaderCreators(registry);
         RegisterRenderCreators(registry);
-        RegisterAudioCreators(registry);
         RegisterGuiCreators(registry);
         RegisterHeightfieldCreators(registry);
         RegisterAnimationCreators(registry);

@@ -37,9 +37,6 @@ import foundation.content;             // IContentDatabase (preset by the entry 
 import foundation.scene.resource;      // SceneDocument (product-type registration)
 import foundation.image;               // Image (the screenshot the capture hands back)
 import engine.gui;
-import foundation.audio;               // AudioEngine (owned by the audio subsystem)
-import foundation.audio.miniaudio;     // the backend the audio engine plays through
-import engine.audio;     // AudioSubsystem (voices, buses, one-shots and scene sync)
 import foundation.net;                 // UdpSocket / DatagramEndpoint (the transport)
 import foundation.net.replication;     // NetworkId / StateReplication (the spawn handler)
 import foundation.net.manager;   // NetworkManager, NetworkStartup/StartNetworking and the Net facade
@@ -185,7 +182,7 @@ namespace engine::runtime
         m_runs->Add(m_primaryRun);
         host.Subsystems().SetRunManager(m_runs.Get());
         // The current resource manager, for subsystems that read the project's content themselves
-        // (the audio subsystem's bus layout): a getter, as the manager changes with the project.
+        // (the audio plugin's bus layout): a getter, as the manager changes with the project.
         DefaultApplication* app = this;
         m_resourcesService.current = [app]() { return app->Resources(); };
         host.Subsystems().RegisterService(m_resourcesService);
@@ -243,13 +240,6 @@ namespace engine::runtime
         // subsystem also owns the per-frame transport pump over the runs' endpoints (it finds the
         // runs on the subsystem manager).
         (void)host.Subsystems().AddSubsystem<engine::net::NetworkSubsystem>();
-        // The audio engine plays through the active backend; miniaudio, when nothing registered one.
-        if (foundation::audio::AudioBackends::Get().Active() == nullptr)
-        {
-            foundation::audio::RegisterMiniaudioAudioBackend(core::DefaultAllocator());
-            m_registeredAudioBackend = true;
-        }
-        m_audio = host.Subsystems().AddSubsystem<engine::audio::AudioSubsystem>(m_audioEngineSettings);
         m_input = host.Subsystems().AddSubsystem<engine::input::InputSubsystem>(
             host.Shell() != nullptr ? host.Shell()->Input() : nullptr);
         // The primary instance's per-instance input reads the shell devices by default (the player
@@ -537,12 +527,6 @@ namespace engine::runtime
     }
 
     void
-    DefaultApplication::SetAudioEngineSettings(const foundation::audio::AudioEngineSettings& settings)
-    {
-        m_audioEngineSettings = settings;
-    }
-
-    void
     DefaultApplication::SetResourceManager(foundation::resource::ResourceManager* borrowed) noexcept
     {
         m_borrowedResources = borrowed;
@@ -765,11 +749,6 @@ namespace engine::runtime
 
     void DefaultApplication::OnShutdown(IApplicationHost& host)
     {
-        if (m_registeredAudioBackend)
-        {
-            (void)foundation::audio::UnregisterMiniaudioAudioBackend(); // the audio subsystem has shut down
-            m_registeredAudioBackend = false;
-        }
         // The plugins first, before anything they added to goes: the reverse of their load, which
         // came between Configure and the start.
         DestroyPluginHost();

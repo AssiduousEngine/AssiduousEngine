@@ -1,7 +1,7 @@
 <root>
 	<array name="dataVersions" count="1">
 		<u64 name="type">3041078812905029385</u64>
-		<u32 name="version">20</u32>
+		<u32 name="version">21</u32>
 	</array>
 	<string name="name">Millbrook</string>
 	<string name="engineVersion">0.1.0</string>
@@ -9,7 +9,6 @@
 	<string name="defaultScene">Scenes/Millbrook</string>
 	<string name="runBehavior">Scripts/Millbrook</string>
 	<string name="defaultInputMapId">0742add0-08ec-49a6-8d62-f55e00dae5ab</string>
-	<string name="defaultBusLayoutId">00000000-0000-0000-0000-000000000000</string>
 	<string name="runBehaviorId">8eb12754-2da1-44fe-b3ce-c761cfa77232</string>
 	<string name="defaultUiFontId">1ea8c0a5-148d-4d80-a75d-101bc0c9fec9</string>
 	<array name="uiFontIds" count="0"/>
@@ -25,7 +24,19 @@
 		<string>d927680c-f491-4e2d-b336-de997e0ffada</string>
 	</array>
 	<string name="guiLoadingDocumentId">00000000-0000-0000-0000-000000000000</string>
-	<array name="plugins" count="7">
+	<array name="plugins" count="9">
+		<object>
+			<string name="id">audio_miniaudio</string>
+			<string name="path"/>
+			<array name="platforms" count="0"/>
+			<object name="settings"/>
+		</object>
+		<object>
+			<string name="id">audio</string>
+			<string name="path"/>
+			<array name="platforms" count="0"/>
+			<object name="settings"/>
+		</object>
 		<object>
 			<string name="id">dialogue</string>
 			<string name="path"/>

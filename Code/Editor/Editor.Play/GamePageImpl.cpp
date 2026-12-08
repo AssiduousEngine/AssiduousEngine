@@ -41,9 +41,6 @@ import foundation.shell;
 import foundation.input;
 import foundation.input.resource;
 import engine.input;
-import foundation.audio;
-import foundation.audio.resource;
-import engine.audio;
 import engine.defaultapp;
 import engine.run; // ApplicationRun: each tab drives its own run (several PIE instances)
 import editor.core;
@@ -510,7 +507,6 @@ namespace editor
         }
 
         m_running = true;
-        BindBusLayout(*m_host); // before the run starts: the audio subsystem applies it then
         if (m_run != nullptr)
         {
             m_run->Start(); // starts the session the run's listeners hear
@@ -1088,17 +1084,6 @@ namespace editor
         {
             m_context->Notify(NoticeKind::Warning, u8"Game: default input map is not cooked yet.");
         }
-    }
-
-    void GameEditorPage::BindBusLayout(runtime::IApplicationHost& host)
-    {
-        auto* audio = host.Subsystems().GetSubsystem<engine::audio::AudioSubsystem>();
-        if (audio == nullptr || audio->Engine() == nullptr)
-        {
-            return;
-        }
-        // The audio subsystem applies it (with the application's resources) when the run starts.
-        audio->SetDefaultBusLayout(m_context->Project()->Settings().defaultBusLayoutId);
     }
 
     void GameEditorPage::StartGameScriptFromProject()
