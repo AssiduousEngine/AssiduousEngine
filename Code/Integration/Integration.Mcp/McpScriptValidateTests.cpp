@@ -296,7 +296,7 @@ TEST_CASE("integration.mcp: script_validate - a platform check leaves out the pl
     RegisterLanguageCooks();
     const StringView dir = u8"mcp_script_platform_project";
     RemoveDirectoryRecursive(dir);
-    REQUIRE(editor::EditorProject::Create(DefaultAllocator(), dir, u8"Lanterns", {}).IsOk()); // the lantern plugin alone
+    REQUIRE(editor::EditorProject::Create(DefaultAllocator(), dir, u8"Lanterns", {}, {}).IsOk()); // the lantern plugin alone
     UniquePtr<editor::EditorProject> project = editor::EditorProject::Open(DefaultAllocator(), dir);
     REQUIRE(project);
     foundation::runtime::EnabledPlugin entry;

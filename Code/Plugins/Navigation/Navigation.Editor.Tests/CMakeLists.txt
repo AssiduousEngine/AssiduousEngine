@@ -1,7 +1,7 @@
 # Navigation.Editor's tests: the bake over static bodies and terrain.
 add_executable(Navigation.Editor.Tests TestsMain.cpp NavigationBakeTests.cpp NavigationEditorTests.cpp)
 target_link_libraries(Navigation.Editor.Tests PRIVATE
-    Plugins::Navigation.Editor Plugins::Navigation.Engine Plugins::Navigation.Pipeline Editor::Scene Editor::Mcp Editor::Camera Editor::ViewportTools Foundation::GUI.Toolkit Foundation::Input Foundation::Json Foundation::Mcp Engine::Render Engine::Physics Foundation::Physics Foundation::Geometry
+    Plugins::Navigation.Editor Plugins::Navigation.Engine Plugins::Navigation.Pipeline Editor::Scene Editor::Mcp Editor::Camera Editor::ViewportTools Foundation::GUI.Toolkit Foundation::Input Foundation::Json Foundation::Mcp Engine::Render Plugins::Physics.Engine Foundation::Physics Foundation::Geometry
     Plugins::Terrain.Engine Foundation::Heightfield
     Foundation::Scene Foundation::Content Foundation::Resource Foundation::VFS Foundation::Core
     doctest::doctest)

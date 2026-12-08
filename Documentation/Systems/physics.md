@@ -4,41 +4,51 @@
 > Verified: 2026-11-15 @ c18ee48f5
 > Track: [[physics-p1]]
 
-Jolt-backed physics in the value-pool component style: rigid bodies, colliders, characters,
-joints, cooked collision shapes, a designer collision-group matrix, fixed-timestep stepping with
-render interpolation, and real queries + contact events. Shipped end to end and wired into
-`DefaultApplication`. Jolt types never leak above `foundation.physics`. A world is an
-`IPhysicsWorld` from a backend (`IPhysicsBackend`, registered with `PhysicsBackends`); Jolt is
-the one backend, registered by the engine when none is, and others may be added
-([Specs/physics-as-plugins.md](../Specs/physics-as-plugins.md)).
+Physics in the value-pool component style: rigid bodies, colliders, characters, joints, cooked
+collision shapes, a designer collision-group matrix, fixed-timestep stepping with render
+interpolation, and real queries + contact events. It is two official plugins over an interface the
+engine keeps ([Specs/physics-as-plugins.md](../Specs/physics-as-plugins.md)):
+
+- **`physics`** (`Code/Plugins/Physics`): the components, the scene's world, `scene.physics`, the
+  collision assets, physics' part of a model import, and the editor's pages, gizmos and notes. It
+  depends on the `physics.backend` slot, so whichever backend the project enables loads first; with
+  none, physics is refused, saying a provider is needed.
+- **`physics_jolt`** (`Code/Plugins/PhysicsJolt`): the Jolt backend, which provides
+  `physics.backend`. Its Engine part registers the backend, in every host, and makes it active.
+
+A project enables both (New Project does; a project written before physics left the engine, at
+project data version 20, enables them as it is read). A project that enables neither carries no
+components, no `scene.physics` and no Jolt. Terrain depends on physics.
 
 ## Modules
 
-- **`foundation.physics`** (`Code/Foundation/Physics`) - no backend in it: `IPhysicsWorld` and
-  `IPhysicsBackend` with `PhysicsFeatures` (what a backend supports: the character, joints by kind,
-  continuous collision, heightfields, planes, hull and slot limits), the `PhysicsBackends` registry,
-  `ShapeKind`/`ShapeDesc`, shapes' geometry and the bodies' triangles the navigation bake reads.
-- **`foundation.physics.jolt`** (`Code/Foundation/Physics.Jolt`) - the Jolt backend: `PhysicsWorld`,
-  Jolt's cook, bodies, queries, layer/group filtering, contact buffering, temp allocation, the job
-  adapter. The only library that links Jolt. `ObjectLayer = (broadphaseLayer << 8) |
-  (group & 0x1F)`. What the active backend lacks is never half made: a body or collider of a shape
-  it lacks is left out, a body runs without continuous collision, and a character or a joint kind it
-  lacks is not made (its script calls return their failure values); each says so in the log
-  (`RigidBodyUnsupported` and its siblings, in `engine.physics`) and in a "Physics backend" note in
-  the inspector.
-- **`foundation.physics.resource`** (`Code/Foundation/Physics.Resource`) - `CollisionShape`, the
-  cooked shape product (neutral geometry, with Jolt's `SaveBinaryState` bytes as a cache) + its
-  runtime factory.
-- **`physics.pipeline`** (`Code/Pipeline/Physics.Pipeline`) - `PhysicalMaterial` + the collision-
-  shape / material asset builders. A collision shape is cooked by the active backend
-  (`IPhysicsBackend::CookConvexHull` / `CookTriangleMesh`, within its limits, with its cache), and
-  the backend's id is in the cook key, so changing backends recooks every shape.
-- **`engine.physics`** (`Code/Engine/Engine.Physics`) - `PhysicsSubsystem` (an `ISceneObserver`;
-  its managers and the per-scene `PhysicsSceneSystem`, which owns the scene's `PhysicsWorld`,
-  install through the physics domain's scene installer - [[scene-composition]]), the components,
-  fixed-step + interpolation, and the `ScenePhysics` script facade (`scene.physics`).
-- **`editor.physics`** (`Code/Editor/Editor.Physics`) - `CollisionShapePage`, the collision-shape
-  asset editor, and the collision-shape thumbnail; and what physics adds to the scene editor
+- **`foundation.physics`** (`Code/Foundation/Physics`, the engine's) - no backend in it:
+  `IPhysicsWorld` and `IPhysicsBackend` with `PhysicsFeatures` (what a backend supports: the
+  character, joints by kind, continuous collision, heightfields, planes, hull and slot limits), the
+  `PhysicsBackends` registry, `ShapeKind`/`ShapeDesc`, shapes' geometry and the bodies' triangles the
+  navigation bake reads. A backend links it and nothing of the physics plugin.
+- **`foundation.physics.jolt`** (`physics_jolt`'s Foundation library) - the Jolt backend:
+  `PhysicsWorld`, Jolt's cook, bodies, queries, layer/group filtering, contact buffering, temp
+  allocation, the job adapter. The only library that links Jolt. `ObjectLayer = (broadphaseLayer <<
+  8) | (group & 0x1F)`.
+- **`foundation.physics.resource`** (`physics`' Foundation library) - `CollisionShape`, the cooked
+  shape product (neutral geometry, with the cooking backend's bytes as a cache) + its runtime
+  factory, and `PhysicalMaterial`.
+- **`physics.pipeline`** (`physics`' Pipeline part) - the collision-shape / material assets and
+  builders, File > New's creators, and physics' part of a model import. A collision shape is cooked
+  by the active backend (`IPhysicsBackend::CookConvexHull` / `CookTriangleMesh`, within its limits,
+  with its cache), and the backend's id is in the cook key, so changing backends recooks every shape.
+- **`engine.physics`** (`physics`' Engine part) - `PhysicsSubsystem` (an `ISceneObserver`;
+  interpolation and debug draw), the components and their managers and the per-scene
+  `PhysicsSceneSystem`, which owns the scene's world from the active backend (added to every scene
+  through `EnginePluginServices`' scene contributions - [[scene-composition]]), fixed-step, and the
+  `ScenePhysics` script facade (`scene.physics`). What the active backend lacks is never half made:
+  a body or collider of a shape it lacks is left out, a body runs without continuous collision, and a
+  character or a joint kind it lacks is not made (its script calls return their failure values);
+  each says so in the log (`RigidBodyUnsupported` and its siblings) and in a "Physics backend" note
+  in the inspector.
+- **`editor.physics`** (`physics`' Editor part) - `CollisionShapePage`, the collision-shape asset
+  editor, and the collision-shape thumbnail; and what physics adds to the scene editor
   (`RegisterPhysicsSceneEditor`, through the editor's gizmo providers and inspector extras): the
   collider, character and joint gizmos under Show Colliders, the collision groups section of the
   scene's settings, and the notes under a body with no collider or a component the backend cannot
@@ -176,7 +186,7 @@ not built yet (a prefab spawned this frame) waits on the component for its creat
 held forces are run-scoped. Physics ops that need world context are keyed on the scene handle
 (the component data cannot reach the world); per-character control is on `CharacterComponent`
 directly. Certified on AngelScript and Luau (`Engine.Script.Tests/ScriptSceneTests`); the body
-ops natively in `Engine.Physics.Tests/PhysicsSceneTests`.
+ops natively in `Physics.Engine.Tests/PhysicsSceneTests`.
 
 ## Portability
 

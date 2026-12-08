@@ -73,6 +73,10 @@ export namespace editor
     /// language a script with none recorded is written in.
     inline constexpr StringView kNewProjectLanguages[] = {u8"angelscript"};
 
+    /// The plugins every new project enables beside its languages: physics and its Jolt backend, so
+    /// a new game has rigid bodies and colliders as it had when physics was the engine's.
+    inline constexpr StringView kNewProjectPlugins[] = {u8"physics_jolt", u8"physics"};
+
     /// A script language New Project offers: its plugin id and the name its manifest gives it.
     struct ScriptLanguageChoice
     {
@@ -124,11 +128,13 @@ export namespace editor
         EditorProject& operator=(const EditorProject&) = delete;
 
         // Scaffolds a new project at `directory` (created if absent; its parent must exist):
-        // writes the manifest, enabling the script `languages` (their plugin ids), and creates the
-        // fixed subdirectories. Fails with AlreadyExists if a manifest is already present.
+        // writes the manifest, enabling `plugins` (physics and its backend unless given others) and
+        // the script `languages` (their plugin ids), and creates the fixed subdirectories. Fails
+        // with AlreadyExists if a manifest is already present.
         [[nodiscard]] static Status Create(IAllocator& allocator, StringView directory,
                                            StringView name,
-                                           Span<const StringView> languages = kNewProjectLanguages)
+                                           Span<const StringView> languages = kNewProjectLanguages,
+                                           Span<const StringView> plugins = kNewProjectPlugins)
         {
             if (!CreateDirectory(directory))
             {
@@ -152,6 +158,12 @@ export namespace editor
 
             ProjectSettings settings;
             settings.name = String(name);
+            for (StringView plugin : plugins)
+            {
+                foundation::runtime::EnabledPlugin entry;
+                entry.id = String(plugin);
+                settings.plugins.PushBack(Move(entry));
+            }
             for (StringView language : languages)
             {
                 foundation::runtime::EnabledPlugin entry;

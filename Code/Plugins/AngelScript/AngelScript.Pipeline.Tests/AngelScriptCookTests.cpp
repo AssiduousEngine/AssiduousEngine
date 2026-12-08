@@ -19,6 +19,7 @@ import foundation.script.facades;      // RegisterScriptFacadeReflection (match 
 import script.pipeline;
 import angelscript.pipeline;
 import engine.composition;            // RegisterAllScriptFacades (the complete engine facade surface)
+import engine.physics;                // RegisterPhysicsScriptFacade (the physics plugin's surface)
 
 using namespace foundation::core;
 using namespace pipeline;
@@ -396,6 +397,7 @@ TEST_CASE("as.cook: with the full engine surface registered, a Game using run:: 
 TEST_CASE("as.cook: the PaperKid Bike behavior cooks with tunable properties")
 {
     engine::RegisterAllScriptFacades();
+    engine::physics::RegisterPhysicsScriptFacade(); // CharacterComponent: the physics plugin's, as PaperKid enables it
     IScriptLanguageCook* cook = AngelScriptCook();
     REQUIRE(cook != nullptr);
 

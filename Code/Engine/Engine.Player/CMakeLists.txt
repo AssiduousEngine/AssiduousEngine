@@ -38,7 +38,6 @@ if(EMSCRIPTEN)
         Foundation::Model.Resource
         Foundation::Script
         Foundation::Input Foundation::Input.Resource Engine::Input
-        Foundation::Physics Foundation::Physics.Resource Engine::Physics
         Engine::Project Foundation::VFS.Pak Foundation::Content Foundation::VFS Foundation::Xml.Serialization)
 
     add_executable(Engine.Player WebMain.cpp "${_engine_logo_src}")
@@ -123,7 +122,6 @@ else()
         Foundation::Model.Resource
         Foundation::Script
         Foundation::Input Foundation::Input.Resource Engine::Input
-        Foundation::Physics Foundation::Physics.Resource Engine::Physics
         Engine::Project Foundation::VFS.Pak Foundation::Content Foundation::VFS Foundation::Xml.Serialization)
 
     # Its interface names the mounts a host may give (PlayerMounts), so its users see those modules.

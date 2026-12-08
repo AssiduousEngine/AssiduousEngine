@@ -27,6 +27,7 @@ import editor.project;
 import editor.mcp;
 import foundation.script; // BehaviorKind, the starter a cook seeds
 import engine.project; // the display settings (WindowMode)
+import physics.pipeline; // physics' part of a model import, as its plugin adds it
 
 using namespace foundation::core;
 using namespace foundation::mcp;
@@ -425,6 +426,13 @@ TEST_CASE("integration.mcp: the write tools ride a host's operations - not finis
     pipeline::ImporterRegistry importers{DefaultAllocator()};
     pipeline::RegisterPipelineTypes();
     pipeline::RegisterAllImporters(importers);
+    // A model's "Generate collision" is physics' part of the import, which its plugin's Pipeline
+    // part adds as it loads.
+    pipeline::RegisterPhysicsModelContributors(DefaultAllocator());
+    struct Leave
+    {
+        ~Leave() { pipeline::UnregisterPhysicsModelContributors(); }
+    } leave;
 
     McpServer server;
     server.Paths().AddFolder(GetCurrentDirectory().AsView()); // the test's scratch folder

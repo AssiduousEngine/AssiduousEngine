@@ -129,8 +129,11 @@ TEST_CASE("editor-project: create scaffolds the layout and open round-trips the 
     UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
     REQUIRE(static_cast<bool>(project));
     CHECK(project->Name() == u8"Test Project");
-    REQUIRE(project->Settings().plugins.Size() == 1u); // the default language, and nothing else
-    CHECK(project->Settings().plugins[0].id == StringView(u8"angelscript"));
+    // Physics and its Jolt backend, and the default language, and nothing else.
+    REQUIRE(project->Settings().plugins.Size() == 3u);
+    CHECK(project->Settings().plugins[0].id == StringView(u8"physics_jolt"));
+    CHECK(project->Settings().plugins[1].id == StringView(u8"physics"));
+    CHECK(project->Settings().plugins[2].id == StringView(u8"angelscript"));
     // (The manifest's data version is in the versioned-payload envelope, not a field.)
     CHECK(project->Settings().defaultScene.IsEmpty());
     // A new project lists no quality levels: it runs at the engine's own highest (4x MSAA).
@@ -500,7 +503,7 @@ TEST_CASE("project: a version 9 manifest opens without the old UI's two settings
 TEST_CASE("editor-project: the settings describe themselves, and the path mirrors follow the guids")
 {
     const TypeInfo& type = engine::project::ProjectSettings::StaticType();
-    CHECK(type.dataVersion == 19u); // 14 to 16 enable particles, terrain and navigation, which left the engine; 17 to 19 a language its scripts use
+    CHECK(type.dataVersion == 20u); // 14 to 16 enable particles, terrain and navigation, which left the engine; 17 to 19 a language its scripts use
     CHECK(type.minReadDataVersion == 9u); // a version 9 manifest still reads
     u32 assets = 0;
     u32 lists = 0;
@@ -927,7 +930,7 @@ TEST_CASE("project: the plugins list is appended, and an entry no plugin here re
     const StringView dir = u8"scratch_project_plugins_test";
     (void)FileDelete(PathJoin(dir, u8"Project.xml"));
     (void)RemoveDirectory(dir);
-    REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P", {}).IsOk()); // an empty list, to strip below
+    REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P", {}, {}).IsOk()); // an empty list, to strip below
     const String manifestPath = PathJoin(dir, u8"Project.xml");
     const auto manifestText = [&manifestPath]()
     {
@@ -1141,7 +1144,7 @@ TEST_CASE("project: a version 10 manifest's native module becomes the entry of t
     {
         const StringView dir = u8"scratch_project_v10_native";
         UniquePtr<EditorProject> project = open(dir, u8"Native/libOldGame.so");
-        REQUIRE(project->Settings().plugins.Size() == 4u); // the game's package, particles, terrain and navigation (below)
+        REQUIRE(project->Settings().plugins.Size() == 6u); // the game's package, particles, terrain, navigation and physics (below)
         const foundation::runtime::EnabledPlugin& entry = project->Settings().plugins[0];
         CHECK(entry.id == String(u8"oldgame"));
         CHECK(entry.path == String(u8"Plugins/OldGame"));
@@ -1157,14 +1160,14 @@ TEST_CASE("project: a version 10 manifest's native module becomes the entry of t
         project.Reset();
         UniquePtr<EditorProject> again = EditorProject::Open(DefaultAllocator(), dir);
         REQUIRE(static_cast<bool>(again));
-        CHECK(again->Settings().plugins.Size() == 4u); // migrated once, not again
+        CHECK(again->Settings().plugins.Size() == 6u); // migrated once, not again
         again.Reset();
         (void)RemoveDirectoryRecursive(dir);
     }
     {
         const StringView dir = u8"scratch_project_v10_native_dll";
         UniquePtr<EditorProject> project = open(dir, u8"Native/2 Fast.dll");
-        REQUIRE(project->Settings().plugins.Size() == 4u);
+        REQUIRE(project->Settings().plugins.Size() == 6u);
         CHECK(project->Settings().plugins[0].id == String(u8"game_2_fast"));
         CHECK(project->Settings().plugins[0].path == String(u8"Plugins/2 Fast"));
         project.Reset();
@@ -1173,13 +1176,15 @@ TEST_CASE("project: a version 10 manifest's native module becomes the entry of t
     {
         const StringView dir = u8"scratch_project_v10_scripts";
         UniquePtr<EditorProject> project = open(dir, u8"");
-        // Particles, terrain and navigation were the engine's when this project was written: it
-        // keeps them, as plugins.
-        REQUIRE(project->Settings().plugins.Size() == 3u);
+        // Particles, terrain, navigation and physics (with Jolt) were the engine's when this project
+        // was written: it keeps them, as plugins.
+        REQUIRE(project->Settings().plugins.Size() == 5u);
         CHECK(project->Settings().plugins[0].id == String(u8"particles"));
         CHECK(project->Settings().plugins[0].path.IsEmpty());
         CHECK(project->Settings().plugins[1].id == String(u8"terrain"));
         CHECK(project->Settings().plugins[2].id == String(u8"navigation"));
+        CHECK(project->Settings().plugins[3].id == String(u8"physics_jolt"));
+        CHECK(project->Settings().plugins[4].id == String(u8"physics"));
         project.Reset();
         (void)RemoveDirectoryRecursive(dir);
     }

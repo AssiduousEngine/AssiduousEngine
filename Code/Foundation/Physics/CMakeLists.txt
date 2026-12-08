@@ -1,6 +1,6 @@
 # Foundation::Physics - `foundation.physics`: the rigid-body core with no backend in it (the world a
 # backend runs, the backends' registry, shapes' geometry and triangles). Jolt's backend is
-# Foundation::Physics.Jolt.
+# Plugins::PhysicsJolt.Foundation.
 util_add_engine_library(Physics ALIAS Foundation::Physics)
 target_link_libraries(Physics
     PUBLIC Foundation::Core Foundation::Policy)

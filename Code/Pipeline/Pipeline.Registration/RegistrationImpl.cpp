@@ -36,10 +36,6 @@ import foundation.input;
 import foundation.input.resource;
 import input.pipeline;
 import modelimporter;
-import foundation.physics;
-import foundation.physics.jolt; // the Jolt backend
-import foundation.physics.resource;
-import physics.pipeline;
 import render.pipeline;
 import engine.render; // the render profiles' cooked records and products
 import foundation.vg.resource;
@@ -103,8 +99,6 @@ namespace pipeline
         // manifest via the model-importer helper, plus the image resource).
         foundation::model::RegisterModelResourceTypes();
         foundation::image::RegisterImageResource();
-        RegisterPhysicsAssets();
-        foundation::physics::RegisterPhysicsResource();
         RegisterRenderProfileAssets();
         engine::render::RegisterRenderProfileResources();
         RegisterVGAssets();
@@ -146,10 +140,6 @@ namespace pipeline
             registry.Allocator().New<ShaderAssetBuilder>(dataRoot), registry.Allocator()));
         AddBuilder<InputMapAssetBuilder>(registry);
         AddBuilder<ModelManifestAssetBuilder>(registry);
-        // The collision cook asks the project's physics backend; Jolt is the engine's own.
-        foundation::physics::RegisterJoltPhysicsBackend(registry.Allocator());
-        AddBuilder<CollisionShapeAssetBuilder>(registry);
-        AddBuilder<PhysicalMaterialAssetBuilder>(registry);
         AddBuilder<EnvironmentProfileAssetBuilder>(registry);
         AddBuilder<PostProcessProfileAssetBuilder>(registry);
         AddBuilder<RenderQualityAssetBuilder>(registry);
@@ -177,8 +167,6 @@ namespace pipeline
         AddImporter<FontAssetImporter>(registry);
         AddImporter<ImageFileImporter>(registry);
         AddImporter<HeightfieldFileImporter>(registry);
-        // What physics adds to a model's import: its collision shapes and their colliders.
-        RegisterPhysicsModelContributors(registry.Allocator());
     }
 
     void AfterImport(IAllocator& allocator, foundation::content::Instance& primary,
@@ -197,7 +185,6 @@ namespace pipeline
         RegisterGeometryCreators(registry);
         RegisterMaterialCreators(registry);
         RegisterShaderCreators(registry);
-        RegisterPhysicsCreators(registry);
         RegisterRenderCreators(registry);
         RegisterAudioCreators(registry);
         RegisterGuiCreators(registry);

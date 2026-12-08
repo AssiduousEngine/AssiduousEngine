@@ -67,17 +67,19 @@ namespace
     public:
         void Configure(runtime::IApplicationHost& host) override
         {
-            // Physics, input and UI come from DefaultApplication; only the sample-local
-            // extras register here (adding a subsystem twice gives two instances ticking).
+            // Input and UI come from DefaultApplication; only the sample-local extras register here
+            // (adding a subsystem twice gives two instances ticking).
             engine::runtime::DefaultApplication::Configure(host);
-            // Dear ImGui is a plugin: this process's host loads it, and it adds its own subsystem
-            // from what the app offers (its graphics device and data mount).
+            // Physics, its Jolt backend and Dear ImGui are plugins: this process's host loads them,
+            // and each adds its own subsystems from what the app offers.
             if (foundation::runtime::PluginHost* plugins = CreatePluginHost(foundation::runtime::HostRole::Player))
             {
                 (void)plugins->AddLinked(foundation::runtime::LinkedPluginList());
-                foundation::runtime::EnabledPlugin imgui;
-                imgui.id = u8"imgui";
-                (void)plugins->Load(foundation::core::Span<const foundation::runtime::EnabledPlugin>(&imgui, 1));
+                foundation::runtime::EnabledPlugin enabled[3];
+                enabled[0].id = u8"physics_jolt";
+                enabled[1].id = u8"physics";
+                enabled[2].id = u8"imgui";
+                (void)plugins->Load(foundation::core::Span<const foundation::runtime::EnabledPlugin>(enabled, 3));
             }
         }
 

@@ -61,6 +61,9 @@ namespace runtime = foundation::runtime;
 namespace scene = foundation::scene;
 namespace gui = foundation::gui;
 
+
+// PhysicsAsLoaded.cpp: what loading the physics plugins does to the editor.
+void EnablePhysicsAsLoaded();
 namespace
 {
     // A host whose context has the scene and script subsystems and nothing else: no renderer, no
@@ -136,6 +139,7 @@ namespace
 
         Bed()
         {
+            EnablePhysicsAsLoaded(); // as the physics plugins load into an editor
             (void)RemoveDirectoryRecursive(dir.AsView());
             REQUIRE(EditorProject::Create(DefaultAllocator(), dir.AsView(), u8"P").IsOk());
             project = EditorProject::Open(DefaultAllocator(), dir.AsView());
@@ -1222,7 +1226,7 @@ namespace
         static const bool once = []()
         {
             BuiltinInspectorExtras::Register(InspectorExtrasRegistry::Get());
-            RegisterPhysicsSceneEditor(); // physics' notes and collision groups, as the editor adds them
+            EnablePhysicsAsLoaded(); // physics' notes and collision groups, as its plugin adds them
             return true;
         }();
         (void)once;
@@ -1634,7 +1638,8 @@ TEST_CASE("inspector: a physics component the active backend cannot run as autho
     page->OnUpdate(bed.host, 1.0f / 60.0f);
     const String title = String(TypeAttrString(TypeOf<engine::physics::RigidBodyComponent>(), "displayName", u8"Rigid Body"));
     foundation::physics::PhysicsBackends& backends = foundation::physics::PhysicsBackends::Get();
-    REQUIRE(engine::physics::ActivePhysicsBackend(DefaultAllocator()) != nullptr);
+    foundation::physics::RegisterJoltPhysicsBackend(DefaultAllocator()); // as the backend plugin does
+    REQUIRE(engine::physics::ActivePhysicsBackend() != nullptr);
     const String before(backends.Active()->Id());
     CHECK(inspector->ExtraText(title.AsView(), u8"Physics backend").IsEmpty()); // Jolt has it
 

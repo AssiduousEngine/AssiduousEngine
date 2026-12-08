@@ -49,6 +49,9 @@ namespace scene = foundation::scene;
 namespace gui = foundation::gui;
 namespace shell = foundation::shell;
 
+
+// PhysicsAsLoaded.cpp: what loading the physics plugins does to the editor.
+void EnablePhysicsAsLoaded();
 namespace
 {
     // A host whose context has a scene subsystem and nothing else: no renderer, no window.
@@ -107,6 +110,7 @@ namespace
 
         Bed()
         {
+            EnablePhysicsAsLoaded(); // as the physics plugins load into an editor
             (void)RemoveDirectoryRecursive(dir.AsView());
             REQUIRE(EditorProject::Create(DefaultAllocator(), dir.AsView(), u8"P").IsOk());
             project = EditorProject::Open(DefaultAllocator(), dir.AsView());

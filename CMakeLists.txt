@@ -506,9 +506,7 @@ add_subdirectory(Code/Foundation/PropertyAnimation.Resource) # cooked property-c
 add_subdirectory(Code/Foundation/Sequence) # cutscene timelines: tracks bound by name, holds, the play that runs them
 add_subdirectory(Code/Foundation/Sequence.Resource) # cooked sequence resource, its loader and the nested sequence track
 add_subdirectory(Code/Foundation/Animation.Resource)
-add_subdirectory(Code/Foundation/Physics)   # rigid-body core with no backend in it (world interface, backends, shapes)
-add_subdirectory(Code/Foundation/Physics.Jolt) # the Jolt backend (its world and cook; JPH never public)
-add_subdirectory(Code/Foundation/Physics.Resource)  # cooked collision shapes and physical materials
+add_subdirectory(Code/Foundation/Physics)   # the physics interface a backend implements (world, backends, shapes); the physics and physics_jolt plugins hold the rest
 add_subdirectory(Code/Foundation/Audio)     # miniaudio-backed audio engine core (voices/buses/handles; ma_* never public)
 add_subdirectory(Code/Foundation/Audio.Resource)    # cooked audio clips and factory
 add_subdirectory(Code/Foundation/Scene)     # scene / ECS foundation (entities, transforms, components, SceneSubsystem)
@@ -520,7 +518,6 @@ add_subdirectory(Code/Foundation/Render)    # the renderer: scene-to-render extr
 add_subdirectory(Code/Engine/Engine.Render)
 add_subdirectory(Code/Engine/Engine.Animation) # skeletal-animation scene integration (links RenderSubsystem; after Render)
 add_subdirectory(Code/Engine/Engine.Model) # a cooked model put into a scene as entities (Sandbox, the model viewer)
-add_subdirectory(Code/Engine/Engine.Physics) # physics scene integration (components, per-scene Jolt world, interpolation; after Render)
 add_subdirectory(Code/Engine/Engine.Spline) # authorable 3D spline scene component (data-only; math in Foundation::Spline)
 add_subdirectory(Code/Engine/Engine.Sequence) # a scene's sequences as they play: the scene system, scene.sequences, the domain
 add_subdirectory(Code/Engine/Engine.Audio)   # audio scene integration (components, per-scene voice group, listener sync; after Render)
@@ -629,6 +626,8 @@ if(OPTION_PLUGIN_IMGUI)
     util_add_plugin(Code/Plugins/Imgui) # Dear ImGui debug UI (RHI renderer and subsystem) over Runtime, from its Plugin.xml
 endif()
 util_add_plugin(Code/Plugins/Dialogue) # conversations as text, their runner and staging, from its Plugin.xml
+util_add_plugin(Code/Plugins/PhysicsJolt) # the Jolt physics backend: its worlds and its cook (provides physics.backend)
+util_add_plugin(Code/Plugins/Physics) # physics: components, the scene's world from a backend, scene.physics, collision assets and pages
 util_add_plugin(Code/Plugins/Particles) # particle effects: the CPU simulation, its renderer and the effect page
 util_add_plugin(Code/Plugins/Terrain) # terrain and its vegetation: chunks, renderer, brushes and pages
 util_add_plugin(Code/Plugins/Navigation) # navmeshes over Recast and Detour: zones, agents, the bake
@@ -644,7 +643,7 @@ endif()
 # The plugins the engine's hosts link (the players, the editor and the CLI tools, each the parts its
 # role loads), so a project can enable them: the engine's official plugins. Imgui is the framework
 # samples' debug UI and is in none of them.
-set(UTIL_HOST_PLUGINS dialogue particles terrain navigation)
+set(UTIL_HOST_PLUGINS dialogue physics_jolt physics particles terrain navigation)
 if(OPTION_PLUGIN_ANGELSCRIPT)
     list(APPEND UTIL_HOST_PLUGINS angelscript)
 endif()
@@ -675,7 +674,6 @@ if(OPTION_BUILD_TOOLS)
     add_subdirectory(Code/Editor/Editor.Preview.Viewport) # the preview viewport (no editor core: tools link it too)
     add_subdirectory(Code/Editor/Editor.Preview) # the thumbnail stage, the preview viewport re-exported
     add_subdirectory(Code/Editor/Editor.App)
-    add_subdirectory(Code/Pipeline/Physics.Pipeline)    # collision/material assets and builders (tooling)
     add_subdirectory(Code/Pipeline/Render.Pipeline)     # render profile assets and builders (tooling)
     add_subdirectory(Code/Pipeline/Audio.Pipeline)      # audio clip asset/builder/importer (tooling)
     add_subdirectory(Code/Pipeline/VG.Pipeline)     # vector image asset, validating builder and .svg importer (tooling)
@@ -718,7 +716,6 @@ if(OPTION_BUILD_TOOLS)
     add_subdirectory(Code/Editor/Editor.Texture)
     if(TARGET Pipeline::Fonts)
         add_subdirectory(Code/Editor/Editor.Fonts)
-        add_subdirectory(Code/Editor/Editor.Physics) # the collision shape page
     endif()
     add_subdirectory(Code/Editor/Editor.Geometry) # the mesh viewer
     add_subdirectory(Code/Editor/Editor.Materials) # the material page
@@ -778,7 +775,7 @@ if(OPTION_BUILD_TESTS)
     util_test_suite(Code/Editor/Editor.Texture.Tests                Editor::Texture)
     util_test_suite(Code/Editor/Editor.GUI.Tests                    Editor::GUI)
     util_test_suite(Code/Editor/Editor.Input.Tests                  Editor::Input)
-    util_test_suite(Code/Editor/Editor.Physics.Tests                Editor::Physics)
+    util_test_suite(Code/Plugins/Physics/Physics.Editor.Tests       Plugins::Physics.Editor)
     util_test_suite(Code/Editor/Editor.Spline.Tests                 Editor::Spline)
     util_test_suite(Code/Editor/Editor.ModelPreview.Tests           Editor::ModelPreview)
     util_test_suite(Code/Pipeline/Geometry.Pipeline.Tests               Pipeline::Geometry)
@@ -789,7 +786,7 @@ if(OPTION_BUILD_TESTS)
     util_test_suite(Code/Pipeline/Materials.Pipeline.Tests              Pipeline::Materials)
     util_test_suite(Code/Pipeline/ModelImporter.Tests                 Pipeline::ModelImporter)
     util_test_suite(Code/Plugins/Particles/Particles.Pipeline.Tests Plugins::Particles.Pipeline)
-    util_test_suite(Code/Pipeline/Physics.Pipeline.Tests                Pipeline::Physics)
+    util_test_suite(Code/Plugins/Physics/Physics.Pipeline.Tests     Plugins::Physics.Pipeline)
     util_test_suite(Code/Pipeline/Render.Pipeline.Tests                 Pipeline::Render)
     util_test_suite(Code/Plugins/Navigation/Navigation.Pipeline.Tests Plugins::Navigation.Pipeline)
     if(OPTION_PLUGIN_ANGELSCRIPT)
@@ -819,7 +816,7 @@ if(OPTION_BUILD_TESTS)
     endif()
     util_test_suite(Code/Engine/Engine.Composition.Tests Engine::Composition)
     util_test_suite(Code/Engine/Engine.Net.Tests                    Engine::Net)
-    util_test_suite(Code/Engine/Engine.Physics.Tests                Engine::Physics)
+    util_test_suite(Code/Plugins/Physics/Physics.Engine.Tests       Plugins::Physics.Engine)
     util_test_suite(Code/Engine/Engine.Project.Tests                Engine::Project)
     util_test_suite(Code/Plugins/Navigation/Navigation.Engine.Tests Plugins::Navigation.Engine)
     util_test_suite(Code/Plugins/Particles/Particles.Engine.Tests   Plugins::Particles.Engine)
@@ -891,7 +888,7 @@ if(OPTION_BUILD_TESTS)
     util_test_suite(Code/Foundation/Http.Tests                      Foundation::Http)
     util_test_suite(Code/Foundation/Zip.Tests                       Foundation::Zip)
     util_test_suite(Code/Plugins/Particles/Particles.Foundation.Tests Plugins::Particles.Foundation)
-    util_test_suite(Code/Foundation/Physics.Tests                   Foundation::Physics)
+    util_test_suite(Code/Plugins/PhysicsJolt/PhysicsJolt.Foundation.Tests Plugins::PhysicsJolt.Foundation)
     util_test_suite(Code/Plugins/Navigation/Navigation.Foundation.Tests Plugins::Navigation.Foundation)
     util_test_suite(Code/Foundation/Profiler.Tests                  Foundation::Profiler)
     util_test_suite(Code/Foundation/Profiler.Capture.Tests          Foundation::Profiler.Capture)

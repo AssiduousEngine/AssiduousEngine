@@ -39,10 +39,11 @@ namespace
 TEST_CASE("engine.composition: the one list covers every domain, and the scene facet every manager")
 {
     const engine::EngineComposition& composition = engine::FullComposition();
-    // Nine scene domains, input and the run's facade library, and the GUI's when the GUI is built.
-    // Particles, terrain and navigation come from plugins since they left the engine.
+    // Eight scene domains, input, the run's facade library and the heightfield's resource, and the
+    // GUI's when the GUI is built. Particles, terrain, navigation and physics come from plugins
+    // since they left the engine.
     CHECK(composition.Modules().Size() == 11u + kGuiDomains);
-    CHECK(composition.Scene().ModuleCount() == 9u + kGuiDomains);
+    CHECK(composition.Scene().ModuleCount() == 8u + kGuiDomains);
     CHECK(&engine::FullSceneComposition() == &composition.Scene());
 
     scene::Scene scratch(DefaultAllocator());
@@ -60,6 +61,7 @@ TEST_CASE("engine.composition: the one list covers every domain, and the scene f
 
     // Every module has a distinct id; a domain with no scene content is still listed.
     bool sawInput = false;
+    bool sawHeightfield = false;
     for (const engine::DomainModule* module : composition.Modules())
     {
         usize same = 0;
@@ -75,8 +77,18 @@ TEST_CASE("engine.composition: the one list covers every domain, and the scene f
             CHECK(module->registerScriptFacade != nullptr);
             CHECK(module->resources.Size() == 1u);
         }
+        if (module->id == u8"heightfield")
+        {
+            // Terrain draws it, navigation bakes it and a physics collider names it: it loads with
+            // none of their plugins enabled. Compared by id, as the composition tells modules apart.
+            sawHeightfield = true;
+            CHECK_FALSE(module->HasScene());
+            REQUIRE(module->resources.Size() == 1u);
+            CHECK(module->resources[0]->id == StringView(u8"heightfield"));
+        }
     }
     CHECK(sawInput);
+    CHECK(sawHeightfield);
 }
 
 TEST_CASE("engine.composition: reflection registration is callable and idempotent")
@@ -90,9 +102,9 @@ TEST_CASE("engine.composition: the resource facet - every domain's resource modu
           "factory described, every cooked type registered")
 {
     const engine::EngineComposition& composition = engine::FullComposition();
-    // The resource libraries, the scene documents and the render profiles (particles', terrain's
-    // and navigation's are their plugins').
-    CHECK(composition.ResourceModules().Size() == 18u + kGuiResourceModules);
+    // The resource libraries, the scene documents and the render profiles (particles', terrain's,
+    // navigation's and physics' are their plugins').
+    CHECK(composition.ResourceModules().Size() == 17u + kGuiResourceModules);
     for (const resource::ResourceModule* module : composition.ResourceModules())
     {
         usize same = 0;
@@ -102,12 +114,13 @@ TEST_CASE("engine.composition: the resource facet - every domain's resource modu
         }
         CHECK(same == 1u);
     }
-    // 27 = the standard headless set (17), the texture factory, the image and shader factories,
+    // 25 = the standard headless set (15), the texture factory, the image and shader factories,
     // the two render profiles and the quality level, the vector image, the scene's prefabs and the
     // script project assembly, plus the GUI's documents and sheets when the GUI is built. The
     // particle effect's is the particles plugin's; the terrain's, splatmap's and vegetation mask's
-    // the terrain plugin's; the navigation zone's the navigation plugin's.
-    CHECK(composition.FactoryDescriptionCount() == 27u + kGuiFactories);
+    // the terrain plugin's; the navigation zone's the navigation plugin's; the collision shape's and
+    // physical material's the physics plugin's.
+    CHECK(composition.FactoryDescriptionCount() == 25u + kGuiFactories);
 
     engine::RegisterAllResourceTypes();
     usize described = 0;
@@ -133,7 +146,7 @@ TEST_CASE("engine.composition: a headless host creates every factory but the two
     resource::ResourceFactorySet set;
     resource::NoResourceServices none;
     composition.CreateFactories(set, DefaultAllocator(), none);
-    CHECK(set.Count() == 25u + kGuiFactories);
+    CHECK(set.Count() == 23u + kGuiFactories);
     REQUIRE(set.Skipped().Size() == 2u);
     bool wantsDevice = false;
     bool wantsShaders = false;
@@ -163,7 +176,7 @@ TEST_CASE("engine.composition: a headless host creates every factory but the two
         });
     // Idempotent: a second headless pass adds nothing.
     composition.CreateFactories(set, DefaultAllocator(), none);
-    CHECK(set.Count() == 25u + kGuiFactories);
+    CHECK(set.Count() == 23u + kGuiFactories);
 }
 
 TEST_CASE("engine.composition: RegisterAllScriptFacades installs exactly the domain facades, "

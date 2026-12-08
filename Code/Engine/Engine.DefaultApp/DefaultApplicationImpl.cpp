@@ -28,7 +28,6 @@ import engine.scene;      // SceneSubsystem (the standard scene driver)
 import engine.composition; // FullSceneComposition (the one source of scene assembly)
 import engine.render;     // RenderSubsystem (the standard renderer)
 import engine.animation; // AnimationSubsystem (drives skeletal animation from the scene)
-import engine.physics;   // PhysicsSubsystem (Jolt worlds and interpolation)
 import foundation.input;               // the action model/runtime
 import engine.input;     // InputSubsystem and the Input facade
 import foundation.script;              // IScriptManager/Context (the game script)
@@ -233,7 +232,6 @@ namespace engine::runtime
             // ticks players, feeds bone matrices to mesh components). Needs the render managers.
             m_animation = host.Subsystems().AddSubsystem<engine::animation::AnimationSubsystem>();
         }
-        host.Subsystems().AddSubsystem<engine::physics::PhysicsSubsystem>();
         // Networking scene integration: injects the NetworkComponentManager into every scene so
         // authored NetworkComponents work (the per-instance endpoint replicates over it). The
         // subsystem also owns the per-frame transport pump over the runs' endpoints (it finds the

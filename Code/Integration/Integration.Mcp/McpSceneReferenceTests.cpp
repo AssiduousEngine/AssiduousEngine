@@ -22,6 +22,7 @@ import engine.composition;
 import editor.project;
 import editor.mcp;
 import engine.render;             // the render profiles, a product the reference names
+import engine.physics;            // the physics block, which its plugin contributes
 import foundation.texture.resource; // texture::Texture (a product made from two cooked forms)
 import foundation.geometry;          // geometry::StaticMesh, SkinnedMesh (what a mesh slot names)
 import foundation.geometry.resource; // geometry::StaticMeshSource (a cooked form a reference names)
@@ -149,6 +150,21 @@ namespace
 TEST_CASE("integration.mcp: scene reference - the physics settings block lists groupNames in wire "
           "order and reports it unreflected")
 {
+    // The physics block is the physics plugin's: its scene system arrives as the plugin's load
+    // contributes it.
+    engine::physics::RegisterPhysicsComponentReflection();
+    scene::SceneModuleContributions::Contribution system;
+    system.id = u8"physics.scene";
+    system.install = [](scene::Scene& target) { target.AddSystem<engine::physics::PhysicsSceneSystem>(); };
+    system.registerReflection = &engine::physics::RegisterPhysicsComponentReflection;
+    system.systemType = TypeOf<engine::physics::PhysicsSceneSystem>().id;
+    scene::SceneModuleContributions::Global().Add(system);
+    struct Leave
+    {
+        TypeId type;
+        ~Leave() { scene::SceneModuleContributions::Global().Remove(type); }
+    } leave{system.systemType};
+
     Fixture f;
     const editor::mcp::SceneReference reference = f.Generate();
     const JsonValue physics = editor::mcp::FindSchemaEntry(reference.schema, u8"physics");
