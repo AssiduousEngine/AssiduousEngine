@@ -11,6 +11,7 @@
 module;
 #include "Core/Prelude.h"
 #include "Core/Reflection/Reflect.h"
+#include "Core/Log/Log.h"
 
 export module sequence.pipeline;
 
@@ -48,12 +49,38 @@ export namespace pipeline
         [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override { return &SequenceAsset::StaticType(); }
         [[nodiscard]] const TypeInfo* ProductType() const override { return &sequence::SequenceSource::StaticType(); }
-        [[nodiscard]] u32 Version() const override { return 2; }
+        // 3: each track's fields in a region of their own.
+        [[nodiscard]] u32 Version() const override { return 3; }
+        // The track kinds this build can make: a kind a plugin adds arriving or leaving recooks
+        // every sequence, so one cooked without a track of it gets it.
+        [[nodiscard]] u64 EnvironmentHash() const override
+        {
+            u64 hash = 0;
+            for (const TypeInfo* kind : sequence::SequenceTrackKinds())
+                hash ^= kind->id; // order-free: the registry's order is not the kinds'
+            return hash;
+        }
         [[nodiscard]] Status Build(const pipeline::Asset& asset, pipeline::AssetBuildContext& ctx) override
         {
             const SequenceAsset& authored = static_cast<const SequenceAsset&>(asset);
             sequence::SequenceSource cooked;
-            cooked.sequence = authored.sequence; // the tracks are shared, not copied: the write only reads them
+            cooked.sequence.duration = authored.sequence.duration;
+            cooked.sequence.frameRate = authored.sequence.frameRate;
+            cooked.sequence.bindings = authored.sequence.bindings;
+            cooked.sequence.markers = authored.sequence.markers;
+            // The tracks are shared, not copied: the write only reads them. A kept track (its
+            // plugin not loaded) is left out: nothing here could play it.
+            usize kept = 0;
+            for (const RefPtr<sequence::SequenceTrack>& track : authored.sequence.tracks)
+            {
+                if (Cast<sequence::KeptSequenceTrack>(track.Get()) != nullptr)
+                    ++kept;
+                else
+                    cooked.sequence.tracks.PushBack(track);
+            }
+            if (kept > 0)
+                LOG_WARNING(u8"Cook", u8"sequence '{}': {} track(s) of a plugin not loaded are left out",
+                            ctx.source != nullptr ? ctx.source->Path() : String{}, kept);
             return ctx.output->WriteObject(cooked);
         }
     };

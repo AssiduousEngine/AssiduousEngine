@@ -338,6 +338,29 @@ export namespace foundation::sequence
         i32 InsertKey(usize channel, f32 time) override;
     };
 
+    /// A track whose kind this build cannot make, its plugin not loaded: kept as it was read and
+    /// written back unchanged, so the sequence loses nothing. It plays nothing. A sequence read
+    /// again once its plugin is loaded has the track as its own kind.
+    class KeptSequenceTrack final : public SequenceTrack
+    {
+        RTTI_OBJECT(KeptSequenceTrack, SequenceTrack)
+    public:
+        u64 kind = 0;      // the type id it was written under
+        bool text = false; // `fields` came from a text format (XML elements), else binary bytes
+        Array<u8> fields;  // everything after its type id, verbatim
+
+        [[nodiscard]] f32 Duration() const noexcept override { return 0.0f; }
+        [[nodiscard]] bool NeedsBinding() const noexcept override { return false; }
+        [[nodiscard]] UniquePtr<SequenceTrackRunner> Begin(const SequenceTrackContext& context) const override
+        {
+            (void)context;
+            return {};
+        }
+        /// Its own form, for a format other than the one its fields came from (the editor's binary
+        /// undo of a sequence read as text): the kind, the format and the fields as bytes.
+        void Serialize(ISerializer& ar) override;
+    };
+
     /// A sequence, authored or cooked. Shared, unchanged, by every play of it.
     struct Sequence
     {
@@ -354,9 +377,10 @@ export namespace foundation::sequence
     };
 
     /// Reads or writes a sequence: its duration, frame rate, bindings, markers, and each track as
-    /// its kind's type id followed by its fields. A track kind this build cannot make fails the
-    /// payload (its fields cannot be skipped). `previousLayout` reads a sequence saved one data
-    /// version back (each track through ReadPreviousLayout): the sequence asset's legacy reader.
+    /// its kind's type id followed by its fields, in a region of their own. A track of a kind this
+    /// build cannot make is read as a KeptSequenceTrack and written back as it came.
+    /// `previousLayout` reads a sequence saved one data version back (each track through
+    /// ReadPreviousLayout): the sequence asset's legacy reader.
     void SerializeSequence(ISerializer& ar, Sequence& sequence, bool previousLayout = false);
 
     /// How a play ends when it reaches the end.
@@ -480,6 +504,6 @@ export namespace foundation::sequence
         RegisterSerializable<T>();
     }
 
-    /// Every registered track kind (SequenceTrack's concrete subclasses).
+    /// Every registered track kind (SequenceTrack's concrete subclasses), not KeptSequenceTrack.
     [[nodiscard]] Array<const TypeInfo*> SequenceTrackKinds();
 }

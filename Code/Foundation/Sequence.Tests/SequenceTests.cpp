@@ -3,7 +3,8 @@
 
 // foundation.sequence - a play on a scene: property tracks over several bound entities, events
 // fired only when played through, holds, loops, the three finishes, rebinding, the editor's pose,
-// serialization, and the track kinds found through the type registry.
+// serialization (a track of a kind not loaded kept as it came), and the track kinds found through
+// the type registry.
 
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
@@ -13,6 +14,8 @@ import foundation.core;
 import foundation.scene;
 import foundation.propertyanimation;
 import foundation.sequence;
+import foundation.xml;
+import foundation.xml.serialization;
 
 using namespace foundation::core;
 using namespace foundation::sequence;
@@ -883,4 +886,179 @@ TEST_CASE("sequence: a seek or a stop lets go of a runner's hold")
     CHECK(play.IsHeld());
     play.Stop();
     CHECK_FALSE(play.IsHeld());
+}
+
+// A track kind standing for one a plugin adds: registered, then taken away as the plugin unloads.
+namespace
+{
+    class GainSequenceTrack final : public SequenceTrack
+    {
+        RTTI_OBJECT(GainSequenceTrack, SequenceTrack)
+    public:
+        f32 gain = 0.0f;
+
+        [[nodiscard]] f32 Duration() const noexcept override { return 2.0f; }
+        [[nodiscard]] UniquePtr<SequenceTrackRunner> Begin(const SequenceTrackContext& context) const override
+        {
+            (void)context;
+            return {};
+        }
+        void Serialize(ISerializer& ar) override
+        {
+            SequenceTrack::Serialize(ar);
+            foundation::core::Serialize(ar, "gain", gain);
+        }
+    };
+}
+RTTI_DEFINE_OBJECT(GainSequenceTrack, "rtti::sequence::test")
+
+namespace
+{
+    // The plugin's kind, there or not.
+    void GainKind(bool there)
+    {
+        if (there)
+            RegisterSequenceTrack<GainSequenceTrack>();
+        else
+            GlobalSerializableRegistry().Unregister(GainSequenceTrack::StaticType().id);
+    }
+
+    Sequence WithGain()
+    {
+        Sequence sequence = TwoActors();
+        RefPtr<GainSequenceTrack> gain = MakeRef<GainSequenceTrack>(DefaultAllocator());
+        gain->name = String(u8"Swell");
+        gain->binding = 1;
+        gain->gain = 0.25f;
+        sequence.tracks.PushBack(Move(gain));
+        sequence.tracks.PushBack(Events(-1, Key(0.5f, u8"cue")));
+        return sequence;
+    }
+
+    Array<u8> WriteBinary(Sequence& sequence)
+    {
+        MemoryStream stream;
+        {
+            BinarySerializer writer(stream, SerializeMode::Write);
+            SerializeSequence(writer, sequence);
+        }
+        Array<u8> bytes;
+        for (const byte b : stream.Bytes())
+            bytes.PushBack(static_cast<u8>(b));
+        return bytes;
+    }
+
+    bool ReadBinary(const Array<u8>& bytes, Sequence& out)
+    {
+        MemoryStream stream;
+        (void)stream.Write(bytes.Data(), bytes.Size());
+        (void)stream.Seek(0, SeekOrigin::Begin);
+        BinarySerializer reader(stream, SerializeMode::Read);
+        SerializeSequence(reader, out);
+        return reader.IsOk();
+    }
+
+    String WriteXml(Sequence& sequence)
+    {
+        foundation::xml::XmlSerializer writer(DefaultAllocator());
+        SerializeSequence(writer, sequence);
+        String text;
+        writer.GetOutput(text);
+        return text;
+    }
+
+    bool ReadXml(const String& text, Sequence& out)
+    {
+        foundation::xml::XmlDocument doc(DefaultAllocator());
+        if (doc.Parse(text.AsView()) != foundation::xml::XmlResult::Ok)
+            return false;
+        foundation::xml::XmlSerializer reader(doc);
+        SerializeSequence(reader, out);
+        return reader.IsOk();
+    }
+
+    // Read with the kind there: the track is its own kind again, with what it held.
+    void CheckGainBack(const Sequence& read)
+    {
+        REQUIRE(read.tracks.Size() == 4u);
+        const auto* gain = Cast<GainSequenceTrack>(read.tracks[2].Get());
+        REQUIRE(gain != nullptr);
+        CHECK(gain->gain == doctest::Approx(0.25f));
+        CHECK(gain->name.AsView() == StringView(u8"Swell"));
+        CHECK(gain->binding == 1);
+        CHECK(Cast<EventSequenceTrack>(read.tracks[3].Get()) != nullptr); // the track after it read in step
+    }
+}
+
+TEST_CASE("sequence: a track whose kind is not loaded is kept as it came, in binary and in XML, and is its kind again once loaded")
+{
+    EnsureRegistered();
+    const bool formats[] = {false, true};
+    for (const bool xml : formats)
+    {
+        CAPTURE(xml);
+        GainKind(true);
+        Sequence original = WithGain();
+        const Array<u8> bytes = xml ? Array<u8>{} : WriteBinary(original);
+        const String text = xml ? WriteXml(original) : String{};
+
+        GainKind(false); // the plugin unloads
+        Sequence without;
+        REQUIRE((xml ? ReadXml(text, without) : ReadBinary(bytes, without)));
+        REQUIRE(without.tracks.Size() == 4u);
+        const auto* kept = Cast<KeptSequenceTrack>(without.tracks[2].Get());
+        REQUIRE(kept != nullptr);
+        CHECK(kept->kind == GainSequenceTrack::StaticType().id);
+        CHECK(kept->text == xml);
+        CHECK_FALSE(kept->Begin(SequenceTrackContext{})); // it plays nothing
+        CHECK(Cast<EventSequenceTrack>(without.tracks[3].Get()) != nullptr);
+        CHECK(without.bindings.Size() == 2u);
+
+        // Saved again without the kind, the track goes back as it came.
+        Sequence saved;
+        if (xml)
+            REQUIRE(ReadXml(WriteXml(without), saved));
+        else
+            REQUIRE(ReadBinary(WriteBinary(without), saved));
+        CHECK(Cast<KeptSequenceTrack>(saved.tracks[2].Get()) != nullptr);
+
+        GainKind(true); // the plugin is back
+        Sequence back;
+        if (xml)
+            REQUIRE(ReadXml(WriteXml(saved), back));
+        else
+            REQUIRE(ReadBinary(WriteBinary(saved), back));
+        CheckGainBack(back);
+    }
+}
+
+// The editor reads a sequence as text and keeps its undo steps as binary: a track kept from text
+// goes through binary in its own form and comes back out as the text it was.
+TEST_CASE("sequence: a track kept from text survives a binary copy and is written back as its text")
+{
+    EnsureRegistered();
+    GainKind(true);
+    Sequence original = WithGain();
+    const String text = WriteXml(original);
+    GainKind(false);
+    Sequence fromText;
+    REQUIRE(ReadXml(text, fromText));
+
+    Sequence copied;
+    REQUIRE(ReadBinary(WriteBinary(fromText), copied));
+    const auto* kept = Cast<KeptSequenceTrack>(copied.tracks[2].Get());
+    REQUIRE(kept != nullptr);
+    CHECK(kept->text);
+
+    GainKind(true);
+    Sequence back;
+    REQUIRE(ReadXml(WriteXml(copied), back));
+    CheckGainBack(back);
+}
+
+TEST_CASE("sequence: the kept track is not a kind the editor offers")
+{
+    EnsureRegistered();
+    for (const TypeInfo* kind : SequenceTrackKinds())
+        CHECK(kind != &KeptSequenceTrack::StaticType());
 }

@@ -257,6 +257,8 @@ export namespace foundation::xml
         // the inherited no-ops (element boundaries delimit the region); this captures (read) or
         // re-injects (write) the current scope's remaining element children verbatim, so a section
         // whose type this build cannot instantiate survives a load/save round-trip.
+        [[nodiscard]] bool IsText() const noexcept override { return true; }
+
         bool RawRemainder(Array<u8>& blob) override
         {
             if (IsWriting())
