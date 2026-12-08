@@ -782,6 +782,21 @@ export namespace pipeline{
         // draft cues re-cook into products.
         [[nodiscard]] u32 Version() const override { return 2; }
 
+        // A cue with no clip in any slot cooks to a silent product, but is almost always a clip
+        // someone forgot to assign.
+        void Warnings(const pipeline::Asset& asset, Array<String>& out) const override
+        {
+            const auto& cue = static_cast<const SoundCueAsset&>(asset);
+            for (usize i = 0; i < kSoundCueSlotCount; ++i)
+            {
+                if (!cue.clipIds[i].IsNil())
+                {
+                    return;
+                }
+            }
+            out.PushBack(String(u8"sound cue has no clip in any slot"));
+        }
+
         [[nodiscard]] Status Build(const pipeline::Asset& asset,
                                    pipeline::AssetBuildContext& ctx) override
         {

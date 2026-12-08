@@ -190,6 +190,14 @@ export namespace pipeline
         // builder whose scan looks anything up says nothing here.
         [[nodiscard]] virtual bool ScanReadsOnlyTheAsset() const { return false; }
 
+        // What in `asset` is likely a mistake though it cooks (a sound cue with no clip), one line
+        // each, for project_health to report as warnings. Never fails a cook. Default: none.
+        virtual void Warnings(const Asset& asset, Array<String>& out) const
+        {
+            (void)asset;
+            (void)out;
+        }
+
         // Declare extra dependencies (Asset::fileName is implicit). Default: none.
         virtual void ScanDependencies(const Asset& asset, AssetBuildContext& ctx,
                                       AssetDependencies& out)
