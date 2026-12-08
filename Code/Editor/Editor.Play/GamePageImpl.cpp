@@ -216,7 +216,6 @@ namespace editor
         Provide<IGameRunPage>(*this);     // what the editor stops before a native reload
         m_scenes = host.Subsystems().GetSubsystem<engine::scene::SceneSubsystem>();
         m_render = host.Subsystems().GetSubsystem<engine::render::RenderSubsystem>();
-        m_audio = host.Subsystems().GetSubsystem<engine::audio::AudioSubsystem>();
         m_input = host.Subsystems().GetSubsystem<engine::input::InputSubsystem>();
         m_shellInput = host.Shell() != nullptr ? host.Shell()->Input() : nullptr;
 
@@ -687,18 +686,9 @@ namespace editor
         RefreshToolbar();
     }
 
-    void GameEditorPage::SyncRunAudio()
+    void GameEditorPage::SyncRunState()
     {
-        if (m_audio == nullptr || m_run == nullptr)
-        {
-            return;
-        }
-        const bool hearAll = HearAllRunsPreference(*m_context);
-        if (m_audio->HearAllRuns() != hearAll)
-        {
-            m_audio->SetHearAllRuns(hearAll);
-        }
-        if (!m_running)
+        if (m_run == nullptr || !m_running)
         {
             return;
         }
@@ -747,7 +737,7 @@ namespace editor
         // the view. Capture is armed only while the view is focused: armed whenever the game ran, a
         // release would be undone the next frame and the game would keep the keys.
         m_viewport->SetCapturesAllKeys(m_running && m_viewport->IsFocused());
-        SyncRunAudio();
+        SyncRunState();
         RefreshToolbar();
         // The game UI's input (one pump serves every Game tab) goes to the tab the keyboard is in,
         // or to the one a playtest is scripting. With neither, it stays with the tab that took it
@@ -1681,44 +1671,5 @@ namespace editor
             return {};
         }
         return shellInput->Events();
-    }
-
-    void RegisterGameAudioEditorSettingsTypes()
-    {
-        GlobalTypeRegistry().Register(GameAudioEditorSettings::StaticType());
-        RegisterSerializable<GameAudioEditorSettings>();
-    }
-
-    bool HearAllRunsPreference(const EditorContext& context)
-    {
-        foundation::settings::Settings* store = context.UserEditorSettings();
-        const GameAudioEditorSettings* section =
-            store != nullptr ? store->Find<GameAudioEditorSettings>() : nullptr;
-        return section != nullptr && section->hearAllInstances;
-    }
-
-    void RegisterGameAudioEditorSettings(EditorContext& context)
-    {
-        RegisterGameAudioEditorSettingsTypes(); // idempotent, in case of an unusual boot order
-        EditorContext* ctx = &context;
-        EditorContext::EditorSettingsContribution contribution;
-        contribution.category = String(u8"Game audio");
-        EditorContext::EditorSettingsBoolField all;
-        all.label = String(u8"Hear every Game tab");
-        all.description = String(u8"With several Game tabs running, mix every instance's sound. Off "
-                                 u8"(the default): only the focused tab is heard, the others run "
-                                 u8"muted.");
-        all.get = [ctx]() { return HearAllRunsPreference(*ctx); };
-        all.set = [ctx](bool value)
-        {
-            if (foundation::settings::Settings* store = ctx->UserEditorSettings())
-            {
-                store->Section<GameAudioEditorSettings>().hearAllInstances = value;
-                store->MarkChanged<GameAudioEditorSettings>();
-            }
-        };
-        contribution.bools.PushBack(static_cast<EditorContext::EditorSettingsBoolField&&>(all));
-        context.RegisterEditorSettingsContribution(
-            static_cast<EditorContext::EditorSettingsContribution&&>(contribution));
     }
 }

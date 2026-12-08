@@ -32,7 +32,6 @@ export namespace editor
         EditorContext* editorContext = &context;
         foundation::runtime::IApplicationHost* appHost = &host;
         app::EditorApplication* editor = &application;
-        RegisterGameAudioEditorSettings(context);
 
         // The Game tab (the player's behaviour, in-process), for the primary instance or another one.
         context.GamePageFactory = [editorContext, appHost, editor](bool newInstance, StringView pieId) -> UniquePtr<EditorPage>

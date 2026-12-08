@@ -180,20 +180,24 @@ public:
 
 Three places outside audio call into it directly and need a seam a plugin fills:
 
-- **The Game tab.** A play-in-editor hook in the editor's plugin services: a run started, stopped,
-  gained or lost focus, and the editor's "hear all runs" preference. The audio plugin's Editor part
-  registers it and does what `GamePageImpl.cpp` does today; the `GameAudioEditorSettings`
-  preference moves into that part.
-- **The player.** The audio subsystem applies the bus layout and loads the user's volumes itself
-  when it starts, and saves them when it stops. The user settings are the player's today
+- **The Game tab.** No hook is needed (found while building step 4). The Game tab's run pause and
+  focus are the run's, which audio already follows; the "hear all runs" preference moves into the
+  audio editor library, which gives its value to the audio subsystem of the host the Game tabs play
+  in when it registers and on each change. What is left, applying the project's bus layout to that
+  host, goes with the bus layout setting (below).
+- **The player (with the move, step 5).** The audio subsystem applies the bus layout and loads the
+  user's volumes itself when it starts, and saves them when it stops. The volumes go on top of the
+  layout, which resets them, so both move together, and the layout's setting is the plugin's (below). The user settings are the player's today
   (`PlayerApplication.h`, `m_userSettings`), out of a subsystem's reach, so the player offers them
   as a service on its subsystem manager (`RegisterService`) that any plugin's subsystem may read
   and write its own section of. The player names no audio type.
-- **Project health.** A registry of health checks in the Tooling part's services; the empty sound
-  cue audit moves into audio's.
-- **The bus layout setting.** `defaultBusLayoutId` leaves `ProjectSettings` and becomes the audio
-  plugin's own settings (its `EnabledPlugin.settings` entry), shown in Project Settings as plugin
-  settings are.
+- **Project health.** An asset's cook builder says what in it is likely a mistake though it cooks
+  (`IAssetBuilder::Warnings`), which `project_health` reports as `warnings`; the empty sound cue
+  audit is the sound cue builder's. Builders are already a plugin's to register, so no new registry.
+- **The bus layout setting (with the move, step 5).** `defaultBusLayoutId` leaves `ProjectSettings`
+  and becomes the audio plugin's own settings (its `EnabledPlugin.settings` entry, read by its parts
+  through `Settings<T>`), shown in Project Settings as plugin settings are. The audio subsystem
+  applies it in every host it starts in: the player and the editor's Game tabs alike.
 
 ### 5. Plugins
 
@@ -236,10 +240,11 @@ Each step lands with its tests; clang per commit, the other lanes at the end.
 3. **The backend interface, in the engine** (Design 3): `AudioEngineImpl.cpp` splits into the policy
    and a miniaudio backend behind `IAudioOutput`. miniaudio is the only backend. The audio suites
    pass unchanged: that is the proof the split changed nothing.
-4. **The hooks** (Design 4), each moving its caller off audio's types while audio is still in the
-   engine.
+4. **The hooks** (Design 4) that need no plugin: project health's warnings and the Game tab's
+   preference, each moving its caller off audio's types while audio is still in the engine.
 5. **The move.** `audio` and `audio_miniaudio` become plugins; the core imports and links go; the
-   data bump; Dialogue declares its dependency. clang and clang-shared on each commit.
+   bus layout becomes the plugin's setting and the audio subsystem applies it and the user's
+   volumes itself; the data bump; Dialogue declares its dependency. clang and clang-shared on each commit.
 
 Steps 1, 2 and 4 are worth having even if the move waits. A second backend is not part of this
 work.

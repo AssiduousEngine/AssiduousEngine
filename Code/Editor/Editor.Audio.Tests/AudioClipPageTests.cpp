@@ -19,6 +19,7 @@ import foundation.gui.toolkit;
 import editor.core;
 import editor.app;
 import editor.audio;
+import foundation.settings; // the user editor settings the Game audio preference is kept in
 
 using namespace foundation::core;
 using namespace editor;
@@ -157,4 +158,29 @@ TEST_CASE("audio clip page: a missing source said in the waveform's place")
     auto* why = app::FindById<gui::Label>(*page->Content(), u8"audio-empty-text");
     REQUIRE(why != nullptr);
     CHECK(why->GetText() == StringView(u8"gone.wav is missing or did not decode."));
+}
+
+// The "Game audio" preference is audio's: registering the audio pages offers it, and it reads and
+// writes the user's editor settings.
+TEST_CASE("audio clip page: the audio pages bring the Game audio preference, kept in the user's editor settings")
+{
+    const app::AssetPageServicesSource none;
+    foundation::settings::Settings store(DefaultAllocator());
+    EditorContext context{DefaultAllocator()};
+    context.SetUserEditorSettings(&store);
+    RegisterAudioClipEditor(context, none);
+    const EditorContext::EditorSettingsContribution* gameAudio = nullptr;
+    for (const EditorContext::EditorSettingsContribution& contribution : context.EditorSettingsContributions())
+    {
+        if (contribution.category.AsView() == StringView(u8"Game audio"))
+            gameAudio = &contribution;
+    }
+    REQUIRE(gameAudio != nullptr);
+    REQUIRE(gameAudio->bools.Size() == 1u);
+    CHECK_FALSE(gameAudio->bools[0].get());
+    gameAudio->bools[0].set(true);
+    CHECK(gameAudio->bools[0].get());
+    CHECK(HearAllRunsPreference(context));
+    REQUIRE(store.Find<GameAudioEditorSettings>() != nullptr);
+    CHECK(store.Find<GameAudioEditorSettings>()->hearAllInstances);
 }

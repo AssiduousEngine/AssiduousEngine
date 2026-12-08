@@ -28,6 +28,7 @@ export import :bus_layout_model;
 export import :bus_layout_page;
 export import :thumbnail_generator;
 export import :sound_file_preview;
+export import :game_audio_settings;
 
 import foundation.core;
 import foundation.content;
@@ -130,5 +131,6 @@ export namespace editor
             editor::EditorRootAllocator().New<SoundFilePreviewFactory>(pipeline::AudioClipAsset::StaticType(), services), editor::EditorRootAllocator()));
         if (context.Thumbnails() != nullptr)
             RegisterAudioThumbnailGenerator(*context.Thumbnails());
+        RegisterGameAudioEditorSettings(context, services);
     }
 }
