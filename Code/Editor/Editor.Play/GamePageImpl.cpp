@@ -510,6 +510,7 @@ namespace editor
         }
 
         m_running = true;
+        BindBusLayout(*m_host); // before the run starts: the audio subsystem applies it then
         if (m_run != nullptr)
         {
             m_run->Start(); // starts the session the run's listeners hear
@@ -529,7 +530,6 @@ namespace editor
         }
         m_sceneTitle = (m_scene != nullptr) ? String(m_scene->Name()) : String(u8"(no scene)");
         BindInput();
-        BindBusLayout(*m_host);
         if (m_app != nullptr && m_app->Runs() != nullptr && m_run != nullptr)
         {
             m_app->Runs()->SetFocused(m_run); // the tab Play was pressed in is the one played and heard
@@ -1097,22 +1097,8 @@ namespace editor
         {
             return;
         }
-        const Guid layoutId = m_context->Project()->Settings().defaultBusLayoutId;
-        if (layoutId.IsNil() || m_context->Resources() == nullptr)
-        {
-            return;
-        }
-        auto proxy =
-            m_context->Resources()->Bind<foundation::audio::AudioBusLayoutResource>(layoutId);
-        if (proxy)
-        {
-            audio->Engine()->ApplyBusLayout(proxy->layout);
-            LOG_INFO(u8"Editor", u8"Game: audio bus layout applied");
-        }
-        else
-        {
-            m_context->Notify(NoticeKind::Warning, u8"Game: default bus layout is not cooked yet.");
-        }
+        // The audio subsystem applies it (with the application's resources) when the run starts.
+        audio->SetDefaultBusLayout(m_context->Project()->Settings().defaultBusLayoutId);
     }
 
     void GameEditorPage::StartGameScriptFromProject()

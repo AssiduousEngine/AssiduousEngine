@@ -373,6 +373,7 @@ export namespace engine::runtime
         engine::animation::AnimationSubsystem* m_animation = nullptr; // none without graphics
         engine::audio::AudioSubsystem* m_audio = nullptr;
         bool m_registeredAudioBackend = false; // this app registered the miniaudio backend (until shutdown)
+        foundation::resource::ApplicationResources m_resourcesService; // offered to the subsystems
         engine::render::RenderSubsystem* m_render = nullptr; // for the `scene.debugDraw` service
 
         net::NetworkStartup m_netStartup; // preset before Configure (default = single-player)

@@ -16,6 +16,11 @@ import foundation.runtime;
 import foundation.scene;
 import foundation.run;
 import foundation.audio;
+import foundation.audio.resource; // a cooked bus layout (the project's mix)
+import foundation.settings;       // the user's settings (their saved volumes)
+import foundation.resource;
+import foundation.content;
+import foundation.vfs;
 import engine.audio;
 
 using namespace foundation::core;
@@ -221,4 +226,59 @@ TEST_CASE("run audio: the app in the background is silent, and its sound comes b
     ctx.EnterForeground();
     CHECK_FALSE(engine.IsSuspended());
     ctx.Shutdown();
+}
+
+// The project's mix: when the game's run starts, the subsystem applies the project's bus layout
+// through the application's resources, then the user's saved volumes on top; at shutdown it puts
+// the volumes back into the user's settings, for the application to write.
+TEST_CASE("run audio: a run starting applies the project's bus layout, then the user's volumes, which shutdown keeps")
+{
+    foundation::audio::RegisterAudioResource();
+    foundation::vfs::NativeFileSystem mount(u8"scratch_run_audio_mix", DefaultAllocator());
+    foundation::content::ContentDatabase db(DefaultAllocator(), mount, BinarySerializerFactory(), u8".rasset");
+    auto* instance = db.RootGroup()->CreateInstance(u8"mixer", AudioBusLayoutSource::StaticType());
+    {
+        AudioBusLayoutSource source;
+        source.layout.buses[static_cast<usize>(AudioBus::Music)].volume = 0.5f;
+        source.layout.buses[static_cast<usize>(AudioBus::UI)].volume = 0.25f;
+        AudioBusEffectDesc lowpass;
+        lowpass.kind = AudioBusEffectKind::Lowpass;
+        lowpass.frequencyHz = 2000.0f;
+        source.layout.buses[static_cast<usize>(AudioBus::Effects)].effects.PushBack(lowpass);
+        REQUIRE(instance->WriteObject(source).IsOk());
+    }
+    AudioBusLayoutFactory factory(DefaultAllocator());
+    foundation::resource::ResourceManager manager(DefaultAllocator(), db);
+    manager.AddFactory(&factory);
+
+    foundation::settings::Settings user(DefaultAllocator());
+    RegisterAudioSettingsTypes();
+    user.Section<AudioUserSettings>().volumes[static_cast<usize>(AudioBus::UI)] = 0.75f; // the user's slider
+
+    foundation::run::RunRegistry runs(DefaultAllocator());
+    TestRun run;
+    runs.Add(run);
+    foundation::runtime::SubsystemManager ctx(DefaultAllocator());
+    foundation::resource::ApplicationResources resources;
+    resources.current = [&manager]() { return &manager; };
+    foundation::settings::ApplicationUserSettings userService{&user};
+    ctx.RegisterService(resources);
+    ctx.RegisterService(userService);
+    AudioSubsystem* audio = ctx.AddSubsystem<AudioSubsystem>(Headless());
+    ctx.SetRunManager(&runs);
+    ctx.Startup();
+    audio->SetDefaultBusLayout(instance->Id());
+    AudioEngine& engine = *audio->Engine();
+    CHECK(engine.BusEffectCount(AudioBus::Effects) == 0u); // nothing applied yet
+
+    run.Start();
+    CHECK(engine.BusEffectCount(AudioBus::Effects) == 1u);           // the layout
+    CHECK(engine.BusVolume(AudioBus::UI) == doctest::Approx(0.75f)); // the user's slider, over the layout's 0.25
+
+    engine.SetBusVolume(AudioBus::Effects, 0.4f); // a script's options menu
+    ctx.Shutdown();
+    const AudioUserSettings* kept = user.Find<AudioUserSettings>();
+    REQUIRE(kept != nullptr);
+    CHECK(kept->volumes[static_cast<usize>(AudioBus::Effects)] == doctest::Approx(0.4f));
+    CHECK(kept->volumes[static_cast<usize>(AudioBus::UI)] == doctest::Approx(0.75f));
 }

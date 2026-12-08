@@ -31,6 +31,7 @@ import foundation.run; // the runs whose groups it keeps, and their lifecycle
 import foundation.scene;
 import engine.scene;
 import foundation.audio;
+import foundation.audio.resource; // AudioBusLayoutResource (the project's mix)
 import foundation.script;   // CurrentService: the Audio facade's script service
 import foundation.script.facades; // script::Entity/Scene and CurrentRunResources (the SceneAudio handle)
 import foundation.settings; // AudioUserSettings section (persisted volumes)
@@ -981,6 +982,50 @@ export namespace engine::audio
             ApplyRunAudibility();
         }
         [[nodiscard]] bool HearAllRuns() const noexcept { return m_hearAllRuns; }
+
+        /// The project's default bus layout (a cooked AudioBusLayoutResource; nil: the built-in
+        /// neutral four buses), applied when a run starts.
+        void SetDefaultBusLayout(const Guid& layout) noexcept { m_defaultBusLayout = layout; }
+        [[nodiscard]] const Guid& DefaultBusLayout() const noexcept { return m_defaultBusLayout; }
+
+        /// The project's mix: its default bus layout through the application's resources, then the
+        /// user's saved volumes on top (the layout sets each bus's volume; the user's slider is
+        /// absolute, as an options menu expects). Each is skipped where the application offers
+        /// none (ApplicationResources, ApplicationUserSettings).
+        void ApplyProjectMix()
+        {
+            foundation::runtime::SubsystemManager* context = Manager();
+            if (m_engine.Get() == nullptr || context == nullptr)
+            {
+                return;
+            }
+            if (!m_defaultBusLayout.IsNil())
+            {
+                const auto* resources = context->GetService<foundation::resource::ApplicationResources>();
+                foundation::resource::ResourceManager* manager =
+                    resources != nullptr && resources->current ? resources->current() : nullptr;
+                auto layout = manager != nullptr ? manager->Bind<foundation::audio::AudioBusLayoutResource>(m_defaultBusLayout)
+                                                 : foundation::resource::Proxy<foundation::audio::AudioBusLayoutResource>{};
+                if (layout)
+                {
+                    m_engine->ApplyBusLayout(layout->layout);
+                    LOG_INFO(u8"Audio", u8"the project's bus layout applied");
+                }
+                else
+                {
+                    LOG_WARNING(u8"Audio", u8"the project's bus layout did not resolve (not cooked yet?)");
+                }
+            }
+            if (const auto* user = context->GetService<foundation::settings::ApplicationUserSettings>();
+                user != nullptr && user->settings != nullptr)
+            {
+                if (const auto* volumes = user->settings->Find<AudioUserSettings>())
+                {
+                    ApplyAudioUserSettings(*m_engine, *volumes);
+                    LOG_INFO(u8"Audio", u8"the user's audio volumes applied");
+                }
+            }
+        }
         /// Whether `run` is heard (scenes outside every run always are).
         [[nodiscard]] bool IsRunAudible(const foundation::run::IRun* run) const noexcept
         {
@@ -1018,6 +1063,7 @@ export namespace engine::audio
     protected:
         void OnInit() override
         {
+            RegisterAudioSettingsTypes(); // the user's saved volumes are read as this section
             m_engine = MakeUnique<AudioEngine>(DefaultAllocator(), DefaultAllocator(), m_engineSettings);
             for (const SceneEntry& entry : m_systems)
             {
@@ -1045,6 +1091,15 @@ export namespace engine::audio
         }
         void OnShutdown() override
         {
+            // The user's volumes, scripts' changes included, into their settings, which the
+            // application writes after its subsystems have shut down.
+            if (foundation::runtime::SubsystemManager* context = Manager(); context != nullptr && m_engine.Get() != nullptr)
+            {
+                if (auto* user = context->GetService<foundation::settings::ApplicationUserSettings>(); user != nullptr && user->settings != nullptr)
+                {
+                    CaptureAudioUserSettings(*m_engine, user->settings->Section<AudioUserSettings>());
+                }
+            }
             if (foundation::runtime::SubsystemManager* context = Manager())
             {
             if (auto* scenes = context->GetSubsystem<engine::scene::SceneSubsystem>())
@@ -1101,7 +1156,9 @@ export namespace engine::audio
             }
         }
 
-        // IRunListener: the run manager's announcements.
+        // IRunListener: the run manager's announcements. A run starting is the game starting: the
+        // project's mix is applied then (its resources are the application's by now).
+        void OnRunStarted(foundation::run::IRun&) override { ApplyProjectMix(); }
         void OnRunStopping(foundation::run::IRun& run) override { EndRunGroup(run.Id(), kRunFadeSeconds); }
         void OnRunDestroyed(foundation::run::IRun& run) override { EndRunGroup(run.Id(), kRunFadeSeconds); }
         void OnRunPaused(foundation::run::IRun& run, bool paused) override
@@ -1287,6 +1344,7 @@ export namespace engine::audio
         foundation::run::RunId m_focusedRun = 0;   // the heard run (0 = every run)
         foundation::run::IRunManager* m_runManager = nullptr; // subscribed to (OnReady .. OnShutdown)
         bool m_hearAllRuns = false;                // the editor setting (default: focused only)
+        Guid m_defaultBusLayout;                   // the project's mix (ApplyProjectMix)
         HashMap<String, bool> m_warnedScriptPaths; // warn-once per content path
     };
     // The scripting facade (shaped like the Input facade): statics on a foreign class resolving

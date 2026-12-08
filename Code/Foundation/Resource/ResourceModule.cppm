@@ -1751,3 +1751,14 @@ export namespace foundation::resource
         Array<const ResourceFactoryDesc*> m_skipped;
     };
 }
+
+export namespace foundation::resource
+{
+    /// The application's current resource manager, which it offers its subsystems on their manager
+    /// (RegisterService): a getter, since the manager changes with the project. Null between
+    /// projects.
+    struct ApplicationResources
+    {
+        foundation::core::Function<ResourceManager*()> current;
+    };
+}

@@ -184,6 +184,11 @@ namespace engine::runtime
         m_runs = core::MakeUnique<foundation::run::RunRegistry>(host.Subsystems().Allocator(), host.Subsystems().Allocator());
         m_runs->Add(m_primaryRun);
         host.Subsystems().SetRunManager(m_runs.Get());
+        // The current resource manager, for subsystems that read the project's content themselves
+        // (the audio subsystem's bus layout): a getter, as the manager changes with the project.
+        DefaultApplication* app = this;
+        m_resourcesService.current = [app]() { return app->Resources(); };
+        host.Subsystems().RegisterService(m_resourcesService);
 
         // The data root, resolved once: the explicit override (validated) or the discovery walk.
         // Every consumer below reads through the mount, and none knows the location. If it is
@@ -770,6 +775,7 @@ namespace engine::runtime
         DestroyPluginHost();
         // Nothing reaches the runs through the subsystem manager after this. The runs themselves go
         // with the app.
+        host.Subsystems().UnregisterService<foundation::resource::ApplicationResources>();
         host.Subsystems().SetRunManager(nullptr);
         if (m_profilerOverlay.Get() != nullptr)
         {
