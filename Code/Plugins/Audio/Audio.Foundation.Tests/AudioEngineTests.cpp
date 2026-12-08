@@ -1671,7 +1671,7 @@ namespace
             return Next();
         }
         [[nodiscard]] AudioNodeId CreateVoice(const AudioVoiceDesc&) override { return Next(); }
-        void DestroyNode(AudioNodeId) override { ++destroyed; }
+        void DestroyNode(AudioNodeId) override {}
         bool Connect(AudioNodeId, u32, AudioNodeId) override { return true; }
         void SetOutputGain(AudioNodeId, u32, f32) override {}
         void SetVolume(AudioNodeId, f32) override {}
@@ -1693,7 +1693,6 @@ namespace
 
         static inline u32 dspStages = 0;
         static inline u32 splitters = 0;
-        static inline u32 destroyed = 0;
 
     private:
         [[nodiscard]] AudioNodeId Next() { return AudioNodeId{++m_next}; }
