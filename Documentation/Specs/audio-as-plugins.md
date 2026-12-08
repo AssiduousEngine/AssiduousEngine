@@ -119,6 +119,12 @@ It becomes the engine's, not a backend's.
 - **What a backend is given:** a clip's decoded PCM (decoded once, shared by its voices, as today),
   or for a streamed clip a PCM reader it pulls from on its own thread. The engine decodes in both
   cases, so every backend hears the same samples and supports the same containers.
+- **Streams (decided 2026-12-08).** A stream voice's reader is a ring of decoded frames, one
+  writer and one reader, without locks, holding about a second ahead. The audio update submits a
+  job to fill it on the global job system: a worker decodes ahead on the desktop, while on the web
+  (no workers) and with no job system (tools, tests) the update runs the fill itself. At most one
+  fill job per stream is in flight, and a stream outlives its job. miniaudio's own paging (its
+  resource manager over the VFS bridge) goes.
 - A backend that decodes better itself (an FMOD-like library with its own formats) is a later
   question (Open 2); nothing here prevents adding it with a cook hook and the backend id in the
   cook key, as physics' shape cache does.
