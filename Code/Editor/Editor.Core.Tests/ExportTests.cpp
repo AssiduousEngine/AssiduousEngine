@@ -3912,7 +3912,8 @@ TEST_CASE("export: the editor's Android SDK and JDK stand in for the environment
 }
 
 // A built player's configure: each script language on where the project enables it and off
-// elsewhere, the plugins' definitions, and a name an earlier configure was given dropped when it is
+// elsewhere, the plugins enabled there as the ones it links (none when none is), the plugins'
+// definitions, and a name an earlier configure was given dropped when it is
 // not given now (a project that took C# out, say).
 TEST_CASE("export: a built player is configured with the project's languages and the plugins' definitions, dropping old ones")
 {
@@ -3932,6 +3933,7 @@ TEST_CASE("export: a built player is configured with the project's languages and
     CHECK(has(built, u8"-DOPTION_PLUGIN_ANGELSCRIPT=ON"));
     CHECK(has(built, u8"-DOPTION_PLUGIN_LUAU=OFF"));
     CHECK(has(built, u8"-DOPTION_PLUGIN_CSHARP=OFF"));
+    CHECK(has(built, u8"-DENGINE_PLAYER_PLUGINS=particles;angelscript"));
     CHECK(has(built, u8"-DGAME_CODE=/game"));
     CHECK(has(built, u8"-DGAME_EXTRA=1"));
     CHECK(built.given == StringView(u8"GAME_CODE\nGAME_EXTRA\n"));
@@ -3942,6 +3944,10 @@ TEST_CASE("export: a built player is configured with the project's languages and
     CHECK(has(built, u8"-UGAME_EXTRA"));
     CHECK_FALSE(has(built, u8"-UGAME_CODE"));
     CHECK(built.given == StringView(u8"GAME_CODE\n"));
+
+    // No plugin enabled: the player links none of the engine's.
+    built = editor::detail::PlayerBuildArgumentsFor({}, {}, {});
+    CHECK(has(built, u8"-DENGINE_PLAYER_PLUGINS="));
 }
 
 // A plugin's player hook decides whether a project needs a player of its own (a language compiled

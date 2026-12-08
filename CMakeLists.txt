@@ -68,6 +68,10 @@ set(ENGINE_PROJECT_PLUGINS "" CACHE STRING "A project's plugin package folders, 
 # Engine.GamePlayer with no packages of the project's: the engine's plugins alone, for an export whose
 # template does not carry a plugin the project enables. The exporter sets it.
 option(ENGINE_GAME_PLAYER "Build Engine.GamePlayer, the project's player, without packages of its own" OFF)
+# The engine's plugins Engine.GamePlayer links: `all` of them, or the ids given (the plugins the project
+# enables on the export's platform, which the exporter sets; empty is none), so a game's player carries
+# no code of a plugin the game leaves off. The project's own packages are linked either way.
+set(ENGINE_PLAYER_PLUGINS "all" CACHE STRING "The engine plugin ids Engine.GamePlayer links, ;-separated, or all")
 # A project's C#: the folder holding its .csproj, compiled ahead of time (with the engine's managed
 # runtime) into Engine.GamePlayer. The exporter sets it, with OPTION_PLUGIN_CSHARP, for a native
 # export of a project with C#. Desktop.
@@ -658,6 +662,12 @@ endif()
 if(OPTION_PLUGIN_CSHARP)
     list(APPEND UTIL_HOST_PLUGINS csharp)
 endif()
+# What the project's player links of them (ENGINE_PLAYER_PLUGINS).
+if(ENGINE_PLAYER_PLUGINS STREQUAL "all")
+    set(UTIL_GAME_PLAYER_PLUGINS ${UTIL_HOST_PLUGINS})
+else()
+    set(UTIL_GAME_PLAYER_PLUGINS ${ENGINE_PLAYER_PLUGINS})
+endif()
 add_subdirectory(Code/Engine/Engine.Player)        # Generic game runner
 
 
@@ -1023,7 +1033,7 @@ if(EMSCRIPTEN)
     if(ENGINE_PROJECT_PLUGINS)
         util_add_project_plugins(${ENGINE_PROJECT_PLUGINS})
     elseif(TARGET Engine.GamePlayer)
-        util_link_plugins(Engine.GamePlayer ROLE player PLUGINS ${UTIL_HOST_PLUGINS})
+        util_link_plugins(Engine.GamePlayer ROLE player PLUGINS ${UTIL_GAME_PLAYER_PLUGINS})
     endif()
     # A project's C#, compiled to bitcode and linked into its web player.
     if(ENGINE_PROJECT_CSHARP AND TARGET Engine.GamePlayer)
@@ -1044,7 +1054,7 @@ endif()
 if(ENGINE_PROJECT_PLUGINS)
     util_add_project_plugins(${ENGINE_PROJECT_PLUGINS})
 elseif(TARGET Engine.GamePlayer)
-    util_link_plugins(Engine.GamePlayer ROLE player PLUGINS ${UTIL_HOST_PLUGINS})
+    util_link_plugins(Engine.GamePlayer ROLE player PLUGINS ${UTIL_GAME_PLAYER_PLUGINS})
 endif()
 # A project's C#, compiled ahead of time into its player.
 if(ENGINE_PROJECT_CSHARP AND TARGET Engine.GamePlayer)

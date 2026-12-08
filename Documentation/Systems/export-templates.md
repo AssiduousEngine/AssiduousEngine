@@ -61,7 +61,9 @@ runtime-resolved, non-serialized `directory` / `isHost`. An export uses the temp
 carries every plugin the project enables on the preset's platform at a version at least the one known
 there and the project enables none of its own packages there; otherwise it builds the project's
 player from the engine checkout (`Engine.GamePlayer`, with `ENGINE_PROJECT_PLUGINS` or, without
-packages, `ENGINE_GAME_PLAYER`), and it stages each enabled plugin's deploy files beside the player
+packages, `ENGINE_GAME_PLAYER`), linking only the plugins the project enables on the platform
+(`ENGINE_PLAYER_PLUGINS`; a template's player links every official plugin), and it stages each
+enabled plugin's deploy files beside the player
 (see `Documentation/Archive/plugins-history.md`, Decision 6). Symbols do not justify a
 separate template; they are an optional group on Debug/RelWithDebInfo templates, and export defaults to
 NOT staging them into the shipped dist (ship stripped, retain symbols beside the template for
