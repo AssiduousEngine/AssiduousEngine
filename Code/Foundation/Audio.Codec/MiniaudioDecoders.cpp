@@ -27,8 +27,9 @@
 #include "stb_vorbis.c" // header-only pass: enables miniaudio's built-in vorbis decoder
 
 #define MA_API static
-// The one miniaudio global MA_API does not reach: renamed so it is this copy's own.
+// The miniaudio globals MA_API does not reach: renamed so they are this copy's own.
 #define ma_atomic_global_lock ma_codec_atomic_global_lock
+#define ma_android_sdk_version ma_codec_android_sdk_version
 #define MA_NO_DEVICE_IO
 #define MA_NO_ENGINE
 #define MA_NO_RESOURCE_MANAGER
