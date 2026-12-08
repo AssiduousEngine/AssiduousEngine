@@ -14,6 +14,7 @@
 export module foundation.audio;
 
 export import foundation.audio.codec; // probe, decode, WAV, peaks: what tooling uses with no device
+export import :output;
 export import :clip;
 export import :cue;
 export import :engine;

@@ -3,33 +3,29 @@
 
 // Foundation::Audio - AudioEngine implementation (module implementation unit).
 //
-// All miniaudio contact lives here, so the interface stays free of ma_* types (for API
-// hygiene, and because GCC's module serializer must not see the 4 MB header in an interface
-// unit's global fragment). The MINIAUDIO_IMPLEMENTATION translation unit is MiniaudioImpl.cpp;
-// this file only consumes the declarations.
-//
-// Layout of the miniaudio object graph:
-//   ma_engine (device or headless mixer, and a resource manager with our ma_vfs bridge)
-//     Master group, with the Effects, Music and UI groups under it (the fixed buses)
-//       run and scene child groups under each bus (lazy; a scene pause stops its group node)
-//         ma_sound voices from the fixed pool
-//           [an ma_lpf node per 3D voice for distance low-pass (VoiceSlot::lowpassNode),
-//            and a splitter for the reverb send (VoiceSlot::splitterNode)]
+// The mixer over an audio backend's output (:output), with no library in it. Its graph:
+//   the output's endpoint
+//     Master group, with the Effects, Music and UI groups under it (the fixed buses), each
+//     through its effect chain; named custom buses under a fixed bus or each other
+//       run and scene child groups under each bus (lazy; a scene pause stops its group)
+//         voices from the fixed pool
+//           [a low-pass filter per 3D voice for distance muffling (VoiceSlot::lowpass),
+//            and a splitter for the reverb send (VoiceSlot::splitter)]
+// A clip is decoded by the codec before it plays and handed to the output as a buffer; a
+// streamed clip and one kept compressed are decoded ahead of the voice by an AudioPcmStream
+// (:stream), filled by a job on the global job system, or here in Update where there is none.
 
 module;
 #include "Core/Prelude.h"
 #include "Core/Log/Log.h"
 
-#include "miniaudio.h"
-
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
 
 module foundation.audio;
 
 import foundation.core;
-import foundation.vfs;
+import foundation.audio.codec;
+import :stream;
 
 using namespace foundation::core;
 
@@ -37,22 +33,6 @@ namespace foundation::audio
 {
     namespace
     {
-        [[nodiscard]] ma_attenuation_model ToMiniaudio(AudioAttenuationModel model)
-        {
-            switch (model)
-            {
-            case AudioAttenuationModel::None:
-                return ma_attenuation_model_none;
-            case AudioAttenuationModel::Inverse:
-                return ma_attenuation_model_inverse;
-            case AudioAttenuationModel::Linear:
-                return ma_attenuation_model_linear;
-            case AudioAttenuationModel::Exponential:
-                return ma_attenuation_model_exponential;
-            }
-            return ma_attenuation_model_inverse;
-        }
-
         constexpr f32 kDegreesToRadians = 3.14159265358979323846f / 180.0f;
 
         enum class VoiceState : u8
@@ -63,19 +43,16 @@ namespace foundation::audio
             Stopping, // fade-to-stop in flight; reaped when the fade lands
         };
 
-        // Registered in-memory payload handed to miniaudio's resource manager. The
-        // manager does not copy: the registry owns the decoded frames and keeps the
-        // clip (and with it the encoded bytes) alive.
+        // A clip decoded for the output, and the buffers made over it. The output does not copy:
+        // this owns the frames and keeps the clip alive.
         struct RegisteredClip
         {
             RefPtr<AudioClip> keepAlive;
-            Array<f32> decodedFrames; // decode-on-load payload (empty = encoded)
-            u64 decodedFrameCount = 0;
-            u32 decodedChannels = 0;
-            bool registered = false;     // full-quality registration succeeded
-            bool monoRegistered = false; // spatial downmix variant ("dclipm:")
-            Array<f32> monoFrames;
-            u64 monoFrameCount = 0;
+            Array<f32> decodedFrames;
+            AudioBufferId buffer;
+            Array<f32> monoFrames; // the spatial downmix
+            AudioBufferId monoBuffer;
+            bool failed = false; // did not decode: not tried again
         };
 
         struct DedupeEntry
@@ -84,95 +61,45 @@ namespace foundation::audio
             VoiceHandle handle;
         };
 
-        // One open stream handed to miniaudio through the ma_vfs bridge.
-        struct BridgedFile
+        // A stream voice's decoding ahead, and the job filling it now (null or done: none).
+        struct EngineStream
         {
-            UniquePtr<IStream> stream;
-            IAllocator* allocator = nullptr; // frees this file in VfsClose
+            UniquePtr<AudioPcmStream> stream;
+            UniquePtr<Counter> fill;
+
+            [[nodiscard]] bool Filling() const noexcept { return fill && fill->Value() != 0; }
         };
 
-        void FormatClipName(char* buffer, usize size, const char* prefix, const void* key)
+        // The engine's reverb as the output's DSP stage.
+        struct EngineReverb final : public IAudioDsp
         {
-            std::snprintf(buffer, size, "%s%016llx", prefix,
-                          static_cast<unsigned long long>(reinterpret_cast<uptr>(key)));
-        }
+            FreeverbState state;
+            AudioNodeId node;
 
-        // ---- the Freeverb ma_node wrapper: pure DSP lives in :reverb ----
-        // Continuous processing, so the tail keeps ringing after inputs stop.
-        struct ReverbNode
-        {
-            ma_node_base base; // first, so a ReverbNode* is a valid ma_node*
-            FreeverbState* state = nullptr;
-            u32 channels = 0;
+            void Process(const f32* in, f32* out, u32 frames, u32 channels) override
+            {
+                if (channels == 2)
+                {
+                    state.ProcessStereo(in, out, frames);
+                }
+                else
+                {
+                    std::memcpy(out, in, static_cast<usize>(frames) * channels * sizeof(f32));
+                }
+            }
         };
-
-        void ReverbNodeProcess(ma_node* node, const float** framesIn, ma_uint32* frameCountIn,
-                               float** framesOut, ma_uint32* frameCountOut)
-        {
-            auto* reverb = reinterpret_cast<ReverbNode*>(node);
-            const ma_uint32 frames =
-                *frameCountOut < *frameCountIn ? *frameCountOut : *frameCountIn;
-            if (reverb->channels == 2 && reverb->state != nullptr)
-            {
-                reverb->state->ProcessStereo(framesIn[0], framesOut[0], frames);
-            }
-            else
-            {
-                std::memcpy(framesOut[0], framesIn[0],
-                            static_cast<usize>(frames) * reverb->channels * sizeof(float));
-            }
-            *frameCountIn = frames;
-            *frameCountOut = frames;
-        }
-
-        ma_node_vtable g_reverbNodeVtable = {ReverbNodeProcess, nullptr, 1, 1,
-                                             MA_NODE_FLAG_CONTINUOUS_PROCESSING};
-
-        [[nodiscard]] ReverbNode* CreateReverbNode(IAllocator& allocator, ma_engine& engine,
-                                                   const AudioReverbParams& params)
-        {
-            auto* node = allocator.New<ReverbNode>();
-            node->channels = ma_engine_get_channels(&engine);
-            node->state = allocator.New<FreeverbState>();
-            node->state->Initialize(ma_engine_get_sample_rate(&engine));
-            node->state->SetParams(params);
-            const ma_uint32 channels[1] = {node->channels};
-            ma_node_config config = ma_node_config_init();
-            config.vtable = &g_reverbNodeVtable;
-            config.pInputChannels = channels;
-            config.pOutputChannels = channels;
-            if (ma_node_init(ma_engine_get_node_graph(&engine), &config, nullptr, &node->base) !=
-                MA_SUCCESS)
-            {
-                allocator.Delete(node->state);
-                allocator.Delete(node);
-                return nullptr;
-            }
-            return node;
-        }
-
-        void DestroyReverbNode(IAllocator& allocator, ReverbNode* node)
-        {
-            if (node == nullptr)
-            {
-                return;
-            }
-            ma_node_uninit(&node->base, nullptr);
-            allocator.Delete(node->state);
-            allocator.Delete(node);
-        }
     }
 
-    // Per-bus effect chain node: typed so teardown calls the right uninit. Shared by
-    // the fixed buses and the named custom buses.
+    // Per-bus effect chain node. Shared by the fixed buses and the named custom buses.
     struct BusEffectNode
     {
         AudioBusEffectKind kind = AudioBusEffectKind::None;
-        void* node = nullptr;
+        AudioNodeId node;
+        EngineReverb* reverb = nullptr; // the Reverb kind's DSP, freed with the node
     };
 
-    // A named custom bus: one extra ma_sound_group, parented to a fixed bus or another
-    // custom bus per the layout.
+    // A named custom bus: one extra group, parented to a fixed bus or another custom bus per the
+    // layout.
     struct CustomBusData
     {
         String name;
@@ -180,15 +107,14 @@ namespace foundation::audio
         i32 parentCustom = -1;                   // index into Impl::customBuses
         f32 volume = 1.0f;
         bool muted = false;
-        ma_sound_group group{};
-        bool initialized = false;
+        AudioNodeId group;
         Array<BusEffectNode> effects;
-        // Runs' and scenes' child groups under this bus (made lazily, heap-held: ma_sound_group is
-        // address-stable), the same way the fixed buses have a child per run and per scene: a
-        // voice on this bus routes through its scene's child, then its run's child, then this
-        // bus, so the run's and the scene's stop, pause, mute and gains reach it through the graph.
-        HashMap<u64, ma_sound_group*> runChildren;
-        HashMap<u64, ma_sound_group*> sceneChildren;
+        // Runs' and scenes' child groups under this bus (made lazily), the same way the fixed
+        // buses have a child per run and per scene: a voice on this bus routes through its scene's
+        // child, then its run's child, then this bus, so the run's and the scene's stop, pause,
+        // mute and gains reach it through the graph.
+        HashMap<u64, AudioNodeId> runChildren;
+        HashMap<u64, AudioNodeId> sceneChildren;
     };
 
     // A value eased from `from` to `to` over `duration` seconds (inactive = settled).
@@ -224,13 +150,9 @@ namespace foundation::audio
 
     struct VoiceSlot
     {
-        // Arena-backed (Impl::soundArena): the ma_sound must survive its slot on a
-        // faded steal: the pointer is handed over to the dying side list while the slot
-        // is immediately reused. ma_sound is not movable (the node graph points into
-        // it), so ownership moves, the storage never does.
-        ma_sound* sound = nullptr;
-        bool soundInitialized = false;
-        VoiceHandle handle; // while it plays; invalid when free
+        AudioNodeId voice;              // the output's voice, while the slot plays
+        EngineStream* stream = nullptr; // a stream voice's decoding ahead (owned)
+        VoiceHandle handle;             // while it plays; invalid when free
         VoiceState state = VoiceState::Free;
         u8 priority = 0;
         u64 started = 0; // when it was played (Impl::playSerial): the oldest of a tie is taken
@@ -246,14 +168,14 @@ namespace foundation::audio
         u64 sceneGroup = 0;
         u64 runGroup = 0; // the run this voice belongs to (its own, or its scene group's)
         RefPtr<AudioClip> clip;
-        // Per-voice reverb send: a splitter at the end of the voice chain. Out 0 is
-        // the dry path to the group; out 1 (volume = reverbSend) feeds the scene's
-        // wet-only send reverb in parallel. nullptr = played with reverbSend 0.
-        ma_splitter_node* splitterNode = nullptr;
+        // Per-voice reverb send: a splitter at the end of the voice chain. Out 0 is the dry path
+        // to the group; out 1 (gain = reverbSend) feeds the scene's wet-only send reverb in
+        // parallel. None = played with reverbSend 0.
+        AudioNodeId splitter;
         f32 reverbSend = 0.0f;
-        // Distance low-pass: an ma_lpf node between the sound and its group; the
-        // cutoff glides from open to the floor across [min, max] distance every Update.
-        ma_lpf_node* lowpassNode = nullptr;
+        // Distance low-pass: a filter between the voice and its group; the cutoff glides from
+        // open to the floor across [min, max] distance every Update.
+        AudioNodeId lowpass;
         f32 lowpassFloorHz = 0.0f;
         f32 lowpassMinDistance = 1.0f;
         f32 lowpassMaxDistance = 100.0f;
@@ -264,16 +186,15 @@ namespace foundation::audio
     struct SceneGroupData
     {
         u64 runGroup = 0; // the run whose groups this scene nests under (0 = the buses)
-        ma_sound_group group[static_cast<usize>(AudioBus::Count)]{};
-        bool initialized[static_cast<usize>(AudioBus::Count)] = {};
+        AudioNodeId group[static_cast<usize>(AudioBus::Count)]{};
         bool paused = false;
-        ReverbNode* reverb = nullptr; // zone reverb on the Effects child group
+        EngineReverb* reverb = nullptr; // zone reverb on the Effects child group
         f32 reverbWet = 0.0f;
-        // The per-voice send target: a wet-only Freeverb (dry pinned to 0) fed by
-        // voice splitters, straight into the Effects bus. Zones retune roomSize and
-        // damping through SetSceneReverb; sends stay audible regardless of zone
-        // occupancy (the send level is the voice's own knob).
-        ReverbNode* sendReverb = nullptr;
+        // The per-voice send target: a wet-only Freeverb (dry pinned to 0) fed by voice
+        // splitters, straight into the Effects bus. Zones retune roomSize and damping through
+        // SetSceneReverb; sends stay audible regardless of zone occupancy (the send level is the
+        // voice's own knob).
+        EngineReverb* sendReverb = nullptr;
     };
 
     // One running game's groups: a child under each bus the run uses (lazy), the run's own bus
@@ -281,8 +202,7 @@ namespace foundation::audio
     // parent under these instead of the buses.
     struct RunGroupData
     {
-        ma_sound_group group[static_cast<usize>(AudioBus::Count)]{};
-        bool initialized[static_cast<usize>(AudioBus::Count)] = {};
+        AudioNodeId group[static_cast<usize>(AudioBus::Count)]{};
         f32 busGain[static_cast<usize>(AudioBus::Count)] = {1.0f, 1.0f, 1.0f, 1.0f};
         bool busMuted[static_cast<usize>(AudioBus::Count)] = {};
         f32 volume = 1.0f;
@@ -328,26 +248,17 @@ namespace foundation::audio
 
     struct AudioEngine::Impl
     {
-        // ---- ma_vfs bridge: miniaudio streams straight out of foundation.vfs ----
-        // First member so a pointer to Bridge is a valid ma_vfs*.
-        struct Bridge
-        {
-            ma_vfs_callbacks callbacks{};
-            Impl* impl = nullptr;
-        };
-
         IAllocator* allocator;
         AudioEngineSettings settings;
         bool headless = false;
         bool engineInitialized = false;
         bool suspended = false; // Suspend stopped the output
-        ma_engine engine{};
-        Bridge bridge{};
+        AudioFeatures features;
+        UniquePtr<IAudioOutput> output;
 
-        f32 masterVolume = 1.0f; // engine endpoint gain, applied at init and on set
+        f32 masterVolume = 1.0f; // the output's gain, applied at init and on set
 
-        ma_sound_group busGroups[static_cast<usize>(AudioBus::Count)]{};
-        bool busGroupInitialized[static_cast<usize>(AudioBus::Count)] = {};
+        AudioNodeId busGroups[static_cast<usize>(AudioBus::Count)]{};
         f32 busVolume[static_cast<usize>(AudioBus::Count)] = {1.0f, 1.0f, 1.0f, 1.0f};
         bool busMuted[static_cast<usize>(AudioBus::Count)] = {};
 
@@ -358,167 +269,73 @@ namespace foundation::audio
         u32 voiceCount = 0;
         u32 streamVoiceCount = 0;
 
-        // Fixed ma_sound storage for the pool and the dying headroom (never resized after
-        // init, so pointers into it are stable), and the free-index stack.
-        Array<ma_sound> soundArena;
-        Array<u32> freeSounds;
-
-        // Faded steal: the victim's ma_sound fades here (~30 ms)
-        // while its slot is reused at once. Capacity-bounded; oldest hard-cuts on
-        // overflow. Entries keep the clip alive until the fade lands.
+        // Faded steal: the victim's voice fades here (~30 ms) while its slot is reused at once.
+        // Capacity-bounded; oldest hard-cuts on overflow. Entries keep the clip alive until the
+        // fade lands.
         struct DyingVoice
         {
-            ma_sound* sound = nullptr;
-            ma_lpf_node* lowpass = nullptr;
-            ma_splitter_node* splitter = nullptr;
+            AudioNodeId voice;
+            AudioNodeId lowpass;
+            AudioNodeId splitter;
+            EngineStream* stream = nullptr;
             RefPtr<AudioClip> clip;
         };
         Array<DyingVoice> dyingVoices;
+        // Streams whose voice is gone while a fill job still runs on them: freed once it is done.
+        Array<EngineStream*> retiredStreams;
 
         HashMap<u64, SceneGroupData*> sceneGroups; // owned via the engine allocator New/Delete
         u64 nextSceneGroupId = 1;
         HashMap<u64, RunGroupData*> runGroups; // owned via the engine allocator New/Delete
         u64 nextRunGroupId = 1;
 
-        HashMap<void*, RegisteredClip> registeredClips; // key = AudioClip*
-        HashMap<void*, RefPtr<AudioClip>> streamClips;  // ma_vfs name -> clip keep-alive
-        HashMap<void*, DedupeEntry> recentPlays;        // key = AudioClip*
+        HashMap<void*, RegisteredClip*> registeredClips; // key = AudioClip*
+        HashMap<void*, DedupeEntry> recentPlays;         // key = AudioClip*
 
         Float3 listenerPosition{0.0f, 0.0f, 0.0f};
         VoiceHandle musicVoice; // the PlayMusic cross-fade tracks one music voice
 
         Array<BusEffectNode> busEffects[static_cast<usize>(AudioBus::Count)];
-        // Named custom buses (heap entries: ma_sound_group is address-stable).
-        Array<CustomBusData*> customBuses;
+        Array<CustomBusData*> customBuses; // heap entries
         f64 timeSeconds = 0.0;
         bool warnedMonoDownmix = false;
         bool warnedStreamStereoSpatial = false;
         bool warnedUnknownBusName = false;
-        Array<f32> pumpScratch; // headless mixing scratch
-
-        // ---------------- ma_vfs callbacks ----------------
-
-        static ma_result VfsOpen(ma_vfs* vfs, const char* path, ma_uint32 openMode,
-                                 ma_vfs_file* outFile)
-        {
-            if ((openMode & MA_OPEN_MODE_WRITE) != 0)
-            {
-                return MA_NOT_IMPLEMENTED;
-            }
-            Impl* impl = reinterpret_cast<Bridge*>(vfs)->impl;
-            UniquePtr<IStream> stream = impl->OpenBridgedStream(path);
-            if (stream.Get() == nullptr)
-            {
-                return MA_DOES_NOT_EXIST;
-            }
-            auto* file = impl->allocator->New<BridgedFile>();
-            file->stream = Move(stream);
-            file->allocator = impl->allocator;
-            *outFile = reinterpret_cast<ma_vfs_file>(file);
-            return MA_SUCCESS;
-        }
-        static ma_result VfsClose(ma_vfs*, ma_vfs_file file)
-        {
-            auto* bridged = reinterpret_cast<BridgedFile*>(file);
-            bridged->allocator->Delete(bridged);
-            return MA_SUCCESS;
-        }
-        static ma_result VfsRead(ma_vfs*, ma_vfs_file file, void* destination, size_t bytes,
-                                 size_t* outRead)
-        {
-            auto* bridged = reinterpret_cast<BridgedFile*>(file);
-            const u64 read = bridged->stream->Read(destination, static_cast<u64>(bytes));
-            if (outRead != nullptr)
-            {
-                *outRead = static_cast<size_t>(read);
-            }
-            return read == 0 && bytes > 0 ? MA_AT_END : MA_SUCCESS;
-        }
-        static ma_result VfsSeek(ma_vfs*, ma_vfs_file file, ma_int64 offset, ma_seek_origin origin)
-        {
-            auto* bridged = reinterpret_cast<BridgedFile*>(file);
-            const SeekOrigin mapped = origin == ma_seek_origin_start     ? SeekOrigin::Begin
-                                      : origin == ma_seek_origin_current ? SeekOrigin::Current
-                                                                         : SeekOrigin::End;
-            return bridged->stream->Seek(static_cast<i64>(offset), mapped) < 0 ? MA_ERROR
-                                                                               : MA_SUCCESS;
-        }
-        static ma_result VfsTell(ma_vfs*, ma_vfs_file file, ma_int64* outCursor)
-        {
-            auto* bridged = reinterpret_cast<BridgedFile*>(file);
-            const i64 cursor = bridged->stream->Tell();
-            if (cursor < 0)
-            {
-                return MA_ERROR;
-            }
-            *outCursor = static_cast<ma_int64>(cursor);
-            return MA_SUCCESS;
-        }
-        static ma_result VfsInfo(ma_vfs*, ma_vfs_file file, ma_file_info* outInfo)
-        {
-            auto* bridged = reinterpret_cast<BridgedFile*>(file);
-            const i64 size = bridged->stream->Size();
-            if (size < 0)
-            {
-                return MA_ERROR;
-            }
-            outInfo->sizeInBytes = static_cast<ma_uint64>(size);
-            return MA_SUCCESS;
-        }
-
-        // "dstream:<hex>" = a registered stream clip's IAudioStreamSource; anything else
-        // resolves through the optional settings mount.
-        [[nodiscard]] UniquePtr<IStream> OpenBridgedStream(const char* path)
-        {
-            if (std::strncmp(path, "dstream:", 8) == 0)
-            {
-                const unsigned long long key = std::strtoull(path + 8, nullptr, 16);
-                RefPtr<AudioClip>* clip =
-                    streamClips.Find(reinterpret_cast<void*>(static_cast<uptr>(key)));
-                if (clip == nullptr || clip->Get() == nullptr ||
-                    clip->Get()->streamSource.Get() == nullptr)
-                {
-                    return {};
-                }
-                return clip->Get()->streamSource->OpenStream();
-            }
-            if (settings.fileSystem != nullptr)
-            {
-                return settings.fileSystem->Open(
-                    StringView(reinterpret_cast<const utf8char*>(path)), FileMode::Read);
-            }
-            return {};
-        }
+        u32 warnedLacks = 0; // the AudioFeatures already reported missing (Lacks)
 
         // ---------------- construction ----------------
 
         Impl(IAllocator& alloc, const AudioEngineSettings& engineSettings)
             : allocator(&alloc), settings(engineSettings), handles(alloc)
         {
-            bridge.callbacks.onOpen = &VfsOpen;
-            bridge.callbacks.onClose = &VfsClose;
-            bridge.callbacks.onRead = &VfsRead;
-            bridge.callbacks.onWrite = nullptr;
-            bridge.callbacks.onSeek = &VfsSeek;
-            bridge.callbacks.onTell = &VfsTell;
-            bridge.callbacks.onInfo = &VfsInfo;
-            bridge.impl = this;
-
+            IAudioBackend* backend = AudioBackends::Get().Active();
+            if (backend == nullptr)
+            {
+                backend = &BuiltinMiniaudioBackend();
+            }
+            features = backend->Features();
             headless = settings.headless;
-            if (!InitializeEngine(headless) && !headless)
+            output = OpenOutput(*backend, headless);
+            if (!output && !headless)
             {
                 LOG_WARNING(
                     u8"Audio",
                     u8"no playback device available - running headless (Null mode: voices "
                     u8"advance silently, handles stay valid)");
                 headless = true;
-                (void)InitializeEngine(true);
+                output = OpenOutput(*backend, true);
             }
-            if (!engineInitialized)
+            if (!output)
             {
-                LOG_ERROR(u8"Audio",
-                                   u8"audio engine failed to initialize - audio disabled");
+                LOG_ERROR(u8"Audio", u8"audio engine failed to initialize - audio disabled");
                 return;
+            }
+            engineInitialized = true;
+            if (!features.nestedGroups)
+            {
+                LOG_WARNING(u8"Audio", u8"audio backend '{}' has no nested groups: run and scene gains and pauses "
+                                       u8"will not reach their voices",
+                            backend->Id());
             }
 
             InitializeBusGroups();
@@ -526,63 +343,91 @@ namespace foundation::audio
             voiceCount = settings.voiceCount;
             streamVoiceCount = settings.streamVoiceCount;
             voices.Resize(static_cast<usize>(voiceCount) + streamVoiceCount);
-            // Storage for every pool slot plus the dying headroom (a steal briefly
-            // needs both the victim's fading sound and the newcomer's).
-            soundArena.Resize(static_cast<usize>(voiceCount) + streamVoiceCount +
-                              settings.dyingVoiceCapacity);
-            for (usize i = soundArena.Size(); i > 0; --i)
+        }
+
+        [[nodiscard]] UniquePtr<IAudioOutput> OpenOutput(IAudioBackend& backend, bool withoutDevice)
+        {
+            AudioOutputSettings outputSettings;
+            outputSettings.headless = withoutDevice;
+            outputSettings.sampleRate = settings.sampleRate != 0 ? settings.sampleRate : 48000;
+            outputSettings.channels = 2;
+            outputSettings.listenerCount = Clamp<u32>(settings.listenerCount, 1, Max<u32>(features.maxListeners, 1));
+            UniquePtr<IAudioOutput> opened = backend.CreateOutput(outputSettings, *allocator);
+            if (opened && masterVolume != 1.0f)
             {
-                freeSounds.PushBack(static_cast<u32>(i - 1));
+                opened->SetMasterVolume(masterVolume); // honor a pre-init SetMasterVolume
+            }
+            return opened;
+        }
+
+        // What the backend lacks, said once each: `bit` is the feature's own.
+        void Lacks(u32 bit, const char8_t* what)
+        {
+            if ((warnedLacks & bit) == 0)
+            {
+                warnedLacks |= bit;
+                LOG_WARNING(u8"Audio", u8"the audio backend has no {}: played without it (said once)", what);
             }
         }
 
-        [[nodiscard]] ma_sound* AcquireSound()
+        // ---------------- groups and effects ----------------
+
+        // A group feeding `parent` (made started), or none.
+        [[nodiscard]] AudioNodeId MakeGroup(AudioNodeId parent)
         {
-            if (freeSounds.IsEmpty())
+            const AudioNodeId group = output->CreateGroup();
+            if (group.IsValid() && parent.IsValid())
             {
+                (void)output->Connect(group, 0, parent);
+            }
+            return group;
+        }
+
+        void FreeNode(AudioNodeId& node)
+        {
+            if (node.IsValid())
+            {
+                output->DestroyNode(node);
+                node = {};
+            }
+        }
+
+        // The engine's reverb as a DSP stage, or null when the backend has none.
+        [[nodiscard]] EngineReverb* CreateReverb(const AudioReverbParams& params)
+        {
+            if (!features.dspStages)
+            {
+                Lacks(1u << 0, u8"DSP stages (the reverb)");
                 return nullptr;
-            } // unreachable by construction
-            const u32 index = freeSounds.Back();
-            freeSounds.PopBack();
-            return &soundArena[index];
+            }
+            auto* reverb = allocator->New<EngineReverb>();
+            reverb->state.Initialize(output->SampleRate());
+            reverb->state.SetParams(params);
+            reverb->node = output->CreateDsp(*reverb);
+            if (!reverb->node.IsValid())
+            {
+                allocator->Delete(reverb);
+                return nullptr;
+            }
+            return reverb;
         }
 
-        void ReleaseSound(ma_sound* sound)
+        void DestroyReverb(EngineReverb*& reverb)
         {
-            if (sound == nullptr)
+            if (reverb != nullptr)
             {
-                return;
+                FreeNode(reverb->node);
+                allocator->Delete(reverb);
+                reverb = nullptr;
             }
-            freeSounds.PushBack(static_cast<u32>(sound - soundArena.Data()));
         }
 
-        [[nodiscard]] bool InitializeEngine(bool withoutDevice)
+        // The node a bus's output feeds when it has no effects: Master for the leaves, the
+        // endpoint for Master itself.
+        [[nodiscard]] AudioNodeId BusParentNode(usize bus) const
         {
-            ma_engine_config config = ma_engine_config_init();
-            config.pResourceManagerVFS = &bridge;
-            config.listenerCount = Clamp<u32>(settings.listenerCount, 1, 4);
-            if (withoutDevice)
-            {
-                config.noDevice = MA_TRUE;
-                config.channels = 2;
-                config.sampleRate = settings.sampleRate != 0 ? settings.sampleRate : 48000;
-            }
-            engineInitialized = ma_engine_init(&config, &engine) == MA_SUCCESS;
-            if (engineInitialized && masterVolume != 1.0f)
-            {
-                ma_engine_set_volume(&engine, masterVolume); // honor a pre-init SetMasterVolume
-            }
-            return engineInitialized;
-        }
-
-        // The node a bus's output feeds when it has no effects: Master for the leaves,
-        // the graph endpoint for Master itself.
-        [[nodiscard]] ma_node* BusParentNode(usize bus)
-        {
-            return bus == static_cast<usize>(AudioBus::Master)
-                       ? ma_node_graph_get_endpoint(ma_engine_get_node_graph(&engine))
-                       : reinterpret_cast<ma_node*>(
-                             &busGroups[static_cast<usize>(AudioBus::Master)]);
+            return bus == static_cast<usize>(AudioBus::Master) ? output->Endpoint()
+                                                               : busGroups[static_cast<usize>(AudioBus::Master)];
         }
 
         // Frees every node in `chain` (the caller re-attaches the source first).
@@ -590,25 +435,11 @@ namespace foundation::audio
         {
             for (BusEffectNode& effect : chain)
             {
-                switch (effect.kind)
+                FreeNode(effect.node);
+                if (effect.reverb != nullptr)
                 {
-                case AudioBusEffectKind::Lowpass:
-                    ma_lpf_node_uninit(static_cast<ma_lpf_node*>(effect.node), nullptr);
-                    allocator->Delete(static_cast<ma_lpf_node*>(effect.node));
-                    break;
-                case AudioBusEffectKind::Highpass:
-                    ma_hpf_node_uninit(static_cast<ma_hpf_node*>(effect.node), nullptr);
-                    allocator->Delete(static_cast<ma_hpf_node*>(effect.node));
-                    break;
-                case AudioBusEffectKind::Delay:
-                    ma_delay_node_uninit(static_cast<ma_delay_node*>(effect.node), nullptr);
-                    allocator->Delete(static_cast<ma_delay_node*>(effect.node));
-                    break;
-                case AudioBusEffectKind::Reverb:
-                    DestroyReverbNode(*allocator, static_cast<ReverbNode*>(effect.node));
-                    break;
-                case AudioBusEffectKind::None:
-                    break;
+                    allocator->Delete(effect.reverb);
+                    effect.reverb = nullptr;
                 }
             }
             chain.Clear();
@@ -616,9 +447,9 @@ namespace foundation::audio
 
         void ClearBusEffects(usize bus)
         {
-            if (busGroupInitialized[bus])
+            if (busGroups[bus].IsValid())
             {
-                (void)ma_node_attach_output_bus(&busGroups[bus], 0, BusParentNode(bus), 0);
+                (void)output->Connect(busGroups[bus], 0, BusParentNode(bus));
             }
             ClearEffectChain(busEffects[bus]);
         }
@@ -627,24 +458,19 @@ namespace foundation::audio
         void BuildBusEffects(usize bus, Span<const AudioBusEffectDesc> effects)
         {
             ClearBusEffects(bus);
-            if (!busGroupInitialized[bus])
+            if (!busGroups[bus].IsValid())
             {
                 return;
             }
-            BuildEffectChain(reinterpret_cast<ma_node*>(&busGroups[bus]), busEffects[bus],
-                             BusParentNode(bus), effects);
+            BuildEffectChain(busGroups[bus], busEffects[bus], BusParentNode(bus), effects);
         }
 
-        // Generic splice from `source` through each effect in order to `parent` (shared by
-        // fixed and named custom buses). `chain` must be empty on entry.
-        void BuildEffectChain(ma_node* source, Array<BusEffectNode>& chain, ma_node* parent,
+        // Generic splice from `source` through each effect in order to `parent` (shared by fixed
+        // and named custom buses). `chain` must be empty on entry.
+        void BuildEffectChain(AudioNodeId source, Array<BusEffectNode>& chain, AudioNodeId parent,
                               Span<const AudioBusEffectDesc> effects)
         {
-            const u32 channels = ma_engine_get_channels(&engine);
-            const u32 sampleRate = ma_engine_get_sample_rate(&engine);
-            ma_node_graph* graph = ma_engine_get_node_graph(&engine);
-
-            ma_node* upstream = source;
+            AudioNodeId upstream = source;
             for (const AudioBusEffectDesc& desc : effects)
             {
                 BusEffectNode effect;
@@ -652,68 +478,54 @@ namespace foundation::audio
                 switch (desc.kind)
                 {
                 case AudioBusEffectKind::Lowpass:
-                {
-                    auto* node = allocator->New<ma_lpf_node>();
-                    ma_lpf_node_config config = ma_lpf_node_config_init(
-                        channels, sampleRate, Max(desc.frequencyHz, 10.0f), kLowpassOrder);
-                    if (ma_lpf_node_init(graph, &config, nullptr, node) != MA_SUCCESS)
-                    {
-                        allocator->Delete(node);
-                        continue;
-                    }
-                    effect.node = node;
-                    break;
-                }
                 case AudioBusEffectKind::Highpass:
-                {
-                    auto* node = allocator->New<ma_hpf_node>();
-                    ma_hpf_node_config config = ma_hpf_node_config_init(
-                        channels, sampleRate, Max(desc.frequencyHz, 10.0f), kLowpassOrder);
-                    if (ma_hpf_node_init(graph, &config, nullptr, node) != MA_SUCCESS)
+                    if (!features.filters)
                     {
-                        allocator->Delete(node);
+                        Lacks(1u << 1, u8"filters (bus effects, the distance low-pass)");
                         continue;
                     }
-                    effect.node = node;
+                    effect.node = output->CreateFilter(desc.kind == AudioBusEffectKind::Lowpass ? AudioFilterKind::Lowpass
+                                                                                                 : AudioFilterKind::Highpass,
+                                                       desc.frequencyHz);
                     break;
-                }
                 case AudioBusEffectKind::Delay:
-                {
-                    auto* node = allocator->New<ma_delay_node>();
-                    const u32 delayFrames = static_cast<u32>(Max(desc.delaySeconds, 0.001f) *
-                                                             static_cast<f32>(sampleRate));
-                    ma_delay_node_config config = ma_delay_node_config_init(
-                        channels, sampleRate, delayFrames, Clamp(desc.delayDecay, 0.0f, 0.99f));
-                    if (ma_delay_node_init(graph, &config, nullptr, node) != MA_SUCCESS)
+                    if (!features.delay)
                     {
-                        allocator->Delete(node);
+                        Lacks(1u << 2, u8"delay (a bus effect)");
                         continue;
                     }
-                    effect.node = node;
+                    effect.node = output->CreateDelay(desc.delaySeconds, desc.delayDecay);
                     break;
-                }
                 case AudioBusEffectKind::Reverb:
                 {
                     AudioReverbParams params;
                     params.roomSize = desc.roomSize;
                     params.damping = desc.damping;
                     params.wet = desc.wetLevel;
-                    ReverbNode* node = CreateReverbNode(*allocator, engine, params);
-                    if (node == nullptr)
+                    effect.reverb = CreateReverb(params);
+                    if (effect.reverb != nullptr)
                     {
-                        continue;
+                        effect.node = effect.reverb->node;
+                        effect.reverb->node = {}; // the chain entry owns the node
                     }
-                    effect.node = node;
                     break;
                 }
                 case AudioBusEffectKind::None:
                     continue;
                 }
-                (void)ma_node_attach_output_bus(upstream, 0, effect.node, 0);
+                if (!effect.node.IsValid())
+                {
+                    if (effect.reverb != nullptr)
+                    {
+                        allocator->Delete(effect.reverb);
+                    }
+                    continue;
+                }
+                (void)output->Connect(upstream, 0, effect.node);
                 upstream = effect.node;
                 chain.PushBack(effect);
             }
-            (void)ma_node_attach_output_bus(upstream, 0, parent, 0);
+            (void)output->Connect(upstream, 0, parent);
         }
 
         // ---------------- named custom buses ----------------
@@ -730,57 +542,54 @@ namespace foundation::audio
             return -1;
         }
 
-        [[nodiscard]] ma_node* CustomBusParentNode(const CustomBusData& bus)
+        [[nodiscard]] AudioNodeId CustomBusParentNode(const CustomBusData& bus) const
         {
-            if (bus.parentCustom >= 0 &&
-                static_cast<usize>(bus.parentCustom) < customBuses.Size() &&
-                customBuses[static_cast<usize>(bus.parentCustom)]->initialized)
+            if (bus.parentCustom >= 0 && static_cast<usize>(bus.parentCustom) < customBuses.Size() &&
+                customBuses[static_cast<usize>(bus.parentCustom)]->group.IsValid())
             {
-                return reinterpret_cast<ma_node*>(
-                    &customBuses[static_cast<usize>(bus.parentCustom)]->group);
+                return customBuses[static_cast<usize>(bus.parentCustom)]->group;
             }
             const usize fixed = static_cast<usize>(bus.fixedParent);
-            return busGroupInitialized[fixed] ? reinterpret_cast<ma_node*>(&busGroups[fixed])
-                                              : BusParentNode(static_cast<usize>(AudioBus::Master));
+            return busGroups[fixed].IsValid() ? busGroups[fixed] : BusParentNode(static_cast<usize>(AudioBus::Master));
         }
 
-        // A removed custom bus hands its live voices back to their fixed fallback bus
-        // (voices survive a layout rebuild; only the routing changes).
+        // A removed custom bus hands its live voices back to their fixed fallback bus (voices
+        // survive a layout rebuild; only the routing changes).
         void DetachVoicesFromCustomBus(CustomBusData& bus)
         {
             for (VoiceSlot& slot : voices)
             {
-                if (slot.state == VoiceState::Free ||
-                    slot.customBusName.AsView() != bus.name.AsView())
+                if (slot.state == VoiceState::Free || slot.customBusName.AsView() != bus.name.AsView())
                 {
                     continue;
                 }
-                if (ma_sound_group* fallback = GroupFor(slot.sceneGroup, slot.runGroup, slot.bus))
+                const AudioNodeId fallback = GroupFor(slot.sceneGroup, slot.runGroup, slot.bus);
+                if (fallback.IsValid())
                 {
-                    (void)ma_node_attach_output_bus(VoiceOutputNode(slot), 0, fallback, 0);
+                    (void)output->Connect(VoiceOutputNode(slot), 0, fallback);
                 }
                 slot.customBusName = String{};
             }
         }
 
-        // The voice chain's last node (what attaches to the group): the splitter (dry out
-        // 0) if present, else the distance low-pass, else the sound itself.
-        [[nodiscard]] static ma_node* VoiceOutputNode(VoiceSlot& slot)
+        // The voice chain's last node (what attaches to the group): the splitter (dry out 0) if
+        // present, else the distance low-pass, else the voice itself.
+        [[nodiscard]] static AudioNodeId VoiceOutputNode(const VoiceSlot& slot)
         {
-            if (slot.splitterNode != nullptr)
+            if (slot.splitter.IsValid())
             {
-                return slot.splitterNode;
+                return slot.splitter;
             }
-            if (slot.lowpassNode != nullptr)
+            if (slot.lowpass.IsValid())
             {
-                return reinterpret_cast<ma_node*>(slot.lowpassNode);
+                return slot.lowpass;
             }
-            return reinterpret_cast<ma_node*>(slot.sound);
+            return slot.voice;
         }
 
-        // Lazily creates the scene's wet-only send reverb (per-voice reverbSend
-        // target), attached straight to the Effects bus. Zone updates retune it.
-        [[nodiscard]] ReverbNode* EnsureSceneSendReverb(u64 sceneGroup)
+        // Lazily creates the scene's wet-only send reverb (per-voice reverbSend target), attached
+        // straight to the Effects bus. Zone updates retune it.
+        [[nodiscard]] EngineReverb* EnsureSceneSendReverb(u64 sceneGroup)
         {
             SceneGroupData** found = sceneGroups.Find(sceneGroup);
             if (found == nullptr)
@@ -793,12 +602,10 @@ namespace foundation::audio
                 AudioReverbParams params;
                 params.wet = 1.0f; // full tail; the send level is the voice's knob
                 params.dry = 0.0f; // wet-only: the dry path already reaches the bus
-                data.sendReverb = CreateReverbNode(*allocator, engine, params);
-                if (data.sendReverb != nullptr &&
-                    busGroupInitialized[static_cast<usize>(AudioBus::Effects)])
+                data.sendReverb = CreateReverb(params);
+                if (data.sendReverb != nullptr && busGroups[static_cast<usize>(AudioBus::Effects)].IsValid())
                 {
-                    (void)ma_node_attach_output_bus(
-                        data.sendReverb, 0, &busGroups[static_cast<usize>(AudioBus::Effects)], 0);
+                    (void)output->Connect(data.sendReverb->node, 0, busGroups[static_cast<usize>(AudioBus::Effects)]);
                 }
             }
             return data.sendReverb;
@@ -827,17 +634,14 @@ namespace foundation::audio
                 FreeChildGroup(bus->runChildren, key);
             }
             ClearEffectChain(bus->effects);
-            if (bus->initialized)
-            {
-                ma_sound_group_uninit(&bus->group);
-            }
+            FreeNode(bus->group);
             allocator->Delete(bus);
         }
 
-        // Reconcile the live custom-bus set with the layout by name: kept buses update
-        // in place (voices keep playing through them), removed buses hand their voices
-        // back, new buses splice in. Cycles are defused to Master (the cook rejects them;
-        // this is the runtime backstop).
+        // Reconcile the live custom-bus set with the layout by name: kept buses update in place
+        // (voices keep playing through them), removed buses hand their voices back, new buses
+        // splice in. Cycles are defused to Master (the cook rejects them; this is the runtime
+        // backstop).
         void RebuildCustomBuses(Span<const AudioNamedBus> desired)
         {
             // Filter: named, first occurrence wins.
@@ -859,16 +663,13 @@ namespace foundation::audio
                 }
                 if (duplicate)
                 {
-                    LOG_WARNING(
-                        u8"Audio", u8"bus layout: duplicate custom bus '{}' ignored", named.name);
+                    LOG_WARNING(u8"Audio", u8"bus layout: duplicate custom bus '{}' ignored", named.name);
                     continue;
                 }
                 AudioBus fixedAlias{};
                 if (AudioBusFromName(named.name.AsView(), fixedAlias))
                 {
-                    LOG_WARNING(
-                        u8"Audio", u8"bus layout: custom bus '{}' shadows a fixed bus - ignored",
-                        named.name);
+                    LOG_WARNING(u8"Audio", u8"bus layout: custom bus '{}' shadows a fixed bus - ignored", named.name);
                     continue;
                 }
                 wanted.PushBack(&named);
@@ -903,9 +704,7 @@ namespace foundation::audio
                 }
                 auto* bus = allocator->New<CustomBusData>();
                 bus->name = String(named->name.AsView());
-                bus->initialized = ma_sound_group_init(
-                                       &engine, 0, &busGroups[static_cast<usize>(AudioBus::Master)],
-                                       &bus->group) == MA_SUCCESS;
+                bus->group = MakeGroup(busGroups[static_cast<usize>(AudioBus::Master)]);
                 customBuses.PushBack(bus);
             }
 
@@ -927,18 +726,16 @@ namespace foundation::audio
                     {
                         bus.fixedParent = fixed;
                     }
-                    else if (const i32 parent = FindCustomBus(named->parent.AsView());
-                             parent >= 0 && parent != index)
+                    else if (const i32 parent = FindCustomBus(named->parent.AsView()); parent >= 0 && parent != index)
                     {
                         bus.parentCustom = parent;
                     }
                     else
                     {
-                        LOG_WARNING(
-                            u8"Audio",
-                            u8"bus layout: custom bus '{}' has unknown parent '{}' - "
-                            u8"parented to Master",
-                            named->name, named->parent);
+                        LOG_WARNING(u8"Audio",
+                                    u8"bus layout: custom bus '{}' has unknown parent '{}' - "
+                                    u8"parented to Master",
+                                    named->name, named->parent);
                     }
                 }
             }
@@ -952,11 +749,10 @@ namespace foundation::audio
                 {
                     if (cursor == static_cast<i32>(i))
                     {
-                        LOG_WARNING(
-                            u8"Audio",
-                            u8"bus layout: custom bus '{}' is part of a parent CYCLE - "
-                            u8"parented to Master",
-                            customBuses[i]->name);
+                        LOG_WARNING(u8"Audio",
+                                    u8"bus layout: custom bus '{}' is part of a parent CYCLE - "
+                                    u8"parented to Master",
+                                    customBuses[i]->name);
                         customBuses[i]->parentCustom = -1;
                         customBuses[i]->fixedParent = AudioBus::Master;
                         break;
@@ -977,17 +773,15 @@ namespace foundation::audio
                 CustomBusData& bus = *customBuses[static_cast<usize>(index)];
                 bus.volume = named->settings.volume < 0.0f ? 0.0f : named->settings.volume;
                 bus.muted = named->settings.muted;
-                if (!bus.initialized)
+                if (!bus.group.IsValid())
                 {
                     continue;
                 }
-                ma_sound_group_set_volume(&bus.group, bus.muted ? 0.0f : bus.volume);
-                (void)ma_node_attach_output_bus(&bus.group, 0, CustomBusParentNode(bus), 0);
+                output->SetVolume(bus.group, bus.muted ? 0.0f : bus.volume);
+                (void)output->Connect(bus.group, 0, CustomBusParentNode(bus));
                 ClearEffectChain(bus.effects);
-                BuildEffectChain(reinterpret_cast<ma_node*>(&bus.group), bus.effects,
-                                 CustomBusParentNode(bus),
-                                 Span<const AudioBusEffectDesc>(named->settings.effects.Data(),
-                                                                named->settings.effects.Size()));
+                BuildEffectChain(bus.group, bus.effects, CustomBusParentNode(bus),
+                                 Span<const AudioBusEffectDesc>(named->settings.effects.Data(), named->settings.effects.Size()));
             }
 
             // A re-parented bus changes each run's gain down its chain: re-apply them.
@@ -1002,139 +796,159 @@ namespace foundation::audio
             // Master first; the leaf buses parent to it (the fixed layout).
             for (usize bus = 0; bus < static_cast<usize>(AudioBus::Count); ++bus)
             {
-                ma_sound_group* parent = bus == static_cast<usize>(AudioBus::Master)
-                                             ? nullptr
-                                             : &busGroups[static_cast<usize>(AudioBus::Master)];
-                busGroupInitialized[bus] =
-                    ma_sound_group_init(&engine, 0, parent, &busGroups[bus]) == MA_SUCCESS;
+                busGroups[bus] = MakeGroup(BusParentNode(bus));
             }
         }
 
         ~Impl()
         {
-            if (engineInitialized)
+            if (!engineInitialized)
             {
-                while (!dyingVoices.IsEmpty())
-                {
-                    ReapDyingVoice(dyingVoices.Size() - 1);
-                }
-                for (VoiceSlot& slot : voices)
-                {
-                    ReleaseSlot(slot);
-                }
-                Array<u64> groupIds;
-                for (auto& entry : sceneGroups)
-                {
-                    groupIds.PushBack(entry.key);
-                }
-                for (u64 id : groupIds)
-                {
-                    DestroySceneGroupData(id);
-                }
-                Array<u64> runIds;
-                for (auto& entry : runGroups)
-                {
-                    runIds.PushBack(entry.key);
-                }
-                for (u64 id : runIds)
-                {
-                    DestroyRunGroupData(id);
-                }
-                for (CustomBusData* bus : customBuses)
-                {
-                    DestroyCustomBus(bus);
-                }
-                customBuses.Clear();
-                for (usize bus = 0; bus < static_cast<usize>(AudioBus::Count); ++bus)
-                {
-                    ClearBusEffects(bus);
-                }
-                for (usize bus = static_cast<usize>(AudioBus::Count); bus > 0; --bus)
-                {
-                    if (busGroupInitialized[bus - 1])
-                    {
-                        ma_sound_group_uninit(&busGroups[bus - 1]);
-                    }
-                }
-                ma_engine_uninit(&engine);
+                return;
             }
-            // registeredClips / streamClips free their payloads after the engine is gone.
+            while (!dyingVoices.IsEmpty())
+            {
+                ReapDyingVoice(dyingVoices.Size() - 1);
+            }
+            for (VoiceSlot& slot : voices)
+            {
+                ReleaseSlot(slot);
+            }
+            Array<u64> groupIds;
+            for (auto& entry : sceneGroups)
+            {
+                groupIds.PushBack(entry.key);
+            }
+            for (u64 id : groupIds)
+            {
+                DestroySceneGroupData(id);
+            }
+            Array<u64> runIds;
+            for (auto& entry : runGroups)
+            {
+                runIds.PushBack(entry.key);
+            }
+            for (u64 id : runIds)
+            {
+                DestroyRunGroupData(id);
+            }
+            for (CustomBusData* bus : customBuses)
+            {
+                DestroyCustomBus(bus);
+            }
+            customBuses.Clear();
+            for (usize bus = 0; bus < static_cast<usize>(AudioBus::Count); ++bus)
+            {
+                ClearBusEffects(bus);
+            }
+            for (usize bus = static_cast<usize>(AudioBus::Count); bus > 0; --bus)
+            {
+                FreeNode(busGroups[bus - 1]);
+            }
+            // A stream a fill job still holds is freed once that job is done.
+            for (EngineStream* stream : retiredStreams)
+            {
+                if (stream->Filling() && HasGlobalJobSystem())
+                {
+                    GlobalJobs().Wait(*stream->fill);
+                }
+                allocator->Delete(stream);
+            }
+            retiredStreams.Clear();
+            // The output goes before the decoded clips its buffers read.
+            output.Reset();
+            for (auto& entry : registeredClips)
+            {
+                allocator->Delete(entry.value);
+            }
+            registeredClips.Clear();
         }
 
-        // ---------------- registration (decode-on-load / compressed-in-memory) ----------------
+        // ---------------- clips: decoded before they play ----------------
 
         [[nodiscard]] RegisteredClip* EnsureRegistered(const RefPtr<AudioClip>& clip, bool wantMono)
         {
             void* key = clip.Get();
-            RegisteredClip* entry = registeredClips.Find(key);
-            if (entry == nullptr)
+            RegisteredClip* entry = nullptr;
+            if (RegisteredClip** found = registeredClips.Find(key))
             {
-                entry = &registeredClips.InsertOrAssign(key, RegisteredClip{});
+                entry = *found;
+            }
+            else
+            {
+                entry = allocator->New<RegisteredClip>();
                 entry->keepAlive = clip;
+                registeredClips.InsertOrAssign(key, entry);
+            }
+            if (entry->failed)
+            {
+                return nullptr;
             }
 
-            char name[64];
-            if (!entry->registered)
+            if (!entry->buffer.IsValid())
             {
-                FormatClipName(name, sizeof(name), "dclip:", key);
-                ma_result result = MA_ERROR;
-                if (clip->keepCompressed)
+                AudioClipMetadata metadata;
+                if (DecodeAudioClipToF32(clip->EncodedBytes(), 0, entry->decodedFrames, metadata))
                 {
-                    // Compressed-in-memory: decode on the fly while the voice plays.
-                    result = ma_resource_manager_register_encoded_data(
-                        ma_engine_get_resource_manager(&engine), name, clip->encodedData.Data(),
-                        clip->encodedData.Size());
+                    entry->buffer = output->CreateBuffer(Span<const f32>(entry->decodedFrames.Data(), entry->decodedFrames.Size()),
+                                                         metadata.channels, metadata.sampleRate);
                 }
-                else
+                if (!entry->buffer.IsValid())
                 {
-                    // Decode-on-load, the default for sound effects.
-                    if (DecodeToF32(clip->EncodedBytes(), 0, entry->decodedFrames,
-                                    entry->decodedChannels, entry->decodedFrameCount))
-                    {
-                        result = ma_resource_manager_register_decoded_data(
-                            ma_engine_get_resource_manager(&engine), name,
-                            entry->decodedFrames.Data(), entry->decodedFrameCount, ma_format_f32,
-                            entry->decodedChannels, clip->sampleRate);
-                    }
-                }
-                entry->registered = result == MA_SUCCESS;
-                if (!entry->registered)
-                {
-                    LOG_WARNING(u8"Audio",
-                                         u8"clip failed to decode/register - not playable");
+                    entry->failed = true;
+                    LOG_WARNING(u8"Audio", u8"clip failed to decode - not playable");
                     return nullptr;
                 }
             }
 
-            if (wantMono && !entry->monoRegistered)
+            if (wantMono && !entry->monoBuffer.IsValid())
             {
-                FormatClipName(name, sizeof(name), "dclipm:", key);
-                u32 channels = 0;
-                if (DecodeToF32(clip->EncodedBytes(), 1, entry->monoFrames, channels,
-                                entry->monoFrameCount) &&
-                    ma_resource_manager_register_decoded_data(
-                        ma_engine_get_resource_manager(&engine), name, entry->monoFrames.Data(),
-                        entry->monoFrameCount, ma_format_f32, 1, clip->sampleRate) == MA_SUCCESS)
+                AudioClipMetadata metadata;
+                if (DecodeAudioClipToF32(clip->EncodedBytes(), 1, entry->monoFrames, metadata))
                 {
-                    entry->monoRegistered = true;
+                    entry->monoBuffer = output->CreateBuffer(Span<const f32>(entry->monoFrames.Data(), entry->monoFrames.Size()), 1,
+                                                             metadata.sampleRate);
                 }
             }
             return entry;
         }
 
-        // A clip decoded before it plays, through the engine's codec (as every backend's clips are).
-        [[nodiscard]] static bool DecodeToF32(Span<const byte> encoded, u32 targetChannels,
-                                              Array<f32>& outFrames, u32& outChannels,
-                                              u64& outFrameCount)
+        // ---------------- streams: decoded ahead of the voice ----------------
+
+        // Decodes ahead for `stream` if it wants it and no fill runs on it: as a job where the
+        // global job system has workers, else here.
+        void ScheduleFill(EngineStream& stream)
         {
-            AudioClipMetadata metadata;
-            if (!DecodeAudioClipToF32(encoded, targetChannels, outFrames, metadata))
+            if (stream.Filling() || !stream.stream->WantsFill())
             {
-                return false;
+                return;
             }
-            outChannels = metadata.channels;
-            outFrameCount = metadata.frameCount;
-            return true;
+            if (HasGlobalJobSystem() && GlobalJobs().WorkerCount() > 0)
+            {
+                stream.fill = MakeUnique<Counter>(*allocator, 1);
+                AudioPcmStream* pcm = stream.stream.Get();
+                GlobalJobs().Submit([pcm]() { pcm->Fill(); }, stream.fill.Get());
+                return;
+            }
+            stream.stream->Fill();
+        }
+
+        // After its voice is gone (nothing reads it any more): freed now, or once its fill is done.
+        void RetireStream(EngineStream*& stream)
+        {
+            if (stream == nullptr)
+            {
+                return;
+            }
+            if (stream->Filling())
+            {
+                retiredStreams.PushBack(stream);
+            }
+            else
+            {
+                allocator->Delete(stream);
+            }
+            stream = nullptr;
         }
 
         // ---------------- pool ----------------
@@ -1161,25 +975,11 @@ namespace foundation::audio
 
         void ReleaseSlot(VoiceSlot& slot)
         {
-            if (slot.soundInitialized)
-            {
-                ma_sound_uninit(slot.sound);
-                slot.soundInitialized = false;
-            }
-            ReleaseSound(slot.sound);
-            slot.sound = nullptr;
-            if (slot.lowpassNode != nullptr)
-            {
-                ma_lpf_node_uninit(slot.lowpassNode, nullptr);
-                allocator->Delete(slot.lowpassNode);
-                slot.lowpassNode = nullptr;
-            }
-            if (slot.splitterNode != nullptr)
-            {
-                ma_splitter_node_uninit(slot.splitterNode, nullptr);
-                allocator->Delete(slot.splitterNode);
-                slot.splitterNode = nullptr;
-            }
+            // The voice first: once it is gone nothing reads its stream or feeds its filters.
+            FreeNode(slot.voice);
+            FreeNode(slot.lowpass);
+            FreeNode(slot.splitter);
+            RetireStream(slot.stream);
             ClearSlotBookkeeping(slot);
         }
 
@@ -1197,13 +997,12 @@ namespace foundation::audio
             slot.handle = {};
         }
 
-        // Faded steal: the victim's handle dies now (the slot is reused at once), but
-        // its ma_sound fades on the dying list instead of clicking off. Silent victims
-        // (paused) release immediately: there is nothing audible to protect.
+        // Faded steal: the victim's handle dies now (the slot is reused at once), but its voice
+        // fades on the dying list instead of clicking off. Silent victims (paused) release
+        // immediately: there is nothing audible to protect.
         void StealSlot(VoiceSlot& slot)
         {
-            if (!slot.soundInitialized || slot.state == VoiceState::Paused ||
-                settings.dyingVoiceCapacity == 0)
+            if (!slot.voice.IsValid() || slot.state == VoiceState::Paused || settings.dyingVoiceCapacity == 0)
             {
                 ReleaseSlot(slot);
                 return;
@@ -1212,38 +1011,28 @@ namespace foundation::audio
             {
                 ReapDyingVoice(0); // full: hard-cut the oldest tail
             }
-            (void)ma_sound_stop_with_fade_in_milliseconds(slot.sound, StealFadeMilliseconds());
+            output->Stop(slot.voice, StealFadeMilliseconds());
             DyingVoice dying;
-            dying.sound = slot.sound;
-            dying.lowpass = slot.lowpassNode;
-            dying.splitter = slot.splitterNode;
+            dying.voice = slot.voice;
+            dying.lowpass = slot.lowpass;
+            dying.splitter = slot.splitter;
+            dying.stream = slot.stream;
             dying.clip = slot.clip;
             dyingVoices.PushBack(Move(dying));
-            slot.sound = nullptr;
-            slot.soundInitialized = false;
-            slot.lowpassNode = nullptr;
-            slot.splitterNode = nullptr;
+            slot.voice = {};
+            slot.lowpass = {};
+            slot.splitter = {};
+            slot.stream = nullptr;
             ClearSlotBookkeeping(slot);
         }
 
         void ReapDyingVoice(usize index)
         {
             DyingVoice& dying = dyingVoices[index];
-            if (dying.sound != nullptr)
-            {
-                ma_sound_uninit(dying.sound);
-                ReleaseSound(dying.sound);
-            }
-            if (dying.lowpass != nullptr)
-            {
-                ma_lpf_node_uninit(dying.lowpass, nullptr);
-                allocator->Delete(dying.lowpass);
-            }
-            if (dying.splitter != nullptr)
-            {
-                ma_splitter_node_uninit(dying.splitter, nullptr);
-                allocator->Delete(dying.splitter);
-            }
+            FreeNode(dying.voice);
+            FreeNode(dying.lowpass);
+            FreeNode(dying.splitter);
+            RetireStream(dying.stream);
             dyingVoices.RemoveAt(index);
         }
 
@@ -1288,14 +1077,13 @@ namespace foundation::audio
             return false;
         }
 
-        // A free slot, else the lowest priority strictly below the new voice, else the
-        // farthest (then oldest) voice of the same priority. Returns the pool size when nothing
-        // may be taken.
+        // A free slot, else the lowest priority strictly below the new voice, else the farthest
+        // (then oldest) voice of the same priority. Returns the pool size when nothing may be
+        // taken.
         [[nodiscard]] usize AcquireSlot(bool streamPool, u8 priority)
         {
             const usize begin = streamPool ? voiceCount : 0;
-            const usize end =
-                streamPool ? voiceCount + streamVoiceCount : static_cast<usize>(voiceCount);
+            const usize end = streamPool ? voiceCount + streamVoiceCount : static_cast<usize>(voiceCount);
             for (usize i = begin; i < end; ++i)
             {
                 if (voices[i].state == VoiceState::Free)
@@ -1309,8 +1097,7 @@ namespace foundation::audio
             for (usize i = begin; i < end; ++i)
             {
                 if (voices[i].priority < victimPriority ||
-                    (victim < voices.Size() && voices[i].priority == victimPriority &&
-                     StealsBefore(voices[i], voices[victim])))
+                    (victim < voices.Size() && voices[i].priority == victimPriority && StealsBefore(voices[i], voices[victim])))
                 {
                     victim = i;
                     victimPriority = voices[i].priority;
@@ -1333,8 +1120,8 @@ namespace foundation::audio
             }
             if (victim < voices.Size())
             {
-                // Faded steal: the victim's slot frees now, its audio tail fades on
-                // the dying list (~stealFadeSeconds) instead of clicking off.
+                // Faded steal: the victim's slot frees now, its audio tail fades on the dying
+                // list (~stealFadeSeconds) instead of clicking off.
                 StealSlot(voices[victim]);
                 return victim;
             }
@@ -1343,12 +1130,12 @@ namespace foundation::audio
 
         // ---------------- distance low-pass ----------------
 
-        // Cutoff mapping: fully open inside minDistance, gliding linearly down to the
-        // voice's floor at maxDistance. Reinit only on an audible change (>1%), since
-        // filter reconfiguration is not free.
+        // Cutoff mapping: fully open inside minDistance, gliding linearly down to the voice's
+        // floor at maxDistance. Retuned only on an audible change (>1%), since filter
+        // reconfiguration is not free.
         void UpdateVoiceLowpass(VoiceSlot& slot)
         {
-            if (slot.lowpassNode == nullptr)
+            if (!slot.lowpass.IsValid())
             {
                 return;
             }
@@ -1360,37 +1147,26 @@ namespace foundation::audio
             const f32 range = Max(slot.lowpassMaxDistance - slot.lowpassMinDistance, 0.001f);
             const f32 t = Clamp((distance - slot.lowpassMinDistance) / range, 0.0f, 1.0f);
             const f32 cutoff = open + (slot.lowpassFloorHz - open) * t;
-            if (slot.lowpassCutoffHz > 0.0f &&
-                Abs(cutoff - slot.lowpassCutoffHz) < slot.lowpassCutoffHz * 0.01f)
+            if (slot.lowpassCutoffHz > 0.0f && Abs(cutoff - slot.lowpassCutoffHz) < slot.lowpassCutoffHz * 0.01f)
             {
                 return;
             }
-            ma_lpf_config config =
-                ma_lpf_config_init(ma_format_f32, ma_engine_get_channels(&engine),
-                                   ma_engine_get_sample_rate(&engine), cutoff, kLowpassOrder);
-            if (ma_lpf_node_reinit(&config, slot.lowpassNode) == MA_SUCCESS)
-            {
-                slot.lowpassCutoffHz = cutoff;
-            }
+            output->SetFilterCutoff(slot.lowpass, cutoff);
+            slot.lowpassCutoffHz = cutoff;
         }
 
         [[nodiscard]] f32 OpenCutoffHz() const
         {
             // "No muffling" = just under Nyquist (a 20 kHz ceiling on high rates).
-            return Min(20000.0f, static_cast<f32>(
-                                     ma_engine_get_sample_rate(const_cast<ma_engine*>(&engine))) *
-                                     0.45f);
+            return Min(20000.0f, static_cast<f32>(output->SampleRate()) * 0.45f);
         }
-
-        static constexpr u32 kLowpassOrder = 2;
 
         // ---------------- groups ----------------
 
         [[nodiscard]] static usize BusIndex(AudioBus bus) noexcept
         {
-            return static_cast<usize>(bus) < static_cast<usize>(AudioBus::Count)
-                       ? static_cast<usize>(bus)
-                       : static_cast<usize>(AudioBus::Effects);
+            return static_cast<usize>(bus) < static_cast<usize>(AudioBus::Count) ? static_cast<usize>(bus)
+                                                                                    : static_cast<usize>(AudioBus::Effects);
         }
 
         // A run's effective gain on one of its bus groups: the run's gain for that bus, times its
@@ -1425,30 +1201,28 @@ namespace foundation::audio
         }
 
         // The run's child group under `bus` (lazily made), or the bus itself outside a run.
-        [[nodiscard]] ma_sound_group* RunParentFor(u64 runGroup, usize busIndex)
+        [[nodiscard]] AudioNodeId RunParentFor(u64 runGroup, usize busIndex)
         {
             if (RunGroupData* run = FindRun(runGroup))
             {
-                if (!run->initialized[busIndex] && busGroupInitialized[busIndex])
+                if (!run->group[busIndex].IsValid() && busGroups[busIndex].IsValid())
                 {
-                    run->initialized[busIndex] =
-                        ma_sound_group_init(&engine, 0, &busGroups[busIndex],
-                                            &run->group[busIndex]) == MA_SUCCESS;
-                    if (run->initialized[busIndex])
+                    run->group[busIndex] = MakeGroup(busGroups[busIndex]);
+                    if (run->group[busIndex].IsValid())
                     {
-                        ma_sound_group_set_volume(&run->group[busIndex], RunGroupGain(*run, busIndex));
+                        output->SetVolume(run->group[busIndex], RunGroupGain(*run, busIndex));
                         if (run->paused)
                         {
-                            (void)ma_sound_group_stop(&run->group[busIndex]);
+                            output->Stop(run->group[busIndex], 0);
                         }
                     }
                 }
-                if (run->initialized[busIndex])
+                if (run->group[busIndex].IsValid())
                 {
-                    return &run->group[busIndex];
+                    return run->group[busIndex];
                 }
             }
-            return busGroupInitialized[busIndex] ? &busGroups[busIndex] : nullptr;
+            return busGroups[busIndex];
         }
 
         // A run's gain on its child under custom bus `index`: its own gains down the bus's chain
@@ -1460,8 +1234,7 @@ namespace foundation::audio
             AudioBus root = AudioBus::Master;
             i32 cursor = index;
             usize steps = 0;
-            while (cursor >= 0 && static_cast<usize>(cursor) < customBuses.Size() &&
-                   steps++ <= customBuses.Size())
+            while (cursor >= 0 && static_cast<usize>(cursor) < customBuses.Size() && steps++ <= customBuses.Size())
             {
                 const CustomBusData& bus = *customBuses[static_cast<usize>(cursor)];
                 if (const RunGroupData::NamedGain* named = run.FindNamed(bus.name.AsView()))
@@ -1483,68 +1256,52 @@ namespace foundation::audio
         {
             for (usize bus = 0; bus < static_cast<usize>(AudioBus::Count); ++bus)
             {
-                if (run.initialized[bus])
+                if (run.group[bus].IsValid())
                 {
-                    ma_sound_group_set_volume(&run.group[bus], RunGroupGain(run, bus));
+                    output->SetVolume(run.group[bus], RunGroupGain(run, bus));
                 }
             }
             for (usize i = 0; i < customBuses.Size(); ++i)
             {
-                if (ma_sound_group* const* child = customBuses[i]->runChildren.Find(runGroup))
+                if (const AudioNodeId* child = customBuses[i]->runChildren.Find(runGroup))
                 {
-                    ma_sound_group_set_volume(*child, RunCustomGain(run, static_cast<i32>(i)));
+                    output->SetVolume(*child, RunCustomGain(run, static_cast<i32>(i)));
                 }
             }
         }
 
         // ---- runs' and scenes' children under the custom buses ----
 
-        [[nodiscard]] ma_sound_group* MakeChildGroup(ma_sound_group* parent)
+        void FreeChildGroup(HashMap<u64, AudioNodeId>& children, u64 key)
         {
-            if (parent == nullptr)
+            if (AudioNodeId* child = children.Find(key))
             {
-                return nullptr;
-            }
-            ma_sound_group* child = allocator->New<ma_sound_group>();
-            if (ma_sound_group_init(&engine, 0, parent, child) != MA_SUCCESS)
-            {
-                allocator->Delete(child);
-                return nullptr;
-            }
-            return child;
-        }
-
-        void FreeChildGroup(HashMap<u64, ma_sound_group*>& children, u64 key)
-        {
-            if (ma_sound_group** child = children.Find(key))
-            {
-                ma_sound_group_uninit(*child);
-                allocator->Delete(*child);
+                FreeNode(*child);
                 children.Remove(key);
             }
         }
 
-        [[nodiscard]] ma_sound_group* CustomRunChild(u64 runGroup, i32 index)
+        [[nodiscard]] AudioNodeId CustomRunChild(u64 runGroup, i32 index)
         {
             CustomBusData& bus = *customBuses[static_cast<usize>(index)];
             RunGroupData* run = FindRun(runGroup);
-            if (run == nullptr || !bus.initialized)
+            if (run == nullptr || !bus.group.IsValid())
             {
-                return bus.initialized ? &bus.group : nullptr;
+                return bus.group;
             }
-            if (ma_sound_group** found = bus.runChildren.Find(runGroup))
+            if (const AudioNodeId* found = bus.runChildren.Find(runGroup))
             {
                 return *found;
             }
-            ma_sound_group* child = MakeChildGroup(&bus.group);
-            if (child == nullptr)
+            const AudioNodeId child = MakeGroup(bus.group);
+            if (!child.IsValid())
             {
-                return &bus.group;
+                return bus.group;
             }
-            ma_sound_group_set_volume(child, RunCustomGain(*run, index));
+            output->SetVolume(child, RunCustomGain(*run, index));
             if (run->paused)
             {
-                (void)ma_sound_group_stop(child);
+                output->Stop(child, 0);
             }
             bus.runChildren.InsertOrAssign(runGroup, child);
             return child;
@@ -1552,14 +1309,14 @@ namespace foundation::audio
 
         // The group a voice on custom bus `index` attaches to: its scene's child (under its run's
         // child, or the bus outside a run), else its run's child, else the bus itself.
-        [[nodiscard]] ma_sound_group* CustomGroupFor(u64 sceneGroup, u64 runGroup, i32 index)
+        [[nodiscard]] AudioNodeId CustomGroupFor(u64 sceneGroup, u64 runGroup, i32 index)
         {
             CustomBusData& bus = *customBuses[static_cast<usize>(index)];
-            if (!bus.initialized)
+            if (!bus.group.IsValid())
             {
-                return nullptr;
+                return {};
             }
-            ma_sound_group* runParent = CustomRunChild(runGroup, index);
+            const AudioNodeId runParent = CustomRunChild(runGroup, index);
             if (sceneGroup == 0)
             {
                 return runParent;
@@ -1569,39 +1326,38 @@ namespace foundation::audio
             {
                 return runParent;
             }
-            if (ma_sound_group** found = bus.sceneChildren.Find(sceneGroup))
+            if (const AudioNodeId* found = bus.sceneChildren.Find(sceneGroup))
             {
                 return *found;
             }
-            ma_sound_group* child = MakeChildGroup(runParent);
-            if (child == nullptr)
+            const AudioNodeId child = MakeGroup(runParent);
+            if (!child.IsValid())
             {
                 return runParent;
             }
             if ((*sceneData)->paused)
             {
-                (void)ma_sound_group_stop(child);
+                output->Stop(child, 0);
             }
             bus.sceneChildren.InsertOrAssign(sceneGroup, child);
             return child;
         }
 
-        // Pause or resume a set of groups with the same declick a scene group's pause uses.
-        void SetGroupPaused(ma_sound_group* group, bool paused)
+        // Pause or resume a group with the declick every pause uses: halting a group freezes
+        // every voice beneath it in place.
+        void SetGroupPaused(AudioNodeId group, bool paused)
         {
             if (paused)
             {
-                (void)ma_sound_stop_with_fade_in_milliseconds(group, FadeMilliseconds());
+                output->Stop(group, FadeMilliseconds());
             }
             else
             {
-                ma_sound_reset_stop_time_and_fade(group);
-                ma_sound_set_fade_in_milliseconds(group, 0.0f, 1.0f, FadeMilliseconds());
-                (void)ma_sound_group_start(group);
+                output->Start(group, FadeMilliseconds());
             }
         }
 
-        [[nodiscard]] ma_sound_group* GroupFor(u64 sceneGroup, u64 runGroup, AudioBus bus)
+        [[nodiscard]] AudioNodeId GroupFor(u64 sceneGroup, u64 runGroup, AudioBus bus)
         {
             const usize busIndex = BusIndex(bus);
             if (sceneGroup != 0)
@@ -1609,20 +1365,21 @@ namespace foundation::audio
                 if (SceneGroupData** data = sceneGroups.Find(sceneGroup))
                 {
                     SceneGroupData& groups = **data;
-                    if (!groups.initialized[busIndex])
+                    if (!groups.group[busIndex].IsValid())
                     {
-                        ma_sound_group* parent = RunParentFor(groups.runGroup, busIndex);
-                        groups.initialized[busIndex] =
-                            parent != nullptr && ma_sound_group_init(&engine, 0, parent,
-                                                                     &groups.group[busIndex]) == MA_SUCCESS;
-                        if (groups.initialized[busIndex] && groups.paused)
+                        const AudioNodeId parent = RunParentFor(groups.runGroup, busIndex);
+                        if (parent.IsValid())
                         {
-                            (void)ma_sound_group_stop(&groups.group[busIndex]);
+                            groups.group[busIndex] = MakeGroup(parent);
+                        }
+                        if (groups.group[busIndex].IsValid() && groups.paused)
+                        {
+                            output->Stop(groups.group[busIndex], 0);
                         }
                     }
-                    if (groups.initialized[busIndex])
+                    if (groups.group[busIndex].IsValid())
                     {
-                        return &groups.group[busIndex];
+                        return groups.group[busIndex];
                     }
                 }
             }
@@ -1662,10 +1419,7 @@ namespace foundation::audio
             }
             for (usize bus = 0; bus < static_cast<usize>(AudioBus::Count); ++bus)
             {
-                if ((*data)->initialized[bus])
-                {
-                    ma_sound_group_uninit(&(*data)->group[bus]);
-                }
+                FreeNode((*data)->group[bus]);
             }
             allocator->Delete(*data);
             runGroups.Remove(runGroup);
@@ -1689,14 +1443,11 @@ namespace foundation::audio
             {
                 FreeChildGroup(bus->sceneChildren, sceneGroup);
             }
-            DestroyReverbNode(*allocator, (*data)->reverb);
-            DestroyReverbNode(*allocator, (*data)->sendReverb);
+            DestroyReverb((*data)->reverb);
+            DestroyReverb((*data)->sendReverb);
             for (usize bus = 0; bus < static_cast<usize>(AudioBus::Count); ++bus)
             {
-                if ((*data)->initialized[bus])
-                {
-                    ma_sound_group_uninit(&(*data)->group[bus]);
-                }
+                FreeNode((*data)->group[bus]);
             }
             allocator->Delete(*data);
             sceneGroups.Remove(sceneGroup);
@@ -1706,6 +1457,50 @@ namespace foundation::audio
         {
             const f32 seconds = settings.stopFadeSeconds > 0.0f ? settings.stopFadeSeconds : 0.0f;
             return static_cast<u64>(seconds * 1000.0f + 0.5f);
+        }
+
+        [[nodiscard]] static u64 Milliseconds(f32 seconds)
+        {
+            return static_cast<u64>(Max(seconds, 0.0f) * 1000.0f + 0.5f);
+        }
+
+        // ---------------- voices ----------------
+
+        [[nodiscard]] f32 SlotCursorSeconds(const VoiceSlot& slot) const
+        {
+            if (slot.stream != nullptr)
+            {
+                return slot.stream->stream->CursorSeconds();
+            }
+            return slot.voice.IsValid() ? output->CursorSeconds(slot.voice) : 0.0f;
+        }
+
+        void SeekSlot(VoiceSlot& slot, f32 seconds)
+        {
+            seconds = Max(0.0f, seconds);
+            if (slot.stream != nullptr)
+            {
+                AudioPcmStream& pcm = *slot.stream->stream;
+                pcm.Seek(static_cast<u64>(static_cast<f64>(seconds) * pcm.SampleRate()));
+                ScheduleFill(*slot.stream);
+            }
+            else if (slot.voice.IsValid())
+            {
+                output->Seek(slot.voice, seconds);
+            }
+        }
+
+        void SetSlotLooping(VoiceSlot& slot, bool loop)
+        {
+            slot.looping = loop;
+            if (slot.stream != nullptr)
+            {
+                slot.stream->stream->SetLooping(loop);
+            }
+            else if (slot.voice.IsValid())
+            {
+                output->SetLooping(slot.voice, loop);
+            }
         }
     };
 
@@ -1728,9 +1523,9 @@ namespace foundation::audio
             return;
         }
         impl.suspended = true;
-        if (impl.engineInitialized && !impl.headless)
+        if (impl.engineInitialized)
         {
-            (void)ma_engine_stop(&impl.engine);
+            impl.output->Suspend();
         }
     }
 
@@ -1742,9 +1537,9 @@ namespace foundation::audio
             return;
         }
         impl.suspended = false;
-        if (impl.engineInitialized && !impl.headless)
+        if (impl.engineInitialized)
         {
-            (void)ma_engine_start(&impl.engine);
+            impl.output->Resume();
         }
     }
 
@@ -1782,35 +1577,42 @@ namespace foundation::audio
             }
         }
 
+        // Decode ahead for every stream voice before the mix reads it.
+        for (VoiceSlot& slot : impl.voices)
+        {
+            if (slot.stream != nullptr)
+            {
+                impl.ScheduleFill(*slot.stream);
+            }
+        }
+        for (Impl::DyingVoice& dying : impl.dyingVoices)
+        {
+            if (dying.stream != nullptr)
+            {
+                impl.ScheduleFill(*dying.stream);
+            }
+        }
+
         if (impl.headless && deltaTime > 0.0f)
         {
             // Pump the mixer manually: headless mode advances in game time.
-            const u32 channels = ma_engine_get_channels(&impl.engine);
-            const u32 sampleRate = ma_engine_get_sample_rate(&impl.engine);
-            u64 remaining = static_cast<u64>(static_cast<f64>(deltaTime) * sampleRate);
-            constexpr u64 kChunkFrames = 1024;
-            if (impl.pumpScratch.Size() < kChunkFrames * channels)
+            impl.output->Pull(static_cast<u64>(static_cast<f64>(deltaTime) * impl.output->SampleRate()));
+        }
+
+        // Streams whose fill outlived their voice.
+        for (usize i = impl.retiredStreams.Size(); i > 0; --i)
+        {
+            if (!impl.retiredStreams[i - 1]->Filling())
             {
-                impl.pumpScratch.Resize(kChunkFrames * channels);
-            }
-            while (remaining > 0)
-            {
-                const u64 frames = remaining < kChunkFrames ? remaining : kChunkFrames;
-                ma_uint64 read = 0;
-                if (ma_engine_read_pcm_frames(&impl.engine, impl.pumpScratch.Data(), frames,
-                                              &read) != MA_SUCCESS ||
-                    read == 0)
-                {
-                    break;
-                }
-                remaining -= read;
+                impl.allocator->Delete(impl.retiredStreams[i - 1]);
+                impl.retiredStreams.RemoveAt(i - 1);
             }
         }
 
         // Dying voices (faded steal): reap the ones whose fade completed.
         for (usize i = impl.dyingVoices.Size(); i > 0; --i)
         {
-            if (ma_sound_is_playing(impl.dyingVoices[i - 1].sound) == MA_FALSE)
+            if (!impl.output->IsPlaying(impl.dyingVoices[i - 1].voice))
             {
                 impl.ReapDyingVoice(i - 1);
             }
@@ -1832,23 +1634,22 @@ namespace foundation::audio
                 {
                     slot.volume = slot.volumeRamp.Advance(deltaTime);
                     const AudioClip* clip = slot.clip.Get();
-                    ma_sound_set_volume(slot.sound, slot.volume * (clip != nullptr ? clip->gain : 1.0f));
+                    impl.output->SetVolume(slot.voice, slot.volume * (clip != nullptr ? clip->gain : 1.0f));
                 }
                 if (slot.pitchRamp.active)
                 {
                     slot.pitch = slot.pitchRamp.Advance(deltaTime);
-                    ma_sound_set_pitch(slot.sound, slot.pitch);
+                    impl.output->SetPitch(slot.voice, slot.pitch);
                 }
             }
             if (slot.state == VoiceState::Stopping)
             {
-                if (ma_sound_is_playing(slot.sound) == MA_FALSE)
+                if (!impl.output->IsPlaying(slot.voice))
                 {
                     impl.ReleaseSlot(slot);
                 }
             }
-            else if (slot.state == VoiceState::Playing && !slot.looping &&
-                     ma_sound_at_end(slot.sound) == MA_TRUE)
+            else if (slot.state == VoiceState::Playing && !slot.looping && impl.output->AtEnd(slot.voice))
             {
                 impl.ReleaseSlot(slot);
             }
@@ -1872,53 +1673,71 @@ namespace foundation::audio
             return {};
         }
 
-        // Recent-play dedupe: a same-clip play inside the window merges into the
-        // existing voice instead of stacking (shotgun pellets, particle bursts).
-        // Opt-out plays (persistent component sources) neither merge nor arm the
-        // window: a persistent voice must not swallow later legitimate one-shots.
+        // Recent-play dedupe: a same-clip play inside the window merges into the existing voice
+        // instead of stacking (shotgun pellets, particle bursts). Opt-out plays (persistent
+        // component sources) neither merge nor arm the window: a persistent voice must not swallow
+        // later legitimate one-shots.
         if (params.allowDedupe)
         {
             if (DedupeEntry* recent = impl.recentPlays.Find(clipPtr))
             {
-                if (impl.timeSeconds - recent->time < impl.settings.dedupeWindowSeconds &&
-                    impl.Resolve(recent->handle) != nullptr)
+                if (impl.timeSeconds - recent->time < impl.settings.dedupeWindowSeconds && impl.Resolve(recent->handle) != nullptr)
                 {
                     return recent->handle;
                 }
             }
         }
 
-        const bool wantMonoDownmix = params.spatial && clipPtr->channels > 1 && !clipPtr->stream;
-        if (params.spatial && clipPtr->channels > 1)
+        // A streamed clip, and one kept compressed, decode ahead of the voice; the rest decode
+        // whole before it plays.
+        const bool decodesAhead = clipPtr->stream || clipPtr->keepCompressed;
+        const bool spatial = params.spatial && impl.features.spatial;
+        if (params.spatial && !impl.features.spatial)
         {
-            // Mono guard: 3D wants mono, so warn once and downmix in-memory clips;
-            // streamed stereo spatializes as is (reimport it with force-mono).
-            if (clipPtr->stream)
+            impl.Lacks(1u << 3, u8"3D voices");
+        }
+        const bool wantMonoDownmix = spatial && clipPtr->channels > 1 && !decodesAhead;
+        if (spatial && clipPtr->channels > 1)
+        {
+            // Mono guard: 3D wants mono, so warn once and downmix in-memory clips; streamed stereo
+            // spatializes as is (reimport it with force-mono).
+            if (decodesAhead)
             {
                 if (!impl.warnedStreamStereoSpatial)
                 {
                     impl.warnedStreamStereoSpatial = true;
-                    LOG_WARNING(
-                        u8"Audio", u8"spatializing a STREAMED multi-channel clip - reimport with "
-                                   u8"force-mono for correct 3D imaging (warned once)");
+                    LOG_WARNING(u8"Audio", u8"spatializing a STREAMED multi-channel clip - reimport with "
+                                           u8"force-mono for correct 3D imaging (warned once)");
                 }
             }
             else if (!impl.warnedMonoDownmix)
             {
                 impl.warnedMonoDownmix = true;
-                LOG_WARNING(
-                    u8"Audio",
-                    u8"spatializing a multi-channel clip - downmixing to mono at play; "
-                    u8"reimport with force-mono to avoid the runtime cost (warned once)");
+                LOG_WARNING(u8"Audio", u8"spatializing a multi-channel clip - downmixing to mono at play; "
+                                       u8"reimport with force-mono to avoid the runtime cost (warned once)");
             }
         }
 
-        char name[64];
-        bool useMonoVariant = false;
-        if (clipPtr->stream)
+        // What the voice plays: a buffer of the decoded clip, or a stream decoding it ahead.
+        AudioVoiceDesc desc;
+        desc.spatial = spatial;
+        EngineStream* stream = nullptr;
+        if (decodesAhead)
         {
-            impl.streamClips.InsertOrAssign(clipPtr, clip);
-            FormatClipName(name, sizeof(name), "dstream:", clipPtr);
+            if (!impl.features.streams)
+            {
+                impl.Lacks(1u << 4, u8"stream voices (streamed and compressed clips)");
+                return {};
+            }
+            stream = impl.allocator->New<EngineStream>();
+            stream->stream = MakeUnique<AudioPcmStream>(*impl.allocator, *impl.allocator);
+            if (!stream->stream->Open(*clipPtr))
+            {
+                impl.allocator->Delete(stream);
+                LOG_WARNING(u8"Audio", u8"clip failed to decode - not playable");
+                return {};
+            }
+            desc.stream = stream->stream.Get();
         }
         else
         {
@@ -1927,38 +1746,32 @@ namespace foundation::audio
             {
                 return {};
             }
-            useMonoVariant = wantMonoDownmix && registered->monoRegistered;
-            FormatClipName(name, sizeof(name), useMonoVariant ? "dclipm:" : "dclip:", clipPtr);
+            desc.buffer = wantMonoDownmix && registered->monoBuffer.IsValid() ? registered->monoBuffer : registered->buffer;
         }
 
         const usize slotIndex = impl.AcquireSlot(clipPtr->stream, params.priority);
         if (slotIndex >= impl.voices.Size())
         {
+            impl.RetireStream(stream);
             return {};
         } // pool full of higher priority
         VoiceSlot& slot = impl.voices[slotIndex];
-        slot.sound = impl.AcquireSound();
-        if (slot.sound == nullptr)
-        {
-            return {};
-        } // unreachable: the arena covers the pool and the dying list
 
-        // Named-bus addressing: a known custom bus overrides the enum bus. Unknown
-        // names warn once and fall back, so a typo in content never silences a game.
-        // A scene group's voice belongs to the scene's run; a scene-less voice to its own.
+        // Named-bus addressing: a known custom bus overrides the enum bus. Unknown names warn once
+        // and fall back, so a typo in content never silences a game. A scene group's voice belongs
+        // to the scene's run; a scene-less voice to its own.
         u64 runGroup = params.runGroup;
         if (params.sceneGroup != 0)
         {
             SceneGroupData** sceneData = impl.sceneGroups.Find(params.sceneGroup);
             runGroup = (sceneData != nullptr) ? (*sceneData)->runGroup : 0;
         }
-        ma_sound_group* group = impl.GroupFor(params.sceneGroup, runGroup, params.bus);
+        AudioNodeId group = impl.GroupFor(params.sceneGroup, runGroup, params.bus);
         i32 customBusIndex = -1;
         if (!params.busName.IsEmpty())
         {
             customBusIndex = impl.FindCustomBus(params.busName.AsView());
-            if (customBusIndex >= 0 &&
-                impl.customBuses[static_cast<usize>(customBusIndex)]->initialized)
+            if (customBusIndex >= 0 && impl.customBuses[static_cast<usize>(customBusIndex)]->group.IsValid())
             {
                 group = impl.CustomGroupFor(params.sceneGroup, runGroup, customBusIndex);
             }
@@ -1968,28 +1781,29 @@ namespace foundation::audio
                 if (!impl.warnedUnknownBusName)
                 {
                     impl.warnedUnknownBusName = true;
-                    LOG_WARNING(
-                        u8"Audio",
-                        u8"play addressed unknown custom bus '{}' - using the fixed bus "
-                        u8"(warned once)",
-                        params.busName);
+                    LOG_WARNING(u8"Audio",
+                                u8"play addressed unknown custom bus '{}' - using the fixed bus "
+                                u8"(warned once)",
+                                params.busName);
                 }
             }
         }
-        const ma_uint32 flags = clipPtr->stream ? MA_SOUND_FLAG_STREAM : 0;
-        if (ma_sound_init_from_file(&impl.engine, name, flags, group, nullptr, slot.sound) !=
-            MA_SUCCESS)
+        slot.voice = impl.output->CreateVoice(desc);
+        if (!slot.voice.IsValid())
         {
-            impl.ReleaseSound(slot.sound);
-            slot.sound = nullptr;
+            impl.RetireStream(stream);
             LOG_WARNING(u8"Audio", u8"voice init failed for clip");
             return {};
         }
-        slot.soundInitialized = true;
+        slot.stream = stream;
+        if (group.IsValid())
+        {
+            (void)impl.output->Connect(slot.voice, 0, group);
+        }
         slot.state = params.startPaused ? VoiceState::Paused : VoiceState::Playing;
         slot.priority = params.priority;
         slot.started = ++impl.playSerial;
-        slot.spatial = params.spatial;
+        slot.spatial = spatial;
         slot.position = params.position;
         slot.volume = params.volume;
         slot.pitch = params.pitch;
@@ -2002,124 +1816,124 @@ namespace foundation::audio
         slot.clip = clip;
         slot.looping = params.loop || clipPtr->loop;
 
-        // Distance low-pass: splice an ma_lpf between the sound and its group. Wholly
-        // per-voice; 0 Hz = no node (the sound feeds its group directly).
-        if (params.spatial && params.distanceLowpassHz > 0.0f && group != nullptr)
+        // Distance low-pass: splice a filter between the voice and its group. Wholly per-voice;
+        // 0 Hz = no node (the voice feeds its group directly).
+        if (spatial && params.distanceLowpassHz > 0.0f && group.IsValid())
         {
-            auto* node = impl.allocator->New<ma_lpf_node>();
-            ma_lpf_node_config config = ma_lpf_node_config_init(
-                ma_engine_get_channels(&impl.engine), ma_engine_get_sample_rate(&impl.engine),
-                impl.OpenCutoffHz(), Impl::kLowpassOrder);
-            if (ma_lpf_node_init(ma_engine_get_node_graph(&impl.engine), &config, nullptr, node) ==
-                    MA_SUCCESS &&
-                ma_node_attach_output_bus(node, 0, group, 0) == MA_SUCCESS &&
-                ma_node_attach_output_bus(slot.sound, 0, node, 0) == MA_SUCCESS)
+            if (!impl.features.filters)
             {
-                slot.lowpassNode = node;
-                slot.lowpassFloorHz = params.distanceLowpassHz;
-                slot.lowpassMinDistance = params.minDistance;
-                slot.lowpassMaxDistance = params.maxDistance;
-                slot.lowpassCutoffHz = 0.0f; // forces the first mapping to land
+                impl.Lacks(1u << 1, u8"filters (bus effects, the distance low-pass)");
             }
             else
             {
-                ma_lpf_node_uninit(node, nullptr);
-                impl.allocator->Delete(node);
+                const AudioNodeId lowpass = impl.output->CreateFilter(AudioFilterKind::Lowpass, impl.OpenCutoffHz());
+                if (lowpass.IsValid() && impl.output->Connect(lowpass, 0, group) && impl.output->Connect(slot.voice, 0, lowpass))
+                {
+                    slot.lowpass = lowpass;
+                    slot.lowpassFloorHz = params.distanceLowpassHz;
+                    slot.lowpassMinDistance = params.minDistance;
+                    slot.lowpassMaxDistance = params.maxDistance;
+                    slot.lowpassCutoffHz = 0.0f; // forces the first mapping to land
+                }
+                else if (lowpass.IsValid())
+                {
+                    impl.output->DestroyNode(lowpass);
+                    (void)impl.output->Connect(slot.voice, 0, group);
+                }
             }
         }
 
-        // Per-voice reverb send: splice a splitter at the end of the chain. Out 0
-        // stays the dry route into the group; out 1 (volume = reverbSend) feeds the
-        // scene's wet-only send reverb in parallel. Scene-group voices only (the send
-        // reverb is per-scene); failure just plays dry.
-        if (params.reverbSend > 0.0f && params.sceneGroup != 0 && group != nullptr)
+        // Per-voice reverb send: splice a splitter at the end of the chain. Out 0 stays the dry
+        // route into the group; out 1 (gain = reverbSend) feeds the scene's wet-only send reverb
+        // in parallel. Scene-group voices only (the send reverb is per-scene); failure just plays
+        // dry.
+        if (params.reverbSend > 0.0f && params.sceneGroup != 0 && group.IsValid())
         {
-            if (ReverbNode* sendReverb = impl.EnsureSceneSendReverb(params.sceneGroup))
+            if (!impl.features.splitters)
+            {
+                impl.Lacks(1u << 5, u8"splitters (the reverb send)");
+            }
+            else if (EngineReverb* sendReverb = impl.EnsureSceneSendReverb(params.sceneGroup))
             {
                 const f32 send = Clamp(params.reverbSend, 0.0f, 1.0f);
-                ma_node* tail = slot.lowpassNode != nullptr
-                                    ? reinterpret_cast<ma_node*>(slot.lowpassNode)
-                                    : reinterpret_cast<ma_node*>(slot.sound);
-                auto* splitter = impl.allocator->New<ma_splitter_node>();
-                ma_splitter_node_config config =
-                    ma_splitter_node_config_init(ma_engine_get_channels(&impl.engine));
-                if (ma_splitter_node_init(ma_engine_get_node_graph(&impl.engine), &config, nullptr,
-                                          splitter) != MA_SUCCESS)
+                const AudioNodeId tail = slot.lowpass.IsValid() ? slot.lowpass : slot.voice;
+                const AudioNodeId splitter = impl.output->CreateSplitter();
+                if (splitter.IsValid() && impl.output->Connect(splitter, 0, group) &&
+                    impl.output->Connect(splitter, 1, sendReverb->node) && impl.output->Connect(tail, 0, splitter))
                 {
-                    impl.allocator->Delete(splitter);
-                }
-                else if (ma_node_attach_output_bus(splitter, 0, group, 0) == MA_SUCCESS &&
-                         ma_node_attach_output_bus(splitter, 1, sendReverb, 0) == MA_SUCCESS &&
-                         ma_node_attach_output_bus(tail, 0, splitter, 0) == MA_SUCCESS)
-                {
-                    (void)ma_node_set_output_bus_volume(splitter, 1, send);
-                    slot.splitterNode = splitter;
+                    impl.output->SetOutputGain(splitter, 1, send);
+                    slot.splitter = splitter;
                     slot.reverbSend = send;
                 }
-                else
+                else if (splitter.IsValid())
                 {
-                    ma_splitter_node_uninit(splitter, nullptr);
-                    impl.allocator->Delete(splitter);
+                    impl.output->DestroyNode(splitter);
+                    (void)impl.output->Connect(tail, 0, group);
                 }
             }
         }
 
-        ma_sound_set_volume(slot.sound, params.volume * clipPtr->gain);
-        ma_sound_set_pitch(slot.sound, params.pitch);
-        ma_sound_set_looping(slot.sound, slot.looping ? MA_TRUE : MA_FALSE);
-        if (slot.looping && (clipPtr->loopStartFrame > 0 || clipPtr->loopEndFrame > 0))
+        impl.output->SetVolume(slot.voice, params.volume * clipPtr->gain);
+        impl.output->SetPitch(slot.voice, params.pitch);
+        const u64 loopEnd = clipPtr->loopEndFrame > 0 ? clipPtr->loopEndFrame : 0;
+        if (stream != nullptr)
         {
-            const u64 loopEnd =
-                clipPtr->loopEndFrame > 0 ? clipPtr->loopEndFrame : clipPtr->frameCount;
-            (void)ma_data_source_set_loop_point_in_pcm_frames(ma_sound_get_data_source(slot.sound),
-                                                              clipPtr->loopStartFrame, loopEnd);
-        }
-
-        if (params.spatial)
-        {
-            ma_sound_set_spatialization_enabled(slot.sound, MA_TRUE);
-            ma_sound_set_positioning(slot.sound, ma_positioning_absolute);
-            ma_sound_set_position(slot.sound, params.position.x, params.position.y,
-                                  params.position.z);
-            ma_sound_set_velocity(slot.sound, params.velocity.x, params.velocity.y,
-                                  params.velocity.z);
-            ma_sound_set_attenuation_model(slot.sound, ToMiniaudio(params.attenuationModel));
-            ma_sound_set_min_distance(slot.sound, params.minDistance);
-            ma_sound_set_max_distance(slot.sound, params.maxDistance);
-            ma_sound_set_rolloff(slot.sound, params.rolloff);
-            ma_sound_set_doppler_factor(slot.sound, params.dopplerFactor);
-            if (params.coneInnerAngleDegrees < 360.0f || params.coneOuterAngleDegrees < 360.0f)
-            {
-                ma_sound_set_cone(slot.sound, params.coneInnerAngleDegrees * kDegreesToRadians,
-                                  params.coneOuterAngleDegrees * kDegreesToRadians,
-                                  params.coneOuterGain);
-            }
+            stream->stream->SetLooping(slot.looping);
+            stream->stream->SetLoopPoints(clipPtr->loopStartFrame, loopEnd);
         }
         else
         {
-            ma_sound_set_spatialization_enabled(slot.sound, MA_FALSE);
-            ma_sound_set_pan(slot.sound, params.pan);
+            impl.output->SetLooping(slot.voice, slot.looping);
+            if (slot.looping && (clipPtr->loopStartFrame > 0 || clipPtr->loopEndFrame > 0))
+            {
+                impl.output->SetLoopPoints(slot.voice, clipPtr->loopStartFrame, loopEnd);
+            }
+        }
+
+        if (spatial)
+        {
+            AudioSpatialParams spatialParams;
+            spatialParams.attenuationModel = params.attenuationModel;
+            spatialParams.minDistance = params.minDistance;
+            spatialParams.maxDistance = params.maxDistance;
+            spatialParams.rolloff = params.rolloff;
+            spatialParams.dopplerFactor = params.dopplerFactor;
+            if (params.coneInnerAngleDegrees < 360.0f || params.coneOuterAngleDegrees < 360.0f)
+            {
+                spatialParams.coneInnerRadians = params.coneInnerAngleDegrees * kDegreesToRadians;
+                spatialParams.coneOuterRadians = params.coneOuterAngleDegrees * kDegreesToRadians;
+                spatialParams.coneOuterGain = params.coneOuterGain;
+            }
+            impl.output->SetSpatialParams(slot.voice, spatialParams);
+            impl.output->SetPosition(slot.voice, params.position, params.velocity);
+        }
+        else
+        {
+            impl.output->SetPan(slot.voice, params.pan);
         }
 
         if (params.startSeconds > 0.0f)
         {
-            (void)ma_sound_seek_to_second(slot.sound, params.startSeconds);
+            impl.SeekSlot(slot, params.startSeconds);
+        }
+        // A stream's first blocks are decoded now, so the voice has them when it starts.
+        if (stream != nullptr && !stream->Filling())
+        {
+            stream->stream->Fill();
         }
         // A paused scene or run halts its group nodes, custom-bus children included, so a voice
         // started beneath one waits in place like every other voice there.
         if (!params.startPaused)
         {
-            (void)ma_sound_start(slot.sound);
+            impl.output->Start(slot.voice, 0);
         }
 
         slot.handle = impl.handles.Allocate(static_cast<u32>(slotIndex));
         const VoiceHandle handle = slot.handle;
         if (params.allowDedupe)
         {
-            impl.recentPlays.InsertOrAssign(static_cast<void*>(clipPtr),
-                                            DedupeEntry{impl.timeSeconds, handle});
+            impl.recentPlays.InsertOrAssign(static_cast<void*>(clipPtr), DedupeEntry{impl.timeSeconds, handle});
         }
-        (void)useMonoVariant;
         return handle;
     }
 
@@ -2144,7 +1958,7 @@ namespace foundation::audio
         {
             const u64 fadeMs = Max(static_cast<u64>(Max(fadeSeconds, 0.0f) * 1000.0f + 0.5f),
                                    m_impl->FadeMilliseconds());
-            (void)ma_sound_stop_with_fade_in_milliseconds(slot->sound, fadeMs);
+            m_impl->output->Stop(slot->voice, fadeMs);
             slot->state = VoiceState::Stopping;
         }
     }
@@ -2164,7 +1978,7 @@ namespace foundation::audio
         {
             if (current->state != VoiceState::Stopping)
             {
-                (void)ma_sound_stop_with_fade_in_milliseconds(current->sound, fadeMs);
+                impl.output->Stop(current->voice, fadeMs);
                 current->state = VoiceState::Stopping;
             }
         }
@@ -2179,7 +1993,7 @@ namespace foundation::audio
         const VoiceHandle handle = Play(clip, params);
         if (VoiceSlot* slot = impl.Resolve(handle); slot != nullptr && fadeMs > 0)
         {
-            ma_sound_set_fade_in_milliseconds(slot->sound, 0.0f, 1.0f, fadeMs);
+            impl.output->FadeIn(slot->voice, fadeMs);
         }
         slotHandle = handle; // run data is heap-held: Play never moves it
         return handle;
@@ -2195,7 +2009,7 @@ namespace foundation::audio
             if (slot->state != VoiceState::Stopping)
             {
                 const u64 fadeMs = static_cast<u64>(Max(fadeSeconds, 0.0f) * 1000.0f + 0.5f);
-                (void)ma_sound_stop_with_fade_in_milliseconds(slot->sound, fadeMs);
+                impl.output->Stop(slot->voice, fadeMs);
                 slot->state = VoiceState::Stopping;
             }
         }
@@ -2247,9 +2061,9 @@ namespace foundation::audio
         }
         CustomBusData& bus = *m_impl->customBuses[static_cast<usize>(index)];
         bus.volume = volume < 0.0f ? 0.0f : volume;
-        if (bus.initialized && !bus.muted)
+        if (bus.group.IsValid() && !bus.muted)
         {
-            ma_sound_group_set_volume(&bus.group, bus.volume);
+            m_impl->output->SetVolume(bus.group, bus.volume);
         }
     }
 
@@ -2268,9 +2082,9 @@ namespace foundation::audio
         }
         CustomBusData& bus = *m_impl->customBuses[static_cast<usize>(index)];
         bus.muted = muted;
-        if (bus.initialized)
+        if (bus.group.IsValid())
         {
-            ma_sound_group_set_volume(&bus.group, muted ? 0.0f : bus.volume);
+            m_impl->output->SetVolume(bus.group, muted ? 0.0f : bus.volume);
         }
     }
 
@@ -2318,14 +2132,12 @@ namespace foundation::audio
         }
         if (paused && slot->state == VoiceState::Playing)
         {
-            (void)ma_sound_stop_with_fade_in_milliseconds(slot->sound, m_impl->FadeMilliseconds());
+            m_impl->output->Stop(slot->voice, m_impl->FadeMilliseconds());
             slot->state = VoiceState::Paused;
         }
         else if (!paused && slot->state == VoiceState::Paused)
         {
-            ma_sound_reset_stop_time_and_fade(slot->sound);
-            ma_sound_set_fade_in_milliseconds(slot->sound, 0.0f, 1.0f, m_impl->FadeMilliseconds());
-            (void)ma_sound_start(slot->sound);
+            m_impl->output->Start(slot->voice, m_impl->FadeMilliseconds());
             slot->state = VoiceState::Playing;
         }
     }
@@ -2333,11 +2145,11 @@ namespace foundation::audio
     void AudioEngine::SeekVoice(VoiceHandle handle, f32 seconds)
     {
         VoiceSlot* slot = m_impl->Resolve(handle);
-        if (slot == nullptr || !slot->soundInitialized)
+        if (slot == nullptr || !slot->voice.IsValid())
         {
             return;
         }
-        (void)ma_sound_seek_to_second(slot->sound, Max(0.0f, seconds));
+        m_impl->SeekSlot(*slot, seconds);
     }
 
     bool AudioEngine::IsPlaying(VoiceHandle handle) const
@@ -2371,15 +2183,7 @@ namespace foundation::audio
         out.priority = slot->priority;
         out.position = slot->position;
         out.lowpassCutoffHz = slot->lowpassCutoffHz;
-        out.cursorSeconds = 0.0f;
-        if (slot->soundInitialized)
-        {
-            float cursor = 0.0f;
-            if (ma_sound_get_cursor_in_seconds(slot->sound, &cursor) == MA_SUCCESS)
-            {
-                out.cursorSeconds = cursor;
-            }
-        }
+        out.cursorSeconds = m_impl->SlotCursorSeconds(*slot);
         out.reverbSend = slot->reverbSend;
         return true;
     }
@@ -2387,12 +2191,12 @@ namespace foundation::audio
     void AudioEngine::SetVoiceReverbSend(VoiceHandle handle, f32 send)
     {
         VoiceSlot* slot = m_impl->Resolve(handle);
-        if (slot == nullptr || slot->splitterNode == nullptr)
+        if (slot == nullptr || !slot->splitter.IsValid())
         {
             return;
         }
         slot->reverbSend = Clamp(send, 0.0f, 1.0f);
-        (void)ma_node_set_output_bus_volume(slot->splitterNode, 1, slot->reverbSend);
+        m_impl->output->SetOutputGain(slot->splitter, 1, slot->reverbSend);
     }
 
     void AudioEngine::SetVoiceVolume(VoiceHandle handle, f32 volume, f32 seconds)
@@ -2408,7 +2212,7 @@ namespace foundation::audio
             slot->volumeRamp = {};
             slot->volume = volume;
             const AudioClip* clip = slot->clip.Get();
-            ma_sound_set_volume(slot->sound, volume * (clip != nullptr ? clip->gain : 1.0f));
+            m_impl->output->SetVolume(slot->voice, volume * (clip != nullptr ? clip->gain : 1.0f));
         }
     }
 
@@ -2424,7 +2228,7 @@ namespace foundation::audio
             }
             slot->pitchRamp = {};
             slot->pitch = pitch;
-            ma_sound_set_pitch(slot->sound, pitch);
+            m_impl->output->SetPitch(slot->voice, pitch);
         }
     }
 
@@ -2432,7 +2236,7 @@ namespace foundation::audio
     {
         if (VoiceSlot* slot = m_impl->Resolve(handle))
         {
-            ma_sound_set_pan(slot->sound, pan);
+            m_impl->output->SetPan(slot->voice, pan);
         }
     }
 
@@ -2440,8 +2244,7 @@ namespace foundation::audio
     {
         if (VoiceSlot* slot = m_impl->Resolve(handle))
         {
-            slot->looping = loop;
-            ma_sound_set_looping(slot->sound, loop ? MA_TRUE : MA_FALSE);
+            m_impl->SetSlotLooping(*slot, loop);
         }
     }
 
@@ -2450,8 +2253,7 @@ namespace foundation::audio
         if (VoiceSlot* slot = m_impl->Resolve(handle))
         {
             slot->position = position;
-            ma_sound_set_position(slot->sound, position.x, position.y, position.z);
-            ma_sound_set_velocity(slot->sound, velocity.x, velocity.y, velocity.z);
+            m_impl->output->SetPosition(slot->voice, position, velocity);
         }
     }
 
@@ -2498,7 +2300,7 @@ namespace foundation::audio
                                                   Float3 up, Float3 velocity)
     {
         Impl& impl = *m_impl;
-        if (!impl.engineInitialized || index >= ma_engine_get_listener_count(&impl.engine))
+        if (!impl.engineInitialized || index >= impl.output->ListenerCount())
         {
             return;
         }
@@ -2507,25 +2309,22 @@ namespace foundation::audio
         {
             impl.listenerPosition = position;
         }
-        ma_engine_listener_set_position(&impl.engine, index, position.x, position.y, position.z);
-        ma_engine_listener_set_direction(&impl.engine, index, forward.x, forward.y, forward.z);
-        ma_engine_listener_set_world_up(&impl.engine, index, up.x, up.y, up.z);
-        ma_engine_listener_set_velocity(&impl.engine, index, velocity.x, velocity.y, velocity.z);
+        impl.output->SetListener(index, position, forward, up, velocity);
     }
 
     void AudioEngine::SetListenerEnabled(u32 index, bool enabled)
     {
         Impl& impl = *m_impl;
-        if (!impl.engineInitialized || index >= ma_engine_get_listener_count(&impl.engine))
+        if (!impl.engineInitialized || index >= impl.output->ListenerCount())
         {
             return;
         }
-        ma_engine_listener_set_enabled(&impl.engine, index, enabled ? MA_TRUE : MA_FALSE);
+        impl.output->SetListenerEnabled(index, enabled);
     }
 
     u32 AudioEngine::ListenerCount() const
     {
-        return m_impl->engineInitialized ? ma_engine_get_listener_count(&m_impl->engine) : 0;
+        return m_impl->engineInitialized ? m_impl->output->ListenerCount() : 0;
     }
 
     void AudioEngine::SetMasterVolume(f32 volume)
@@ -2534,7 +2333,7 @@ namespace foundation::audio
         impl.masterVolume = volume < 0.0f ? 0.0f : volume;
         if (impl.engineInitialized)
         {
-            ma_engine_set_volume(&impl.engine, impl.masterVolume);
+            impl.output->SetMasterVolume(impl.masterVolume);
         }
     }
 
@@ -2549,9 +2348,9 @@ namespace foundation::audio
             return;
         }
         impl.busVolume[index] = volume < 0.0f ? 0.0f : volume;
-        if (impl.busGroupInitialized[index] && !impl.busMuted[index])
+        if (impl.busGroups[index].IsValid() && !impl.busMuted[index])
         {
-            ma_sound_group_set_volume(&impl.busGroups[index], impl.busVolume[index]);
+            impl.output->SetVolume(impl.busGroups[index], impl.busVolume[index]);
         }
     }
 
@@ -2570,9 +2369,9 @@ namespace foundation::audio
             return;
         }
         impl.busMuted[index] = muted;
-        if (impl.busGroupInitialized[index])
+        if (impl.busGroups[index].IsValid())
         {
-            ma_sound_group_set_volume(&impl.busGroups[index], muted ? 0.0f : impl.busVolume[index]);
+            impl.output->SetVolume(impl.busGroups[index], muted ? 0.0f : impl.busVolume[index]);
         }
     }
 
@@ -2639,7 +2438,7 @@ namespace foundation::audio
             }
             else if (slot.state != VoiceState::Stopping)
             {
-                (void)ma_sound_stop_with_fade_in_milliseconds(slot.sound, fadeMs);
+                impl.output->Stop(slot.voice, fadeMs);
                 slot.state = VoiceState::Stopping;
             }
         }
@@ -2661,31 +2460,19 @@ namespace foundation::audio
             return;
         }
         run->paused = paused;
-        const u64 fadeMs = impl.FadeMilliseconds();
         for (usize bus = 0; bus < static_cast<usize>(AudioBus::Count); ++bus)
         {
-            if (!run->initialized[bus])
+            // Halting the run's group freezes every voice beneath it in place, its scenes'
+            // included (the same declick as a scene group's pause).
+            if (run->group[bus].IsValid())
             {
-                continue;
-            }
-            ma_sound_group* group = &run->group[bus];
-            if (paused)
-            {
-                // Halting the run's group node freezes every voice beneath it in place, its
-                // scenes' included (the same declick as a scene group's pause).
-                (void)ma_sound_stop_with_fade_in_milliseconds(group, fadeMs);
-            }
-            else
-            {
-                ma_sound_reset_stop_time_and_fade(group);
-                ma_sound_set_fade_in_milliseconds(group, 0.0f, 1.0f, fadeMs);
-                (void)ma_sound_group_start(group);
+                impl.SetGroupPaused(run->group[bus], paused);
             }
         }
         // Its children under the custom buses halt the same way.
         for (CustomBusData* bus : impl.customBuses)
         {
-            if (ma_sound_group** child = bus->runChildren.Find(runGroup))
+            if (const AudioNodeId* child = bus->runChildren.Find(runGroup))
             {
                 impl.SetGroupPaused(*child, paused);
             }
@@ -2811,29 +2598,17 @@ namespace foundation::audio
         (*data)->paused = paused;
         for (usize bus = 0; bus < static_cast<usize>(AudioBus::Count); ++bus)
         {
-            if (!(*data)->initialized[bus])
+            // Halting the scene's group freezes every voice routed through it in place.
+            if ((*data)->group[bus].IsValid())
             {
-                continue;
-            }
-            ma_sound_group* group = &(*data)->group[bus];
-            if (paused)
-            {
-                // Groups are sounds: the same fade-then-stop declick applies. Halting
-                // the group node freezes every voice routed through it in place.
-                (void)ma_sound_stop_with_fade_in_milliseconds(group, impl.FadeMilliseconds());
-            }
-            else
-            {
-                ma_sound_reset_stop_time_and_fade(group);
-                ma_sound_set_fade_in_milliseconds(group, 0.0f, 1.0f, impl.FadeMilliseconds());
-                (void)ma_sound_group_start(group);
+                impl.SetGroupPaused((*data)->group[bus], paused);
             }
         }
         // Its children under the custom buses halt the same way (a voice on a named bus routes
         // through the scene's child of that bus).
         for (CustomBusData* bus : impl.customBuses)
         {
-            if (ma_sound_group** child = bus->sceneChildren.Find(sceneGroup))
+            if (const AudioNodeId* child = bus->sceneChildren.Find(sceneGroup))
             {
                 impl.SetGroupPaused(*child, paused);
             }
@@ -2864,39 +2639,38 @@ namespace foundation::audio
             } // nothing to build
             // Splice on the scene's Effects child group: the group feeds the reverb, which
             // feeds the Effects bus.
-            ma_sound_group* group = impl.GroupFor(sceneGroup, 0, AudioBus::Effects);
-            if (group == nullptr || group == &impl.busGroups[static_cast<usize>(AudioBus::Effects)])
+            const AudioNodeId group = impl.GroupFor(sceneGroup, 0, AudioBus::Effects);
+            if (!group.IsValid() || group == impl.busGroups[static_cast<usize>(AudioBus::Effects)])
             {
                 return; // no per-scene child group available
             }
-            data.reverb = CreateReverbNode(*impl.allocator, impl.engine, params);
+            data.reverb = impl.CreateReverb(params);
             if (data.reverb == nullptr)
             {
                 return;
             }
-            (void)ma_node_attach_output_bus(
-                data.reverb, 0, &impl.busGroups[static_cast<usize>(AudioBus::Effects)], 0);
-            (void)ma_node_attach_output_bus(group, 0, data.reverb, 0);
+            (void)impl.output->Connect(data.reverb->node, 0, impl.busGroups[static_cast<usize>(AudioBus::Effects)]);
+            (void)impl.output->Connect(group, 0, data.reverb->node);
         }
         else
         {
-            data.reverb->state->SetParams(params);
+            data.reverb->state.SetParams(params);
         }
         data.reverbWet = Clamp(params.wet, 0.0f, 1.0f);
-        if (data.reverb != nullptr && data.reverb->state != nullptr)
+        if (data.reverb != nullptr)
         {
             AudioReverbParams applied = params;
             applied.wet = data.reverbWet;
-            data.reverb->state->SetParams(applied);
+            data.reverb->state.SetParams(applied);
         }
         // The per-voice send reverb shares the room character but stays wet-only and
         // fully open: the send level lives on each voice's splitter.
-        if (data.sendReverb != nullptr && data.sendReverb->state != nullptr)
+        if (data.sendReverb != nullptr)
         {
             AudioReverbParams sendParams = params;
             sendParams.wet = 1.0f;
             sendParams.dry = 0.0f;
-            data.sendReverb->state->SetParams(sendParams);
+            data.sendReverb->state.SetParams(sendParams);
         }
     }
 

@@ -1,5 +1,5 @@
-# Foundation::Audio - `foundation.audio`: the miniaudio-backed audio engine core.
-# miniaudio is private: ma_* types never cross the module surface.
+# Foundation::Audio - `foundation.audio`: the engine's mixer over an audio backend (:output), and the
+# miniaudio backend built in. miniaudio is private: ma_* types never cross the module surface.
 util_add_engine_library(Audio ALIAS Foundation::Audio)
 target_link_libraries(Audio
     PUBLIC Foundation::Core Foundation::VFS Foundation::Policy Foundation::Audio.Codec
@@ -7,11 +7,15 @@ target_link_libraries(Audio
 
 target_sources(Audio
     PRIVATE
-        AudioEngineImpl.cpp      # module implementation unit: all miniaudio contact (see AudioEngine.cppm)
-        MiniaudioImpl.cpp   # plain TU: MINIAUDIO_IMPLEMENTATION and stb_vorbis, compiled once
+        AudioEngineImpl.cpp   # the engine's mixer over an IAudioOutput (no miniaudio)
+        AudioBackendsImpl.cpp # the backend registry (one per process in a shared build)
+        MiniaudioBackend.cpp  # the miniaudio backend: all miniaudio contact of the mixer
+        MiniaudioImpl.cpp     # plain TU: MINIAUDIO_IMPLEMENTATION, compiled once
     PUBLIC
         FILE_SET audio_modules TYPE CXX_MODULES FILES
             AudioModule.cppm
+            AudioOutput.cppm
+            AudioStream.cppm  # internal: a clip decoded ahead of its voice
             AudioClip.cppm
             SoundCue.cppm
             AudioEngine.cppm

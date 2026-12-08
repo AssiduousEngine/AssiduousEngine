@@ -1613,3 +1613,210 @@ TEST_CASE("audio.engine: a voice starts part way into its clip, and a seek moves
     CHECK(status.cursorSeconds > 0.3f);
     CHECK(status.cursorSeconds < 0.45f);
 }
+
+// ---- the engine over a backend: streams decoded ahead, and a backend that lacks things ----
+
+namespace
+{
+    // A clip streamed from memory, as a pak serves one.
+    [[nodiscard]] RefPtr<AudioClip> MakeStreamClip(f32 seconds, bool keepCompressedInstead = false)
+    {
+        RefPtr<AudioClip> clip = MakeToneClip(seconds);
+        if (keepCompressedInstead)
+        {
+            clip->keepCompressed = true;
+            return clip;
+        }
+        clip->stream = true;
+        clip->streamSource = UniquePtr<IAudioStreamSource>(DefaultAllocator().New<MemoryStreamSource>(clip->encodedData),
+                                                           DefaultAllocator());
+        clip->encodedData.Clear();
+        return clip;
+    }
+
+    // An output that plays nothing: every node is a number, a voice ends when told.
+    class SilentOutput final : public IAudioOutput
+    {
+    public:
+        [[nodiscard]] bool HasDevice() const noexcept override { return false; }
+        [[nodiscard]] u32 SampleRate() const noexcept override { return 48000; }
+        [[nodiscard]] u32 Channels() const noexcept override { return 2; }
+        [[nodiscard]] u32 ListenerCount() const noexcept override { return 1; }
+        void SetMasterVolume(f32) override {}
+        void Suspend() override {}
+        void Resume() override {}
+        void Pull(u64) override {}
+        [[nodiscard]] AudioBufferId CreateBuffer(Span<const f32>, u32, u32) override { return AudioBufferId{++buffers}; }
+        void DestroyBuffer(AudioBufferId) override {}
+        [[nodiscard]] AudioNodeId Endpoint() const noexcept override { return AudioNodeId{1}; }
+        [[nodiscard]] AudioNodeId CreateGroup() override { return Next(); }
+        [[nodiscard]] AudioNodeId CreateFilter(AudioFilterKind, f32) override { return Next(); }
+        void SetFilterCutoff(AudioNodeId, f32) override {}
+        [[nodiscard]] AudioNodeId CreateDelay(f32, f32) override { return Next(); }
+        [[nodiscard]] AudioNodeId CreateDsp(IAudioDsp&) override
+        {
+            ++dspStages;
+            return Next();
+        }
+        [[nodiscard]] AudioNodeId CreateSplitter() override
+        {
+            ++splitters;
+            return Next();
+        }
+        [[nodiscard]] AudioNodeId CreateVoice(const AudioVoiceDesc&) override { return Next(); }
+        void DestroyNode(AudioNodeId) override { ++destroyed; }
+        bool Connect(AudioNodeId, u32, AudioNodeId) override { return true; }
+        void SetOutputGain(AudioNodeId, u32, f32) override {}
+        void SetVolume(AudioNodeId, f32) override {}
+        void Start(AudioNodeId, u64) override {}
+        void Stop(AudioNodeId, u64) override {}
+        void FadeIn(AudioNodeId, u64) override {}
+        [[nodiscard]] bool IsPlaying(AudioNodeId) const override { return true; }
+        [[nodiscard]] bool AtEnd(AudioNodeId) const override { return false; }
+        void SetPitch(AudioNodeId, f32) override {}
+        void SetPan(AudioNodeId, f32) override {}
+        void SetLooping(AudioNodeId, bool) override {}
+        void SetLoopPoints(AudioNodeId, u64, u64) override {}
+        void Seek(AudioNodeId, f32) override {}
+        [[nodiscard]] f32 CursorSeconds(AudioNodeId) const override { return 0.0f; }
+        void SetSpatialParams(AudioNodeId, const AudioSpatialParams&) override {}
+        void SetPosition(AudioNodeId, Float3, Float3) override {}
+        void SetListener(u32, Float3, Float3, Float3, Float3) override {}
+        void SetListenerEnabled(u32, bool) override {}
+
+        static inline u32 dspStages = 0;
+        static inline u32 splitters = 0;
+        static inline u32 destroyed = 0;
+
+    private:
+        [[nodiscard]] AudioNodeId Next() { return AudioNodeId{++m_next}; }
+        u32 m_next = 1;
+        u32 buffers = 0;
+    };
+
+    // A backend with no DSP stages and no splitters: no reverb, no reverb send.
+    class PlainBackend final : public IAudioBackend
+    {
+    public:
+        [[nodiscard]] StringView Id() const noexcept override { return u8"plain"; }
+        [[nodiscard]] AudioFeatures Features() const override
+        {
+            AudioFeatures features;
+            features.dspStages = false;
+            features.splitters = false;
+            return features;
+        }
+        [[nodiscard]] UniquePtr<IAudioOutput> CreateOutput(const AudioOutputSettings&, IAllocator& allocator) override
+        {
+            return UniquePtr<IAudioOutput>(allocator.New<SilentOutput>(), allocator);
+        }
+    };
+}
+
+TEST_CASE("audio.engine: a streamed clip decodes ahead, ends when it does not loop, and seeks")
+{
+    AudioEngine engine(DefaultAllocator(), HeadlessSettings());
+    AudioPlayParams params;
+    params.bus = AudioBus::Music;
+    params.allowDedupe = false;
+    const VoiceHandle voice = engine.Play(MakeStreamClip(0.3f), params);
+    REQUIRE(voice.IsValid());
+    engine.Update(0.1f);
+    VoiceStatus status;
+    REQUIRE(engine.GetVoiceStatus(voice, status));
+    CHECK(status.cursorSeconds > 0.05f);
+    CHECK(status.cursorSeconds < 0.2f);
+
+    // A seek is told at once and plays on from there.
+    engine.SeekVoice(voice, 0.25f);
+    REQUIRE(engine.GetVoiceStatus(voice, status));
+    CHECK(status.cursorSeconds == doctest::Approx(0.25f).epsilon(0.02));
+
+    // Past its end it is done, and its voice is free again.
+    for (int i = 0; i < 10 && engine.IsValidHandle(voice); ++i)
+        engine.Update(0.1f);
+    CHECK_FALSE(engine.IsValidHandle(voice));
+    CHECK(engine.HasFreeVoice(true));
+}
+
+TEST_CASE("audio.engine: a looping stream plays on past its end; a clip kept compressed plays and ends")
+{
+    AudioEngine engine(DefaultAllocator(), HeadlessSettings());
+    AudioPlayParams params;
+    params.bus = AudioBus::Music;
+    params.loop = true;
+    params.allowDedupe = false;
+    const VoiceHandle looping = engine.Play(MakeStreamClip(0.2f), params);
+    REQUIRE(looping.IsValid());
+    for (int i = 0; i < 8; ++i)
+        engine.Update(0.1f);
+    CHECK(engine.IsPlaying(looping));
+    VoiceStatus status;
+    REQUIRE(engine.GetVoiceStatus(looping, status));
+    CHECK(status.cursorSeconds < 0.2f); // wrapped, not past the end
+
+    AudioPlayParams once;
+    once.allowDedupe = false;
+    const VoiceHandle compressed = engine.Play(MakeStreamClip(0.2f, true), once);
+    REQUIRE(compressed.IsValid());
+    CHECK(engine.IsPlaying(compressed));
+    for (int i = 0; i < 6 && engine.IsValidHandle(compressed); ++i)
+        engine.Update(0.1f);
+    CHECK_FALSE(engine.IsValidHandle(compressed));
+    engine.Stop(looping);
+    engine.Update(0.1f);
+}
+
+TEST_CASE("audio.backends: the first registered is active until another is chosen, and leaving hands it on")
+{
+    AudioBackends& backends = AudioBackends::Get();
+    CHECK(backends.Active() == nullptr); // nothing registers one in this suite
+    backends.Register(UniquePtr<IAudioBackend>(DefaultAllocator().New<PlainBackend>(), DefaultAllocator()));
+    REQUIRE(backends.Active() != nullptr);
+    CHECK(backends.Active()->Id() == StringView(u8"plain"));
+    CHECK(backends.Find(u8"plain") != nullptr);
+    CHECK_FALSE(backends.SetActive(u8"nothing"));
+    CHECK(backends.Unregister(u8"plain"));
+    CHECK(backends.Active() == nullptr);
+    CHECK_FALSE(backends.Unregister(u8"plain"));
+}
+
+// What a backend lacks is left out and said once; everything else plays.
+TEST_CASE("audio.engine: on a backend with no DSP stages or splitters, the reverb and the send are left out and the voices play")
+{
+    AudioBackends::Get().Register(UniquePtr<IAudioBackend>(DefaultAllocator().New<PlainBackend>(), DefaultAllocator()));
+    SilentOutput::dspStages = 0;
+    SilentOutput::splitters = 0;
+    {
+        AudioEngine engine(DefaultAllocator(), HeadlessSettings());
+        AudioBusLayout layout;
+        AudioBusEffectDesc reverb;
+        reverb.kind = AudioBusEffectKind::Reverb;
+        AudioBusEffectDesc lowpass;
+        lowpass.kind = AudioBusEffectKind::Lowpass;
+        lowpass.frequencyHz = 2000.0f;
+        layout.buses[static_cast<usize>(AudioBus::Effects)].effects.PushBack(reverb);
+        layout.buses[static_cast<usize>(AudioBus::Effects)].effects.PushBack(lowpass);
+        engine.ApplyBusLayout(layout);
+        CHECK(engine.BusEffectCount(AudioBus::Effects) == 1u); // the low-pass, not the reverb
+
+        const u64 scene = engine.CreateSceneGroup();
+        AudioReverbParams room;
+        room.wet = 0.5f;
+        engine.SetSceneReverb(scene, room);
+        AudioPlayParams params;
+        params.sceneGroup = scene;
+        params.reverbSend = 0.5f;
+        const VoiceHandle voice = engine.Play(MakeToneClip(0.5f), params);
+        REQUIRE(voice.IsValid());
+        VoiceStatus status;
+        REQUIRE(engine.GetVoiceStatus(voice, status));
+        CHECK(status.reverbSend == 0.0f); // played dry
+        engine.Update(0.1f);
+        CHECK(engine.IsPlaying(voice));
+        engine.DestroySceneGroup(scene);
+    }
+    CHECK(SilentOutput::dspStages == 0u);
+    CHECK(SilentOutput::splitters == 0u);
+    CHECK(AudioBackends::Get().Unregister(u8"plain"));
+}

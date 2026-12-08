@@ -3,23 +3,26 @@
 
 // Foundation::Audio - :engine partition.
 //
-// AudioEngine: the engine's wrapper over miniaudio. miniaudio is the only backend, with no
-// abstraction layer, but ma_* types never appear in this interface unit: all miniaudio contact
-// lives in AudioEngineImpl.cpp, a module implementation unit, both for API hygiene and because
-// GCC's module serializer must not digest the 4 MB header in an interface unit's global fragment.
+// AudioEngine: the engine's mixer, over an audio backend's output (:output). It keeps every policy
+// above the backend: the buses and their effects, each run's and scene's groups, the voice pool,
+// music, the distance low-pass and the reverb, built from the output's graph of nodes. Clips are
+// decoded by the engine (foundation.audio.codec): in full before they play, or ahead of the voice
+// for a streamed clip and one kept compressed (:stream), so every backend is handed the same samples.
+// The backend is the active one of AudioBackends, else the miniaudio backend built in.
 //
 // What it provides:
-//   * pitch resamples (ma_sound_set_pitch) and doppler shifts (velocities feed ma_spatializer);
+//   * pitch resamples and doppler shifts (velocities feed the backend's spatializer);
 //   * streamed clips route through the same bus graph as everything else;
 //   * a fixed voice pool with Core handles, priority stealing and recent-play
 //     dedupe instead of unbounded voices;
 //   * stop and pause always fade (about 10 ms, so nothing clicks); voices are reaped on the game
 //     thread after the fade completes.
 //
-// Threading: every engine API call happens on the main thread; miniaudio owns the device and mix
-// thread internally, and its control surface is safe for this pattern. Headless mode runs with no
-// device at all (Update() pumps the mixer manually), so tests, the cooker and machines without
-// audio hardware run the full state machine deterministically.
+// Threading: every engine API call happens on the main thread; the backend owns the device and mix
+// thread. A stream's decoding ahead runs as a job on the global job system, or in Update where
+// there is no worker. Headless mode runs with no device at all (Update() pumps the mixer
+// manually), so tests, the cooker and machines without audio hardware run the full state machine
+// deterministically.
 
 module;
 #include "Core/Prelude.h"
@@ -27,8 +30,8 @@ module;
 export module foundation.audio:engine;
 
 import foundation.core;
-import foundation.vfs;
 import :clip;
+import :output; // AudioAttenuationModel, IAudioBackend
 import :reverb; // AudioReverbParams (scene reverb)
 
 using namespace foundation::core;
@@ -44,14 +47,6 @@ export namespace foundation::audio
         Music,   // streamed music, routed through the graph like everything else
         UI,      // interface sounds
         Count,
-    };
-
-    enum class AudioAttenuationModel : u8
-    {
-        None = 0, // no distance attenuation (still panned/dopplered)
-        Inverse,
-        Linear,
-        Exponential,
     };
 
     // A voice the engine plays: stale once it stops or is stolen, so a kept copy never reaches the
@@ -247,15 +242,13 @@ export namespace foundation::audio
         f32 stealFadeSeconds = 0.030f;
         u32 dyingVoiceCapacity = 8;             // 0 = immediate cut; when full, the oldest is cut
         f32 dedupeWindowSeconds = 1.0f / 30.0f; // recent-play merge window
-        /// Optional mount for path-addressed streaming (clip stream sources don't need it).
-        foundation::vfs::IFileSystem* fileSystem = nullptr;
     };
 
     class AudioEngine
     {
     public:
-        // The allocator (required; the owner decides) backs voices, buses,
-        // effect nodes, scene groups, and the miniaudio VFS bridge.
+        // The allocator (required; the owner decides) backs voices, buses, effect nodes, scene
+        // groups, decoded clips and streams, and the backend's output.
         explicit AudioEngine(core::IAllocator& allocator,
                              const AudioEngineSettings& settings = {});
         ~AudioEngine();
@@ -433,4 +426,11 @@ export namespace foundation::audio
         struct Impl;
         UniquePtr<Impl> m_impl;
     };
+}
+
+namespace foundation::audio
+{
+    /// The miniaudio backend built into the engine, which an engine opens while no backend is
+    /// registered (MiniaudioBackend.cpp). Not exported.
+    IAudioBackend& BuiltinMiniaudioBackend();
 }

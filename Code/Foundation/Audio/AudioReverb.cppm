@@ -5,8 +5,8 @@
 //
 // A Freeverb-style Schroeder reverberator (public-domain topology: 8 parallel damped
 // combs and 4 series allpasses per channel, stereo-spread on the right) as pure DSP with
-// no miniaudio contact, so the state machine unit-tests headless. AudioEngineImpl.cpp wraps
-// it in a custom ma_node for bus-effect chains and per-scene zone reverb.
+// no backend in it, so the state machine unit-tests headless. AudioEngineImpl.cpp runs it as the
+// output's DSP stage (IAudioDsp) for bus-effect chains and per-scene zone reverb.
 
 module;
 #include "Core/Prelude.h"

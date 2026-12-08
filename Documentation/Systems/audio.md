@@ -4,18 +4,38 @@
 > Verified: 2026-11-15 @ c18ee48f5
 > Track: [[audio-subsystem]]
 
-miniaudio-backed audio in the value-pool component style: clips + sound cues as cooked assets,
+Audio in the value-pool component style over a backend (miniaudio built in): clips + sound cues as cooked assets,
 a data-driven bus mixer with effect chains, real 3D spatialization (attenuation / pan / doppler /
 distance low-pass), listener-driven reverb zones, and an AngelScript/Luau facade. Shipped end to end
-and user-verified on speakers. miniaudio types never leak above `foundation.audio`; there is
-no second-backend abstraction seam - what IS abstracted is a Null/headless mode (see below).
+and user-verified on speakers. The engine's mixer runs over a backend's output (`IAudioOutput`, a
+small node graph), so miniaudio types never leak above its backend; a Null/headless mode is the
+backend's too (see below).
 
 ## Modules
 
-- **`foundation.audio`** (`Code/Foundation/Audio`) - the miniaudio wrapper: `AudioEngine`, the voice
-  pool + `VoiceStatus`, spatializer config, the `AudioBus` topology + `AudioBusEffectKind` chains,
-  `Freeverb` (`AudioReverb`), `SoundCue`, and the `ma_vfs` bridge to `foundation.vfs` (streaming out
-  of paks). Includes a Null device mode so headless/cook/CI never touch audio hardware.
+- **`foundation.audio`** (`Code/Foundation/Audio`) - `AudioEngine` (the voice pool + `VoiceStatus`,
+  spatializer config, the `AudioBus` topology + `AudioBusEffectKind` chains), `Freeverb`
+  (`AudioReverb`), `SoundCue`, the backend interface (`:output`: `IAudioBackend`, `IAudioOutput`,
+  `AudioFeatures`, the `AudioBackends` registry), the stream a clip decodes ahead into (`:stream`),
+  and the miniaudio backend (`MiniaudioBackend.cpp`), which an engine opens while no backend is
+  registered. A headless output (no device) means headless/cook/CI never touch audio hardware.
+
+## Backends
+
+An engine opens an output from the active backend of `AudioBackends` (else the built-in miniaudio
+one) and builds its mixer from the output's nodes: groups (with a gain; pausing one halts every voice
+beneath it), low-pass and high-pass filters, a delay, a DSP stage running engine code (the Freeverb),
+a two-way splitter (the reverb send), voices over decoded PCM or pulling from a stream, listeners. All
+policy stays in the engine. `AudioFeatures` says what a backend has; what it lacks (DSP stages, so
+no reverb; splitters, so no send; filters; 3D) is left out and said once in the log, and the voices
+still play.
+
+Clips are decoded by the engine, not the backend: in full before they play (`foundation.audio.codec`,
+shared by a clip's voices as one buffer), or, for a streamed clip and one kept compressed, ahead of
+the voice into an `AudioPcmStream`: a ring of blocks (about a second) with one writer and one reader
+and no locks. Its fill runs as a job on the global job system, or in `Update` where there are no
+workers (the web) or no job system (tools, tests). A seek bumps an epoch the reader drops older
+blocks by; looping and loop points are the writer's, which wraps the decoder.
 - **`foundation.audio.codec`** (`Code/Foundation/Audio.Codec`) - audio containers with no device:
   probe, decode to 16-bit or float PCM, write WAV, waveform peaks, over wav, ogg, mp3 and flac. The
   cook, the editor's previews and thumbnails, and the engine's decode of a clip before it plays go
@@ -46,15 +66,15 @@ cross-fade.
 
 A fixed voice pool (`{slot, generation}` handles, no allocation after init). Stealing on exhaustion
 (free -> lowest priority -> farthest same-priority) + recent-play dedupe. Stop/pause always FADES
-(~10 ms, via miniaudio native fades; a bounded dying-voice arena handles faded steal since `ma_sound`
-is not movable, with `DyingVoiceCount` observability). All engine API is on the main thread; miniaudio
+(~10 ms, via the output's fades; a bounded dying-voice list lets a stolen voice fade while its slot
+is reused, with `DyingVoiceCount` observability). All engine API is on the main thread; the backend
 owns the device/mix thread. `VoiceStatus.cursorSeconds` gives a true playhead (both editor pages use
 it).
 
 ## 3D + reverb
 
 Per source: attenuation model (inverse/linear/exponential), min/max distance, cone, doppler (fed
-per-frame velocity from transform deltas), and a distance low-pass (`ma_lpf` per 3D voice, cutoff
+per-frame velocity from transform deltas), and a distance low-pass (a filter per 3D voice, cutoff
 driven by distance). Stereo-into-3D downmixes with a warn-once. Multi-listener: up to 4 spatial
 listeners (closest-pick), for split-screen. Reverb: `AudioReverbZoneComponent` drives listener-
 following environmental reverb on the scene's send Freeverb (the wettest overlapping zone wins,
@@ -64,9 +84,9 @@ per-voice reverb sends route through a splitter to a wet-only second per-scene F
 ## Resources + cooking
 
 - **`AudioClip`** (cooked) - metadata (channels, rate, duration, loop points, gain, `stream`,
-  `keepCompressed`) + the ORIGINAL compressed container bytes as the data stream (miniaudio decodes
-  wav/flac/mp3/vorbis natively; no PCM sidecar bloat). `stream=true` decodes on the fly from the
-  pak-backed VFS.
+  `keepCompressed`) + the ORIGINAL compressed container bytes as the data stream (the codec decodes
+  wav/flac/mp3/vorbis; no PCM sidecar bloat). `stream=true` decodes ahead of the voice from the
+  pak-backed VFS, and `keepCompressed` from the bytes in memory.
 - **`SoundCue`** (cooked) - weighted variants + pitch/volume randomization; a pure data model
   (Traktor grain banks stay the north star - see backlog). Playable as a one-shot or on an
   `AudioSourceComponent`, with an inspector picker and a real-resolution audition page.
