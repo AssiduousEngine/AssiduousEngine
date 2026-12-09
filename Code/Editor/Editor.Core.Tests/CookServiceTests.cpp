@@ -3,7 +3,8 @@
 // Editor::Core tests: the cook service's observable lifecycle over a scratch project. A
 // request runs on the worker and lands through Update (the revision bumps, OnCookFinished
 // fires, the summary is readable), a request that arrives mid-cook is remembered and re-issued,
-// and Shutdown joins whatever is in flight.
+// and Shutdown joins whatever is in flight; a Sources/ change swept on a task lane cooks once no
+// reader has the databases.
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
 
@@ -79,6 +80,53 @@ TEST_CASE("cook-service: a request lands through Update - revision, OnCookFinish
     CHECK(cook.IsIdle());
     project = nullptr;
     (void)RemoveDirectoryRecursive(u8"cook_service_project");
+}
+
+// A Sources/ file changed outside, swept on a task pool's lane when the window comes back: the
+// change found is acted on (a cook) once no reader has the databases, not dropped while one does.
+TEST_CASE("cook-service: a Sources/ change swept on a task lane cooks, held while a reader has the databases")
+{
+    (void)RemoveDirectoryRecursive(u8"cook_service_sources");
+    REQUIRE(EditorProject::Create(DefaultAllocator(), u8"cook_service_sources", u8"Sourced").IsOk());
+    UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), u8"cook_service_sources");
+    REQUIRE(project);
+    pipeline::BuilderRegistry builders{DefaultAllocator()};
+    TaskPool tasks(DefaultAllocator(), 1);
+    const TaskLane lane = tasks.CreateLane(u8"Watch");
+    EditorCookService cook;
+    cook.Initialize(*project, builders);
+    cook.SetTasks(&tasks, lane);
+    bool busy = false;
+    cook.ExternalMutationLock = [&busy]() { return busy; };
+
+    // Nothing changed: a look starts no cook.
+    cook.PollSoon();
+    cook.Update({});
+    tasks.Finish();
+    CHECK(cook.IsIdle());
+    CHECK(cook.Revision() == 0u);
+
+    const String sources = project->SourcesRoot();
+    REQUIRE(CreateDirectories(sources.AsView()));
+    const StringView text = u8"painted outside";
+    REQUIRE(WriteFile(PathJoin(sources.AsView(), u8"note.txt").AsView(),
+                      Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size()))
+                .IsOk());
+    cook.PollSoon();
+    cook.Update({});
+    busy = true; // a reader took the databases while the sweep was out
+    tasks.Finish();
+    for (u32 i = 0; i < 20; ++i)
+    {
+        cook.Update({});
+    }
+    CHECK(cook.Revision() == 0u); // held, not cooked
+    busy = false;
+    REQUIRE(PumpUntil(cook, [&cook]() { return cook.Revision() == 1u && cook.IsIdle(); }));
+
+    cook.Shutdown();
+    project = nullptr;
+    (void)RemoveDirectoryRecursive(u8"cook_service_sources");
 }
 
 // A script whose language's plugin is not loaded is skipped, not failed: the summary counts it
