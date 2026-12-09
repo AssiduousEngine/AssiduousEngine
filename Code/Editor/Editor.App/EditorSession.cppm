@@ -98,6 +98,8 @@ export namespace editor::app
             /// scaffolds only through its New Project flow).
             bool scaffold = false;
             String scaffoldName{u8"Untitled"};
+            /// Hears how many source assets the open's scan has read, as it reads them.
+            Function<void(usize)> onScanned;
             /// The script languages a project this open makes enables (their plugin ids); they must
             /// outlive the open.
             Span<const StringView> scaffoldLanguages{editor::kNewProjectLanguages};
@@ -117,11 +119,16 @@ export namespace editor::app
             }
             Close();
             bool seed = false;
-            m_project = editor::EditorProject::Open(editor::EditorRootAllocator(), directory);
+            const auto scanned = [&options](usize count)
+            {
+                if (options.onScanned)
+                    options.onScanned(count);
+            };
+            m_project = editor::EditorProject::Open(editor::EditorRootAllocator(), directory, scanned);
             if (!m_project && options.scaffold)
                 if (editor::EditorProject::Create(editor::EditorRootAllocator(), directory, options.scaffoldName.AsView(), options.scaffoldLanguages).IsOk())
                 {
-                    m_project = editor::EditorProject::Open(editor::EditorRootAllocator(), directory);
+                    m_project = editor::EditorProject::Open(editor::EditorRootAllocator(), directory, scanned);
                     seed = m_project && options.seed;
                 }
             if (!m_project)
@@ -134,10 +141,10 @@ export namespace editor::app
             LoadPlugins(project, context);
             ConfigureThumbnails(directory);
             {
-                // Log what the open-time header scans cost (the parse volume informs the partial-parse work).
+                // What the open-time header scans read: how many envelopes, in files of how many bytes.
                 const auto& source = project.SourceDb().LastScanStats();
                 const auto& cooked = project.CookedDb().LastScanStats();
-                LOG_INFO(u8"Editor", u8"project open scan: sources {} envelopes / {} KB parsed, cooked {} envelopes / {} KB parsed",
+                LOG_INFO(u8"Editor", u8"project open scan: sources {} envelopes in {} KB of files, cooked {} envelopes in {} KB of files",
                          static_cast<u64>(source.envelopes), source.bytesOpened / 1024, static_cast<u64>(cooked.envelopes),
                          cooked.bytesOpened / 1024);
             }

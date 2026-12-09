@@ -309,6 +309,51 @@ TEST_CASE("editor-project: source db is XML, cooked db is binary, both round-tri
     RemoveProjectTree(dir);
 }
 
+TEST_CASE("editor-project: the open's source scan reads headers alone and reports its count")
+{
+    GlobalTypeRegistry().Register(TestMaterial::StaticType());
+    RegisterSerializable<TestMaterial>();
+
+    const StringView dir = u8"scratch_editor_test_project_scan";
+    RemoveProjectTree(dir);
+    REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P").IsOk());
+    Guid ids[2];
+    {
+        UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
+        REQUIRE(static_cast<bool>(project));
+        auto* group = project->SourceDb().RootGroup()->CreateGroup(u8"materials");
+        REQUIRE(group != nullptr);
+        for (i32 i = 0; i < 2; ++i)
+        {
+            auto* material = group->CreateInstance(Format(u8"m{}", i).AsView(), TestMaterial::StaticType());
+            REQUIRE(material != nullptr);
+            ids[i] = material->Id();
+            TestMaterial value;
+            REQUIRE(material->WriteObject(value).IsOk());
+        }
+    }
+    // A payload cut off after the header: the scan never reaches it, so the asset is still found.
+    const String path = PathJoin(dir, u8"Content/materials/m1.xasset");
+    Result<Array<byte>> text = ReadFile(path.AsView());
+    REQUIRE(text.HasValue());
+    const StringView xml(reinterpret_cast<const utf8char*>(text.Value().Data()), text.Value().Size());
+    const usize payload = xml.Find(u8"<object name=\"payload\"");
+    REQUIRE(payload != StringView::kNotFound);
+    String cut(xml.SubStr(0, payload));
+    cut += u8"<object name=\"payload\"><cut";
+    REQUIRE(WriteFile(path.AsView(), Span<const byte>(reinterpret_cast<const byte*>(cut.Data()), cut.Size())).IsOk());
+
+    usize told = 0;
+    UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir, [&told](usize count) { told = count; });
+    REQUIRE(static_cast<bool>(project));
+    CHECK(told == project->SourceDb().LastScanStats().envelopes);
+    CHECK(told >= 2);
+    CHECK(project->SourceDb().GetInstance(ids[0]) != nullptr);
+    CHECK(project->SourceDb().GetInstance(ids[1]) != nullptr);
+    project.Reset();
+    RemoveProjectTree(dir);
+}
+
 TEST_CASE("project: manifest round-trips the startup-script asset guid under a versioned payload")
 {
     const StringView dir = u8"scratch_project_v2_test";

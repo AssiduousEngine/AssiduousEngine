@@ -9,6 +9,10 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- Editor: a project opens faster. Its scan read every asset file whole to learn each one's id and
+  type, which sit in the file's first lines: on a project with 4,500 assets (360 MB) that held the
+  splash still for half a minute in a Debug build. It now reads the header alone, and the splash
+  counts the assets as it reads them.
 - GUI: a scene's billboards take the pointer under a canvas. The box that holds a canvas fills the
   view and caught the pointer itself, so a billboard beneath was neither hovered nor clicked.
 - GUI: a click lands where it was made, in the editor and in a game. The GUI read the mouse once a
