@@ -312,13 +312,13 @@ int main(int argc, char** argv)
         editor::RegisterGenericAssetEditor(app.Context(), pageServices);
         // A tripwire on the thumbnail generators: each domain's registration above registers its
         // generators too. Bump a count when a domain gains one, so a generator that stops
-        // registering fails here rather than showing as icons where pictures were. Four draw from
-        // an image (texture, font, heightfield, audio clip); seven stage a scene (mesh,
-        // material, prefab, scene, skeleton, model manifest, collision shape). A plugin's come with it
-        // when a project enables it (the particle effect's from the particles plugin, the splat map's
-        // from the terrain plugin).
-        DIAGNOSTIC_ASSERT(app.Context().Thumbnails() != nullptr && app.Context().Thumbnails()->GeneratorCount() == 4);
-        DIAGNOSTIC_ASSERT(app.Context().Thumbnails() != nullptr && app.Context().Thumbnails()->SceneGeneratorCount() == 7);
+        // registering fails here rather than showing as icons where pictures were. Three draw from
+        // an image (texture, font, heightfield); six stage a scene (mesh, material, prefab, scene,
+        // skeleton, model manifest). A plugin's come with it when a project enables it (the audio
+        // clip's from the audio plugin, the collision shape's from the physics plugin, the particle
+        // effect's from the particles plugin, the splat map's from the terrain plugin).
+        DIAGNOSTIC_ASSERT(app.Context().Thumbnails() != nullptr && app.Context().Thumbnails()->GeneratorCount() == 3);
+        DIAGNOSTIC_ASSERT(app.Context().Thumbnails() != nullptr && app.Context().Thumbnails()->SceneGeneratorCount() == 6);
         // File > New: every pipeline domain's creators, the scripts' among them.
         (void)pipeline::RegisterAllCreators(app.Context().Creators());
         RegisterEditorBuilders(app.Builders(), g_dataRoot.AsView()); // the cook service's set
