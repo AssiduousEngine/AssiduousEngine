@@ -191,6 +191,42 @@ TEST_CASE("incremental: a state restyles the subtree, or the later siblings, onl
     CHECK(run(u8"panel:focus label { opacity: 0.5; }") == 1u);             // another state
 }
 
+// The root is not a widget, so no selector matches it or walks through it. Its own hover or press
+// (the pointer entering the window, any click, which is :active on every ancestor) must restyle
+// nothing below it, even when a rule reads that state through an ancestor: it restyled every
+// widget in the GUI, a tenth of a second in the editor at every click.
+TEST_CASE("incremental: the root's own hover and press restyle nothing below it, the root being no widget a rule reads")
+{
+    auto root = core::MakeRef<SceneRoot>(core::DefaultAllocator(), core::MakeRef<GUIContext>(core::DefaultAllocator()));
+    root->SetSize(core::Float2{400.0f, 400.0f});
+    auto panel = Widget(u8"panel");
+    panel->SetSize(core::Float2{100.0f, 100.0f});
+    root->AddChild(panel.Get());
+    for (int i = 0; i < 4; ++i)
+    {
+        auto label = Widget(u8"label");
+        label->SetPosition(core::Float2{0.0f, 200.0f + static_cast<core::f32>(i) * 10.0f});
+        panel->AddChild(label.Get());
+    }
+    StyleManager styles(CSSParser::Parse(SV(u8"panel:hover label { opacity: 0.5; } panel:active label { opacity: 0.25; }")));
+    EventDispatcher& events = *root->GetEventDispatcher();
+    events.InjectMouseMove(core::Float2{500.0f, 500.0f}); // outside the window
+    Frame(*root.Get(), styles);
+    events.InjectMouseMove(core::Float2{390.0f, 390.0f}); // into the window, over nothing: the root's hover
+    Frame(*root.Get(), styles);
+    CHECK(styles.LastRestyleCount() == 0u);
+    events.InjectMouseDown(core::Float2{390.0f, 390.0f}, MouseButton::Left); // the root's :active
+    Frame(*root.Get(), styles);
+    CHECK(styles.LastRestyleCount() == 0u);
+    events.InjectMouseUp(core::Float2{390.0f, 390.0f}, MouseButton::Left);
+    Frame(*root.Get(), styles);
+    CHECK(styles.LastRestyleCount() == 0u);
+    // The panel's own hover still reaches what reads it.
+    events.InjectMouseMove(core::Float2{10.0f, 10.0f});
+    Frame(*root.Get(), styles);
+    CHECK(styles.LastRestyleCount() == 5u);
+}
+
 // A popup, tooltip or window joining the root rearranges the root's children. Restyling each
 // child's whole subtree for that would restyle the whole page each time (a second in Debug), so a
 // child's subtree restyles only when a rule reads siblings in a compound that child can match, with
