@@ -345,3 +345,37 @@ TEST_CASE("xml: a document nested past the limit is refused, not a stack overflo
     CHECK(deep.Parse(nested(200000).AsView()) == XmlResult::NestingTooDeep);
     CHECK(Describe(XmlResult::NestingTooDeep) == StringView(u8"Elements are nested too deep"));
 }
+
+TEST_CASE("xml.parse: a root element limit keeps the leading elements and leaves the rest unread")
+{
+    XmlParseSettings settings = XmlParseSettings::Default();
+    settings.RootElementLimit = 2;
+
+    // The text stops in the middle of the third element: what follows the limit is never read.
+    XmlDocument cut(foundation::core::DefaultAllocator());
+    REQUIRE(cut.Parse(u8"<root>\n  <a>1</a>\n  <!-- between -->\n  <b x=\"2\"><c/></b>\n  <payload><never", settings) == XmlResult::Ok);
+    CHECK(cut.StoppedAtLimit());
+    XmlElement* root = cut.RootElement();
+    REQUIRE(root != nullptr);
+    usize elements = 0;
+    for (XmlNode* child : root->Children())
+        elements += child->NodeType() == XmlNodeType::Element ? 1 : 0;
+    CHECK(elements == 2);
+    CHECK(root->GetFirstChildElement(u8"b") != nullptr);
+    CHECK(root->GetFirstChildElement(u8"payload") == nullptr);
+
+    // A document with fewer elements than the limit parses whole, and is checked whole.
+    XmlDocument small(foundation::core::DefaultAllocator());
+    settings.RootElementLimit = 5;
+    REQUIRE(small.Parse(u8"<root><a/><b/></root>", settings) == XmlResult::Ok);
+    CHECK_FALSE(small.StoppedAtLimit());
+    CHECK(small.Parse(u8"<root><a/><b/>", settings) == XmlResult::UnexpectedEndOfFile);
+
+    // An error before the limit is still an error.
+    settings.RootElementLimit = 2;
+    CHECK(small.Parse(u8"<root><a></b><c/></root>", settings) == XmlResult::TagMismatch);
+
+    // No limit (the default) parses everything.
+    XmlDocument whole(foundation::core::DefaultAllocator());
+    CHECK(whole.Parse(u8"<root><a/><b/><payload><never") != XmlResult::Ok);
+}

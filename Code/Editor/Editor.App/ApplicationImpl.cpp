@@ -372,8 +372,18 @@ namespace editor::app
         }
         else
         {
-            ReportStartup(Format(u8"Opening {}", PathFilename(m_config.projectDirectory.AsView())).AsView(), 0.70f);
+            const StringView name = PathFilename(m_config.projectDirectory.AsView());
+            ReportStartup(Format(u8"Opening {}", name).AsView(), 0.64f);
             EditorSession::OpenOptions options;
+            // The scan's count is not known ahead, so the bar closes on 0.70 without reaching it;
+            // every hundredth asset is enough to keep the splash moving.
+            options.onScanned = [self = this, name](usize count)
+            {
+                if (count % 100 != 0)
+                    return;
+                const f32 done = static_cast<f32>(count) / static_cast<f32>(count + 2000);
+                self->ReportStartup(Format(u8"Opening {}: reading assets ({} so far)", name, count).AsView(), 0.64f + 0.06f * done);
+            };
             options.scaffold = true; // a command line's bare folder becomes a project
             options.scaffoldName = m_config.projectName;
             options.seed = m_config.seedOnScaffold;
