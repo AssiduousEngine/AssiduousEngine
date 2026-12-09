@@ -471,6 +471,56 @@ TEST_CASE("profiler: a job system's jobs show on their workers' lanes, with thei
 }
 #endif
 
+#if !PLATFORM_WEB
+TEST_CASE("profiler: a task pool's tasks show on their workers' lanes by their names, with their scopes inside")
+{
+    Profiler& p = Profiler::Get(); // the process's profiler holds the job hooks
+    REQUIRE_FALSE(p.Armed());
+    p.Arm();
+    p.BeginFrame();
+    {
+        TaskPool tasks(DefaultAllocator(), 2u);
+        for (int i = 0; i < 6; ++i)
+        {
+            (void)tasks.Submit(u8"Content sweep",
+                               [](TaskContext&)
+                               {
+                                   PROFILE_SCOPE("Inside a task");
+                                   Spin();
+                                   return Status{};
+                               });
+        }
+        tasks.Finish();
+    }
+    p.EndFrame();
+    const FrameRecord* frame = p.LatestFrame();
+    REQUIRE(frame != nullptr);
+    usize taskScopes = 0, insideScopes = 0, jobScopes = 0;
+    for (const ThreadFrame& thread : frame->threads)
+    {
+        for (const ScopeEvent& scope : thread.scopes)
+        {
+            const StringView name = p.NameOf(scope.name);
+            if (name == StringView(u8"Content sweep"))
+            {
+                ++taskScopes;
+                CHECK(scope.depth == 0u);
+            }
+            if (name == StringView(u8"Inside a task"))
+            {
+                ++insideScopes;
+                CHECK(scope.depth == 1u);
+            }
+            jobScopes += name == StringView(u8"Job") ? 1u : 0u;
+        }
+    }
+    CHECK(taskScopes == 6u);
+    CHECK(insideScopes == 6u);
+    CHECK(jobScopes == 0u);
+    p.Disarm();
+}
+#endif
+
 TEST_CASE("profiler: the report shows the newest frame by thread, indented by depth")
 {
     Profiler p(DefaultAllocator());
