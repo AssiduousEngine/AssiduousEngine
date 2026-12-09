@@ -45,6 +45,150 @@ export namespace foundation::profiler::gui
         virtual void OnFrameAxisChanged() = 0;
     };
 
+    /// What the strip and the plots draw of each frame, worked out once from its records and kept:
+    /// its CPU time, its GPU time, the chosen name's time in it and each counter's value. A draw
+    /// then reads a few numbers per frame instead of every scope of every frame shown, so it costs
+    /// no more as a capture grows long. An entry is checked against the frame's ticks, so a cleared
+    /// or reloaded capture is read afresh; a frame's GPU times, which may arrive frames after it
+    /// ended, are taken again until they have; the chosen name's time is taken again when another
+    /// name is chosen; and entries for frames the source no longer holds go as it moves on.
+    class FrameTotals
+    {
+    public:
+        struct Totals
+        {
+            f32 cpuMs = 0.0f;
+            f32 gpuMs = 0.0f;
+            bool gpu = false; // the frame has its GPU times
+            f32 chosenMs = 0.0f;
+        };
+
+        explicit FrameTotals(IAllocator& allocator) : m_allocator(&allocator), m_entries(allocator) {}
+
+        /// Returns frame `n`'s totals, `name`'s time among them; null when the source has no record
+        /// of it.
+        [[nodiscard]] const Totals* Of(const IProfileSource& source, u64 n, ChosenName name)
+        {
+            Entry* entry = Find(source, n);
+            if (entry == nullptr)
+                return nullptr;
+            const FrameRecord& frame = *entry->frame;
+            const u64 frequency = source.TickFrequency();
+            if (!entry->gpuTaken)
+            {
+                entry->gpuTaken = frame.gpuValid;
+                entry->totals.gpu = frame.gpuValid && !frame.gpu.IsEmpty();
+                if (entry->totals.gpu)
+                {
+                    u64 begin = frame.gpu[0].beginTick;
+                    u64 end = frame.gpu[0].endTick;
+                    for (const GpuPassEvent& pass : frame.gpu)
+                    {
+                        begin = Min(begin, pass.beginTick);
+                        end = Max(end, pass.endTick);
+                    }
+                    entry->totals.gpuMs = static_cast<f32>(TicksToMs(end - begin, frequency));
+                }
+            }
+            // A GPU pass's time is taken again until the frame's GPU times have arrived.
+            if (!(entry->chosenTaken && entry->chosenFor == name) || (name.gpu && !frame.gpuValid))
+            {
+                entry->chosenFor = name;
+                entry->chosenTaken = true;
+                entry->totals.chosenMs = static_cast<f32>(TicksToMs(NameTicksInFrame(frame, name), frequency));
+            }
+            return &entry->totals;
+        }
+
+        /// Gets the value `counter` had in frame `n`. Returns false when the frame set none.
+        [[nodiscard]] bool CounterOf(const IProfileSource& source, u64 n, u32 counter, f64& value)
+        {
+            Entry* entry = Find(source, n);
+            if (entry == nullptr || counter >= entry->counterSet.Size() || entry->counterSet[counter] == 0)
+                return false;
+            value = entry->counters[counter];
+            return true;
+        }
+
+        /// How many frames have totals kept (the tests read it).
+        [[nodiscard]] usize KeptCount() const noexcept { return m_entries.Size(); }
+
+    private:
+        struct Entry
+        {
+            const FrameRecord* frame = nullptr; // the source's record, valid while the ticks match
+            u64 beginTick = 0;
+            u64 endTick = 0;
+            Totals totals;
+            bool gpuTaken = false;
+            bool chosenTaken = false;
+            ChosenName chosenFor;
+            Array<f64> counters; // by counter id, where counterSet says the frame set it
+            Array<u8> counterSet;
+        };
+
+        // Frame `n`'s entry, made from its record when it has none or the record is another frame's.
+        [[nodiscard]] Entry* Find(const IProfileSource& source, u64 n)
+        {
+            if (&source != m_source)
+            {
+                m_entries.Clear();
+                m_source = &source;
+            }
+            const FrameRecord* frame = source.Frame(n);
+            if (frame == nullptr)
+                return nullptr;
+            Entry* entry = m_entries.Find(n);
+            if (entry != nullptr && entry->beginTick == frame->beginTick && entry->endTick == frame->endTick)
+            {
+                entry->frame = frame;
+                return entry;
+            }
+            Prune(source);
+            Entry fresh;
+            fresh.frame = frame;
+            fresh.beginTick = frame->beginTick;
+            fresh.endTick = frame->endTick;
+            fresh.totals.cpuMs = static_cast<f32>(TicksToMs(frame->endTick - frame->beginTick, source.TickFrequency()));
+            fresh.counters = Array<f64>(*m_allocator);
+            fresh.counterSet = Array<u8>(*m_allocator);
+            for (const CounterValue& v : frame->counters)
+            {
+                while (fresh.counterSet.Size() <= v.counter)
+                {
+                    fresh.counters.PushBack(0.0);
+                    fresh.counterSet.PushBack(0);
+                }
+                fresh.counters[v.counter] = v.value;
+                fresh.counterSet[v.counter] = 1;
+            }
+            m_entries.InsertOrAssign(n, core::Move(fresh));
+            return m_entries.Find(n);
+        }
+
+        // Drops the entries of frames older than the source holds, once they are as many again as
+        // the frames it holds.
+        void Prune(const IProfileSource& source)
+        {
+            if (!source.HasFrames())
+                return;
+            const u64 oldest = source.OldestFrame();
+            const u64 held = source.NewestFrame() - oldest + 1;
+            if (m_entries.Size() < held * 2 + 64)
+                return;
+            Array<u64> gone(*m_allocator);
+            for (const auto& [n, entry] : m_entries)
+                if (n < oldest)
+                    gone.PushBack(n);
+            for (u64 n : gone)
+                (void)m_entries.Remove(n);
+        }
+
+        IAllocator* m_allocator;
+        const IProfileSource* m_source = nullptr;
+        HashMap<u64, Entry> m_entries;
+    };
+
     /// FrameAxis::kMinFrames, at namespace scope so another library can read it: MSVC does not
     /// export a class's static constexpr member from a shared library.
     inline constexpr f64 kFrameAxisMinFrames = 8.0;
@@ -56,7 +200,10 @@ export namespace foundation::profiler::gui
         /// The fewest frames shown across; zooming in stops here.
         static constexpr f64 kMinFrames = kFrameAxisMinFrames;
 
-        explicit FrameAxis(IAllocator& allocator) : m_clients(allocator) {}
+        explicit FrameAxis(IAllocator& allocator) : m_clients(allocator), m_totals(allocator) {}
+
+        /// What the views on this axis draw of each frame, kept between draws.
+        [[nodiscard]] FrameTotals& Totals() noexcept { return m_totals; }
 
         /// Returns the frame number at the views' start. It is fractional, since a pan can move by
         /// less than a frame.
@@ -154,6 +301,7 @@ export namespace foundation::profiler::gui
         bool m_any = false;
         bool m_fits = true;
         Array<IFrameAxisClient*> m_clients; // non-owning; each view leaves when it is destroyed
+        FrameTotals m_totals;
     };
 
     /// A column of a strip or a plot: the frames it shows (one, or several sharing a pixel) and
@@ -483,7 +631,10 @@ export namespace foundation::profiler::gui
             const IProfileSource* source = Source();
             if (source == nullptr)
                 return;
-            const u64 frequency = source->TickFrequency();
+            FrameAxis* axis = GetFrameAxis();
+            if (axis == nullptr)
+                return;
+            FrameTotals& totals = axis->Totals();
             const FrameRange chosen = m_focus ? m_focus->Frames() : FrameRange{};
             const ChosenName name = m_focus ? m_focus->Name() : ChosenName{};
             for (const FrameColumn& column : columns)
@@ -491,24 +642,15 @@ export namespace foundation::profiler::gui
                 FrameColumnTimes times;
                 for (u64 n = column.first; n <= column.last; ++n)
                 {
-                    const FrameRecord* frame = source->Frame(n);
+                    const FrameTotals::Totals* frame = totals.Of(*source, n, name);
                     if (frame == nullptr)
                         continue;
                     times.any = true;
-                    times.cpuMs = Max(times.cpuMs, TicksToMs(frame->endTick - frame->beginTick, frequency));
+                    times.cpuMs = Max(times.cpuMs, frame->cpuMs);
                     if (name.any)
-                        times.chosenMs = Max(times.chosenMs, TicksToMs(NameTicksInFrame(*frame, name), frequency));
-                    if (frame->gpuValid && !frame->gpu.IsEmpty())
-                    {
-                        u64 begin = frame->gpu[0].beginTick;
-                        u64 end = frame->gpu[0].endTick;
-                        for (const GpuPassEvent& pass : frame->gpu)
-                        {
-                            begin = Min(begin, pass.beginTick);
-                            end = Max(end, pass.endTick);
-                        }
-                        times.gpuMs = Max(times.gpuMs, TicksToMs(end - begin, frequency));
-                    }
+                        times.chosenMs = Max(times.chosenMs, frame->chosenMs);
+                    if (frame->gpu)
+                        times.gpuMs = Max(times.gpuMs, frame->gpuMs);
                     if (!chosen.empty && n >= chosen.first && n <= chosen.last)
                         times.chosen = true;
                 }
@@ -665,15 +807,17 @@ export namespace foundation::profiler::gui
         [[nodiscard]] bool ColumnValue(const FrameColumn& column, f64& value) const
         {
             const IProfileSource* source = Source();
+            FrameAxis* axis = GetFrameAxis();
             bool any = false;
-            for (u64 n = column.first; source != nullptr && n <= column.last; ++n)
-                if (const FrameRecord* frame = source->Frame(n))
-                    for (const CounterValue& v : frame->counters)
-                        if (v.counter == m_counter)
-                        {
-                            value = any ? Max(value, v.value) : v.value;
-                            any = true;
-                        }
+            for (u64 n = column.first; source != nullptr && axis != nullptr && n <= column.last; ++n)
+            {
+                f64 v = 0.0;
+                if (axis->Totals().CounterOf(*source, n, m_counter, v))
+                {
+                    value = any ? Max(value, v) : v;
+                    any = true;
+                }
+            }
             return any;
         }
 
