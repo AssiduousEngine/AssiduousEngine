@@ -150,14 +150,26 @@ namespace foundation::content
     ContentDatabase::ContentDatabase(IAllocator& allocator, IFileSystem& mount,
                                      SerializerFactory factory, StringView fileExtension,
                                      SerializableRegistry& serializables, TypeRegistry& types)
+        : ContentDatabase(allocator, mount, static_cast<SerializerFactory&&>(factory), fileExtension, ContentScanOptions{},
+                          serializables, types)
+    {
+    }
+
+    ContentDatabase::ContentDatabase(IAllocator& allocator, IFileSystem& mount,
+                                     SerializerFactory factory, StringView fileExtension,
+                                     ContentScanOptions options, SerializableRegistry& serializables,
+                                     TypeRegistry& types)
         : m_allocator(&allocator), m_mount(&mount),
-          m_factory(static_cast<SerializerFactory&&>(factory)), m_extension(fileExtension),
+          m_factory(static_cast<SerializerFactory&&>(factory)),
+          m_headerFactory(static_cast<SerializerFactory&&>(options.headerFactory)),
+          m_onScanned(static_cast<Function<void(usize)>&&>(options.onScanned)), m_extension(fileExtension),
           m_serializables(&serializables), m_types(&types), m_allGroups(allocator),
           m_allInstances(allocator)
     {
         m_rng = Random::FromSystemEntropy(); // asset ids made in two places never meet
         m_root = NewGroup(nullptr, u8"");
         Scan(*m_root, u8"");
+        m_onScanned = {}; // what it reported to may not outlive the construction
     }
 
     // -----------------------------------------------------------------------
@@ -961,7 +973,7 @@ namespace foundation::content
 
     bool ContentDatabase::ReadHeader(IStream& stream, Header& out) const
     {
-        UniquePtr<SerializerContext> ctx = m_factory(stream, SerializeMode::Read);
+        UniquePtr<SerializerContext> ctx = m_headerFactory ? m_headerFactory(stream, SerializeMode::Read) : m_factory(stream, SerializeMode::Read);
         if (!ctx || ctx->serializer == nullptr)
         {
             return false;
