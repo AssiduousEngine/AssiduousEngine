@@ -5,7 +5,7 @@
 // the source and following it until a zoom or a pan; one column per frame, or frames that share a
 // pixel shown as one column with the longest; the budget's scale; a click choosing a frame, a drag
 // choosing a range and a double click fitting again; the chosen name drawn as its share of each
-// frame; and a counter's value in each frame.
+// frame; a counter's value in each frame; and each frame's totals taken once and kept.
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
 #include <initializer_list>
@@ -238,6 +238,52 @@ TEST_CASE("CounterPlot: a counter's value each frame, the most of a column's; th
     CHECK(bed.plot->RangeText(100.0, 110.0).AsView().ContainsIgnoreCase(u8", mean "));
     bed.plot->SetCounter(5);
     CHECK_FALSE(bed.plot->ChosenMean(mean));
+}
+
+// What the strip and the plots draw of a frame is taken from its records once and kept, so a draw
+// does not go through every scope of every frame again: a change to a kept frame's scopes is not
+// read, until another name is chosen; GPU times are taken until they arrive; a record of other
+// ticks under the same number (a capture cleared or reloaded) is read afresh.
+TEST_CASE("FrameTotals: a frame's totals are taken from its records once and kept, the chosen name's and the GPU's as they change")
+{
+    Bed bed;
+    FrameTotals& totals = bed.axis->Totals();
+    ChosenName update;
+    update.name = bed.update;
+    update.any = true;
+    const FrameTotals::Totals* t = totals.Of(bed.source, 20, update);
+    REQUIRE(t != nullptr);
+    CHECK(t->cpuMs == doctest::Approx(50.0f));
+    CHECK(t->chosenMs == doctest::Approx(30.0f));
+    CHECK_FALSE(t->gpu);
+    CHECK(totals.Of(bed.source, 40, update) == nullptr); // no such frame
+
+    // Kept: the frame's scopes change in place and the kept time stands.
+    FrameRecord& frame = const_cast<FrameRecord&>(*bed.source.Frame(20));
+    frame.threads[0].scopes.Clear();
+    CHECK(totals.Of(bed.source, 20, update)->chosenMs == doctest::Approx(30.0f));
+    // Another name chosen: taken again, from the records as they are now.
+    ChosenName render;
+    render.name = bed.source.Name(u8"Render");
+    render.any = true;
+    KnownSource::AddScope(frame, render.name, 0, 0, 12);
+    CHECK(totals.Of(bed.source, 20, render)->chosenMs == doctest::Approx(12.0f));
+    CHECK(totals.Of(bed.source, 20, update)->chosenMs == 0.0f);
+
+    // The frame's GPU times arrive after it: taken once they have.
+    KnownSource::AddPass(frame, bed.source.Name(u8"forward"), 2, 9);
+    t = totals.Of(bed.source, 20, update);
+    CHECK(t->gpu);
+    CHECK(t->gpuMs == doctest::Approx(7.0f));
+
+    f64 value = 0.0;
+    REQUIRE(totals.CounterOf(bed.source, 3, bed.draws, value));
+    CHECK(value == 103.0);
+    CHECK_FALSE(totals.CounterOf(bed.source, 3, 5, value));
+
+    // Another record under the same number: read afresh.
+    frame.endTick += 10;
+    CHECK(totals.Of(bed.source, 20, update)->cpuMs == doctest::Approx(60.0f));
 }
 
 TEST_CASE("Profiler.GUI's sheet reaches the parts every view names, a name's hues among them")
