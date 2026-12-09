@@ -20,7 +20,7 @@
 module;
 #include "Core/Prelude.h"
 #include "Core/Log/Log.h"
-#include "Core/Reflection/Reflect.h" // RTTI_OBJECT (the game-audio settings section)
+#include "Core/Reflection/Reflect.h"
 
 export module editor.play:game_page;
 
@@ -46,9 +46,6 @@ import foundation.shell;
 import foundation.input;
 import foundation.input.resource;
 import engine.input;
-import foundation.audio;
-import foundation.audio.resource;
-import engine.audio;
 import engine.defaultapp;
 import engine.run; // ApplicationRun: each tab drives its own run (several PIE instances)
 import editor.core;
@@ -88,31 +85,6 @@ export namespace editor
         }
         return engine::render::RenderQualitySettings{};
     }
-
-    // The editor's game-audio preference (a user settings section, the Preferences dialog's
-    // "Game audio" category): with several Game tabs running, hear only the focused one (the
-    // default) or every instance at once.
-    class GameAudioEditorSettings final : public ISerializable
-    {
-        RTTI_OBJECT(GameAudioEditorSettings, ISerializable)
-    public:
-        bool hearAllInstances = false;
-
-        void Serialize(ISerializer& ar) override
-        {
-            foundation::core::Serialize(ar, "hearAllInstances", hearAllInstances);
-        }
-    };
-
-    RTTI_DEFINE_OBJECT(GameAudioEditorSettings, "rtti::editor")
-
-    /// Registers the settings type before the app is constructed (the user settings file loads
-    /// during boot).
-    void RegisterGameAudioEditorSettingsTypes();
-    /// Registers the Preferences contribution (needs the live context).
-    void RegisterGameAudioEditorSettings(EditorContext& context);
-    /// The preference's value (the default when no store or section exists).
-    [[nodiscard]] bool HearAllRunsPreference(const EditorContext& context);
 
     namespace runtime = foundation::runtime;
     namespace scene = foundation::scene;
@@ -348,10 +320,6 @@ export namespace editor
         // the devices swapped to the Game viewport's gated facades. Stop restores the shell's.
         void BindInput();
 
-        // Applies the project's default audio bus layout to the embedded engine, as the player does
-        // at startup. With none set, or one that does not resolve, the built-in neutral layout stays.
-        void BindBusLayout(runtime::IApplicationHost& host);
-
         // Resolves the startup script's source from the editor project layout. The lifecycle
         // (facades, services, launch, update and exit, fault handling) belongs to the embedded app.
         void StartGameScriptFromProject();
@@ -371,7 +339,7 @@ export namespace editor
         // so gutter toggles during a run take effect without a restart.
         void SyncBreakpointsToDebugger();
         // The run's sound follows the tab: the host pause, the focus, the hear-all preference.
-        void SyncRunAudio();
+        void SyncRunState();
 
         // The resolution dropdown (:game_resolution) is built once. Its choices refresh when what
         // they come from changes (checked once a second), and the choice is kept per project.
@@ -442,7 +410,6 @@ export namespace editor
             nullptr; // this tab's running game (its own run host and scenes)
         engine::scene::SceneSubsystem* m_scenes = nullptr;
         engine::render::RenderSubsystem* m_render = nullptr;
-        engine::audio::AudioSubsystem* m_audio = nullptr; // the run's sound: stop, pause, focus
         scene::Scene* m_scene = nullptr;
         engine::input::InputSubsystem* m_input = nullptr;
         foundation::shell::IInputManager* m_shellInput = nullptr;

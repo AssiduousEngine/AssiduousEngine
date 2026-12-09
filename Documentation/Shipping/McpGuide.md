@@ -220,8 +220,9 @@ entity outside a run, each running behaviour's properties under `live` beside wh
 **Project**: `project_create` makes the project with the editor's starter content, as New
 Project does: Roboto as a distance-field font set as the default UI font (what an exported game's
 text draws with: the engine's built-in font is not in a dist), the default sky, and a cube, sphere
-and plane. It enables physics and its Jolt backend (the `physics` and `physics_jolt` plugins;
-`plugin_disable` takes them off a project with no physics), and the script languages it is given in
+and plane. It enables physics and its Jolt backend (the `physics` and `physics_jolt` plugins) and
+audio and its miniaudio backend (`audio` and `audio_miniaudio`); `plugin_disable` takes them off a
+project with no physics or no sound. It enables the script languages it is given in
 `languages`, by plugin id (`angelscript`, `luau`, `csharp`): AngelScript when the argument is left
 out, and none for `[]`, a project whose logic is native behaviors. A language not enabled has no VM
 there; `plugin_enable` adds one later. Then

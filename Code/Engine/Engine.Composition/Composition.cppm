@@ -104,5 +104,5 @@ export namespace engine
     /// names RegisterAllScriptFacades installs beyond the base behaviour facades, that is, the
     /// domain facades. A new domain facade bumps this on purpose; a lost registration fails the
     /// test.
-    inline constexpr usize kSubsystemFacadeNameCount = 46; // particles' two, navigation's one and physics' four went with their plugins
+    inline constexpr usize kSubsystemFacadeNameCount = 43; // particles' two, navigation's one, physics' four and audio's three went with their plugins
 }

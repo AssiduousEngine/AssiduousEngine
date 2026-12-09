@@ -10,7 +10,7 @@ target_link_libraries(Engine.Composition PUBLIC
     Foundation::Script.Facades
     Engine::Domain
     Engine::Render Engine::Animation Engine::Spline Foundation::Heightfield.Resource
-    Engine::Audio Engine::Behavior Engine::Input Engine::Run Engine::Sequence
+    Engine::Behavior Engine::Input Engine::Run Engine::Sequence
     Foundation::Net.Replication Foundation::Net.Manager Engine::Net
     Foundation::Policy)
 target_link_libraries(Engine.Composition PUBLIC Engine::GUI) # the GUI domain

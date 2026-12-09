@@ -13,7 +13,7 @@ design and what is still to come are in [Archive/sequencer-history.md](../Archiv
 | `Code/Engine/Engine.Sequence` | `engine.sequence` | `SequenceSystem`, `scene.sequences`, `SequencePlay` for script, the domain |
 | `Code/Engine/Engine.Render` | `engine.render` (`:sequence`) | `CameraCutSequenceTrack`, `FadeSequenceTrack` |
 | `Code/Engine/Engine.Animation` | `engine.animation` (`:sequence`) | `ClipSequenceTrack` |
-| `Code/Engine/Engine.Audio` | `engine.audio` (`:sequence`) | `SoundSequenceTrack` |
+| `Code/Plugins/Audio/Audio.Engine` | `engine.audio` (`:sequence`) | `SoundSequenceTrack` (the audio plugin's) |
 | `Code/Editor/Editor.Sequence` | `editor.sequence` | `SequenceDocument`, `SequencePreview`, `SequenceSource`, `SequencePanel` |
 
 None of the sequence libraries depends on render, audio, skeletal animation or physics: a domain
@@ -35,6 +35,13 @@ whether it `NeedsBinding`, `ResolveResources` for the assets it refers to, and `
 may also hold the play, as a hold marker does: `HoldTime(after, upTo)` names the first time in that
 span it holds at, and `IsHolding()` says whether the hold still stands (a line of dialogue not yet
 read). A hold that no longer stands when the playhead reaches it is passed in the same step.
+
+Each track's fields are written in a region of their own. A track of a kind the build cannot make
+(its plugin not loaded: a sound track with audio off) is read as a `KeptSequenceTrack`, which plays
+nothing and writes the track back as it came; in the other format (the editor's binary undo steps of
+a sequence read as XML) it writes its own form, and back in its first format the track as it was. A
+sequence read once the plugin is loaded has the track as its own kind. The cook leaves kept tracks
+out and keys on the registered kinds (`EnvironmentHash`), so enabling the plugin cooks it again.
 
 Kinds here: `PropertySequenceTrack` (property animation's `PropertyTrack`, through its track targets,
 below), `EventSequenceTrack` (a name and a text value at a time) and `NestedSequenceTrack` (another

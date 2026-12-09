@@ -14,7 +14,7 @@ target_link_libraries(${PLUGIN_PART}
             Engine::Composition # EnginePluginServices, which takes it
             Engine::Behavior    # the services the run's scripts find (its resources, its input)
             Foundation::Input Foundation::Sequence.Resource Foundation::GUI.Resources
-            Engine::Animation Engine::Audio Engine::Render Engine::Sequence # the staging
+            Engine::Animation Engine::Render Engine::Sequence # the staging
 )
 target_sources(${PLUGIN_PART}
     PRIVATE

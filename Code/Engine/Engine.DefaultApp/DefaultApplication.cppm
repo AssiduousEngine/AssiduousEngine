@@ -48,8 +48,6 @@ import foundation.scene.resource;      // SceneDocument (product-type registrati
 import engine.gui; // the engine's GUI on foundation.gui
 import engine.composition; // FullSceneComposition (the one source of scene assembly)
 import engine.domain;      // DomainModule (a plugin's, whose factories follow it)
-import foundation.audio;               // AudioEngine (owned by the audio subsystem)
-import engine.audio;     // AudioSubsystem (voices, buses, one-shots and scene sync)
 import foundation.net;                 // UdpSocket / DatagramEndpoint (the transport)
 import foundation.net.replication;     // NetworkId / StateReplication (the spawn handler)
 import foundation.net.manager;   // NetworkManager, NetworkStartup/StartNetworking and the Net facade
@@ -116,7 +114,6 @@ export namespace engine::runtime
         void ReleaseRun(ApplicationRun* instance);
 
         [[nodiscard]] engine::input::InputSubsystem* Input() const noexcept { return m_input; }
-        [[nodiscard]] engine::audio::AudioSubsystem* Audio() const noexcept { return m_audio; }
 
         /// Preset before Configure: the primary instance enters a server or client role at startup
         /// (default: single-player, no socket). The player's launch flow and the editor's Game tab
@@ -128,9 +125,6 @@ export namespace engine::runtime
         // Networking's per-frame transport pump lives in engine::net::NetworkSubsystem::PostUpdate;
         // the app does not override OnFixedUpdate for it (the base app-level fixed hook stays
         // available for other apps).
-        /// Preset before Configure: audio engine tuning (listener count for split-screen,
-        /// voice pool sizes). Defaults suit a single-listener game.
-        void SetAudioEngineSettings(const foundation::audio::AudioEngineSettings& settings);
         /// The engine's GUI subsystem, there whenever the GUI is built.
         [[nodiscard]] engine::gui::GuiSubsystem* GUI() const noexcept { return m_gui; }
 
@@ -336,7 +330,6 @@ export namespace engine::runtime
         // shader-gated factories are created when the host offers the service (the runtime's
         // graphics device, the render subsystem's shader system).
         foundation::resource::ResourceFactorySet m_factories;
-        foundation::audio::AudioEngineSettings m_audioEngineSettings;
         foundation::resource::ResourceManager* m_borrowedResources = nullptr;
         foundation::content::IContentDatabase* m_contentDatabase = nullptr;
         foundation::content::IContentDatabase* m_sceneDatabase = nullptr; // null: the content database
@@ -371,7 +364,7 @@ export namespace engine::runtime
         core::UniquePtr<engine::EnginePluginServices> m_enginePluginServices;
         core::UniquePtr<foundation::runtime::PluginHost> m_plugins;
         engine::animation::AnimationSubsystem* m_animation = nullptr; // none without graphics
-        engine::audio::AudioSubsystem* m_audio = nullptr;
+        foundation::resource::ApplicationResources m_resourcesService; // offered to the subsystems
         engine::render::RenderSubsystem* m_render = nullptr; // for the `scene.debugDraw` service
 
         net::NetworkStartup m_netStartup; // preset before Configure (default = single-player)

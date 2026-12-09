@@ -511,8 +511,8 @@ add_subdirectory(Code/Foundation/Sequence) # cutscene timelines: tracks bound by
 add_subdirectory(Code/Foundation/Sequence.Resource) # cooked sequence resource, its loader and the nested sequence track
 add_subdirectory(Code/Foundation/Animation.Resource)
 add_subdirectory(Code/Foundation/Physics)   # the physics interface a backend implements (world, backends, shapes); the physics and physics_jolt plugins hold the rest
-add_subdirectory(Code/Foundation/Audio)     # miniaudio-backed audio engine core (voices/buses/handles; ma_* never public)
-add_subdirectory(Code/Foundation/Audio.Resource)    # cooked audio clips and factory
+add_subdirectory(Code/Foundation/Audio.Codec) # audio containers with no device: probe, decode, WAV, peaks
+add_subdirectory(Code/Foundation/Audio.Backend) # what the mixer asks of an audio library, and the backends' registry
 add_subdirectory(Code/Foundation/Scene)     # scene / ECS foundation (entities, transforms, components, SceneSubsystem)
 add_subdirectory(Code/Engine/Engine.Scene)
 add_subdirectory(Code/Foundation/Scene.Resource)
@@ -524,7 +524,6 @@ add_subdirectory(Code/Engine/Engine.Animation) # skeletal-animation scene integr
 add_subdirectory(Code/Engine/Engine.Model) # a cooked model put into a scene as entities (Sandbox, the model viewer)
 add_subdirectory(Code/Engine/Engine.Spline) # authorable 3D spline scene component (data-only; math in Foundation::Spline)
 add_subdirectory(Code/Engine/Engine.Sequence) # a scene's sequences as they play: the scene system, scene.sequences, the domain
-add_subdirectory(Code/Engine/Engine.Audio)   # audio scene integration (components, per-scene voice group, listener sync; after Render)
 add_subdirectory(Code/Foundation/Fonts)     # font types/interfaces over Core and Image
 add_subdirectory(Code/Foundation/Fonts.Coverage)
 add_subdirectory(Code/Foundation/Fonts.TrueType)
@@ -629,6 +628,8 @@ add_subdirectory(Code/Engine/Engine.Composition) # the composition root: the one
 if(OPTION_PLUGIN_IMGUI)
     util_add_plugin(Code/Plugins/Imgui) # Dear ImGui debug UI (RHI renderer and subsystem) over Runtime, from its Plugin.xml
 endif()
+util_add_plugin(Code/Plugins/AudioMiniaudio) # the miniaudio audio backend (provides audio.backend)
+util_add_plugin(Code/Plugins/Audio) # audio: the mixer over a backend, components, Audio and scene.audio, clips, cues, bus layouts and their pages
 util_add_plugin(Code/Plugins/Dialogue) # conversations as text, their runner and staging, from its Plugin.xml
 util_add_plugin(Code/Plugins/PhysicsJolt) # the Jolt physics backend: its worlds and its cook (provides physics.backend)
 util_add_plugin(Code/Plugins/Physics) # physics: components, the scene's world from a backend, scene.physics, collision assets and pages
@@ -647,7 +648,7 @@ endif()
 # The plugins the engine's hosts link (the players, the editor and the CLI tools, each the parts its
 # role loads), so a project can enable them: the engine's official plugins. Imgui is the framework
 # samples' debug UI and is in none of them.
-set(UTIL_HOST_PLUGINS dialogue physics_jolt physics particles terrain navigation)
+set(UTIL_HOST_PLUGINS audio_miniaudio audio dialogue physics_jolt physics particles terrain navigation)
 if(OPTION_PLUGIN_ANGELSCRIPT)
     list(APPEND UTIL_HOST_PLUGINS angelscript)
 endif()
@@ -685,7 +686,6 @@ if(OPTION_BUILD_TOOLS)
     add_subdirectory(Code/Editor/Editor.Preview) # the thumbnail stage, the preview viewport re-exported
     add_subdirectory(Code/Editor/Editor.App)
     add_subdirectory(Code/Pipeline/Render.Pipeline)     # render profile assets and builders (tooling)
-    add_subdirectory(Code/Pipeline/Audio.Pipeline)      # audio clip asset/builder/importer (tooling)
     add_subdirectory(Code/Pipeline/VG.Pipeline)     # vector image asset, validating builder and .svg importer (tooling)
     add_subdirectory(Code/Pipeline/ModelImporter) # top-level model import: model IR -> cooked geometry/material/texture/animation resources
     add_subdirectory(Code/Editor/Editor.ModelPreview) # a model file opened for viewing without a project (no editor core: the model viewer links it too)
@@ -730,7 +730,6 @@ if(OPTION_BUILD_TOOLS)
     add_subdirectory(Code/Editor/Editor.Geometry) # the mesh viewer
     add_subdirectory(Code/Editor/Editor.Materials) # the material page
     add_subdirectory(Code/Editor/Editor.Render) # the settings profile page
-    add_subdirectory(Code/Editor/Editor.Audio) # the audio pages
     add_subdirectory(Code/Editor/Editor.Input) # the input map page
     add_subdirectory(Code/Editor/Editor.Script) # the script page
     add_subdirectory(Code/Editor/Editor.Shaders) # the shader page
@@ -751,7 +750,7 @@ if(OPTION_BUILD_TESTS)
     util_test_suite(Code/Pipeline/Animation.Pipeline.Tests              Pipeline::Animation)
     util_test_suite(Code/Pipeline/PropertyAnimation.Pipeline.Tests       Pipeline::PropertyAnimation)
     util_test_suite(Code/Pipeline/Sequence.Pipeline.Tests                Pipeline::Sequence)
-    util_test_suite(Code/Pipeline/Audio.Pipeline.Tests                  Pipeline::Audio)
+    util_test_suite(Code/Plugins/Audio/Audio.Pipeline.Tests         Plugins::Audio.Pipeline)
     util_test_suite(Code/Engine/Engine.DefaultApp.Tests             Engine::DefaultApp)
     util_test_suite(Code/Plugins/Imgui/Imgui.Engine.Tests           Plugins::Imgui.Engine)
     util_test_suite(Code/Plugins/Dialogue/Dialogue.Foundation.Tests Plugins::Dialogue.Foundation)
@@ -763,7 +762,7 @@ if(OPTION_BUILD_TESTS)
     util_test_suite(Code/Plugins/Particles/Particles.Editor.Tests   Plugins::Particles.Editor)
     util_test_suite(Code/Editor/Editor.Render.Tests                 Editor::Render)
     util_test_suite(Code/Editor/Editor.Play.Tests                   Editor::Play)
-    util_test_suite(Code/Editor/Editor.Audio.Tests                  Editor::Audio)
+    util_test_suite(Code/Plugins/Audio/Audio.Editor.Tests           Plugins::Audio.Editor)
     util_test_suite(Code/Pipeline/Pipeline.Cook.Tests                   Pipeline::Cook)
     util_test_suite(Code/Pipeline/Pipeline.Importer.Tests               Pipeline::Importer)
     util_test_suite(Code/Pipeline/Pipeline.Registration.Tests           Pipeline::Registration)
@@ -818,7 +817,7 @@ if(OPTION_BUILD_TESTS)
     util_test_suite(Code/Pipeline/VG.Pipeline.Tests                     Pipeline::VG)
     util_test_suite(Code/Engine/Engine.Animation.Tests              Engine::Animation)
     util_test_suite(Code/Tools/ModelViewer.Tests                    Tools::ModelViewer)
-    util_test_suite(Code/Engine/Engine.Audio.Tests                  Engine::Audio)
+    util_test_suite(Code/Plugins/Audio/Audio.Engine.Tests           Plugins::Audio.Engine)
     # Monolithic: its one test file exercises both backends, so it builds only when both
     # are on (a subset config drops it; the default all-on CI config runs it).
     if(OPTION_PLUGIN_ANGELSCRIPT AND OPTION_PLUGIN_LUAU)
@@ -862,7 +861,8 @@ if(OPTION_BUILD_TESTS)
     util_test_suite(Code/Foundation/PropertyAnimation.Resource.Tests Foundation::PropertyAnimation.Resource)
     util_test_suite(Code/Foundation/Sequence.Tests                  Foundation::Sequence)
     util_test_suite(Code/Foundation/Sequence.Resource.Tests         Foundation::Sequence.Resource)
-    util_test_suite(Code/Foundation/Audio.Tests                     Foundation::Audio)
+    util_test_suite(Code/Foundation/Audio.Codec.Tests               Foundation::Audio.Codec)
+    util_test_suite(Code/Plugins/Audio/Audio.Foundation.Tests       Plugins::Audio.Foundation)
     util_test_suite(Code/Foundation/Content.Tests                   Foundation::Content)
     util_test_suite(Code/Foundation/Core.Tests                      Foundation::Core)
     util_test_suite(Code/Foundation/Fonts.Coverage.Tests               Foundation::Fonts.Coverage)
@@ -988,7 +988,7 @@ if(OPTION_BUILD_TESTS)
     # Subsystem script facades (Net.*, Audio.*) on AngelScript and Luau, kept here so the subsystem
     # unit suites stay backend-neutral. Each backend leg is #ifdef-guarded; build if either is on.
     if(OPTION_PLUGIN_ANGELSCRIPT OR OPTION_PLUGIN_LUAU)
-        util_test_suite(Code/Integration/Integration.ScriptFacades     Engine::Audio)
+        util_test_suite(Code/Integration/Integration.ScriptFacades     Plugins::Audio.Engine)
     endif()
     # Script behaviours on a scene measured against native components (the script speed work).
     if(OPTION_PLUGIN_ANGELSCRIPT OR OPTION_PLUGIN_LUAU)

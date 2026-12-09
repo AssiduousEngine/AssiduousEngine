@@ -8,8 +8,8 @@ add_executable(Engine.Behavior.Tests TestsMain.cpp BehaviorSceneTests.cpp)
 target_link_libraries(Engine.Behavior.Tests PRIVATE
     Engine::Behavior Foundation::Script.Resource Foundation::Scene Foundation::Scene.Resource
     Foundation::Content Foundation::Resource Foundation::VFS
-    Foundation::Physics Plugins::Physics.Engine Plugins::PhysicsJolt.Foundation
-    Engine::Render Foundation::RHI.Null Foundation::Audio Engine::Audio
+    Foundation::Physics Plugins::Physics.Engine Plugins::PhysicsJolt.Foundation Plugins::Audio.Engine # the audio surface
+    Engine::Render Foundation::RHI.Null
     Foundation::Animation Engine::Animation
     Plugins::Particles.Engine
     Foundation::Net Foundation::Net.Replication

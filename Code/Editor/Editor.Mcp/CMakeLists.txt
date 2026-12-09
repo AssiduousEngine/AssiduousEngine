@@ -4,7 +4,7 @@
 util_add_engine_library(Editor.Mcp ALIAS Editor::Mcp)
 target_link_libraries(Editor.Mcp PUBLIC
     Editor::Project Foundation::Content Foundation::VFS
-    Pipeline::Core Pipeline::Importer Pipeline::Cook Pipeline::Audio # SoundCueAsset (health audit)
+    Pipeline::Core Pipeline::Importer Pipeline::Cook
     Foundation::Scene Foundation::Scene.Resource Foundation::Xml.Serialization
     Foundation::Resource # a factory-less ResourceManager collects a scene's Refs (asset_uses)
     Pipeline::Script Foundation::Script.Resource # script_validate: the language-cook registry

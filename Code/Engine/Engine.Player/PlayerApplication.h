@@ -13,7 +13,7 @@
 //   foundation.runtime, foundation.runtime.client, engine.defaultapp,
 //   foundation.scene, engine.scene, foundation.scene.resource,
 //   foundation.render, foundation.script, foundation.script.resource,
-//   foundation.input, foundation.audio, foundation.audio.resource, foundation.gui.resources,
+//   foundation.input, foundation.gui.resources,
 //   engine.gui, foundation.settings, foundation.project, foundation.xml.serialization
 // The two entry points add only the platform trio (shell, runner and graphics) on top.
 
@@ -240,8 +240,10 @@ namespace engine::player
             }
 
             // The user's settings (the saved quality choice, the mixer's volumes), read once: every
-            // section is kept, and the file is written whole.
+            // section is kept, and the file is written whole. The subsystems read and write their
+            // own sections through the service (the audio plugin's volumes).
             LoadUserSettings();
+            host.Subsystems().RegisterService(m_userSettingsService);
 
             // The quality level the game starts at (the player's saved choice, else its export
             // preset's, else the project's), set before the first scene: its MSAA count,
@@ -317,37 +319,6 @@ namespace engine::player
                     LOG_INFO(u8"Player", u8"present mode '{}' chosen", name);
                     return true;
                 };
-            }
-
-            // The project's default audio bus layout: cooked mixer data, handed to the engine.
-            // Nil or unresolved: the built-in neutral four-bus layout.
-            if (Audio() != nullptr && Audio()->Engine() != nullptr &&
-                !m_settings.defaultBusLayoutId.IsNil())
-            {
-                auto layoutProxy = Resources()->Bind<foundation::audio::AudioBusLayoutResource>(
-                    m_settings.defaultBusLayoutId);
-                if (layoutProxy)
-                {
-                    Audio()->Engine()->ApplyBusLayout(layoutProxy->layout);
-                    LOG_INFO(u8"Player", u8"audio bus layout applied");
-                }
-                else
-                {
-                    LOG_WARNING(u8"Player", u8"default bus layout did not resolve");
-                }
-            }
-
-            // Per-user audio volumes (a section of the user's settings), applied on top of the
-            // layout (the user's slider is absolute, as an options menu expects). Absent on first
-            // run; captured back at shutdown so script-driven changes (Audio.setBusVolume) persist
-            // too.
-            if (Audio() != nullptr && Audio()->Engine() != nullptr)
-            {
-                if (const auto* audio = m_userSettings.Find<engine::audio::AudioUserSettings>())
-                {
-                    engine::audio::ApplyAudioUserSettings(*Audio()->Engine(), *audio);
-                    LOG_INFO(u8"Player", u8"user audio settings applied");
-                }
             }
 
             // The engine GUI: the project's fonts and its sheets, in order. The default font is a
@@ -438,7 +409,6 @@ namespace engine::player
         // this build does not know is kept for the next write.
         void LoadUserSettings()
         {
-            engine::audio::RegisterAudioSettingsTypes();
             engine::runtime::RegisterQualityUserSettingsType();
             engine::runtime::RegisterDisplayUserSettingsType();
             foundation::vfs::NativeFileSystem userFs(foundation::core::GetUserDataDirectory().AsView(), AppRoot());
@@ -506,14 +476,10 @@ namespace engine::player
 
         void OnShutdown(runtime::IApplicationHost& host) override
         {
-            // Persist the user's mixer state (see the startup load), beside the rest of their
-            // settings.
-            if (Audio() != nullptr && Audio()->Engine() != nullptr)
-            {
-                engine::audio::CaptureAudioUserSettings(*Audio()->Engine(),
-                                                        m_userSettings.Section<engine::audio::AudioUserSettings>());
-                SaveUserSettings();
-            }
+            // The subsystems have shut down, each putting its own into the user's settings (the
+            // audio plugin's volumes): written whole, beside the rest.
+            host.Subsystems().UnregisterService<foundation::settings::ApplicationUserSettings>();
+            SaveUserSettings();
             engine::runtime::DefaultApplication::OnShutdown(host); // releases products device-alive
         }
 
@@ -679,6 +645,7 @@ namespace engine::player
         f32 m_elapsed = 0.0f;
         engine::project::ProjectSettings m_settings;
         foundation::settings::Settings m_userSettings{AppRoot()}; // the user's settings file, whole
+        foundation::settings::ApplicationUserSettings m_userSettingsService{&m_userSettings}; // offered to the subsystems
         UniquePtr<foundation::vfs::IFileSystem> m_root;
         UniquePtr<foundation::vfs::PakFileSystem> m_pak;             // dist mode only
         UniquePtr<foundation::vfs::NativeFileSystem> m_contentMount; // project mode only

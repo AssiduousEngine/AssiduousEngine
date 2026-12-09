@@ -136,5 +136,8 @@ export namespace foundation::core
         // instead of one virtual Scalar per element. The bytes are the same, so the format does
         // not change.
         [[nodiscard]] virtual bool BulkScalarArrays() const noexcept { return false; }
+        // True for a text format (XML). A payload kept verbatim (RawRemainder) can be written back
+        // only by the format it was read from: the caller asks which one it holds.
+        [[nodiscard]] virtual bool IsText() const noexcept { return false; }
     };
 }

@@ -37,8 +37,6 @@ import foundation.content;             // IContentDatabase (preset by the entry 
 import foundation.scene.resource;      // SceneDocument (product-type registration)
 import foundation.image;               // Image (the screenshot the capture hands back)
 import engine.gui;
-import foundation.audio;               // AudioEngine (owned by the audio subsystem)
-import engine.audio;     // AudioSubsystem (voices, buses, one-shots and scene sync)
 import foundation.net;                 // UdpSocket / DatagramEndpoint (the transport)
 import foundation.net.replication;     // NetworkId / StateReplication (the spawn handler)
 import foundation.net.manager;   // NetworkManager, NetworkStartup/StartNetworking and the Net facade
@@ -183,6 +181,11 @@ namespace engine::runtime
         m_runs = core::MakeUnique<foundation::run::RunRegistry>(host.Subsystems().Allocator(), host.Subsystems().Allocator());
         m_runs->Add(m_primaryRun);
         host.Subsystems().SetRunManager(m_runs.Get());
+        // The current resource manager, for subsystems that read the project's content themselves
+        // (the audio plugin's bus layout): a getter, as the manager changes with the project.
+        DefaultApplication* app = this;
+        m_resourcesService.current = [app]() { return app->Resources(); };
+        host.Subsystems().RegisterService(m_resourcesService);
 
         // The data root, resolved once: the explicit override (validated) or the discovery walk.
         // Every consumer below reads through the mount, and none knows the location. If it is
@@ -237,7 +240,6 @@ namespace engine::runtime
         // subsystem also owns the per-frame transport pump over the runs' endpoints (it finds the
         // runs on the subsystem manager).
         (void)host.Subsystems().AddSubsystem<engine::net::NetworkSubsystem>();
-        m_audio = host.Subsystems().AddSubsystem<engine::audio::AudioSubsystem>(m_audioEngineSettings);
         m_input = host.Subsystems().AddSubsystem<engine::input::InputSubsystem>(
             host.Shell() != nullptr ? host.Shell()->Input() : nullptr);
         // The primary instance's per-instance input reads the shell devices by default (the player
@@ -525,12 +527,6 @@ namespace engine::runtime
     }
 
     void
-    DefaultApplication::SetAudioEngineSettings(const foundation::audio::AudioEngineSettings& settings)
-    {
-        m_audioEngineSettings = settings;
-    }
-
-    void
     DefaultApplication::SetResourceManager(foundation::resource::ResourceManager* borrowed) noexcept
     {
         m_borrowedResources = borrowed;
@@ -758,6 +754,7 @@ namespace engine::runtime
         DestroyPluginHost();
         // Nothing reaches the runs through the subsystem manager after this. The runs themselves go
         // with the app.
+        host.Subsystems().UnregisterService<foundation::resource::ApplicationResources>();
         host.Subsystems().SetRunManager(nullptr);
         if (m_profilerOverlay.Get() != nullptr)
         {

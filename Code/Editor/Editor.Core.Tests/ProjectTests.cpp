@@ -129,11 +129,14 @@ TEST_CASE("editor-project: create scaffolds the layout and open round-trips the 
     UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
     REQUIRE(static_cast<bool>(project));
     CHECK(project->Name() == u8"Test Project");
-    // Physics and its Jolt backend, and the default language, and nothing else.
-    REQUIRE(project->Settings().plugins.Size() == 3u);
+    // Physics and its Jolt backend, audio and its miniaudio backend, and the default language, and
+    // nothing else.
+    REQUIRE(project->Settings().plugins.Size() == 5u);
     CHECK(project->Settings().plugins[0].id == StringView(u8"physics_jolt"));
     CHECK(project->Settings().plugins[1].id == StringView(u8"physics"));
-    CHECK(project->Settings().plugins[2].id == StringView(u8"angelscript"));
+    CHECK(project->Settings().plugins[2].id == StringView(u8"audio_miniaudio"));
+    CHECK(project->Settings().plugins[3].id == StringView(u8"audio"));
+    CHECK(project->Settings().plugins[4].id == StringView(u8"angelscript"));
     // (The manifest's data version is in the versioned-payload envelope, not a field.)
     CHECK(project->Settings().defaultScene.IsEmpty());
     // A new project lists no quality levels: it runs at the engine's own highest (4x MSAA).
@@ -503,7 +506,7 @@ TEST_CASE("project: a version 9 manifest opens without the old UI's two settings
 TEST_CASE("editor-project: the settings describe themselves, and the path mirrors follow the guids")
 {
     const TypeInfo& type = engine::project::ProjectSettings::StaticType();
-    CHECK(type.dataVersion == 20u); // 14 to 16 enable particles, terrain and navigation, which left the engine; 17 to 19 a language its scripts use
+    CHECK(type.dataVersion == 21u); // 14 to 16 enable particles, terrain and navigation, which left the engine; 17 to 19 a language its scripts use; 20 physics; 21 audio
     CHECK(type.minReadDataVersion == 9u); // a version 9 manifest still reads
     u32 assets = 0;
     u32 lists = 0;
@@ -522,7 +525,7 @@ TEST_CASE("editor-project: the settings describe themselves, and the path mirror
             CHECK(engine::project::SettingAttribute(property, foundation::settings::kSettingEmptyTextAttribute) != nullptr);
         }
     }
-    CHECK(assets == 7u); // scene, script, input map, bus layout, UI font, GUI loading screen, default quality
+    CHECK(assets == 6u); // scene, script, input map, UI font, GUI loading screen, default quality (the bus layout is the audio plugin's)
     CHECK(lists == 3u); // uiFontIds, guiStyleSheetIds, qualityLevelIds
     const PropertyInfo* scene = FindProperty(type, "defaultSceneId");
     REQUIRE(scene != nullptr);
@@ -1144,7 +1147,7 @@ TEST_CASE("project: a version 10 manifest's native module becomes the entry of t
     {
         const StringView dir = u8"scratch_project_v10_native";
         UniquePtr<EditorProject> project = open(dir, u8"Native/libOldGame.so");
-        REQUIRE(project->Settings().plugins.Size() == 6u); // the game's package, particles, terrain, navigation and physics (below)
+        REQUIRE(project->Settings().plugins.Size() == 8u); // the game's package, particles, terrain, navigation, physics and audio (below)
         const foundation::runtime::EnabledPlugin& entry = project->Settings().plugins[0];
         CHECK(entry.id == String(u8"oldgame"));
         CHECK(entry.path == String(u8"Plugins/OldGame"));
@@ -1160,14 +1163,14 @@ TEST_CASE("project: a version 10 manifest's native module becomes the entry of t
         project.Reset();
         UniquePtr<EditorProject> again = EditorProject::Open(DefaultAllocator(), dir);
         REQUIRE(static_cast<bool>(again));
-        CHECK(again->Settings().plugins.Size() == 6u); // migrated once, not again
+        CHECK(again->Settings().plugins.Size() == 8u); // migrated once, not again
         again.Reset();
         (void)RemoveDirectoryRecursive(dir);
     }
     {
         const StringView dir = u8"scratch_project_v10_native_dll";
         UniquePtr<EditorProject> project = open(dir, u8"Native/2 Fast.dll");
-        REQUIRE(project->Settings().plugins.Size() == 6u);
+        REQUIRE(project->Settings().plugins.Size() == 8u);
         CHECK(project->Settings().plugins[0].id == String(u8"game_2_fast"));
         CHECK(project->Settings().plugins[0].path == String(u8"Plugins/2 Fast"));
         project.Reset();
@@ -1176,15 +1179,17 @@ TEST_CASE("project: a version 10 manifest's native module becomes the entry of t
     {
         const StringView dir = u8"scratch_project_v10_scripts";
         UniquePtr<EditorProject> project = open(dir, u8"");
-        // Particles, terrain, navigation and physics (with Jolt) were the engine's when this project
-        // was written: it keeps them, as plugins.
-        REQUIRE(project->Settings().plugins.Size() == 5u);
+        // Particles, terrain, navigation, physics (with Jolt) and audio (with miniaudio) were the
+        // engine's when this project was written: it keeps them, as plugins.
+        REQUIRE(project->Settings().plugins.Size() == 7u);
         CHECK(project->Settings().plugins[0].id == String(u8"particles"));
         CHECK(project->Settings().plugins[0].path.IsEmpty());
         CHECK(project->Settings().plugins[1].id == String(u8"terrain"));
         CHECK(project->Settings().plugins[2].id == String(u8"navigation"));
         CHECK(project->Settings().plugins[3].id == String(u8"physics_jolt"));
         CHECK(project->Settings().plugins[4].id == String(u8"physics"));
+        CHECK(project->Settings().plugins[5].id == String(u8"audio_miniaudio"));
+        CHECK(project->Settings().plugins[6].id == String(u8"audio"));
         project.Reset();
         (void)RemoveDirectoryRecursive(dir);
     }

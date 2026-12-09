@@ -1,0 +1,773 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026-Present Robert Campbell
+
+// engine.audio tests: the scene integration, headless. Autoplay on scene start, per-frame
+// position and velocity sync (the doppler feed), finished-voice reap into the component, the
+// per-scene group pausing with scene simulation, the component control surface, the listener
+// component pose, and the component serialization round-trip.
+
+#include <doctest/doctest.h>
+
+#include "Core/Prelude.h"
+#include <cmath>
+
+import foundation.core;
+import foundation.scene;
+import foundation.scene.resource;
+import foundation.audio;
+import engine.audio;
+import foundation.audio.resource; // cooked records (the script path-play test's DB)
+import foundation.settings;
+import foundation.vfs;
+import foundation.content;
+import foundation.resource;
+import foundation.audio.miniaudio; // the backend registered for this suite
+
+using namespace foundation::core;
+using namespace engine::audio;
+using namespace foundation::audio;
+namespace scene = foundation::scene;
+
+// The backend this suite's audio engines play through, registered as its plugin's part would be.
+namespace
+{
+    [[maybe_unused]] const bool kMiniaudioBackend = (foundation::audio::RegisterMiniaudioAudioBackend(foundation::core::DefaultAllocator()), true);
+}
+
+namespace
+{
+    [[nodiscard]] RefPtr<AudioClip> MakeToneClip(f32 seconds, u32 sampleRate = 8000,
+                                                 u32 channels = 1)
+    {
+        Array<i16> samples;
+        const usize frameCount = static_cast<usize>(seconds * static_cast<f32>(sampleRate));
+        for (usize frame = 0; frame < frameCount; ++frame)
+        {
+            const f32 t = static_cast<f32>(frame) / static_cast<f32>(sampleRate);
+            const i16 sample =
+                static_cast<i16>(0.5f * std::sin(2.0f * 3.14159265f * 440.0f * t) * 32000.0f);
+            for (u32 channel = 0; channel < channels; ++channel)
+            {
+                samples.PushBack(sample);
+            }
+        }
+        Array<byte> wav;
+        REQUIRE(EncodeWavFromPcm16(Span<const i16>(samples.Data(), samples.Size()), channels,
+                                   sampleRate, wav));
+        RefPtr<AudioClip> clip = MakeRef<AudioClip>(DefaultAllocator());
+        AudioClipMetadata metadata;
+        REQUIRE(ProbeAudioClipMetadata(Span<const byte>(wav.Data(), wav.Size()), metadata));
+        clip->channels = metadata.channels;
+        clip->sampleRate = metadata.sampleRate;
+        clip->frameCount = metadata.frameCount;
+        clip->durationSeconds = metadata.durationSeconds;
+        clip->encodedData = wav;
+        return clip;
+    }
+
+    struct PlayScene
+    {
+        AudioEngine engine;
+        scene::Scene scene{DefaultAllocator(), u8"audio-test"};
+        AudioSceneSystem* audio = nullptr;
+
+        PlayScene()
+            : engine(
+                  DefaultAllocator(),
+                  []
+                  {
+                      AudioEngineSettings settings;
+                      settings.headless = true;
+                      settings.dedupeWindowSeconds = 0.0f; // scene tests place explicit voices
+                      return settings;
+                  }())
+        {
+            RegisterAudioComponentReflection();
+            scene.AddSystem<AudioSourceComponentManager>();
+            scene.AddSystem<AudioListenerComponentManager>();
+            scene.AddSystem<AudioReverbZoneComponentManager>();
+            audio = scene.AddSystem<AudioSceneSystem>();
+            audio->SetEngine(&engine);
+        }
+
+        scene::EntityHandle AddSource(const RefPtr<AudioClip>& clip, Float3 position,
+                                      bool autoPlay = true, bool loop = true)
+        {
+            scene::EntityHandle e = scene.CreateEntity(u8"source");
+            scene.SetLocalPosition(e, position);
+            AudioSourceComponent& c = scene.GetSystem<AudioSourceComponentManager>()->Add(e);
+            c.clip = clip;
+            c.autoPlay = autoPlay;
+            c.loop = loop;
+            return e;
+        }
+
+        void Start()
+        {
+            scene.Start();
+            scene.SetSimulationEnabled(true);
+        }
+
+        void Frame(f32 deltaTime = 1.0f / 60.0f)
+        {
+            scene.Update(deltaTime);
+            engine.Update(deltaTime);
+        }
+    };
+}
+
+TEST_CASE("audio.scene: autoplay sources start voices at scene start, positioned where "
+          "authored; scene stop tears the group down and clears handles")
+{
+    PlayScene play;
+    RefPtr<AudioClip> clip = MakeToneClip(1.0f);
+    const scene::EntityHandle e = play.AddSource(clip, Float3{3.0f, 1.0f, -2.0f});
+    play.Start();
+
+    auto* sources = play.scene.GetSystem<AudioSourceComponentManager>();
+    const AudioSourceComponent* c = sources->Get(e);
+    REQUIRE(c != nullptr);
+    REQUIRE(c->voice.IsValid());
+    CHECK(play.engine.IsPlaying(c->voice));
+    CHECK(play.audio->SceneGroup() != 0u);
+
+    VoiceStatus status;
+    REQUIRE(play.engine.GetVoiceStatus(c->voice, status));
+    CHECK(status.spatial);
+    CHECK(status.position.x == doctest::Approx(3.0f));
+    CHECK(status.position.z == doctest::Approx(-2.0f));
+
+    const VoiceHandle handle = c->voice;
+    play.scene.Stop();
+    CHECK_FALSE(c->voice.IsValid());                // component handle cleared
+    CHECK_FALSE(play.engine.IsValidHandle(handle)); // group teardown freed the voice
+    CHECK(play.audio->SceneGroup() == 0u);
+}
+
+// A source that goes while the scene plays (its entity destroyed, or the component taken off, as
+// a script's removeFrom does) stops its voice then, not at the scene's end.
+TEST_CASE("audio.scene: a destroyed entity's or a removed component's voice stops at once")
+{
+    PlayScene play;
+    RefPtr<AudioClip> clip = MakeToneClip(1.0f);
+    const scene::EntityHandle doomed = play.AddSource(clip, Float3{1.0f, 0.0f, 0.0f});
+    const scene::EntityHandle stripped = play.AddSource(clip, Float3{-1.0f, 0.0f, 0.0f});
+    play.Start();
+    play.Frame();
+    auto* sources = play.scene.GetSystem<AudioSourceComponentManager>();
+    const VoiceHandle a = sources->Get(doomed)->voice;
+    const VoiceHandle b = sources->Get(stripped)->voice;
+    REQUIRE(play.engine.IsValidHandle(a));
+    REQUIRE(play.engine.IsValidHandle(b));
+
+    play.scene.DestroyEntity(doomed);
+    play.Frame();
+    CHECK_FALSE(play.engine.IsPlaying(a));
+
+    sources->RemoveComponent(stripped);
+    play.Frame();
+    CHECK_FALSE(play.engine.IsPlaying(b));
+    CHECK(play.engine.ActiveVoiceCount() == 0u);
+}
+
+TEST_CASE("audio.scene: per-frame sync pushes position AND velocity (the doppler feed) "
+          "from transform deltas")
+{
+    PlayScene play;
+    RefPtr<AudioClip> clip = MakeToneClip(1.0f);
+    const scene::EntityHandle e = play.AddSource(clip, Float3{0.0f, 0.0f, 0.0f});
+    play.Start();
+    play.Frame(); // primes previousPosition
+
+    // Move 1 unit in x over one 60 Hz frame = 60 u/s along x.
+    scene::EntityHandle entity = e;
+    play.scene.SetLocalPosition(entity, Float3{1.0f, 0.0f, 0.0f});
+    play.Frame();
+
+    const AudioSourceComponent* c = play.scene.GetSystem<AudioSourceComponentManager>()->Get(e);
+    REQUIRE(c != nullptr);
+    VoiceStatus status;
+    REQUIRE(play.engine.GetVoiceStatus(c->voice, status));
+    CHECK(status.position.x == doctest::Approx(1.0f));
+    CHECK(c->previousPosition.x == doctest::Approx(1.0f));
+    CHECK(c->hasPreviousPosition);
+}
+
+TEST_CASE("audio.scene: pausing scene simulation pauses the scene's voice group; "
+          "resuming unpauses it")
+{
+    PlayScene play;
+    RefPtr<AudioClip> clip = MakeToneClip(1.0f);
+    (void)play.AddSource(clip, Float3{0, 0, 0});
+    play.Start();
+    play.Frame();
+    CHECK_FALSE(play.engine.IsSceneGroupPaused(play.audio->SceneGroup()));
+
+    play.scene.SetSimulationEnabled(false);
+    play.Frame();
+    CHECK(play.engine.IsSceneGroupPaused(play.audio->SceneGroup()));
+
+    play.scene.SetSimulationEnabled(true);
+    play.Frame();
+    CHECK_FALSE(play.engine.IsSceneGroupPaused(play.audio->SceneGroup()));
+}
+
+TEST_CASE("audio.scene: no time passing in the scene (a game's pause) holds its voices; time again "
+          "resumes them")
+{
+    PlayScene play;
+    RefPtr<AudioClip> clip = MakeToneClip(1.0f);
+    (void)play.AddSource(clip, Float3{0, 0, 0});
+    play.Start();
+    play.Frame();
+    CHECK_FALSE(play.engine.IsSceneGroupPaused(play.audio->SceneGroup()));
+
+    // run.setTimeScale(0): the scene still updates, with no time in it (the rain held in Lamplight).
+    play.Frame(0.0f);
+    CHECK(play.engine.IsSceneGroupPaused(play.audio->SceneGroup()));
+    play.Frame(0.0f);
+    CHECK(play.engine.IsSceneGroupPaused(play.audio->SceneGroup()));
+
+    play.Frame();
+    CHECK_FALSE(play.engine.IsSceneGroupPaused(play.audio->SceneGroup()));
+}
+
+TEST_CASE("audio.scene: a finished one-shot reaps and the component handle clears")
+{
+    PlayScene play;
+    RefPtr<AudioClip> clip = MakeToneClip(0.1f);
+    const scene::EntityHandle e =
+        play.AddSource(clip, Float3{0, 0, 0}, /*autoPlay=*/true, /*loop=*/false);
+    play.Start();
+
+    const AudioSourceComponent* c = play.scene.GetSystem<AudioSourceComponentManager>()->Get(e);
+    REQUIRE(c != nullptr);
+    REQUIRE(c->voice.IsValid());
+
+    for (int i = 0; i < 30 && c->voice.IsValid(); ++i)
+    {
+        play.Frame(0.05f);
+    }
+    CHECK_FALSE(c->voice.IsValid());
+    CHECK(play.engine.ActiveVoiceCount() == 0u);
+}
+
+TEST_CASE("audio.scene: the component control surface - Play/Stop/SetPaused/IsPlaying")
+{
+    PlayScene play;
+    RefPtr<AudioClip> clip = MakeToneClip(1.0f);
+    const scene::EntityHandle e = play.AddSource(clip, Float3{1, 2, 3}, /*autoPlay=*/false);
+    play.Start();
+
+    const AudioSourceComponent* c = play.scene.GetSystem<AudioSourceComponentManager>()->Get(e);
+    REQUIRE(c != nullptr);
+    CHECK_FALSE(c->voice.IsValid()); // no autoplay
+
+    const VoiceHandle voice = play.audio->Play(e);
+    REQUIRE(voice.IsValid());
+    CHECK(play.audio->IsPlaying(e));
+
+    play.audio->SetPaused(e, true);
+    CHECK_FALSE(play.audio->IsPlaying(e));
+    play.audio->SetPaused(e, false);
+    CHECK(play.audio->IsPlaying(e));
+
+    play.audio->Stop(e);
+    CHECK_FALSE(c->voice.IsValid());
+    play.Frame(0.1f);
+    CHECK(play.engine.ActiveVoiceCount() == 0u);
+
+    // Entities without a source are inert.
+    scene::EntityHandle bare = play.scene.CreateEntity(u8"bare");
+    CHECK_FALSE(play.audio->Play(bare).IsValid());
+    CHECK_FALSE(play.audio->IsPlaying(bare));
+}
+
+// A sound that follows the game while it plays (Snowline's wind, rising with the rider's speed):
+// a source's volume and pitch change on its playing voice, not only when it starts.
+TEST_CASE("audio.scene: a playing source's volume and pitch change live, and keep for its next play")
+{
+    PlayScene play;
+    RefPtr<AudioClip> clip = MakeToneClip(1.0f);
+    const scene::EntityHandle e = play.AddSource(clip, Float3{0, 0, 0}, /*autoPlay=*/false);
+    play.Start();
+    const AudioSourceComponent* c = play.scene.GetSystem<AudioSourceComponentManager>()->Get(e);
+    REQUIRE(c != nullptr);
+    const VoiceHandle voice = play.audio->Play(e);
+    REQUIRE(voice.IsValid());
+
+    play.audio->SetVolume(e, 0.25f, 0.0f);
+    play.audio->SetPitch(e, 1.5f, 0.0f);
+    play.Frame();
+    VoiceStatus status;
+    REQUIRE(play.engine.GetVoiceStatus(voice, status));
+    CHECK(status.volume == doctest::Approx(0.25f));
+    CHECK(status.pitch == doctest::Approx(1.5f));
+    CHECK(c->volume == doctest::Approx(0.25f)); // kept for the next play
+    CHECK(c->pitch == doctest::Approx(1.5f));
+
+    // Stopped, it changes only the component; the next play starts there.
+    play.audio->Stop(e);
+    play.audio->SetVolume(e, 0.6f, 0.0f);
+    const VoiceHandle again = play.audio->Play(e);
+    REQUIRE(again.IsValid());
+    REQUIRE(play.engine.GetVoiceStatus(again, status));
+    CHECK(status.volume == doctest::Approx(0.6f));
+
+    // An entity without a source is inert.
+    play.audio->SetVolume(play.scene.CreateEntity(u8"bare"), 0.5f, 0.0f);
+}
+
+TEST_CASE("audio.scene: the first ACTIVE listener component drives the scene's listener "
+          "pose (position + forward + velocity)")
+{
+    PlayScene play;
+    scene::EntityHandle inactive = play.scene.CreateEntity(u8"inactive-listener");
+    play.scene.GetSystem<AudioListenerComponentManager>()->Add(inactive).isActive = false;
+    play.scene.SetLocalPosition(inactive, Float3{100.0f, 0.0f, 0.0f});
+
+    scene::EntityHandle listener = play.scene.CreateEntity(u8"listener");
+    play.scene.GetSystem<AudioListenerComponentManager>()->Add(listener);
+    play.scene.SetLocalPosition(listener, Float3{5.0f, 2.0f, 0.0f});
+
+    play.Start();
+    play.Frame();
+    REQUIRE(play.audio->ListenerValid());
+    CHECK(play.audio->ListenerPosition().x == doctest::Approx(5.0f)); // inactive skipped
+    CHECK(play.audio->ListenerForward().z == doctest::Approx(-1.0f)); // identity: -Z
+    CHECK(play.audio->ListenerUp().y == doctest::Approx(1.0f));
+
+    // Velocity from transform deltas: 0.6 units over 1/60 s = 36 u/s.
+    play.scene.SetLocalPosition(listener, Float3{5.6f, 2.0f, 0.0f});
+    play.Frame();
+    CHECK(play.audio->ListenerVelocity().x == doctest::Approx(36.0f).epsilon(0.05));
+}
+
+TEST_CASE("audio.scene: components round-trip through SerializeScene (authored fields "
+          "kept, runtime voice handles NOT serialized)")
+{
+    RegisterAudioComponentReflection();
+    scene::Scene a(DefaultAllocator(), u8"level");
+    a.AddSystem<AudioSourceComponentManager>();
+    a.AddSystem<AudioListenerComponentManager>();
+
+    scene::EntityHandle source = a.CreateEntity(u8"emitter");
+    AudioSourceComponent& sc = a.GetSystem<AudioSourceComponentManager>()->Add(source);
+    Guid clipId;
+    REQUIRE(Guid::TryParse(u8"12345678-1234-4234-8234-123456789abc", clipId));
+    sc.clip.SetId(clipId);
+    Guid cueId;
+    REQUIRE(Guid::TryParse(u8"abcdefab-1234-4234-8234-abcdefabcdef", cueId));
+    sc.cue.SetId(cueId);
+    sc.sourceType = AudioSourceType::Cue; // the discriminant must survive the round-trip
+    sc.bus = AudioBus::Music;
+    sc.busName = String(u8"drums");
+    sc.reverbSend = 0.35f;
+    sc.volume = 0.7f;
+    sc.pitch = 1.25f;
+    sc.loop = true;
+    sc.spatial = true;
+    sc.autoPlay = true;
+    sc.priority = 200;
+    sc.minDistance = 2.5f;
+    sc.maxDistance = 80.0f;
+    sc.attenuationModel = AudioAttenuationModel::Linear;
+    sc.rolloff = 1.5f;
+    sc.dopplerFactor = 0.5f;
+    sc.coneInnerAngleDegrees = 45.0f;
+    sc.coneOuterAngleDegrees = 90.0f;
+    sc.coneOuterGain = 0.25f;
+    sc.voice = VoiceHandle{7, 3}; // runtime state that must not survive
+
+    scene::EntityHandle listener = a.CreateEntity(u8"ears");
+    a.GetSystem<AudioListenerComponentManager>()->Add(listener).isActive = false;
+
+    MemoryStream stream;
+    {
+        BinarySerializer writer(stream, SerializeMode::Write);
+        scene::SerializeScene(writer, a);
+    }
+    (void)stream.Seek(0, SeekOrigin::Begin);
+
+    scene::Scene b{DefaultAllocator()};
+    b.AddSystem<AudioSourceComponentManager>();
+    b.AddSystem<AudioListenerComponentManager>();
+    {
+        BinarySerializer reader(stream, SerializeMode::Read);
+        scene::SerializeScene(reader, b);
+    }
+
+    scene::EntityHandle loadedSource = b.FindEntity(a.GetEntityId(source));
+    REQUIRE(loadedSource.IsAssigned());
+    const AudioSourceComponent* loaded = b.GetSystem<AudioSourceComponentManager>()->Get(loadedSource);
+    REQUIRE(loaded != nullptr);
+    CHECK(loaded->clip.id == clipId);
+    CHECK(loaded->cue.id == cueId);
+    CHECK(loaded->sourceType == AudioSourceType::Cue);
+    CHECK(loaded->bus == AudioBus::Music);
+    CHECK(loaded->busName.AsView() == StringView(u8"drums"));
+    CHECK(loaded->reverbSend == doctest::Approx(0.35f));
+    CHECK(loaded->volume == doctest::Approx(0.7f));
+    CHECK(loaded->pitch == doctest::Approx(1.25f));
+    CHECK(loaded->loop);
+    CHECK(loaded->spatial);
+    CHECK(loaded->autoPlay);
+    CHECK(loaded->priority == 200);
+    CHECK(loaded->minDistance == doctest::Approx(2.5f));
+    CHECK(loaded->maxDistance == doctest::Approx(80.0f));
+    CHECK(loaded->attenuationModel == AudioAttenuationModel::Linear);
+    CHECK(loaded->rolloff == doctest::Approx(1.5f));
+    CHECK(loaded->dopplerFactor == doctest::Approx(0.5f));
+    CHECK(loaded->coneInnerAngleDegrees == doctest::Approx(45.0f));
+    CHECK(loaded->coneOuterAngleDegrees == doctest::Approx(90.0f));
+    CHECK(loaded->coneOuterGain == doctest::Approx(0.25f));
+    CHECK_FALSE(loaded->voice.IsValid()); // runtime handle did not travel
+
+    scene::EntityHandle loadedListener = b.FindEntity(a.GetEntityId(listener));
+    REQUIRE(loadedListener.IsAssigned());
+    const AudioListenerComponent* loadedEars =
+        b.GetSystem<AudioListenerComponentManager>()->Get(loadedListener);
+    REQUIRE(loadedEars != nullptr);
+    CHECK_FALSE(loadedEars->isActive);
+}
+
+TEST_CASE("audio.scene: sources sharing one clip each get their OWN voice (dedupe never merges "
+          "components)")
+{
+    // Four emitters sharing a clip autoplay in the same instant; the one-shot dedupe window would
+    // collapse them into one voice, leaving three silent. Component plays opt out of dedupe, and
+    // this test runs with a real window (the shared harness's zero window would hide the
+    // collapse).
+    AudioEngineSettings settings;
+    settings.headless = true;
+    settings.dedupeWindowSeconds = 1.0f / 30.0f;
+    AudioEngine engine(DefaultAllocator(), settings);
+    RegisterAudioComponentReflection();
+    scene::Scene scene{DefaultAllocator(), u8"audio-dedupe"};
+    scene.AddSystem<AudioSourceComponentManager>();
+    scene.AddSystem<AudioListenerComponentManager>();
+    AudioSceneSystem* audio = scene.AddSystem<AudioSceneSystem>();
+    audio->SetEngine(&engine);
+
+    RefPtr<AudioClip> clip = MakeToneClip(1.0f);
+    auto* sources = scene.GetSystem<AudioSourceComponentManager>();
+    scene::EntityHandle entities[4];
+    for (int i = 0; i < 4; ++i)
+    {
+        entities[i] = scene.CreateEntity(u8"emitter");
+        scene.SetLocalPosition(entities[i], Float3{static_cast<f32>(i) * 10.0f, 0.0f, 0.0f});
+        AudioSourceComponent& c = sources->Add(entities[i]);
+        c.clip = clip;
+        c.autoPlay = true;
+        c.loop = true;
+        c.spatial = true;
+    }
+    scene.Start();
+    scene.SetSimulationEnabled(true);
+
+    VoiceHandle voices[4];
+    for (int i = 0; i < 4; ++i)
+    {
+        const AudioSourceComponent* c = sources->Get(entities[i]);
+        REQUIRE(c != nullptr);
+        REQUIRE(c->voice.IsValid());
+        CHECK(engine.IsPlaying(c->voice));
+        voices[i] = c->voice;
+    }
+    for (int i = 1; i < 4; ++i)
+    {
+        CHECK_FALSE(voices[i] == voices[0]);
+    }
+    CHECK(engine.ActiveVoiceCount() == 4u);
+    scene.Stop();
+}
+
+TEST_CASE("audio.scene: a source's reverbSend feeds the scene send reverb from Play")
+{
+    PlayScene play;
+    RefPtr<AudioClip> clip = MakeToneClip(1.0f);
+    const scene::EntityHandle e = play.AddSource(clip, Float3{1.0f, 0.0f, 0.0f});
+    play.scene.GetSystem<AudioSourceComponentManager>()->Edit(e)->reverbSend = 0.4f;
+    play.Start();
+
+    const AudioSourceComponent* c = play.scene.GetSystem<AudioSourceComponentManager>()->Get(e);
+    REQUIRE(c != nullptr);
+    REQUIRE(c->voice.IsValid());
+    VoiceStatus status;
+    REQUIRE(play.engine.GetVoiceStatus(c->voice, status));
+    CHECK(status.reverbSend == doctest::Approx(0.4f));
+    play.Frame();
+    CHECK(play.engine.IsPlaying(c->voice));
+    play.scene.Stop();
+}
+
+TEST_CASE("audio.scene: a source's busName routes its voice onto the layout's custom bus")
+{
+    PlayScene play;
+    AudioBusLayout layout;
+    AudioNamedBus drums;
+    drums.name = String(u8"drums");
+    drums.parent = String(u8"Effects");
+    layout.customBuses.PushBack(drums);
+    play.engine.ApplyBusLayout(layout);
+
+    RefPtr<AudioClip> clip = MakeToneClip(1.0f);
+    const scene::EntityHandle e = play.AddSource(clip, Float3{0.0f, 0.0f, 0.0f});
+    play.scene.GetSystem<AudioSourceComponentManager>()->Edit(e)->busName = String(u8"drums");
+    play.Start();
+
+    const AudioSourceComponent* c = play.scene.GetSystem<AudioSourceComponentManager>()->Get(e);
+    REQUIRE(c != nullptr);
+    REQUIRE(c->voice.IsValid());
+    VoiceStatus status;
+    REQUIRE(play.engine.GetVoiceStatus(c->voice, status));
+    CHECK(status.busName.AsView() == StringView(u8"drums"));
+
+    // Scene pause freezes custom-bus voices with the rest of the scene.
+    play.scene.SetSimulationEnabled(false);
+    play.Frame();
+    CHECK(play.engine.IsValidHandle(c->voice));
+    play.scene.SetSimulationEnabled(true);
+    play.Frame();
+    CHECK(play.engine.IsPlaying(c->voice));
+    play.scene.Stop();
+}
+
+
+TEST_CASE("audio.settings: user volumes capture -> store round-trip -> apply")
+{
+    RegisterAudioSettingsTypes();
+
+    AudioEngineSettings engineSettings;
+    engineSettings.headless = true;
+    AudioEngine engine(DefaultAllocator(), engineSettings);
+    engine.SetBusVolume(AudioBus::Music, 0.25f);
+    engine.SetBusMuted(AudioBus::Effects, true);
+
+    foundation::settings::Settings store(foundation::core::DefaultAllocator());
+    CaptureAudioUserSettings(engine, store.Section<AudioUserSettings>());
+
+    MemoryStream buffer;
+    REQUIRE(store.Save(buffer, BinarySerializerFactory()).IsOk());
+    (void)buffer.Seek(0, SeekOrigin::Begin);
+    foundation::settings::Settings loaded(foundation::core::DefaultAllocator());
+    REQUIRE(loaded.Load(buffer, BinarySerializerFactory()).IsOk());
+    const AudioUserSettings* user = loaded.Find<AudioUserSettings>();
+    REQUIRE(user != nullptr);
+    CHECK(user->volumes[static_cast<usize>(AudioBus::Music)] == doctest::Approx(0.25f));
+    CHECK(user->muted[static_cast<usize>(AudioBus::Effects)]);
+
+    // Applying onto a fresh engine reproduces the mixer state.
+    AudioEngine fresh(DefaultAllocator(), engineSettings);
+    ApplyAudioUserSettings(fresh, *user);
+    CHECK(fresh.BusVolume(AudioBus::Music) == doctest::Approx(0.25f));
+    CHECK(fresh.BusMuted(AudioBus::Effects));
+    CHECK(fresh.BusVolume(AudioBus::Master) == doctest::Approx(1.0f));
+}
+
+TEST_CASE("audio.scene: a cue on the source wins over the clip and varies per trigger")
+{
+    PlayScene play;
+    RefPtr<AudioClip> fallback = MakeToneClip(0.2f);
+    RefPtr<AudioClip> stepA = MakeToneClip(0.2f);
+    RefPtr<AudioClip> stepB = MakeToneClip(0.2f);
+    RefPtr<SoundCue> cue = MakeRef<SoundCue>(DefaultAllocator());
+    cue->variants.PushBack(SoundCueVariant{stepA, 1.0f});
+    cue->variants.PushBack(SoundCueVariant{stepB, 1.0f});
+    cue->pitchMin = 0.8f;
+    cue->pitchMax = 1.2f;
+
+    const scene::EntityHandle e = play.AddSource(fallback, Float3{0, 0, 0},
+                                                 /*autoPlay=*/false, /*loop=*/false);
+    auto* sources = play.scene.GetSystem<AudioSourceComponentManager>();
+    sources->Edit(e)->cue = cue;
+    play.Start();
+
+    // Two-variant no-repeat: repeated triggers alternate; jitter lands in range.
+    i32 first = -1;
+    for (int i = 0; i < 8; ++i)
+    {
+        const VoiceHandle voice = play.audio->Play(e);
+        REQUIRE(voice.IsValid());
+        VoiceStatus status;
+        REQUIRE(play.engine.GetVoiceStatus(voice, status));
+        CHECK(status.pitch >= 0.8f);
+        CHECK(status.pitch <= 1.2f);
+        const AudioSourceComponent* c = sources->Get(e);
+        REQUIRE(c != nullptr);
+        if (first >= 0)
+        {
+            CHECK(c->lastCueVariant != first);
+        }
+        first = c->lastCueVariant;
+        play.engine.Stop(voice);
+        for (int f = 0; f < 5; ++f)
+        {
+            play.Frame();
+        }
+    }
+}
+
+TEST_CASE("audio.scene: reverb zones - wet follows listener occupancy, wettest zone wins")
+{
+    PlayScene play;
+    RefPtr<AudioClip> clip = MakeToneClip(1.0f);
+    play.AddSource(clip, Float3{0, 0, 0});
+
+    // Listener entity at the origin.
+    scene::EntityHandle listener = play.scene.CreateEntity(u8"ears");
+    play.scene.GetSystem<AudioListenerComponentManager>()->Add(listener);
+
+    // Zone A centered at origin (r=10, wet .5); zone B overlapping, wetter (r=4, wet .9).
+    scene::EntityHandle za = play.scene.CreateEntity(u8"hall");
+    auto* zones = play.scene.GetSystem<AudioReverbZoneComponentManager>();
+    REQUIRE(zones != nullptr);
+    AudioReverbZoneComponent& zoneA = zones->Add(za);
+    zoneA.radius = 10.0f;
+    zoneA.wetLevel = 0.5f;
+    zoneA.edgeFade = 0.5f;
+    scene::EntityHandle zb = play.scene.CreateEntity(u8"cave");
+    AudioReverbZoneComponent& zoneB = zones->Add(zb);
+    zoneB.radius = 4.0f;
+    zoneB.wetLevel = 0.9f;
+    zoneB.edgeFade = 0.25f;
+
+    play.Start();
+    play.Frame();
+    const u64 group = play.audio->SceneGroup();
+    REQUIRE(group != 0u);
+
+    // Deep inside both: the wetter zone wins at full blend.
+    CHECK(play.engine.SceneReverbWet(group) == doctest::Approx(0.9f).epsilon(0.02));
+
+    // Move the listener outside B but into A's edge band: partial A wet.
+    play.scene.SetLocalPosition(listener, Float3{8.0f, 0.0f, 0.0f});
+    play.scene.UpdateTransforms();
+    play.Frame();
+    const f32 edgeWet = play.engine.SceneReverbWet(group);
+    CHECK(edgeWet > 0.0f);
+    CHECK(edgeWet < 0.45f);
+
+    // Far outside every zone: dry.
+    play.scene.SetLocalPosition(listener, Float3{50.0f, 0.0f, 0.0f});
+    play.scene.UpdateTransforms();
+    play.Frame();
+    CHECK(play.engine.SceneReverbWet(group) == doctest::Approx(0.0f));
+}
+
+TEST_CASE("audio.scene: multi-listener - every active listener collects, first is primary")
+{
+    PlayScene play;
+    RefPtr<AudioClip> clip = MakeToneClip(0.5f);
+    play.AddSource(clip, Float3{0, 0, 0});
+
+    auto* listeners = play.scene.GetSystem<AudioListenerComponentManager>();
+    scene::EntityHandle earsA = play.scene.CreateEntity(u8"p1");
+    play.scene.SetLocalPosition(earsA, Float3{-5.0f, 0.0f, 0.0f});
+    listeners->Add(earsA);
+    scene::EntityHandle earsB = play.scene.CreateEntity(u8"p2");
+    play.scene.SetLocalPosition(earsB, Float3{5.0f, 0.0f, 0.0f});
+    listeners->Add(earsB);
+    scene::EntityHandle earsOff = play.scene.CreateEntity(u8"spectator");
+    listeners->Add(earsOff).isActive = false; // inactive: never collected
+
+    play.Start();
+    play.scene.UpdateTransforms();
+    play.Frame();
+
+    const Span<const ListenerPose> poses = play.audio->ListenerPoses();
+    REQUIRE(poses.Size() == 2u);
+    CHECK(poses[0].position.x == doctest::Approx(-5.0f)); // first component = primary
+    CHECK(poses[1].position.x == doctest::Approx(5.0f));
+    CHECK(play.audio->ListenerPosition().x == doctest::Approx(-5.0f));
+}
+
+TEST_CASE("audio.engine: listener slots honor the configured count and reject OOB")
+{
+    AudioEngineSettings settings;
+    settings.headless = true;
+    settings.listenerCount = 3;
+    AudioEngine engine(DefaultAllocator(), settings);
+    CHECK(engine.ListenerCount() == 3u);
+    engine.SetListenerTransformIndexed(2, Float3{1, 2, 3}, Float3{0, 0, -1}, Float3{0, 1, 0},
+                                       Float3{});
+    engine.SetListenerTransformIndexed(7, Float3{}, Float3{0, 0, -1}, Float3{0, 1, 0},
+                                       Float3{}); // OOB: no-op
+    engine.SetListenerEnabled(1, false);
+    engine.Update(1.0f / 60.0f); // pump survives partial listener config
+}
+
+TEST_CASE("audio.scene: entity-active - starts-inactive is silent; deactivation stops the "
+          "voice; reactivation restarts autoplay")
+{
+    PlayScene play;
+    RefPtr<AudioClip> clip = MakeToneClip(1.0f);
+    const scene::EntityHandle e = play.AddSource(clip, Float3{1.0f, 0.0f, 0.0f});
+    play.scene.SetActive(e, false); // before Start: the scene-starts-inactive case
+    play.Start();
+
+    auto* sources = play.scene.GetSystem<AudioSourceComponentManager>();
+    const AudioSourceComponent* c = sources->Get(e);
+    REQUIRE(c != nullptr);
+    CHECK_FALSE(c->voice.IsValid()); // autoplay did not start a voice
+    play.Frame();
+    CHECK_FALSE(c->voice.IsValid());
+
+    play.scene.SetActive(e, true); // activation edge: autoplay starts now
+    play.Frame();
+    REQUIRE(c->voice.IsValid());
+    CHECK(play.engine.IsPlaying(c->voice));
+
+    const VoiceHandle live = c->voice;
+    play.scene.SetActive(e, false); // deactivation stops the voice (silence, not a skip)
+    play.Frame();
+    CHECK_FALSE(c->voice.IsValid());
+    CHECK_FALSE(play.engine.IsValidHandle(live));
+
+    play.scene.SetActive(e, true); // and it comes back (looping autoplay source)
+    play.Frame();
+    CHECK(c->voice.IsValid());
+    CHECK(play.engine.IsPlaying(c->voice));
+}
+
+TEST_CASE("audio.scene: a looping autoplay source taken for another voice comes back when one is free")
+{
+    // A stolen voice read as a finished one-shot: the handle was reaped and the source stayed
+    // silent for the rest of the scene.
+    PlayScene play;
+    RefPtr<AudioClip> clip = MakeToneClip(1.0f);
+    const scene::EntityHandle e = play.AddSource(clip, Float3{0.0f, 0.0f, 0.0f});
+    play.Start();
+    play.Frame();
+    auto* sources = play.scene.GetSystem<AudioSourceComponentManager>();
+    REQUIRE(play.engine.IsValidHandle(sources->Get(e)->voice));
+
+    // Fill the pool with louder business: the source's voice is the one taken.
+    Array<VoiceHandle> loud;
+    AudioPlayParams high;
+    high.loop = true;
+    high.priority = 250;
+    for (u32 i = 0; i < 64; ++i)
+    {
+        loud.PushBack(play.engine.Play(clip, high));
+    }
+    play.Frame();
+    CHECK_FALSE(play.engine.IsValidHandle(sources->Get(e)->voice));
+
+    // While the pool stays full it waits, taking nothing.
+    play.Frame();
+    CHECK(sources->Get(e)->awaitingVoice);
+    for (const VoiceHandle& v : loud)
+    {
+        CHECK(play.engine.IsValidHandle(v));
+    }
+
+    // A voice frees: the source plays again.
+    play.engine.Stop(loud[0]);
+    for (int i = 0; i < 10; ++i)
+    {
+        play.Frame(0.05f);
+    }
+    CHECK(play.engine.IsPlaying(sources->Get(e)->voice));
+    CHECK_FALSE(sources->Get(e)->awaitingVoice);
+}

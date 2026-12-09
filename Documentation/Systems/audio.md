@@ -4,32 +4,55 @@
 > Verified: 2026-11-15 @ c18ee48f5
 > Track: [[audio-subsystem]]
 
-miniaudio-backed audio in the value-pool component style: clips + sound cues as cooked assets,
+Audio in the value-pool component style over a backend (miniaudio built in): clips + sound cues as cooked assets,
 a data-driven bus mixer with effect chains, real 3D spatialization (attenuation / pan / doppler /
 distance low-pass), listener-driven reverb zones, and an AngelScript/Luau facade. Shipped end to end
-and user-verified on speakers. miniaudio types never leak above `foundation.audio`; there is
-no second-backend abstraction seam - what IS abstracted is a Null/headless mode (see below).
+and user-verified on speakers. The engine's mixer runs over a backend's output (`IAudioOutput`, a
+small node graph), so miniaudio types never leak above its backend; a Null/headless mode is the
+backend's too (see below).
 
 ## Modules
 
-- **`foundation.audio`** (`Code/Foundation/Audio`) - the miniaudio wrapper: `AudioEngine`, the voice
-  pool + `VoiceStatus`, spatializer config, the `AudioBus` topology + `AudioBusEffectKind` chains,
-  `Freeverb` (`AudioReverb`), `SoundCue`, and the `ma_vfs` bridge to `foundation.vfs` (streaming out
-  of paks). Includes a Null device mode so headless/cook/CI never touch audio hardware.
-- **`foundation.audio.resource`** (`Code/Foundation/Audio.Resource`) - the cooked `AudioClip` +
-  `BusLayout` resources + factories.
-- **`audio.pipeline`** (`Code/Pipeline/Audio.Pipeline`) - `AudioClipAsset` + `SoundCue` asset +
-  builders + the wav/ogg/mp3/flac file importer.
-- **`engine.audio`** (`Code/Engine/Engine.Audio`) - `AudioSubsystem` + the components + scene
-  integration + the `Audio` script facade + `AudioUserSettings`.
-- **`editor.audio`** (`Code/Editor/Editor.Audio`) - `AudioClipPage`, `SoundCuePage` (real-resolution
-  audition), `BusLayoutPage`, the sound file preview and the clip thumbnail generator.
+Audio is two official plugins over an engine interface. The engine keeps what any audio library
+is reached through, and the decoding every backend is handed:
+
+- **`foundation.audio.backend`** (`Code/Foundation/Audio.Backend`) - what the mixer asks of an audio
+  library: `IAudioBackend`, `IAudioOutput`, `AudioFeatures`, and the `AudioBackends` registry.
+- **`foundation.audio.codec`** (`Code/Foundation/Audio.Codec`) - audio containers with no device:
+  probe, decode to 16-bit or float PCM, write WAV, waveform peaks, over wav, ogg, mp3 and flac. The
+  cook, the editor's previews and thumbnails, and the engine's decode of a clip before it plays go
+  through it. miniaudio's decoders are compiled privately in it (`MA_API static`), so a backend's
+  own miniaudio cannot clash with them; it holds the one stb_vorbis. Fixtures in `Data/Tests/Audio`
+  (`Code/Foundation/Audio.Codec.Tests/make-fixtures.sh`).
+
+The `audio` plugin (`Code/Plugins/Audio`, depending on the `audio.backend` slot):
+
+- **`foundation.audio`** and **`foundation.audio.resource`** (`Audio.Foundation`) - `AudioEngine`
+  (the voice pool + `VoiceStatus`, spatializer config, the `AudioBus` topology +
+  `AudioBusEffectKind` chains), `Freeverb` (`AudioReverb`), `SoundCue`, the stream a clip decodes
+  ahead into (`:stream`), `AudioSettings` (the plugin's project settings: the default bus layout),
+  and the cooked `AudioClip` + `BusLayout` resources + factories. No library in it; a headless
+  output (no device) means headless/cook/CI never touch audio hardware.
+- **`engine.audio`** (`Audio.Engine`) - `AudioSubsystem` + the components + scene integration + the
+  `Audio` and `scene.audio` facades + `AudioUserSettings` + the sound sequence track. Its entry adds
+  the managers, the domain and the subsystem, and hands the subsystem the project's bus layout.
+- **`audio.pipeline`** (`Audio.Pipeline`) - `AudioClipAsset` + `SoundCue` asset + builders + the
+  wav/ogg/mp3/flac file importer + File > New's creators.
+- **`editor.audio`** (`Audio.Editor`) - `AudioClipPage`, `SoundCuePage` (real-resolution audition),
+  `BusLayoutPage`, the sound file preview, the clip thumbnail generator and the "Game audio"
+  preference.
+
+The `audio_miniaudio` plugin (`Code/Plugins/AudioMiniaudio`, providing `audio.backend`):
+**`foundation.audio.miniaudio`** (`AudioMiniaudio.Foundation`), the miniaudio backend, built without
+decoders, encoders or a resource manager since the engine decodes, which its Engine part registers.
 
 ## Bus mixer (data)
 
 `AudioBus` is a fixed four-bus topology: `Master` <- {`Effects` (SFX), `Music`, `UI`}. `BusLayout` is
-the DATA layer over it: per-bus volume / mute / effect chains, cooked and referenced by a project
-`defaultBusLayoutId` (manifest), applied by the player AND the Game tab. Effect kinds
+the DATA layer over it: per-bus volume / mute / effect chains, cooked and named by the audio
+plugin's settings (`AudioSettings::defaultBusLayoutId`, in Project Settings), which the audio
+subsystem applies with the user's saved volumes when a run starts, in the player and the Game tab
+alike. Effect kinds
 (`AudioBusEffectKind`): Lowpass, Highpass, Delay, Reverb (Freeverb tail). Named custom bus trees are
 additive over the fixed four (name + parent slots on the layout, cycle-rejecting cook, reconcile-by-
 name on apply so voices survive); `busName` addressing works on params / components / script strings.
@@ -40,15 +63,15 @@ cross-fade.
 
 A fixed voice pool (`{slot, generation}` handles, no allocation after init). Stealing on exhaustion
 (free -> lowest priority -> farthest same-priority) + recent-play dedupe. Stop/pause always FADES
-(~10 ms, via miniaudio native fades; a bounded dying-voice arena handles faded steal since `ma_sound`
-is not movable, with `DyingVoiceCount` observability). All engine API is on the main thread; miniaudio
+(~10 ms, via the output's fades; a bounded dying-voice list lets a stolen voice fade while its slot
+is reused, with `DyingVoiceCount` observability). All engine API is on the main thread; the backend
 owns the device/mix thread. `VoiceStatus.cursorSeconds` gives a true playhead (both editor pages use
 it).
 
 ## 3D + reverb
 
 Per source: attenuation model (inverse/linear/exponential), min/max distance, cone, doppler (fed
-per-frame velocity from transform deltas), and a distance low-pass (`ma_lpf` per 3D voice, cutoff
+per-frame velocity from transform deltas), and a distance low-pass (a filter per 3D voice, cutoff
 driven by distance). Stereo-into-3D downmixes with a warn-once. Multi-listener: up to 4 spatial
 listeners (closest-pick), for split-screen. Reverb: `AudioReverbZoneComponent` drives listener-
 following environmental reverb on the scene's send Freeverb (the wettest overlapping zone wins,
@@ -58,9 +81,9 @@ per-voice reverb sends route through a splitter to a wet-only second per-scene F
 ## Resources + cooking
 
 - **`AudioClip`** (cooked) - metadata (channels, rate, duration, loop points, gain, `stream`,
-  `keepCompressed`) + the ORIGINAL compressed container bytes as the data stream (miniaudio decodes
-  wav/flac/mp3/vorbis natively; no PCM sidecar bloat). `stream=true` decodes on the fly from the
-  pak-backed VFS.
+  `keepCompressed`) + the ORIGINAL compressed container bytes as the data stream (the codec decodes
+  wav/flac/mp3/vorbis; no PCM sidecar bloat). `stream=true` decodes ahead of the voice from the
+  pak-backed VFS, and `keepCompressed` from the bytes in memory.
 - **`SoundCue`** (cooked) - weighted variants + pitch/volume randomization; a pure data model
   (Traktor grain banks stay the north star - see backlog). Playable as a one-shot or on an
   `AudioSourceComponent`, with an inspector picker and a real-resolution audition page.

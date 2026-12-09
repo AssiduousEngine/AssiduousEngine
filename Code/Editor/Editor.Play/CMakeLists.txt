@@ -1,5 +1,5 @@
-# Editor::Play - `editor.play`: play in editor (the Game tab, its resolutions, the PIE tools and
-# the game-audio settings). Builds on Editor.Scene. Editor exe only.
+# Editor::Play - `editor.play`: play in editor (the Game tab, its resolutions and the PIE tools).
+# Builds on Editor.Scene. Editor exe only.
 # The Game tab is built from its markup (Data/Editor/Game.xml) on GUI.Viewport.
 util_add_engine_library(Editor.Play ALIAS Editor::Play)
 target_link_libraries(Editor.Play PUBLIC
@@ -7,7 +7,7 @@ target_link_libraries(Editor.Play PUBLIC
     Foundation::RHI
     Foundation::Shell Foundation::Graphics Foundation::Runtime Foundation::Runtime.Client
     Foundation::Scene Foundation::Scene.Resource Engine::Scene Engine::Render Engine::DefaultApp
-    Engine::Run Engine::Project Foundation::Audio Foundation::Audio.Resource Engine::Audio
+    Engine::Run Engine::Project
     Foundation::Input Foundation::Input.Resource Engine::Input Foundation::Script
     Foundation::Script.Resource Engine::Behavior Foundation::GUI Foundation::GUI.Hosting
     Foundation::GUI.Viewport Foundation::Mcp Foundation::Json Editor::Core Editor::App Editor::Scene

@@ -21,7 +21,6 @@ import engine.render;
 import engine.animation;
 import engine.behavior;
 import engine.spline;
-import engine.audio;
 import foundation.scene.resource;
 using namespace foundation::core;
 namespace scene = foundation::scene;
@@ -39,11 +38,11 @@ namespace
 TEST_CASE("engine.composition: the one list covers every domain, and the scene facet every manager")
 {
     const engine::EngineComposition& composition = engine::FullComposition();
-    // Eight scene domains, input, the run's facade library and the heightfield's resource, and the
-    // GUI's when the GUI is built. Particles, terrain, navigation and physics come from plugins
-    // since they left the engine.
-    CHECK(composition.Modules().Size() == 11u + kGuiDomains);
-    CHECK(composition.Scene().ModuleCount() == 8u + kGuiDomains);
+    // Seven scene domains, input, the run's facade library and the heightfield's resource, and the
+    // GUI's when the GUI is built. Particles, terrain, navigation, physics and audio come from
+    // plugins since they left the engine.
+    CHECK(composition.Modules().Size() == 10u + kGuiDomains);
+    CHECK(composition.Scene().ModuleCount() == 7u + kGuiDomains);
     CHECK(&engine::FullSceneComposition() == &composition.Scene());
 
     scene::Scene scratch(DefaultAllocator());
@@ -51,7 +50,6 @@ TEST_CASE("engine.composition: the one list covers every domain, and the scene f
     CHECK(scratch.HasSystem<engine::animation::PropertyAnimatorComponentManager>());
     CHECK(scratch.HasSystem<engine::render::PostProcessSystem>());
     CHECK(scratch.HasSystem<engine::behavior::BehaviorComponentManager>());
-    CHECK(scratch.HasSystem<engine::audio::AudioSourceComponentManager>());
     CHECK(scratch.HasSystem<foundation::net::NetworkComponentManager>());
     CHECK(scratch.HasSystem<engine::spline::SplineComponentManager>());
     CHECK(scratch.HasSystem<scene::PrefabSpawnSystem>());
@@ -104,7 +102,7 @@ TEST_CASE("engine.composition: the resource facet - every domain's resource modu
     const engine::EngineComposition& composition = engine::FullComposition();
     // The resource libraries, the scene documents and the render profiles (particles', terrain's,
     // navigation's and physics' are their plugins').
-    CHECK(composition.ResourceModules().Size() == 17u + kGuiResourceModules);
+    CHECK(composition.ResourceModules().Size() == 16u + kGuiResourceModules);
     for (const resource::ResourceModule* module : composition.ResourceModules())
     {
         usize same = 0;
@@ -114,13 +112,14 @@ TEST_CASE("engine.composition: the resource facet - every domain's resource modu
         }
         CHECK(same == 1u);
     }
-    // 25 = the standard headless set (15), the texture factory, the image and shader factories,
+    // 22 = the standard headless set (12), the texture factory, the image and shader factories,
     // the two render profiles and the quality level, the vector image, the scene's prefabs and the
     // script project assembly, plus the GUI's documents and sheets when the GUI is built. The
     // particle effect's is the particles plugin's; the terrain's, splatmap's and vegetation mask's
     // the terrain plugin's; the navigation zone's the navigation plugin's; the collision shape's and
-    // physical material's the physics plugin's.
-    CHECK(composition.FactoryDescriptionCount() == 25u + kGuiFactories);
+    // physical material's the physics plugin's; the clip's, cue's and bus layout's the audio
+    // plugin's.
+    CHECK(composition.FactoryDescriptionCount() == 22u + kGuiFactories);
 
     engine::RegisterAllResourceTypes();
     usize described = 0;
@@ -146,7 +145,7 @@ TEST_CASE("engine.composition: a headless host creates every factory but the two
     resource::ResourceFactorySet set;
     resource::NoResourceServices none;
     composition.CreateFactories(set, DefaultAllocator(), none);
-    CHECK(set.Count() == 23u + kGuiFactories);
+    CHECK(set.Count() == 20u + kGuiFactories);
     REQUIRE(set.Skipped().Size() == 2u);
     bool wantsDevice = false;
     bool wantsShaders = false;
@@ -176,7 +175,7 @@ TEST_CASE("engine.composition: a headless host creates every factory but the two
         });
     // Idempotent: a second headless pass adds nothing.
     composition.CreateFactories(set, DefaultAllocator(), none);
-    CHECK(set.Count() == 23u + kGuiFactories);
+    CHECK(set.Count() == 20u + kGuiFactories);
 }
 
 TEST_CASE("engine.composition: RegisterAllScriptFacades installs exactly the domain facades, "

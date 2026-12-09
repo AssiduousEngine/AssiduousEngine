@@ -418,7 +418,7 @@ TEST_CASE("project manifest v7: defaultUiFontId (and the once-dropped defaults) 
         UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
         REQUIRE(project);
         project->Settings().defaultUiFontId = fontId;
-        project->Settings().defaultBusLayoutId = busId; // the per-field move must not drop this
+        project->Settings().defaultInputMapId = busId; // the per-field move must not drop this
         project->Settings().guiLoadingDocumentId = loadingId; // nor these two
         project->Settings().windowResizable = false;
         REQUIRE(project->SaveSettings().IsOk());
@@ -427,7 +427,7 @@ TEST_CASE("project manifest v7: defaultUiFontId (and the once-dropped defaults) 
         UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
         REQUIRE(project);
         CHECK(project->Settings().defaultUiFontId == fontId);
-        CHECK(project->Settings().defaultBusLayoutId == busId);
+        CHECK(project->Settings().defaultInputMapId == busId);
         CHECK(project->Settings().guiLoadingDocumentId == loadingId);
         CHECK_FALSE(project->Settings().windowResizable);
     }

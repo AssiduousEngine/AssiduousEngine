@@ -13,6 +13,8 @@
 //     version or an unknown type) and scenes or prefabs whose stored stream does not load;
 //   - cook state: the incremental plan's dirty and up-to-date split, orphaned products, sources
 //     with no registered builder, and cook records whose last build failed.
+//   - warnings: what an asset's builder flags as a likely mistake though it cooks
+//     (IAssetBuilder::Warnings: a sound cue with no clip), which never flip `sound`.
 // `sound` is the verdict: true only when nothing is broken (dirty is a normal workflow state and
 // never makes a project unsound; cook it with asset_cook).
 
@@ -28,7 +30,6 @@ import foundation.vfs;
 import foundation.mcp;
 import pipeline.core;
 import pipeline.cook;
-import audio.pipeline; // SoundCueAsset (empty-cue audit)
 import editor.project;
 import engine.project; // ForEachSettingAsset (the settings' asset references, by reflection)
 import :session;
@@ -54,7 +55,13 @@ namespace editor::mcp::detail
         Array<DanglingRef> dangling;
         Array<content::Instance*> undeserializable; // buildable, but ReadObject fails
         Array<content::Instance*> unreadableScenes; // scene/prefab stream does not load
-        Array<content::Instance*> emptyCues; // SoundCueAsset with no clip in any slot (a warning)
+        // What a builder flags as a likely mistake though it cooks (IAssetBuilder::Warnings).
+        struct Warning
+        {
+            content::Instance* asset = nullptr;
+            String message;
+        };
+        Array<Warning> warnings;
         usize unbuildable = 0; // no registered builder (scenes and prefabs excluded: they are staged)
     };
 
@@ -109,23 +116,12 @@ namespace editor::mcp::detail
                 out.undeserializable.PushBack(inst);
                 continue;
             }
-            // Empty-cue audit (a warning, not a break): a cue with no clip in any slot cooks to a
-            // valid silent product, but is almost always a clip someone forgot to assign.
-            if (const auto* cue = Cast<pipeline::SoundCueAsset>(asset))
+            // What its builder flags (a warning, not a break: the asset cooks).
+            Array<String> flagged;
+            builder->Warnings(*asset, flagged);
+            for (String& message : flagged)
             {
-                bool anyClip = false;
-                for (usize i = 0; i < pipeline::kSoundCueSlotCount; ++i)
-                {
-                    if (!cue->clipIds[i].IsNil())
-                    {
-                        anyClip = true;
-                        break;
-                    }
-                }
-                if (!anyClip)
-                {
-                    out.emptyCues.PushBack(inst);
-                }
+                out.warnings.PushBack(HealthSweep::Warning{inst, Move(message)});
             }
             pipeline::AssetBuildContext ctx{editor::EditorRootAllocator()};
             ctx.sources = &sourcesMount;
@@ -171,7 +167,8 @@ export namespace editor::mcp
             u8"whose target is missing from the source database), sources that no longer "
             u8"deserialize, scenes/prefabs that no longer load, plus the cook state (dirty vs "
             u8"up-to-date, orphaned products, sources with no builder, last-cook failures). Also "
-            u8"warns (without flipping sound) on emptyCues: sound cues with no clip assigned. "
+            u8"lists warnings (without flipping sound): what an asset's builder flags as a likely mistake "
+            u8"though it cooks, such as a sound cue with no clip. "
             u8"Returns sound=true only when nothing is broken; a dirty count alone is normal - "
             u8"run asset_cook to clear it. Call after destructive changes (delete/rename) or "
             u8"before an export to catch breakage early; fix dangling refs by re-pointing or "
@@ -247,10 +244,12 @@ export namespace editor::mcp
                     unreadableScenes.Add(detail::InstanceToJson(inst));
                 }
                 // Warnings do not flip `sound` (an empty cue is a valid, buildable draft).
-                JsonValue emptyCues = JsonValue::MakeArray();
-                for (content::Instance* inst : sweep.emptyCues)
+                JsonValue warnings = JsonValue::MakeArray();
+                for (const detail::HealthSweep::Warning& warning : sweep.warnings)
                 {
-                    emptyCues.Add(detail::InstanceToJson(inst));
+                    JsonValue entry = detail::InstanceToJson(warning.asset);
+                    entry.Set(u8"message", JsonValue::MakeString(String(warning.message.AsView())));
+                    warnings.Add(Move(entry));
                 }
 
                 const bool sound = sweep.dangling.IsEmpty() && sweep.undeserializable.IsEmpty() &&
@@ -264,7 +263,7 @@ export namespace editor::mcp
                 out.Set(u8"projectSettingsDangling", Move(settingsDangling));
                 out.Set(u8"undeserializable", Move(undeserializable));
                 out.Set(u8"unreadableScenes", Move(unreadableScenes));
-                out.Set(u8"emptyCues", Move(emptyCues)); // warning: cues with no clip assigned
+                out.Set(u8"warnings", Move(warnings)); // likely mistakes that still cook
                 out.Set(u8"dirty", JsonValue::MakeNumber(static_cast<f64>(plan.dirty.Size())));
                 out.Set(u8"upToDate", JsonValue::MakeNumber(static_cast<f64>(plan.upToDate)));
                 out.Set(u8"orphans", JsonValue::MakeNumber(static_cast<f64>(plan.orphans.Size())));

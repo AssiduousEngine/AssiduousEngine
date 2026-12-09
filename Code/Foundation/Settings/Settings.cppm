@@ -373,4 +373,12 @@ export namespace foundation::settings
         SerializableRegistry* m_serializables = nullptr;
         Function<void(StringView)> m_onChanged;
     };
+
+    /// The user's own settings an application keeps (a player's <project>.user.settings.xml), which
+    /// it offers its subsystems on their manager (RegisterService): each reads and writes its own
+    /// section, and the application writes the file after they have shut down.
+    struct ApplicationUserSettings
+    {
+        Settings* settings = nullptr;
+    };
 }

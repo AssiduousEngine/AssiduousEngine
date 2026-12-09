@@ -21,7 +21,7 @@ import pipeline.core;
 import pipeline.registration;
 import materials.pipeline;
 import texture.pipeline;
-import audio.pipeline; // SoundCueAsset, for the empty-cue health warning
+import audio.pipeline; // SoundCueAsset and its builder, for the empty-cue health warning
 import engine.render;
 import engine.composition;
 import editor.project;
@@ -216,6 +216,10 @@ TEST_CASE("integration.mcp: project_health - the soundness sweep finds what brok
     pipeline::BuilderRegistry builders{DefaultAllocator()};
     pipeline::RegisterPipelineTypes();
     pipeline::RegisterAllBuilders(builders, foundation::vfs::FindDataRoot());
+    // The sound cue's builder, which flags an empty cue, is the audio plugin's: added as its
+    // Pipeline part adds it.
+    pipeline::RegisterAudioAssets();
+    builders.Register(UniquePtr<pipeline::IAssetBuilder>(DefaultAllocator().New<pipeline::SoundCueAssetBuilder>(), DefaultAllocator()));
     engine::RegisterAllSceneComponentReflection();
     editor::mcp::ProjectOwner owner;
     editor::mcp::RegisterProjectOpenTools(server, session, owner);
@@ -253,7 +257,7 @@ TEST_CASE("integration.mcp: project_health - the soundness sweep finds what brok
     CHECK(intact.Get(u8"dirty").AsNumber() >= 2.0);
     CHECK(intact.Get(u8"danglingRefs").Count() == 0);
 
-    // An empty sound cue is a warning, reported in emptyCues, and not breakage: it is a valid,
+    // An empty sound cue is a warning its builder flags, reported in warnings, and not breakage: it is a valid,
     // buildable draft, so `sound` stays true. A cue with a clip assigned is not flagged.
     auto* emptyCue = root->CreateInstance(u8"silence", pipeline::SoundCueAsset::StaticType());
     {
@@ -268,8 +272,9 @@ TEST_CASE("integration.mcp: project_health - the soundness sweep finds what brok
     }
     JsonValue withCues = UsesCallOk(server, u8"project_health", UsesObj());
     CHECK(withCues.Get(u8"sound").AsBool() == true); // a draft cue is a warning, not a break
-    REQUIRE(withCues.Get(u8"emptyCues").Count() == 1);
-    CHECK(withCues.Get(u8"emptyCues").At(0).Get(u8"name").AsString() == StringView(u8"silence"));
+    REQUIRE(withCues.Get(u8"warnings").Count() == 1);
+    CHECK(withCues.Get(u8"warnings").At(0).Get(u8"name").AsString() == StringView(u8"silence"));
+    CHECK(withCues.Get(u8"warnings").At(0).Get(u8"message").AsString().AsView().Contains(u8"no clip"));
 
     // Break three things: a material referencing a missing texture, a scene component Ref to a
     // missing guid, and a settings field pointing nowhere.

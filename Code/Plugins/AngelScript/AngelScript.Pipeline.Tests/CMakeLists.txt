@@ -5,6 +5,7 @@ target_link_libraries(AngelScript.Pipeline.Tests PRIVATE
     Plugins::AngelScript.Pipeline Plugins::AngelScript.Foundation Pipeline::Script
     Foundation::Script.Resource Foundation::Script Foundation::Script.Facades
     Plugins::Physics.Engine # the physics plugin's script surface (a sample's character)
+    Plugins::Audio.Engine # the audio plugin's script surface (a sample's sounds)
     Engine::Composition # RegisterAllScriptFacades: the complete engine facade surface the
                         # run:: and ui:: regression cook compiles against
     doctest::doctest)

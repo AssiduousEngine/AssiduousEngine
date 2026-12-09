@@ -229,3 +229,63 @@ TEST_CASE("sequence.pipeline: a version 0 sequence asset reads its targets as co
     FileDelete(file.AsView());
     RemoveDirectory(root.AsView());
 }
+
+namespace
+{
+    class GlowSequenceTrack final : public SequenceTrack
+    {
+        RTTI_OBJECT(GlowSequenceTrack, SequenceTrack)
+    public:
+        [[nodiscard]] f32 Duration() const noexcept override { return 1.0f; }
+        [[nodiscard]] UniquePtr<SequenceTrackRunner> Begin(const SequenceTrackContext& context) const override
+        {
+            (void)context;
+            return {};
+        }
+    };
+}
+RTTI_DEFINE_OBJECT(GlowSequenceTrack, "rtti::sequence::pipeline::test")
+
+// A track of a plugin not loaded is kept in the asset but not cooked: nothing could play it. The
+// cook's key follows the track kinds there, so the plugin arriving cooks the sequence again, with it.
+TEST_CASE("sequence.pipeline: a kept track is left out of the cook, and a kind arriving or leaving changes the cook's key")
+{
+    RegisterSequenceAssets();
+    SequenceAssetBuilder builder;
+    const u64 before = builder.EnvironmentHash();
+    RegisterSequenceTrack<GlowSequenceTrack>();
+    const u64 with = builder.EnvironmentHash();
+    CHECK(with != before);
+    GlobalSerializableRegistry().Unregister(GlowSequenceTrack::StaticType().id);
+    CHECK(builder.EnvironmentHash() == before);
+
+    FileDelete(u8"scratch_sequence_pipe_kept/seq.rasset");
+    FileDelete(u8"scratch_sequence_pipe_kept/seq.data.bin");
+    RemoveDirectory(u8"scratch_sequence_pipe_kept");
+    NativeFileSystem mount(u8"scratch_sequence_pipe_kept", DefaultAllocator());
+    foundation::content::ContentDatabase db(DefaultAllocator(), mount, BinarySerializerFactory(), u8".rasset");
+    auto* instance = db.RootGroup()->CreateInstance(u8"seq", SequenceSource::StaticType());
+
+    SequenceAsset asset;
+    asset.sequence = Authored();
+    RefPtr<KeptSequenceTrack> kept = MakeRef<KeptSequenceTrack>(DefaultAllocator());
+    kept->kind = 0x1234u;
+    asset.sequence.tracks.Insert(1, RefPtr<SequenceTrack>(kept));
+    pipeline::AssetBuildContext ctx{DefaultAllocator()};
+    ctx.output = instance;
+    REQUIRE(builder.Build(asset, ctx).IsOk());
+
+    const RefPtr<ISerializable> read = instance->ReadObject();
+    const auto* cooked = Cast<SequenceSource>(read.Get());
+    REQUIRE(cooked != nullptr);
+    REQUIRE(cooked->sequence.tracks.Size() == 2u);
+    CHECK(Cast<PropertySequenceTrack>(cooked->sequence.tracks[0].Get()) != nullptr);
+    CHECK(Cast<EventSequenceTrack>(cooked->sequence.tracks[1].Get()) != nullptr);
+    CHECK(cooked->sequence.markers.Size() == 1u);
+    CHECK(cooked->sequence.FindBinding(u8"Mentor") == 0);
+    CHECK(asset.sequence.tracks.Size() == 3u); // the asset keeps it
+
+    FileDelete(u8"scratch_sequence_pipe_kept/seq.rasset");
+    FileDelete(u8"scratch_sequence_pipe_kept/seq.data.bin");
+    RemoveDirectory(u8"scratch_sequence_pipe_kept");
+}

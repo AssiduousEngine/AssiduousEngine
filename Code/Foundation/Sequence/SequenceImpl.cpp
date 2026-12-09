@@ -42,6 +42,10 @@ namespace foundation::sequence
     {
         builder.Attribute("displayName", String(u8"Property"));
     }
+    REFLECT_MEMBERS(KeptSequenceTrack, "rtti::sequence")
+    {
+        builder.Attribute("displayName", String(u8"Track of a plugin not loaded"));
+    }
     REFLECT_MEMBERS(EventSequenceTrack, "rtti::sequence")
     {
         builder.Attribute("displayName", String(u8"Event"))
@@ -414,6 +418,13 @@ namespace foundation::sequence
         return -1;
     }
 
+    void KeptSequenceTrack::Serialize(ISerializer& ar)
+    {
+        foundation::core::Serialize(ar, "kind", kind);
+        foundation::core::Serialize(ar, "text", text);
+        foundation::core::Serialize(ar, "fields", fields);
+    }
+
     f32 Sequence::ComputeDuration() const noexcept
     {
         f32 d = 0.0f;
@@ -484,28 +495,57 @@ namespace foundation::sequence
         {
             ar.BeginObject();
             RefPtr<SequenceTrack> track = reading ? RefPtr<SequenceTrack>{} : sequence.tracks[i];
-            u64 typeId = reading ? 0ull : track->GetType()->id;
+            // A kept track goes back as it came in the format it came from; in another it writes
+            // its own form.
+            KeptSequenceTrack* kept = reading ? nullptr : Cast<KeptSequenceTrack>(track.Get());
+            const bool verbatim = kept != nullptr && kept->text == ar.IsText();
+            u64 typeId = reading ? 0ull : verbatim ? kept->kind : track->GetType()->id;
             foundation::core::Serialize(ar, "type", typeId);
+            // The fields in a region of their own, so a reader without the kind can keep them.
+            ar.BeginFramedRegion();
             if (reading)
             {
                 RefPtr<ISerializable> made = GlobalSerializableRegistry().Create(typeId);
                 track = made ? RefPtr<SequenceTrack>{Cast<SequenceTrack>(made.Get())} : RefPtr<SequenceTrack>{};
                 if (!track)
                 {
-                    // A kind this build cannot make: its fields cannot be skipped, so the whole
-                    // payload is refused rather than read out of step.
-                    ar.FailPayload(ErrorCode::NotSupported);
-                    return;
+                    // Made as every track is, through the registry (RegisterSequenceTypes adds it).
+                    const RefPtr<ISerializable> keeper = GlobalSerializableRegistry().Create(KeptSequenceTrack::StaticType().id);
+                    RefPtr<KeptSequenceTrack> unknown(Cast<KeptSequenceTrack>(keeper.Get()));
+                    if (!unknown)
+                    {
+                        ar.FailPayload(ErrorCode::NotSupported);
+                        return;
+                    }
+                    unknown->kind = typeId;
+                    unknown->text = ar.IsText();
+                    if (!ar.RawRemainder(unknown->fields))
+                    {
+                        // A format that cannot keep a region: the fields cannot be skipped, so the
+                        // whole payload is refused rather than read out of step.
+                        ar.FailPayload(ErrorCode::NotSupported);
+                        return;
+                    }
+                    track = Move(unknown);
+                }
+                else if (previousLayout)
+                {
+                    track->ReadPreviousLayout(ar);
+                }
+                else
+                {
+                    track->Serialize(ar);
                 }
             }
-            if (reading && previousLayout)
+            else if (verbatim)
             {
-                track->ReadPreviousLayout(ar);
+                (void)ar.RawRemainder(kept->fields);
             }
             else
             {
                 track->Serialize(ar);
             }
+            ar.EndFramedRegion();
             ar.EndObject();
             if (reading)
             {
@@ -965,6 +1005,7 @@ namespace foundation::sequence
             RegisterArrayType<SequenceEventKey>(); // an event track's keys (the inspector)
             RegisterSequenceTrack<PropertySequenceTrack>();
             RegisterSequenceTrack<EventSequenceTrack>();
+            RegisterSequenceTrack<KeptSequenceTrack>(); // read back from its own form
             return true;
         }();
         (void)once;
@@ -975,7 +1016,8 @@ namespace foundation::sequence
         Array<const TypeInfo*> kinds;
         for (const TypeInfo* type : GlobalTypeRegistry().All())
         {
-            if (type != &SequenceTrack::StaticType() && IsDerivedFrom(type, &SequenceTrack::StaticType()) &&
+            if (type != &SequenceTrack::StaticType() && type != &KeptSequenceTrack::StaticType() &&
+                IsDerivedFrom(type, &SequenceTrack::StaticType()) &&
                 GlobalSerializableRegistry().Contains(type->id))
             {
                 kinds.PushBack(type);
