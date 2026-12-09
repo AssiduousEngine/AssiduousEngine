@@ -307,8 +307,9 @@ TEST_CASE("content-watcher: the editor's own writes are never reported")
     Quiet(watcher, changes, "deleted");
 }
 
-// A sweep made on a worker reads Content/ before the editor writes it and is taken in after: the
-// stale looks wait as pending and the next look, matching what the writes took in, drops them.
+// A sweep made on a worker reads Content/ before the editor writes it and is taken in after. It
+// compares with what was taken in before the writes, which it holds while the watcher works on a
+// copy, so it reports none of them and leaves nothing waiting.
 TEST_CASE("content-watcher: a sweep taken in after the editor's writes reports none of them")
 {
     Bed bed(u8"scratch_content_watch_stale");
@@ -325,8 +326,16 @@ TEST_CASE("content-watcher: a sweep taken in after the editor's writes reports n
     REQUIRE(gone->WriteObject(record).IsOk());
     Quiet(watcher, changes, "written");
 
-    ContentWatcher::Files stale;
-    ContentWatcher::Sweep(watcher.Mount(), StringView{}, stale);
+    // Nothing holds what was taken in: the watcher changes it where it is.
+    const ContentWatcher::Snapshot* unheld = watcher.Baseline().Get();
+    record.shininess = 9;
+    REQUIRE(kept->WriteObject(record).IsOk());
+    Quiet(watcher, changes, "written while nothing held the baseline");
+    CHECK(watcher.Baseline().Get() == unheld);
+
+    RefPtr<ContentWatcher::Snapshot> baseline = watcher.Baseline(); // as a sweep's work holds it
+    ContentWatcher::Found stale;
+    ContentWatcher::Sweep(watcher.Mount(), StringView{}, stale.files);
     // After the sweep: one record changed, one made, one deleted.
     record.shininess = 4096;
     REQUIRE(kept->WriteObject(record).IsOk());
@@ -335,9 +344,20 @@ TEST_CASE("content-watcher: a sweep taken in after the editor's writes reports n
     REQUIRE(made->WriteObject(record).IsOk());
     REQUIRE(db.DeleteInstance(gone->Id()).IsOk());
 
+    ContentWatcher::Compare(baseline->files, stale);
+    CHECK(stale.differing.IsEmpty()); // as it was before the writes
+    CHECK(stale.missing.IsEmpty());
+
+    // Taken in while the sweep's work still holds the baseline (a look made here beside one out
+    // on a worker): the writes go to a copy, and the held one stays as the sweep saw it.
     CHECK_FALSE(watcher.Apply(stale, changes));
     CHECK(changes.IsEmpty());
-    CHECK(watcher.PendingCount() == 3u); // each stale look waits
+    CHECK(watcher.PendingCount() == 0u);
+    CHECK(watcher.Baseline().Get() != baseline.Get());
+    String gonePath(u8"mine/gone");
+    gonePath += engine::project::kSourceAssetExtension;
+    CHECK(baseline->files.Contains(gonePath));
+    baseline.Reset(); // the work ends
     Quiet(watcher, changes, "the next looks match what the writes took in");
 }
 

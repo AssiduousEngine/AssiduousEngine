@@ -200,7 +200,7 @@ export namespace editor
         // A sweep's findings, written on the worker and read by its completion.
         struct ContentSweep final : RefCounted
         {
-            ContentWatcher::Files files;
+            ContentWatcher::Found found;
         };
         struct SourcesSweep final : RefCounted
         {
@@ -211,7 +211,7 @@ export namespace editor
         void StartContentSweep();
         // What a Content/ sweep found, taken in: the source database refreshed, OnContentChanged
         // told, a cook asked for when what changed cooks.
-        bool TakeInContent(const ContentWatcher::Files& files);
+        bool TakeInContent(const ContentWatcher::Found& found);
         // The Sources/ paths seen changed, acted on once no reader has the databases.
         void ActOnSourceChanges();
         void WaitForSweeps();

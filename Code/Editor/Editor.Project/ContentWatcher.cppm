@@ -23,11 +23,12 @@
 //
 // A sweep is O(files), so the caller throttles it (EditorCookService polls about once a second and
 // when the window regains focus) and holds it off while a background reader has the database,
-// since a refresh changes its index. The sweep only reads the mount, so it may run on another
-// thread (Sweep) and be taken in on the main thread after (Apply); everything else is main thread
-// only. A sweep that read a file before the editor wrote it shows the file as it was: Apply takes
-// the editor's writes in first, the stale look waits as pending, and the next look, matching what
-// was taken in, drops it.
+// since a refresh changes its index. The walk and the comparison only read, so they may run on
+// another thread: Sweep walks the mount, Compare sets what it found against what was taken in (a
+// Baseline the watcher shares read-only, copying it before it changes it while a sweep holds it),
+// and Apply, on the main thread, looks only at the paths that differ. A sweep that read a file
+// before the editor wrote it compares it with what was taken in before the write, so it reports
+// nothing of it; Apply takes the editor's writes in first, as always.
 
 module;
 #include "Core/Prelude.h"
@@ -86,25 +87,47 @@ export namespace editor
         /// Every regular file a sweep found, by its path under the mount.
         using Files = HashMap<String, Look>;
 
+        /// What Content/ held as last taken in. Shared with a sweep on another thread, which only
+        /// reads it; the watcher changes a copy while a sweep holds it.
+        struct Snapshot final : RefCounted
+        {
+            Files files;
+        };
+
+        /// What a sweep found, and where that differs from the baseline it was compared with.
+        struct Found
+        {
+            Files files;
+            Array<String> differing; // in `files`, with a look the baseline has not
+            Array<String> missing;   // in the baseline, not in `files`
+        };
+
         /// Paths seen changing (or settled and waiting) that have not been acted on yet.
         [[nodiscard]] usize PendingCount() const noexcept { return m_pending.Size(); }
 
         /// The Content/ mount a sweep reads.
         [[nodiscard]] foundation::vfs::NativeFileSystem& Mount() noexcept { return m_project->ContentMount(); }
 
+        /// What was taken in, for a sweep on another thread to Compare with (read only).
+        [[nodiscard]] RefPtr<Snapshot> Baseline() const noexcept { return m_snapshot; }
+
         /// Every regular file under `folder` of `mount`, recursively, into `into` with its look.
         /// Reads the mount only: any thread, beside the main thread's writes through it.
         static void Sweep(foundation::vfs::NativeFileSystem& mount, StringView folder, Files& into);
 
-        /// One look at Content/: a sweep now, then Apply.
+        /// Sets `found.files` against `baseline`: its differing and missing paths. Any thread.
+        static void Compare(const Files& baseline, Found& found);
+
+        /// One look at Content/: a sweep now, compared with what was taken in, then Apply.
         bool Poll(foundation::content::ContentChanges& out);
 
-        /// One look at Content/ from a sweep made before (on any thread): what the editor wrote
-        /// since is taken in without a word, then every path that changed and has settled goes to
-        /// the source database in one refresh, its changes into `out` (cleared first) and where
-        /// each removed record lived into RemovedRecords. True when the refresh added, changed or
-        /// removed a record. Main thread.
-        bool Apply(const Files& now, foundation::content::ContentChanges& out);
+        /// One look at Content/ from a sweep made and compared before (on any thread): what the
+        /// editor wrote since is taken in without a word, then every path that changed and has
+        /// settled goes to the source database in one refresh, its changes into `out` (cleared
+        /// first) and where each removed record lived into RemovedRecords. True when the refresh
+        /// added, changed or removed a record. Looks only at the paths that differ and the ones
+        /// waiting. Main thread.
+        bool Apply(const Found& found, foundation::content::ContentChanges& out);
 
     private:
         // A path seen to differ from what was taken in, not acted on yet.
@@ -119,9 +142,11 @@ export namespace editor
         void TakeInWrites();
         void TakeIn(StringView path);
         [[nodiscard]] static bool LookAt(foundation::vfs::NativeFileSystem& mount, StringView path, Look& out);
+        // The snapshot to change: a copy first while a sweep holds it.
+        [[nodiscard]] Files& Writable();
 
         EditorProject* m_project; // borrowed
-        Files m_snapshot; // every file under Content/ as last taken in
+        RefPtr<Snapshot> m_snapshot; // every file under Content/ as last taken in
         HashMap<String, Pending> m_pending;
         Array<RemovedRecord> m_removed;
     };

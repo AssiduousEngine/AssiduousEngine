@@ -53,11 +53,11 @@ namespace editor
     }
 
     ContentWatcher::ContentWatcher(EditorProject& project)
-        : m_project(&project)
+        : m_project(&project), m_snapshot(MakeRef<Snapshot>(editor::EditorRootAllocator()))
     {
         // Before the sweep: a worker's write landing during it is taken in at the first poll.
         m_project->RecordContentWrites(true);
-        Sweep(Mount(), StringView{}, m_snapshot);
+        Sweep(Mount(), StringView{}, m_snapshot->files);
     }
 
     ContentWatcher::~ContentWatcher()
@@ -67,41 +67,81 @@ namespace editor
 
     bool ContentWatcher::Poll(foundation::content::ContentChanges& out)
     {
-        Files now;
-        Sweep(Mount(), StringView{}, now);
-        return Apply(now, out);
+        Found found;
+        Sweep(Mount(), StringView{}, found.files);
+        Compare(m_snapshot->files, found);
+        return Apply(found, out);
     }
 
-    bool ContentWatcher::Apply(const Files& now, foundation::content::ContentChanges& out)
+    void ContentWatcher::Compare(const Files& baseline, Found& found)
+    {
+        found.differing.Clear();
+        found.missing.Clear();
+        for (const auto& [path, look] : found.files)
+        {
+            const Look* known = baseline.Find(path);
+            if (known == nullptr || !known->Same(look))
+            {
+                found.differing.PushBack(String(path.AsView()));
+            }
+        }
+        for (const auto& [path, look] : baseline)
+        {
+            if (!found.files.Contains(path))
+            {
+                found.missing.PushBack(String(path.AsView()));
+            }
+        }
+    }
+
+    ContentWatcher::Files& ContentWatcher::Writable()
+    {
+        if (m_snapshot->RefCount() > 1u)
+        {
+            RefPtr<Snapshot> copy = MakeRef<Snapshot>(editor::EditorRootAllocator());
+            copy->files = m_snapshot->files;
+            m_snapshot = copy;
+        }
+        return m_snapshot->files;
+    }
+
+    bool ContentWatcher::Apply(const Found& found, foundation::content::ContentChanges& out)
     {
         out.Clear();
         m_removed.Clear();
         TakeInWrites();
 
-        for (const auto& [path, look] : now)
+        // Only what the sweep saw differ, set against what is taken in now (the editor's writes
+        // since the sweep are in it).
+        const Files& snapshot = m_snapshot->files;
+        for (const String& path : found.differing)
         {
-            const Look* known = m_snapshot.Find(path);
-            if (known != nullptr && known->Same(look))
+            const Look* look = found.files.Find(path);
+            const Look* known = snapshot.Find(path);
+            if (known != nullptr && known->Same(*look))
             {
                 m_pending.Remove(path); // back to what was taken in
             }
             else
             {
-                Observe(path.AsView(), look);
+                Observe(path.AsView(), *look);
             }
         }
-        for (auto& [path, look] : m_snapshot)
+        for (const String& path : found.missing)
         {
-            if (!now.Contains(path))
+            if (snapshot.Contains(path))
             {
                 Observe(path.AsView(), Look{}); // gone
             }
         }
-        // A file that came and went again between looks: nothing to tell.
+        // Waiting paths the sweep saw as they were taken in: back to it. A file that came and went
+        // again between looks: nothing to tell.
         Array<String> vanished;
         for (auto& [path, pending] : m_pending)
         {
-            if (!now.Contains(path) && !m_snapshot.Contains(path))
+            const Look* look = found.files.Find(path);
+            const Look* known = snapshot.Find(path);
+            if (look != nullptr ? (known != nullptr && known->Same(*look)) : known == nullptr)
             {
                 vanished.PushBack(String(path.AsView()));
             }
@@ -183,11 +223,11 @@ namespace editor
             const Pending* pending = m_pending.Find(path);
             if (pending != nullptr && pending->last.exists)
             {
-                m_snapshot.InsertOrAssign(path, pending->last);
+                Writable().InsertOrAssign(path, pending->last);
             }
             else
             {
-                m_snapshot.Remove(path);
+                (void)Writable().Remove(path);
             }
             m_pending.Remove(path);
         }
@@ -247,19 +287,19 @@ namespace editor
         Look look;
         if (LookAt(Mount(), path, look))
         {
-            m_snapshot.InsertOrAssign(key, look);
+            Writable().InsertOrAssign(key, look);
             return;
         }
         // A file deleted had its own entry; anything else may have files under it.
-        if (m_snapshot.Remove(key))
+        if (Writable().Remove(key))
         {
             return;
         }
-        RemoveUnder(m_snapshot, path);
+        RemoveUnder(Writable(), path);
         RemoveUnder(m_pending, path);
         if (Mount().Exists(path))
         {
-            Sweep(Mount(), path, m_snapshot);
+            Sweep(Mount(), path, Writable());
         }
     }
 

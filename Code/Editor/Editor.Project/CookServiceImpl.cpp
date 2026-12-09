@@ -421,12 +421,16 @@ namespace editor
         m_lastContentPoll = TicksToSeconds(GetTicks());
         RefPtr<ContentSweep> sweep = MakeRef<ContentSweep>(editor::EditorRootAllocator());
         foundation::vfs::NativeFileSystem* mount = &m_contentWatcher->Mount();
+        // What was taken in, held read-only until the work ends (the pool drops the work's
+        // captures on the worker), so the watcher copies it only if it changes it meanwhile.
+        RefPtr<ContentWatcher::Snapshot> baseline = m_contentWatcher->Baseline();
         EditorCookService* self = this;
         m_contentSweep = m_tasks->Submit(
             u8"Content sweep",
-            [mount, sweep](TaskContext&)
+            [mount, baseline, sweep](TaskContext&)
             {
-                ContentWatcher::Sweep(*mount, StringView{}, sweep->files);
+                ContentWatcher::Sweep(*mount, StringView{}, sweep->found.files);
+                ContentWatcher::Compare(baseline->files, sweep->found);
                 return Status{};
             },
             [self, sweep](Status)
@@ -436,7 +440,7 @@ namespace editor
                 // after it is done sees the same.
                 if (self->m_contentWatcher && !self->MutationLocked())
                 {
-                    (void)self->TakeInContent(sweep->files);
+                    (void)self->TakeInContent(sweep->found);
                 }
             },
             m_watchLane);
@@ -465,14 +469,15 @@ namespace editor
         }
         m_contentPollSoon = false;
         m_lastContentPoll = TicksToSeconds(GetTicks());
-        ContentWatcher::Files files;
-        ContentWatcher::Sweep(m_contentWatcher->Mount(), StringView{}, files);
-        return TakeInContent(files);
+        ContentWatcher::Found found;
+        ContentWatcher::Sweep(m_contentWatcher->Mount(), StringView{}, found.files);
+        ContentWatcher::Compare(m_contentWatcher->Baseline()->files, found);
+        return TakeInContent(found);
     }
 
-    bool EditorCookService::TakeInContent(const ContentWatcher::Files& files)
+    bool EditorCookService::TakeInContent(const ContentWatcher::Found& found)
     {
-        if (!m_contentWatcher->Apply(files, m_contentChanges))
+        if (!m_contentWatcher->Apply(found, m_contentChanges))
         {
             return false;
         }
