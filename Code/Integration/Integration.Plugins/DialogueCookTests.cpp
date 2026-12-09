@@ -24,6 +24,7 @@ import foundation.vfs;
 import pipeline.core;
 import pipeline.importer;
 import engine.project;
+import engine.composition; // RegisterAllScriptFacades
 import editor.project;
 import editor.mcp;
 import dialogue.foundation;
@@ -163,6 +164,7 @@ namespace
 TEST_CASE("plugins: through the MCP host, a dialogue file cooks to its conversations, one with an error does not, and "
           "File > New makes the dialogue's assets")
 {
+    engine::RegisterAllScriptFacades(); // as the MCP host does at startup, before any plugin loads
     pipeline::BuilderRegistry builders{DefaultAllocator()};
     pipeline::ImporterRegistry importers{DefaultAllocator()};
     pipeline::AssetCreatorRegistry creators{DefaultAllocator()};

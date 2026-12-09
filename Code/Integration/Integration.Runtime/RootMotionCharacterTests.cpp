@@ -13,6 +13,7 @@ import foundation.scene;
 import foundation.animation;
 import foundation.physics;
 import engine.physics;
+import foundation.physics.jolt; // the Jolt backend
 import engine.render;
 import engine.animation;
 
@@ -22,6 +23,7 @@ namespace animation = foundation::animation;
 
 TEST_CASE("root motion: a character walked by its clip stops at a wall, and when the clip does")
 {
+    foundation::physics::RegisterJoltPhysicsBackend(DefaultAllocator()); // as the backend plugin does
     engine::physics::RegisterPhysicsComponentReflection();
     scene::Scene level{DefaultAllocator(), u8"walk"};
     level.AddSystem<engine::physics::RigidBodyComponentManager>();

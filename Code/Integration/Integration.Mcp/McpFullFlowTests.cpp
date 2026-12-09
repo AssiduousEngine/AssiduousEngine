@@ -27,6 +27,7 @@ import editor.project;
 import editor.mcp;
 import foundation.script; // BehaviorKind, the starter a cook seeds
 import engine.project; // the display settings (WindowMode)
+import physics.pipeline; // physics' part of a model import, as its plugin adds it
 
 using namespace foundation::core;
 using namespace foundation::mcp;
@@ -373,11 +374,10 @@ namespace
             sawToggles.Clear();
             if (request.options.Get() != nullptr)
             {
-                const Instance target(request.options.Get(), request.options->GetType());
-                for (const PropertyInfo* setting : request.options->Settings())
+                for (const pipeline::ImportSetting& setting : request.options->Settings())
                 {
-                    const StringView label = pipeline::ImportOptions::SettingLabel(*setting);
-                    const bool value = setting->type == &TypeOf<bool>() && *static_cast<const bool*>(setting->address(target));
+                    const StringView label = pipeline::ImportOptions::SettingLabel(*setting.property);
+                    const bool value = setting.property->type == &TypeOf<bool>() && *static_cast<const bool*>(setting.Address());
                     sawToggles.PushBack(String(label));
                     sawCollision = label == StringView(u8"Generate collision") ? value : sawCollision;
                     sawPrefab = label == StringView(u8"Generate prefab") ? value : sawPrefab;
@@ -426,6 +426,13 @@ TEST_CASE("integration.mcp: the write tools ride a host's operations - not finis
     pipeline::ImporterRegistry importers{DefaultAllocator()};
     pipeline::RegisterPipelineTypes();
     pipeline::RegisterAllImporters(importers);
+    // A model's "Generate collision" is physics' part of the import, which its plugin's Pipeline
+    // part adds as it loads.
+    pipeline::RegisterPhysicsModelContributors(DefaultAllocator());
+    struct Leave
+    {
+        ~Leave() { pipeline::UnregisterPhysicsModelContributors(); }
+    } leave;
 
     McpServer server;
     server.Paths().AddFolder(GetCurrentDirectory().AsView()); // the test's scratch folder

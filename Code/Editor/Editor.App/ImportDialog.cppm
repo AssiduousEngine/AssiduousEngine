@@ -184,7 +184,7 @@ export namespace editor::app
                 return;
             AssetImport::File& changed = m_session->files[index];
             const String path(name);
-            const PropertyInfo* setting = changed.options ? FindProperty(*changed.options->GetType(), reinterpret_cast<const char*>(path.CStr())) : nullptr;
+            const PropertyInfo* setting = changed.options ? changed.options->FindSettingNamed(path.AsView()).property : nullptr;
             if (setting != nullptr && changed.Importer() != nullptr)
             {
                 changed.Importer()->SettingChanged(*changed.options, *setting);
@@ -635,18 +635,26 @@ export namespace editor::app
                 detail->AddChild(Text(u8"It could not be read; the Console says why.", u8"form-help refused").Get());
                 return;
             }
-            // Its settings, as its importer declares them, drawn by the inspector's property editors.
-            // The last grid lets go of its source before the source goes.
-            if (m_settingsGrid)
-                m_settingsGrid->SetSource(nullptr);
-            m_settingsGrid = {};
-            m_settings.Reset();
+            // Its settings, as its importer declares them, drawn by the inspector's property editors:
+            // the importer's own, then each set added beside them (a plugin's part of a model
+            // import), a grid each. The last grids let go of their sources before the sources go.
+            for (const RefPtr<gui::PropertyGrid>& grid : m_settingsGrids)
+                grid->SetSource(nullptr);
+            m_settingsGrids.Clear();
+            m_settings.Clear();
             if (file.options && !file.options->Settings().IsEmpty())
             {
-                m_settings = MakeUnique<gui::ReflectedPropertySource>(m_allocator, m_allocator);
-                // Each setting beside what its importer says it does to this file, or disabled
-                // with why it cannot apply.
-                m_settings->SetOnDescribe([self, index](StringView path, gui::PropertyInfo& info)
+                Array<Instance> targets;
+                targets.PushBack(Instance(file.options.Get(), file.options->GetType()));
+                for (const pipeline::ImportOptions::AddedSettings& added : file.options->Added())
+                    if (added.settings)
+                        targets.PushBack(Instance(added.settings.Get(), added.settings->GetType()));
+                for (const Instance& target : targets)
+                {
+                    UniquePtr<gui::ReflectedPropertySource> source = MakeUnique<gui::ReflectedPropertySource>(m_allocator, m_allocator);
+                    // Each setting beside what its importer says it does to this file, or disabled
+                    // with why it cannot apply.
+                    source->SetOnDescribe([self, index](StringView path, gui::PropertyInfo& info)
                                           {
                                               if (!self->m_session || index >= self->m_session->files.Size())
                                                   return;
@@ -661,18 +669,17 @@ export namespace editor::app
                                                   return;
                                               }
                                               // A setting a kind row in the tree stands for is that row, not a second switch here.
-                                              for (const pipeline::ImportResourceKind kind : kKinds)
+                                              for (const pipeline::ImportResourceKind kind : pipeline::ImportResourceKindsInOrder())
                                                   if (!importer->KindSetting(kind).IsEmpty() && importer->KindSetting(kind) == path)
                                                   {
                                                       info.Visible = false;
                                                       return;
                                                   }
-                                              const String name(path);
-                                              const PropertyInfo* setting = FindProperty(*described.options->GetType(), reinterpret_cast<const char*>(name.CStr()));
-                                              if (setting == nullptr)
+                                              const pipeline::ImportSetting setting = described.options->FindSettingNamed(path);
+                                              if (!setting)
                                                   return;
                                               const pipeline::ImportSettingNote note =
-                                                  importer->DescribeSetting(described.path.AsView(), *described.options, described.prepared.Get(), *setting);
+                                                  importer->DescribeSetting(described.path.AsView(), *described.options, described.prepared.Get(), *setting.property);
                                               if (!note.reason.IsEmpty())
                                               {
                                                   info.ReadOnly = true;
@@ -681,18 +688,19 @@ export namespace editor::app
                                               else
                                                   info.Note = note.effect;
                                           });
-                // A change brings the settings that follow from it (its importer's to say: a
-                // texture's colour space with its usage), and shows in the preview at once (a
-                // sound's trim shaded on its waveform).
-                m_settings->SetOnChange([self, index](const gui::ReflectedChange& change) { self->SettingChanged(index, change.Path); });
-                const Instance target(file.options.Get(), file.options->GetType());
-                m_settings->SetObjects(Span<const Instance>(&target, 1u));
-                RefPtr<gui::PropertyGrid> grid = MakeRef<gui::PropertyGrid>(m_allocator);
-                grid->AddClass(u8"import-settings");
-                grid->SetFitsRows(true); // as tall as its settings: what the file makes follows right under them
-                grid->SetSource(m_settings.Get());
-                detail->AddChild(grid.Get());
-                m_settingsGrid = grid;
+                    // A change brings the settings that follow from it (its importer's to say: a
+                    // texture's colour space with its usage), and shows in the preview at once (a
+                    // sound's trim shaded on its waveform).
+                    source->SetOnChange([self, index](const gui::ReflectedChange& change) { self->SettingChanged(index, change.Path); });
+                    source->SetObjects(Span<const Instance>(&target, 1u));
+                    RefPtr<gui::PropertyGrid> grid = MakeRef<gui::PropertyGrid>(m_allocator);
+                    grid->AddClass(u8"import-settings");
+                    grid->SetFitsRows(true); // as tall as its settings: what the file makes follows right under them
+                    grid->SetSource(source.Get());
+                    detail->AddChild(grid.Get());
+                    m_settingsGrids.PushBack(grid);
+                    m_settings.PushBack(Move(source));
+                }
                 // The same settings for the drop's other files of this importer, in one click.
                 usize others = 0;
                 for (usize i = 0; i < m_session->files.Size(); ++i)
@@ -717,19 +725,13 @@ export namespace editor::app
                 detail->AddChild(Text(u8"What it makes is in the tree under it: open a kind, and select an item to see it.", u8"form-help").Get());
         }
 
-        // The kinds a plan holds, in the order the tree shows them.
-        static constexpr pipeline::ImportResourceKind kKinds[] = {
-            pipeline::ImportResourceKind::Mesh,          pipeline::ImportResourceKind::Material,      pipeline::ImportResourceKind::Texture,
-            pipeline::ImportResourceKind::Skeleton,      pipeline::ImportResourceKind::AnimationClip, pipeline::ImportResourceKind::Collision,
-            pipeline::ImportResourceKind::Asset};
-
         // Whether a file's plan makes a tree under it: more than the one asset a single-file
         // importer makes.
         [[nodiscard]] static bool HasTree(const AssetImport::File& file)
         {
             if (file.plan.entries.Size() > 1 || (file.plan.entries.Size() == 1 && file.plan.entries[0].kind != pipeline::ImportResourceKind::Asset))
                 return true;
-            for (const pipeline::ImportResourceKind kind : kKinds) // a kind left out still has its row, to tick it back
+            for (const pipeline::ImportResourceKind kind : pipeline::ImportResourceKindsInOrder()) // a kind left out still has its row, to tick it back
                 if (const bool* setting = KindFlag(file, kind); setting != nullptr && !*setting)
                     return true;
             return false;
@@ -744,7 +746,7 @@ export namespace editor::app
             if (file.state != AssetImport::File::State::Ready || !HasTree(file))
                 return;
             ImportWindow* self = this;
-            for (const pipeline::ImportResourceKind kind : kKinds)
+            for (const pipeline::ImportResourceKind kind : pipeline::ImportResourceKindsInOrder())
             {
                 usize count = 0, kept = 0;
                 for (const pipeline::ImportPlanEntry& entry : file.plan.entries)
@@ -1036,7 +1038,7 @@ export namespace editor::app
         Services m_services;
         // Before the window's tree: the grids in it show these, and a grid's source must outlive it,
         // so they are destroyed after the tree.
-        UniquePtr<gui::ReflectedPropertySource> m_settings; // the selected file's settings, which its grid shows
+        Array<UniquePtr<gui::ReflectedPropertySource>> m_settings; // the selected file's settings, a set each, which their grids show
         UniquePtr<gui::ReflectedPropertySource> m_partSettings; // the selected part's own settings
         RefPtr<gui::Node> m_body;
         RefPtr<gui::Window> m_window;
@@ -1049,7 +1051,7 @@ export namespace editor::app
         };
         Array<OpenKind> m_openKinds; // the kinds open in the tree, by file
         i64 m_part = -1;             // the selected part, an entry of the selected file's plan; -1: the file
-        RefPtr<gui::PropertyGrid> m_settingsGrid;
+        Array<RefPtr<gui::PropertyGrid>> m_settingsGrids; // beside m_settings
         UniquePtr<editor::IImportPreview> m_preview; // the selected file's, while its path and type stay
         String m_previewPath;
         String m_previewType;

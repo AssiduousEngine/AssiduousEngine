@@ -33,6 +33,7 @@ import foundation.script.resource;
 import engine.behavior;
 import foundation.physics;
 import engine.physics;
+import foundation.physics.jolt; // the Jolt backend
 import engine.render;      // MeshComponent/LightComponent .of (render surface)
 import foundation.render;             // debug::DebugDraw accessors (the DebugDraw real-effect test)
 import foundation.rhi;                // rhi::Device (base of the headless NullDevice)
@@ -2705,6 +2706,7 @@ namespace
             angelscript::RegisterAngelScriptBackend();
             luau::RegisterLuauScriptBackend();
             RegisterCoreTypes();
+            foundation::physics::RegisterJoltPhysicsBackend(DefaultAllocator()); // as the backend plugin does
             engine::physics::RegisterPhysicsComponentReflection();
             RegisterBehaviorComponentReflection();
             RegisterScriptFacadeReflection();

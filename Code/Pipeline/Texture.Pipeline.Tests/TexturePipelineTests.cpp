@@ -1214,7 +1214,7 @@ TEST_CASE("texture-import: the settings start as the file's preset, its usage gu
     CHECK(options->usage == texcomp::TextureUsage::Normal);
     CHECK(options->colorSpace == foundation::image::ImageColorSpace::Linear);
     CHECK(options->generateMipmaps);
-    const PropertyInfo& usage = *options->FindSetting(u8"Usage");
+    const PropertyInfo& usage = *options->FindSetting(u8"Usage").property;
     CHECK(importer.DescribeSetting(u8"/somewhere/rock_nor_gl.png", *options, nullptr, usage).effect == StringView(u8"Its name has \"_nor\""));
     // Another usage chosen: the note says what the name suggested.
     options->usage = texcomp::TextureUsage::Mask;
@@ -1258,7 +1258,7 @@ TEST_CASE("texture-import: a new usage brings its preset's colour space, wrap an
     RegisterTextureAsset();
     TextureFileImporter importer;
     TextureImportOptions options; // Color: sRGB, repeat, mipmaps
-    const PropertyInfo& usage = *options.FindSetting(u8"Usage");
+    const PropertyInfo& usage = *options.FindSetting(u8"Usage").property;
     options.usage = texcomp::TextureUsage::Mask;
     importer.SettingChanged(options, usage);
     CHECK(options.colorSpace == foundation::image::ImageColorSpace::Linear); // a mask is data
@@ -1270,7 +1270,7 @@ TEST_CASE("texture-import: a new usage brings its preset's colour space, wrap an
     CHECK(options.wrap == TextureWrap::ClampToEdge);
     // Another setting changed brings nothing along.
     options.colorSpace = foundation::image::ImageColorSpace::Srgb;
-    importer.SettingChanged(options, *options.FindSetting(u8"Mipmaps"));
+    importer.SettingChanged(options, *options.FindSetting(u8"Mipmaps").property);
     CHECK(options.colorSpace == foundation::image::ImageColorSpace::Srgb);
 }
 

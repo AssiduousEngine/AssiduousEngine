@@ -3,7 +3,7 @@
 # do not depend on each other; they meet through the scene's capabilities).
 add_executable(Integration.Runtime TestsMain.cpp RootMotionCharacterTests.cpp)
 target_link_libraries(Integration.Runtime PRIVATE
-    Engine::Animation Engine::Physics Engine::Render Foundation::Animation Foundation::Physics
+    Engine::Animation Plugins::Physics.Engine Plugins::PhysicsJolt.Foundation Engine::Render Foundation::Animation Foundation::Physics
     Foundation::Scene Foundation::Core doctest::doctest)
 target_compile_definitions(Integration.Runtime PRIVATE DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS)
 target_compile_options(Integration.Runtime PRIVATE

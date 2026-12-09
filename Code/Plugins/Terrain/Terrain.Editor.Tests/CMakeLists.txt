@@ -4,7 +4,7 @@ target_link_libraries(Terrain.Editor.Tests PRIVATE
     Plugins::Terrain.Editor Editor::Core Editor::ViewportTools Editor::App
     Pipeline::Heightfield Pipeline::Core Foundation::Heightfield Foundation::Heightfield.Resource
     Foundation::GUI Foundation::GUI.Toolkit Foundation::Texture.Resource Foundation::Geometry
-    Foundation::Physics Engine::Physics Foundation::Image Foundation::Image.IO Foundation::Render
+    Foundation::Physics Plugins::Physics.Engine Foundation::Image Foundation::Image.IO Foundation::Render
     Foundation::Scene Foundation::Content Foundation::Resource Foundation::VFS
     doctest::doctest)
 target_compile_definitions(Terrain.Editor.Tests PRIVATE DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS

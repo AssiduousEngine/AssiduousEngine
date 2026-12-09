@@ -129,8 +129,9 @@ export namespace editor::mcp
             u8"project_create",
             u8"Scaffold a new project (Project.xml manifest + the standard directory layout) at a "
             u8"directory, seeded with the editor's starter content (Roboto as the default UI font, "
-            u8"the default sky, every primitive), with the script languages it writes enabled "
-            u8"(default: angelscript). Does not open it - call project_open next.",
+            u8"the default sky, every primitive), with physics and its Jolt backend enabled (the "
+            u8"physics and physics_jolt plugins) and the script languages it writes (default: "
+            u8"angelscript). Does not open it - call project_open next.",
             SchemaBuilder()
                 .Str(u8"directory", u8"path to create the project at", true)
                 .Str(u8"name", u8"the project's display name", true)
@@ -527,14 +528,14 @@ export namespace editor::mcp
                     for (i64 i = 0; i < asked.Count(); ++i)
                     {
                         const String key = asked.KeyAt(i);
-                        const PropertyInfo* found = request.options.Get() != nullptr ? request.options->FindSetting(key.AsView()) : nullptr;
-                        if (found == nullptr)
+                        const pipeline::ImportSetting setting = request.options.Get() != nullptr ? request.options->FindSetting(key.AsView()) : pipeline::ImportSetting{};
+                        if (!setting)
                         {
                             String refusal = Format(u8"the {} importer has no option '{}'; its "
                                                     u8"options are: ",
                                                     request.importer->Label(), key.AsView());
-                            const Array<const PropertyInfo*> settings =
-                                request.options.Get() != nullptr ? request.options->Settings() : Array<const PropertyInfo*>{};
+                            const Array<pipeline::ImportSetting> settings =
+                                request.options.Get() != nullptr ? request.options->Settings() : Array<pipeline::ImportSetting>{};
                             if (settings.IsEmpty())
                             {
                                 refusal += u8"none";
@@ -545,12 +546,13 @@ export namespace editor::mcp
                                 {
                                     refusal += u8", ";
                                 }
-                                refusal += pipeline::ImportOptions::SettingLabel(*settings[t]);
+                                refusal += pipeline::ImportOptions::SettingLabel(*settings[t].property);
                             }
                             return Err(Move(refusal));
                         }
                         const JsonValue value = asked.Get(key);
-                        void* address = found->address(Instance(request.options.Get(), request.options->GetType()));
+                        const PropertyInfo* found = setting.property;
+                        void* address = setting.Address();
                         if (found->type == &TypeOf<bool>())
                         {
                             if (!value.IsBool())
@@ -640,16 +642,16 @@ export namespace editor::mcp
                 out.Set(u8"typeNamespace", JsonValue::MakeString(done.typeNamespace));
                 out.Set(u8"importer", JsonValue::MakeString(done.importer));
                 out.Set(u8"alsoClaimableBy", Move(alsoClaimableBy));
-                const Array<const PropertyInfo*> settings =
-                    request.options.Get() != nullptr ? request.options->Settings() : Array<const PropertyInfo*>{};
+                const Array<pipeline::ImportSetting> settings =
+                    request.options.Get() != nullptr ? request.options->Settings() : Array<pipeline::ImportSetting>{};
                 if (!settings.IsEmpty())
                 {
                     JsonValue applied = JsonValue::MakeObject();
-                    const Instance target(request.options.Get(), request.options->GetType());
-                    for (const PropertyInfo* setting : settings)
+                    for (const pipeline::ImportSetting& each : settings)
                     {
+                        const PropertyInfo* setting = each.property;
                         const String label(pipeline::ImportOptions::SettingLabel(*setting));
-                        const void* address = setting->address(target);
+                        const void* address = each.Address();
                         if (setting->type == &TypeOf<bool>())
                         {
                             applied.Set(label, JsonValue::MakeBool(*static_cast<const bool*>(address)));

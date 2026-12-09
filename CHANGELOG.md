@@ -50,6 +50,10 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Added
 
+- Plugins: a dependency in `Plugin.xml` may name a slot instead of a plugin (`slot`, such as
+  `physics.backend`): whichever enabled plugin provides the slot loads first, and with none enabled
+  the dependent is refused, saying a provider is needed. Manifests are written at data version 2;
+  version 1 manifests still read.
 - Scripts: C# sees the official plugins' facades and components as it sees the engine's (the
   `Dialogue` facade, `ParticleEffectComponent`, `scene.particles`): the bindings are generated with
   every official plugin loaded. A project's own packages are not in them yet.
@@ -96,6 +100,25 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Changed
 
+- Export: a native export's player links only the official plugins the project enables on its
+  platform, so a game ships no code of a plugin it leaves off (a game without physics carries no
+  Jolt). It linked every official plugin. A template export still ships the template's player,
+  which carries them all.
+- Physics is two official plugins: `physics` (the components, the scene's world, `scene.physics`,
+  the collision assets, physics' part of a model import and its editor pages, gizmos and notes) and
+  `physics_jolt`, the Jolt backend, which provides the `physics.backend` slot physics depends on.
+  A project that enables neither runs no physics, and its native export carries no Jolt. New Project enables both, and a
+  project written before (project data version 20) enables them as it is read; the samples enable
+  them. Terrain depends on physics. The physics interface a backend implements stays in the engine.
+- Model import: what physics adds to a model's import (the "Generate collision" and "Convex collision"
+  settings, the Collision parts and the prefab's colliders) is physics' own part, added through a
+  contributor the model import asks, so a plugin can add its own part of a model the same way. A
+  model's manifest is saved at data version 4, its collision shapes among `extras` (one written
+  before still reads); its settings keep their names, so an import's recorded settings still apply.
+- Physics: a cooked collision shape holds its geometry (a hull's corners and faces, or a mesh's
+  triangles and material slots) with Jolt's saved shape beside it as a cache, so a shape is no longer
+  tied to one physics library. Collision shapes recook once; a mesh's triangles with no area are left
+  out.
 - Rendering: instanced meshes read each instance's offsets from a storage buffer rather than a
   per-instance vertex stream, which takes a third off the depth prepass and a quarter off shadows
   for many small meshes (100000 spheres: the GPU frame from 19 to 15.5 ms on an RTX 2060). A shader

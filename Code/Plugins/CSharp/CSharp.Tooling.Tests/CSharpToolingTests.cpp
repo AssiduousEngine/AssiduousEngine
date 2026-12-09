@@ -134,6 +134,9 @@ TEST_CASE("csharp tooling: loaded by an exporting host, the plugin makes the exp
         editor::ExportTemplate tmpl;
         tmpl.id = String(u8"test-template");
         tmpl.plugins.PushBack(editor::TemplatePlugin{String(u8"csharp"), String(u8"9.9.9")}); // carried: the hook decides
+        // A new project's physics, carried as it is built: only C#'s hook decides.
+        tmpl.plugins.PushBack(editor::TemplatePlugin{String(u8"physics_jolt"), String(u8"0.1.0")});
+        tmpl.plugins.PushBack(editor::TemplatePlugin{String(u8"physics"), String(u8"0.1.0")});
         const editor::detail::PlayerChoice choice = editor::detail::ChoosePlayer(*project, tmpl, u8"Linux64", &services);
         CHECK(choice.refusal.IsEmpty());
         CHECK(choice.build);

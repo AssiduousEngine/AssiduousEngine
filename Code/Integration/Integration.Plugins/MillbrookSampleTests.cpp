@@ -74,6 +74,7 @@ namespace
 
 TEST_CASE("plugins: the Millbrook sample reads with the dialogue plugin, its conversations check clean, and it cooks")
 {
+    engine::RegisterAllScriptFacades(); // as the MCP host does at startup, before any plugin loads
     pipeline::RegisterPipelineTypes();
     engine::RegisterAllSceneComponentReflection();
     engine::RegisterAllScriptFacades(); // the scripts cook against the engine's script API
@@ -136,6 +137,7 @@ TEST_CASE("plugins: the Millbrook sample reads with the dialogue plugin, its con
         {
             foundation::scene::Scene world(DefaultAllocator(), u8"Millbrook");
             engine::AddAllSceneManagers(world);
+            foundation::scene::SceneModuleContributions::Global().InstallAll(world); // the loaded plugins' managers
             REQUIRE(foundation::scene::LoadScene(*level, world).IsOk());
             CHECK(world.UnresolvedComponents().IsEmpty());
             CHECK(world.FindEntityByName(u8"Player").IsAssigned());

@@ -223,7 +223,7 @@ TEST_CASE("pipeline.registration: every type a project holds declares a display 
         ++assets;
         named(*type);
     }
-    CHECK(assets >= 30u);
+    CHECK(assets >= 28u); // physics' collision shape and material are its plugin's
 }
 
 // Names are unique per group but the sources folder is flat: a second "Menu" document in another

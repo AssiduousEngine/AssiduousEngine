@@ -476,7 +476,9 @@ export namespace engine::project
             StringView id;
             u32 leftAt;
         };
-        static constexpr FormerlyBuiltIn kFormerlyBuiltIn[] = {{u8"particles", 14}, {u8"terrain", 15}, {u8"navigation", 16}};
+        static constexpr FormerlyBuiltIn kFormerlyBuiltIn[] = {{u8"particles", 14},  {u8"terrain", 15},
+                                                               {u8"navigation", 16}, {u8"physics_jolt", 20},
+                                                               {u8"physics", 20}};
 
         /// A script language that became an official plugin: its language id (its plugin's id), the
         /// project data version it left at, the extension of its project file when its classes build

@@ -437,6 +437,7 @@ TEST_CASE("plugins: the cook loads the package's Engine and Pipeline parts, its 
 
 TEST_CASE("plugins: through the standalone MCP host, an agent creates and cooks the game's notes and reads them with its tool")
 {
+    engine::RegisterAllScriptFacades(); // as the MCP host does at startup, before any plugin loads
     pipeline::BuilderRegistry builders{DefaultAllocator()};
     pipeline::ImporterRegistry importers{DefaultAllocator()};
     pipeline::AssetCreatorRegistry creators{DefaultAllocator()};
@@ -618,6 +619,7 @@ TEST_CASE("plugins: the exporter loads the package's Tooling part, whose export 
 // settings and content keeps the tracked tree untouched.
 TEST_CASE("plugins: the NativeSample project reads with its package, its scene's entities spin, and it cooks")
 {
+    engine::RegisterAllScriptFacades(); // as the MCP host does at startup, before any plugin loads
     pipeline::RegisterPipelineTypes();
     engine::RegisterAllSceneComponentReflection();
     const String dataRoot = foundation::vfs::FindDataRoot();
@@ -636,7 +638,7 @@ TEST_CASE("plugins: the NativeSample project reads with its package, its scene's
         // The package is linked into this suite, so the copy's entry names no package path.
         UniquePtr<editor::EditorProject> project = editor::EditorProject::Open(DefaultAllocator(), dir);
         REQUIRE(project);
-        REQUIRE(project->Settings().plugins.Size() == 4u); // the package, particles, terrain and navigation
+        REQUIRE(project->Settings().plugins.Size() == 6u); // the package, particles, terrain, navigation and physics with Jolt
         REQUIRE(project->Settings().plugins[0].id == String(u8"nativesample"));
         project->Settings().plugins[0].path = String();
         REQUIRE(project->SaveSettings().IsOk());
@@ -650,8 +652,9 @@ TEST_CASE("plugins: the NativeSample project reads with its package, its scene's
         REQUIRE(project);
         runtime::PluginHost* plugins = embedded.CreatePluginHost(runtime::HostRole::Player);
         REQUIRE(plugins != nullptr);
+        // The package and physics with its Jolt backend (particles, terrain and navigation are not linked here).
         REQUIRE(engine::project::LoadProjectPlugins(*plugins, runtime::LinkedPluginList(), project->Settings())
-                    .loaded.Size() == 1u);
+                    .loaded.Size() == 3u);
         foundation::content::Instance* level = project->SourceDb().GetInstance(project->Settings().defaultSceneId);
         REQUIRE(level != nullptr);
         CHECK(level->Name() == StringView(u8"Spinners"));
@@ -712,6 +715,7 @@ TEST_CASE("plugins: the NativeSample project reads with its package, its scene's
 
 TEST_CASE("plugins: an agent lists the game's native behaviors, makes and cooks their assets, and they run with no script")
 {
+    engine::RegisterAllScriptFacades(); // as the MCP host does at startup, before any plugin loads
     pipeline::RegisterPipelineTypes(); // the asset types, the Native Behavior one among them (idempotent)
     engine::RegisterAllSceneComponentReflection();
     pipeline::BuilderRegistry builders{DefaultAllocator()};

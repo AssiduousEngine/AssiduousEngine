@@ -10,7 +10,7 @@ target_link_libraries(${PLUGIN_PART} PUBLIC
     Editor::Core Editor::App Editor::ViewportTools Editor::Preview
     Pipeline::Core Pipeline::Heightfield
     Foundation::Heightfield Foundation::Heightfield.Resource Foundation::Resource
-    Foundation::Physics Engine::Physics # the scatter tool's overlap test
+    Foundation::Physics # the scatter tool's overlap test (the physics plugin's parts come with the dependency)
     Foundation::Image Foundation::Image.IO Foundation::Texture.Resource Foundation::Policy)
 target_sources(${PLUGIN_PART}
     PRIVATE TerrainEditor.cpp # the part's entry

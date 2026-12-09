@@ -8,8 +8,9 @@
 // packages built as shared libraries for development), and given the entries a project enables it:
 //
 //   1. resolves each id, the linked copy first, and keeps those enabled on the host's platform;
-//   2. checks each manifest, the dependencies (enabled, loadable, recent enough) and the
-//      `provides` slots (one provider each), refusing with a message, never crashing;
+//   2. checks each manifest, the dependencies (enabled, loadable, recent enough; a dependency on a
+//      slot is met by the slot's one provider, whichever it is) and the `provides` slots (one
+//      provider each), refusing with a message, never crashing;
 //   3. loads the parts the host's role takes, in dependency order, through the PluginLoader's
 //      recording, and unloads in reverse.
 //
@@ -238,6 +239,26 @@ export namespace foundation::runtime
                 }
                 return nullptr;
             };
+            // What a dependency is met by: the accepted plugin of its id, or the accepted provider
+            // of its slot (at most one: a slot has one provider).
+            const auto providerOf = [&accepted, &isAccepted](const PluginDependency& dependency) -> const Candidate*
+            {
+                if (!dependency.IsSlot())
+                {
+                    return isAccepted(dependency.id.AsView());
+                }
+                for (const Candidate* candidate : accepted)
+                {
+                    for (const core::String& provided : candidate->manifest->provides)
+                    {
+                        if (provided == dependency.slot)
+                        {
+                            return candidate;
+                        }
+                    }
+                }
+                return nullptr;
+            };
 
             // 1. Resolve and check each manifest and the platform; then the slots, first come first served.
             for (const EnabledPlugin& entry : enabled)
@@ -308,7 +329,7 @@ export namespace foundation::runtime
                 for (core::usize i = 0; i < accepted.Size(); ++i)
                 {
                     const PluginManifest& manifest = *accepted[i]->manifest;
-                    core::String why = UnmetDependency(manifest, isAccepted, report);
+                    core::String why = UnmetDependency(manifest, providerOf, report);
                     if (!why.IsEmpty())
                     {
                         refuse(manifest.id.AsView(), core::Move(why));
@@ -326,7 +347,7 @@ export namespace foundation::runtime
             core::Array<core::String> cyclic(*m_allocator);
             for (const Candidate* candidate : accepted)
             {
-                Visit(candidate, isAccepted, order, visiting, cyclic);
+                Visit(candidate, providerOf, order, visiting, cyclic);
             }
 
             // 4. Load each plugin's parts for this role, a plugin whose dependency failed skipped.
@@ -342,7 +363,8 @@ export namespace foundation::runtime
                 const PluginDependency* failed = nullptr;
                 for (const PluginDependency& dependency : manifest.dependsOn)
                 {
-                    if (!IsLoaded(dependency.id.AsView()))
+                    const Candidate* provider = providerOf(dependency);
+                    if (provider == nullptr || !IsLoaded(provider->manifest->id.AsView()))
                     {
                         failed = &dependency;
                         break;
@@ -350,8 +372,8 @@ export namespace foundation::runtime
                 }
                 if (failed != nullptr)
                 {
-                    refuse(manifest.id.AsView(), core::Format(u8"plugin '{}' needs '{}', which did not load",
-                                                              manifest.id, failed->id));
+                    refuse(manifest.id.AsView(), core::Format(u8"plugin '{}' needs {}, which did not load",
+                                                              manifest.id, failed->Named()));
                     continue;
                 }
                 const EnabledPlugin* entry = nullptr;
@@ -493,13 +515,35 @@ export namespace foundation::runtime
             return {};
         }
 
-        template <typename IsAccepted>
-        [[nodiscard]] core::String UnmetDependency(const PluginManifest& manifest, const IsAccepted& isAccepted,
+        template <typename ProviderOf>
+        [[nodiscard]] core::String UnmetDependency(const PluginManifest& manifest, const ProviderOf& providerOf,
                                                    const PluginLoadReport& report) const
         {
             for (const PluginDependency& dependency : manifest.dependsOn)
             {
-                const Candidate* found = isAccepted(dependency.id.AsView());
+                const Candidate* found = providerOf(dependency);
+                if (found == nullptr && dependency.IsSlot())
+                {
+                    // Any refused provider names why; otherwise none was enabled.
+                    for (const PluginRefusal& refusal : report.refused)
+                    {
+                        const Candidate* refused = Find(refusal.id.AsView());
+                        if (refused == nullptr)
+                        {
+                            continue;
+                        }
+                        for (const core::String& provided : refused->manifest->provides)
+                        {
+                            if (provided == dependency.slot)
+                            {
+                                return core::Format(u8"plugin '{}' needs a provider of '{}'; '{}' provides it and was refused",
+                                                    manifest.id, dependency.slot, refusal.id);
+                            }
+                        }
+                    }
+                    return core::Format(u8"plugin '{}' needs a provider of '{}', and none is enabled", manifest.id,
+                                        dependency.slot);
+                }
                 if (found == nullptr)
                 {
                     const PluginRefusal* refusal = report.FindRefusal(dependency.id.AsView());
@@ -507,6 +551,10 @@ export namespace foundation::runtime
                                ? core::Format(u8"plugin '{}' needs '{}', which was refused", manifest.id, dependency.id)
                                : core::Format(u8"plugin '{}' needs '{}', which is not enabled", manifest.id,
                                               dependency.id);
+                }
+                if (dependency.IsSlot())
+                {
+                    continue; // any provider, any version
                 }
                 const core::Optional<PluginVersion> have = ParsePluginVersion(found->manifest->version.AsView());
                 const core::Optional<PluginVersion> want = ParsePluginVersion(dependency.version.AsView());
@@ -519,8 +567,8 @@ export namespace foundation::runtime
             return {};
         }
 
-        template <typename IsAccepted>
-        void Visit(const Candidate* candidate, const IsAccepted& isAccepted, core::Array<const Candidate*>& order,
+        template <typename ProviderOf>
+        void Visit(const Candidate* candidate, const ProviderOf& providerOf, core::Array<const Candidate*>& order,
                    core::Array<const Candidate*>& visiting, core::Array<core::String>& cyclic)
         {
             for (const Candidate* done : order)
@@ -550,9 +598,9 @@ export namespace foundation::runtime
             visiting.PushBack(candidate);
             for (const PluginDependency& dependency : candidate->manifest->dependsOn)
             {
-                if (const Candidate* next = isAccepted(dependency.id.AsView()); next != nullptr)
+                if (const Candidate* next = providerOf(dependency); next != nullptr)
                 {
-                    Visit(next, isAccepted, order, visiting, cyclic);
+                    Visit(next, providerOf, order, visiting, cyclic);
                 }
             }
             visiting.PopBack();

@@ -36,9 +36,6 @@ import foundation.input;
 import foundation.input.resource;
 import input.pipeline;
 import modelimporter;
-import foundation.physics;
-import foundation.physics.resource;
-import physics.pipeline;
 import render.pipeline;
 import engine.render; // the render profiles' cooked records and products
 import foundation.vg.resource;
@@ -102,8 +99,6 @@ namespace pipeline
         // manifest via the model-importer helper, plus the image resource).
         foundation::model::RegisterModelResourceTypes();
         foundation::image::RegisterImageResource();
-        RegisterPhysicsAssets();
-        foundation::physics::RegisterPhysicsResource();
         RegisterRenderProfileAssets();
         engine::render::RegisterRenderProfileResources();
         RegisterVGAssets();
@@ -145,8 +140,6 @@ namespace pipeline
             registry.Allocator().New<ShaderAssetBuilder>(dataRoot), registry.Allocator()));
         AddBuilder<InputMapAssetBuilder>(registry);
         AddBuilder<ModelManifestAssetBuilder>(registry);
-        AddBuilder<CollisionShapeAssetBuilder>(registry);
-        AddBuilder<PhysicalMaterialAssetBuilder>(registry);
         AddBuilder<EnvironmentProfileAssetBuilder>(registry);
         AddBuilder<PostProcessProfileAssetBuilder>(registry);
         AddBuilder<RenderQualityAssetBuilder>(registry);
@@ -192,7 +185,6 @@ namespace pipeline
         RegisterGeometryCreators(registry);
         RegisterMaterialCreators(registry);
         RegisterShaderCreators(registry);
-        RegisterPhysicsCreators(registry);
         RegisterRenderCreators(registry);
         RegisterAudioCreators(registry);
         RegisterGuiCreators(registry);

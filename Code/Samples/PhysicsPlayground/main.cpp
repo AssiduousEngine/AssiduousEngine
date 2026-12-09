@@ -28,6 +28,7 @@ import engine.scene;
 import engine.render;
 import imgui.engine;
 import foundation.physics;
+import foundation.physics.jolt; // the Jolt backend
 import foundation.physics.resource;
 import engine.physics;
 import foundation.gui;
@@ -66,17 +67,19 @@ namespace
     public:
         void Configure(runtime::IApplicationHost& host) override
         {
-            // Physics, input and UI come from DefaultApplication; only the sample-local
-            // extras register here (adding a subsystem twice gives two instances ticking).
+            // Input and UI come from DefaultApplication; only the sample-local extras register here
+            // (adding a subsystem twice gives two instances ticking).
             engine::runtime::DefaultApplication::Configure(host);
-            // Dear ImGui is a plugin: this process's host loads it, and it adds its own subsystem
-            // from what the app offers (its graphics device and data mount).
+            // Physics, its Jolt backend and Dear ImGui are plugins: this process's host loads them,
+            // and each adds its own subsystems from what the app offers.
             if (foundation::runtime::PluginHost* plugins = CreatePluginHost(foundation::runtime::HostRole::Player))
             {
                 (void)plugins->AddLinked(foundation::runtime::LinkedPluginList());
-                foundation::runtime::EnabledPlugin imgui;
-                imgui.id = u8"imgui";
-                (void)plugins->Load(foundation::core::Span<const foundation::runtime::EnabledPlugin>(&imgui, 1));
+                foundation::runtime::EnabledPlugin enabled[3];
+                enabled[0].id = u8"physics_jolt";
+                enabled[1].id = u8"physics";
+                enabled[2].id = u8"imgui";
+                (void)plugins->Load(foundation::core::Span<const foundation::runtime::EnabledPlugin>(enabled, 3));
             }
         }
 
@@ -327,20 +330,13 @@ namespace
                 const core::u32 indices[] = {0, 1, 2, 0, 2, 3,  // sloped panel
                                              3, 2, 4, 3, 4, 5}; // flat panel
                 const core::u32 slots[] = {1, 1, 2, 2};
-                core::Array<core::byte> blob;
+                physics::CookedShape cooked;
                 if (physics::CookTriangleMesh(core::Span<const core::Float3>(positions, 6),
                                               core::Span<const core::u32>(indices, 12),
-                                              core::Span<const core::u32>(slots, 4), blob))
+                                              core::Span<const core::u32>(slots, 4), cooked))
                 {
                     m_rampShape = core::MakeRef<physics::CollisionShape>(AppRoot());
-                    m_rampShape->blob.Resize(blob.Size());
-                    core::MemCopy(m_rampShape->blob.Data(), blob.Data(), blob.Size());
-                    core::Array<core::Float3> outline;
-                    if (physics::ExtractShapeTriangles(
-                            core::Span<const core::byte>(blob.Data(), blob.Size()), outline))
-                    {
-                        m_rampShape->outline = static_cast<core::Array<core::Float3>&&>(outline);
-                    }
+                    m_rampShape->Assign(cooked);
                     scene::EntityHandle e = m_scene->CreateEntity(u8"ramp");
                     engine::physics::RigidBodyComponent& body = bodies->Add(e);
                     body.motion = physics::MotionKind::Static;
@@ -360,20 +356,13 @@ namespace
                 }
                 points.PushBack(core::Float3{0.5f, 0.5f, 0.5f});
                 points.PushBack(core::Float3{-0.5f, 0.5f, -0.5f});
-                core::Array<core::byte> blob;
+                physics::CookedShape cooked;
                 if (physics::CookConvexHull(
-                        core::Span<const core::Float3>(points.Data(), points.Size()), blob))
+                        core::Span<const core::Float3>(points.Data(), points.Size()), cooked))
                 {
                     m_boulderShape =
                         core::MakeRef<physics::CollisionShape>(AppRoot());
-                    m_boulderShape->blob.Resize(blob.Size());
-                    core::MemCopy(m_boulderShape->blob.Data(), blob.Data(), blob.Size());
-                    core::Array<core::Float3> outline;
-                    if (physics::ExtractShapeTriangles(
-                            core::Span<const core::byte>(blob.Data(), blob.Size()), outline))
-                    {
-                        m_boulderShape->outline = static_cast<core::Array<core::Float3>&&>(outline);
-                    }
+                    m_boulderShape->Assign(cooked);
                     m_boulder = m_scene->CreateEntity(u8"boulder");
                     m_scene->SetLocalPosition(m_boulder, core::Float3{14.0f, 8.0f, 0.0f});
                     engine::physics::RigidBodyComponent& body = bodies->Add(m_boulder);

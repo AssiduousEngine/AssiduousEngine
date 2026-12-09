@@ -134,7 +134,8 @@ export namespace editor
             foundation::core::Array<foundation::core::String> definitions;
         };
         // A built player's configure arguments past the engine's own: each script language's build
-        // option, on where the project enables the language (`enabled`), the plugins' player
+        // option, on where the project enables the language (`enabled`), the plugins it links (those
+        // `enabled`, as ENGINE_PLAYER_PLUGINS), the plugins' player
         // `definitions`, and -U for each name the tree was given before (`earlier`, the names one to
         // a line) and is not now. `given` is what to remember for the next one. Defined in
         // ExportImpl.cpp.

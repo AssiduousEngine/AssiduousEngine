@@ -15,12 +15,12 @@ module engine.composition;
 import foundation.core;
 import foundation.scene;
 import foundation.scene.resource; // PrefabSpawnSystem and the scene document types
+import foundation.heightfield.resource; // the heightfield, read by terrain, navigation and physics
 import foundation.resource;
 import foundation.script.facades; // the base behaviour facades (Entity/Log/Time/Random)
 import engine.domain;
 import engine.render;
 import engine.animation;
-import engine.physics;
 import engine.audio;
 import engine.behavior;
 import engine.net;
@@ -46,15 +46,22 @@ namespace
         .installScene = &scene::AddPrefabSpawnSceneManagers,
         .resources = Span<const foundation::resource::ResourceModule* const>{kPrefabResources, 1}};
 
+    // The heightfield: a Foundation resource with no system of its own, which terrain draws,
+    // navigation bakes and physics collides with, so it loads whichever of them a project enables.
+    const foundation::resource::ResourceModule* const kHeightfieldResources[] = {
+        &foundation::heightfield::kHeightfieldResourceModule};
+    const engine::DomainModule kHeightfieldDomain{
+        .id = u8"heightfield",
+        .resources = Span<const foundation::resource::ResourceModule* const>{kHeightfieldResources, 1}};
+
     // The one list. Order sets the default (dependency-free) instantiation order; the
     // facade-only domains follow the scene domains.
     const engine::DomainModule* const kAllDomains[] = {
         &engine::render::RenderDomain(),         &engine::animation::AnimationDomain(),
-        &engine::physics::PhysicsDomain(),
         &engine::audio::AudioDomain(),
         &engine::behavior::BehaviorDomain(),         &engine::net::NetDomain(),
         &engine::spline::SplineDomain(),         &engine::sequence::SequenceDomain(),
-        &kPrefabsDomain,
+        &kPrefabsDomain,                         &kHeightfieldDomain,
         &engine::input::InputDomain(),           &engine::runtime::RunDomain(),
         &engine::gui::GuiDomain(),
     };

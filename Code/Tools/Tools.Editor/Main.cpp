@@ -69,7 +69,6 @@ import editor.heightfield; // RegisterHeightfieldEditor
 import editor.texture; // RegisterTextureEditor
 import editor.fonts; // RegisterFontEditor
 import editor.geometry; // RegisterMeshEditor
-import editor.physics; // RegisterCollisionShapeEditor
 import editor.materials; // RegisterMaterialEditor
 import editor.render; // RegisterSettingsProfileEditor
 import editor.audio; // RegisterAudioClipEditor
@@ -91,10 +90,6 @@ import foundation.input;
 import foundation.input.resource;
 import input.pipeline;
 import engine.input;
-import foundation.physics;
-import foundation.physics.resource;
-import physics.pipeline;
-import engine.physics;
 import modelimporter;
 import foundation.audio;
 import foundation.audio.resource;
@@ -313,7 +308,6 @@ int main(int argc, char** argv)
         editor::RegisterTextureEditor(app.Context(), pageServices);     // and its thumbnails
         editor::RegisterFontEditor(app.Context(), pageServices);        // and its thumbnails
         editor::RegisterMeshEditor(app.Context(), pageServices);        // static and skinned
-        editor::RegisterCollisionShapeEditor(app.Context(), pageServices); // and its thumbnails
         editor::RegisterMaterialEditor(app.Context(), pageServices);
         editor::RegisterSettingsProfileEditor(app.Context(), pageServices);
         editor::RegisterAudioClipEditor(app.Context(), pageServices); // and its thumbnails

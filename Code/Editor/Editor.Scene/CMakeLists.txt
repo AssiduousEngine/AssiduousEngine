@@ -11,7 +11,6 @@ target_link_libraries(Editor.Scene
         Foundation::Animation.Resource Pipeline::Animation
         Foundation::PropertyAnimation.Resource
         Pipeline::ModelImporter Pipeline::Scene Foundation::Texture.Resource
-        Foundation::Physics Foundation::Physics.Resource Engine::Physics Foundation::Heightfield
         Engine::Spline Foundation::Spline
         Engine::GUI # the game's GUI textures, shown live in an editing viewport
         Foundation::Messaging Foundation::GUI Foundation::GUI.Hosting Foundation::GUI.Viewport Editor::App # the page's GUI

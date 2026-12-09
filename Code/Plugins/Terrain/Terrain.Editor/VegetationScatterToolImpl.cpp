@@ -14,7 +14,7 @@ import foundation.render;     // debug::DebugDraw
 import foundation.shell;      // IKeyboard (layer hotkeys)
 import foundation.geometry;   // StaticMesh (its bounds give the spacing reach)
 import foundation.heightfield;
-import foundation.physics;    // PhysicsWorld::ShapeOverlap (collision rejection)
+import foundation.physics;    // IPhysicsWorld::ShapeOverlap (collision rejection)
 import terrain.foundation; // ScatterStamp, EraseInstancesInDisc
 import engine.physics;        // PhysicsSceneSystem (the scene's world), UnpackEntity
 import terrain.engine;     // TerrainVegetationComponent, TerrainVegetationComponentManager
@@ -79,7 +79,7 @@ namespace terrain
         };
 
         // The scene's physics world, when the scene has one.
-        [[nodiscard]] foundation::physics::PhysicsWorld* PhysicsWorldOf(scene::Scene& scene)
+        [[nodiscard]] foundation::physics::IPhysicsWorld* PhysicsWorldOf(scene::Scene& scene)
         {
             auto* system = scene.GetSystem<engine::physics::PhysicsSceneSystem>();
             return system != nullptr ? system->World() : nullptr;
@@ -244,7 +244,7 @@ namespace terrain
             blocked = [&query, terrainWorld](Float3 local, f32 radius)
             { return query(TransformPoint(local, terrainWorld), radius); };
         }
-        else if (foundation::physics::PhysicsWorld* world = PhysicsWorldOf(*m_scene))
+        else if (foundation::physics::IPhysicsWorld* world = PhysicsWorldOf(*m_scene))
         {
             const scene::EntityHandle terrain = fp.terrainEntity;
             const scene::EntityHandle owner = fp.owner;

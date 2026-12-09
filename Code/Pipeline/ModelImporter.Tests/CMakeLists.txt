@@ -11,7 +11,7 @@ target_link_libraries(ModelImporter.Tests PRIVATE
     Editor::Core Pipeline::Cook
     Foundation::RHI Foundation::RHI.Null Foundation::Texture.Resource Foundation::Materials.Resource
     Pipeline::Texture Pipeline::Geometry Pipeline::Materials Foundation::Image Foundation::Image.DDS
-    Pipeline::Animation doctest::doctest)
+    Pipeline::Animation Plugins::Physics.Pipeline Foundation::Xml.Serialization doctest::doctest)
 
 target_compile_definitions(ModelImporter.Tests PRIVATE
     DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS)

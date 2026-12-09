@@ -1207,6 +1207,15 @@ namespace editor
             }
             out.arguments.PushBack(Format(u8"-D{}={}", language.buildOption, on ? StringView(u8"ON") : StringView(u8"OFF")));
         }
+        // The plugins the player links: those enabled here and no other, so a game carries no code of
+        // a plugin it leaves off (the engine's player links them all).
+        String plugins;
+        for (const String& id : enabled)
+        {
+            plugins.Append(plugins.IsEmpty() ? StringView{} : StringView(u8";"));
+            plugins.Append(id.AsView());
+        }
+        out.arguments.PushBack(Format(u8"-DENGINE_PLAYER_PLUGINS={}", plugins));
         // The plugins' definitions, each name remembered, so a name given before and not now (C# taken
         // out of the project) is dropped from the tree's cache instead of lingering in the player.
         Array<String> names;

@@ -73,7 +73,7 @@ file(WRITE "${UTIL_PLUGIN_ROLES_FILE}" "${_util_roles}")
 # util_read_plugin_manifest(<file> <prefix>)
 #
 # Sets <prefix>_ID (the plugin id), <prefix>_PARTS (the part kinds, as written) and
-# <prefix>_DEPENDS (the ids it depends on) in the caller's scope.
+# <prefix>_DEPENDS (the ids it depends on; a dependency on a slot names none) in the caller's scope.
 function(util_read_plugin_manifest file prefix)
     if(NOT EXISTS "${file}")
         message(FATAL_ERROR "util_read_plugin_manifest: ${file} does not exist")
@@ -103,7 +103,9 @@ function(util_read_plugin_manifest file prefix)
                 set(_id "${_value}")
             elseif(_path STREQUAL "parts/object" AND _key STREQUAL "kind")
                 list(APPEND _parts "${_value}")
-            elseif(_path STREQUAL "dependsOn/object" AND _key STREQUAL "id")
+            elseif(_path STREQUAL "dependsOn/object" AND _key STREQUAL "id" AND NOT _value STREQUAL "")
+                # A dependency on a slot has no id: it names no plugin to link, whichever provides
+                # the slot is loaded first at run time (the plugin host), so the build skips it.
                 list(APPEND _depends "${_value}")
             endif()
         endif()
@@ -198,7 +200,8 @@ endfunction()
 #   - the target ProjectPlugins, which builds every part of them (the development build);
 #   - <build>/plugin-libraries.txt, each part's library as `id|Kind|path` (the editor, the player
 #     and the tools load a development build's parts from it);
-#   - their link into Engine.GamePlayer, the project's player, with the engine's host plugins.
+#   - their link into Engine.GamePlayer, the project's player, with the engine's plugins it links
+#     (UTIL_GAME_PLAYER_PLUGINS, from ENGINE_PLAYER_PLUGINS).
 function(util_add_project_plugins)
     set(_ids "")
     set(_parts "")
@@ -220,7 +223,7 @@ function(util_add_project_plugins)
     endif()
     file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/plugin-libraries.txt" CONTENT "${_lines}")
     if(TARGET Engine.GamePlayer)
-        util_link_plugins(Engine.GamePlayer ROLE player PLUGINS ${UTIL_HOST_PLUGINS} ${_ids})
+        util_link_plugins(Engine.GamePlayer ROLE player PLUGINS ${UTIL_GAME_PLAYER_PLUGINS} ${_ids})
     endif()
 endfunction()
 

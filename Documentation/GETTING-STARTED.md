@@ -69,7 +69,7 @@ The roles, in dependency order (lower layers never know about higher ones):
   `Model`, `Audio`, `Input`, `Physics`, `Net`, and their `.Resource`
   (cooked-format) siblings.
 - **Engine/**: the runtime that composes Foundation into a game: subsystems
-  (`Engine.Render`, `Engine.Physics`, `Engine.Audio`, `Engine.Script`,
+  (`Engine.Render`, `Engine.Audio`, `Engine.Script`,
   `Engine.GUI`, `Engine.Animation`, ...), `Engine.Scene`, `Engine.Run`
   (a running game as a first-class object), `Engine.DefaultApp` (the standard
   application that both the player and the editor's embedded runtime use), and

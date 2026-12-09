@@ -119,6 +119,29 @@ export namespace foundation::model
         ar.EndObject();
     }
 
+    // An asset something other than the model importer made for one of a model's meshes (a
+    // collision shape): which contributor made it, for which mesh, and its guid. The contributor
+    // builds what uses it into the model's prefab; a model whose contributor is not there keeps
+    // the record, so it is used again when it is.
+    struct ModelMeshExtra
+    {
+        String contributor; // the contributor's id ("physics.collision")
+        i32 mesh = -1;      // index into meshGuids
+        Guid guid;
+    };
+    inline void Serialize(ISerializer& ar, ModelMeshExtra& e)
+    {
+        ar.BeginObject();
+        foundation::core::Serialize(ar, "contributor", e.contributor);
+        foundation::core::Serialize(ar, "mesh", e.mesh);
+        foundation::core::Serialize(ar, "guid", e.guid);
+        ar.EndObject();
+    }
+
+    /// The contributor a manifest from before version 4 had its collision shapes from (they were
+    /// the model importer's own then, in `collisionGuids`).
+    inline constexpr const char8_t* kFormerCollisionContributor = u8"physics.collision";
+
     class ModelManifestSource final : public ISerializable
     {
         RTTI_OBJECT(ModelManifestSource, ISerializable)
@@ -129,8 +152,9 @@ export namespace foundation::model
         // Version 2: the material slots per mesh (parallel to meshGuids; a cooked submesh's
         // materialIndex is a position in its entry). Empty entry = the mesh has no parts.
         Array<ModelMeshMaterialSlots> meshMaterialSlots;
-        Array<Guid>
-            collisionGuids; // cooked collision shape per mesh (nil = none); parallel to meshGuids
+        // Version 4: what contributors made per mesh (before it, the collision shapes alone, as a
+        // list parallel to meshGuids, nil for none).
+        Array<ModelMeshExtra> extras;
         Array<Guid> materialGuids; // cooked material resources
         Array<Guid>
             materialAlbedo; // albedo texture per material (nil = none); parallel to materialGuids
@@ -188,7 +212,19 @@ export namespace foundation::model
             {
                 foundation::core::Serialize(ar, "meshMaterialSlots", meshMaterialSlots);
             }
-            foundation::core::Serialize(ar, "collisionGuids", collisionGuids);
+            if (ar.Mode() == SerializeMode::Write || ar.Version() >= 4)
+            {
+                foundation::core::Serialize(ar, "extras", extras);
+            }
+            else
+            {
+                Array<Guid> collisionGuids;
+                foundation::core::Serialize(ar, "collisionGuids", collisionGuids);
+                extras.Clear();
+                for (usize i = 0; i < collisionGuids.Size(); ++i)
+                    if (!collisionGuids[i].IsNil())
+                        extras.PushBack(ModelMeshExtra{String(kFormerCollisionContributor), static_cast<i32>(i), collisionGuids[i]});
+            }
             foundation::core::Serialize(ar, "materialGuids", materialGuids);
             foundation::core::Serialize(ar, "materialAlbedo", materialAlbedo);
             foundation::core::Serialize(ar, "nodes", nodes);
@@ -352,10 +388,12 @@ export namespace foundation::model
     // before binding cooked models so the content DB can deserialize them. Idempotent.
     inline void RegisterModelResourceTypes()
     {
-        // Data version 3: the skeleton's parent node; a v2 cooked manifest still reads (no
-        // parent known, the prefab keeps the file's placement). v0 and v1 re-cook: the strict
-        // reader refuses them. No REFLECT block owns this type, so it is patched on the TypeInfo.
-        const_cast<TypeInfo&>(ModelManifestSource::StaticType()).dataVersion = 3;
+        // Data version 4: what contributors made per mesh (v3: the skeleton's parent node). v2 and
+        // v3 cooked manifests still read (a v2 one knows no parent, and the prefab keeps the file's
+        // placement; their collision shapes read as the collision contributor's). v0 and v1
+        // re-cook: the strict reader refuses them. No REFLECT block owns this type, so it is
+        // patched on the TypeInfo.
+        const_cast<TypeInfo&>(ModelManifestSource::StaticType()).dataVersion = 4;
         KeepLegacyReader(const_cast<TypeInfo&>(ModelManifestSource::StaticType()), 2);
         GlobalTypeRegistry().Register(ModelManifestSource::StaticType());
         RegisterSerializable<ModelManifestSource>();

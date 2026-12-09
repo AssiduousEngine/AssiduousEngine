@@ -88,7 +88,7 @@ TEST_CASE("cook-service: a script in a language not loaded is skipped, and its b
     foundation::script::RegisterScriptResource();
     pipeline::RegisterScriptAssets();
     (void)RemoveDirectoryRecursive(u8"cook_service_skipped");
-    REQUIRE(EditorProject::Create(DefaultAllocator(), u8"cook_service_skipped", u8"Skipped", {}).IsOk());
+    REQUIRE(EditorProject::Create(DefaultAllocator(), u8"cook_service_skipped", u8"Skipped", {}, {}).IsOk());
     UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), u8"cook_service_skipped");
     REQUIRE(project);
     const StringView text = u8"anything\n";

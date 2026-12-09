@@ -16,6 +16,60 @@ using namespace foundation::core;
 
 namespace pipeline
 {
+    ModelImportContributors& ModelImportContributors::Get()
+    {
+        static ModelImportContributors instance;
+        return instance;
+    }
+
+    void ModelImportContributors::Register(UniquePtr<IModelImportContributor> contributor)
+    {
+        if (!contributor)
+            return;
+        for (UniquePtr<IModelImportContributor>& existing : m_contributors)
+            if (existing->Id() == contributor->Id())
+            {
+                existing = Move(contributor);
+                return;
+            }
+        m_contributors.PushBack(Move(contributor));
+    }
+
+    bool ModelImportContributors::Unregister(StringView id)
+    {
+        for (usize i = 0; i < m_contributors.Size(); ++i)
+            if (m_contributors[i]->Id() == id)
+            {
+                m_contributors.RemoveAt(i);
+                return true;
+            }
+        return false;
+    }
+
+    IModelImportContributor* ModelImportContributors::Find(StringView id) const
+    {
+        for (const UniquePtr<IModelImportContributor>& contributor : m_contributors)
+            if (contributor->Id() == id)
+                return contributor.Get();
+        return nullptr;
+    }
+
+    IModelImportContributor* ModelImportContributors::ForKind(ImportResourceKind kind) const
+    {
+        for (const UniquePtr<IModelImportContributor>& contributor : m_contributors)
+            if (contributor->Kind() == kind)
+                return contributor.Get();
+        return nullptr;
+    }
+
+    Array<IModelImportContributor*> ModelImportContributors::All() const
+    {
+        Array<IModelImportContributor*> all;
+        for (const UniquePtr<IModelImportContributor>& contributor : m_contributors)
+            all.PushBack(contributor.Get());
+        return all;
+    }
+
     REFLECT_MEMBERS(ModelManifestAsset, "rtti::pipeline::modelimporter")
     {
         builder.Attribute("displayName", String(u8"Model"));
@@ -66,18 +120,11 @@ namespace pipeline
             .Property<&ModelImportOptions::generateScene>("generateScene")
             .PropAttribute("displayName", String(u8"Generate scene"))
             .PropAttribute("description", String(u8"Create a standalone scene of the model's node hierarchy; re-import regenerates it"))
-            .Property<&ModelImportOptions::generateCollision>("generateCollision")
-            .PropAttribute("displayName", String(u8"Generate collision"))
-            .PropAttribute("description", String(u8"Cook a collision shape per mesh and add colliders (+ a static rigid body) to the generated prefab"))
             .Property<&ModelImportOptions::generateLods>("generateLods")
             .PropAttribute("displayName", String(u8"Generate LODs"))
             .PropAttribute("description", String(u8"Simplified LOD chains for large static meshes (10k+ triangles); meshes with authored _LOD1/_LOD2 levels keep those instead"))
             .Property<&ModelImportOptions::rootMotion>("rootMotion")
             .PropAttribute("displayName", String(u8"Root motion"))
-            .PropAttribute("description", String(u8"The default for each new clip: it moves the character by its root's travel and turn, and plays in place (each clip sets its own in the import window and on its page; a re-import keeps what the clip says)"))
-            .Property<&ModelImportOptions::collisionConvex>("collisionConvex")
-            .PropAttribute("displayName", String(u8"Convex collision"))
-            .PropAttribute("description", String(u8"Simplified convex hulls (dynamic-capable) instead of exact triangle meshes"))
-            .PropAttribute("visibleWhen", String(u8"generateCollision"));
+            .PropAttribute("description", String(u8"The default for each new clip: it moves the character by its root's travel and turn, and plays in place (each clip sets its own in the import window and on its page; a re-import keeps what the clip says)"));
     }
 }
