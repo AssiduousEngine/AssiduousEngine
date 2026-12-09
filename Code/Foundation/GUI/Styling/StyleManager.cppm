@@ -343,10 +343,12 @@ export namespace foundation::gui
         {
             if ((states & m_ancestorStates) == 0)
                 return false;
-            if ((states & m_unplacedAncestorStates) != 0)
-                return true;
+            // A selector matches widgets and walks through widget ancestors only, so a node that is
+            // not one (the root, which every click makes :active) changes no match below it.
             const UIWidget* widget = core::Cast<UIWidget>(&node);
             if (widget == nullptr)
+                return false;
+            if ((states & m_unplacedAncestorStates) != 0)
                 return true;
             for (const AncestorStateRead& read : m_ancestorStateReads)
                 if ((read.States & states) != 0 && read.Compound.MatchesIdentity(*widget))
