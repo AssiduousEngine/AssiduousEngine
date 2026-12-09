@@ -21,10 +21,12 @@ namespace foundation::profiler
         Atomic<u64> g_nextSerial{1};
 
         // The job system's hooks: every job a JobSystem runs shows as a "Job" scope on its
-        // worker's lane, under which its own scopes nest.
+        // worker's lane, and every task a TaskPool runs as a scope named for the task ("Content
+        // sweep"), under which their own scopes nest.
         bool BeginJobScope() { return Profiler::Get().BeginScope("Job"); }
+        bool BeginTaskScope(StringView name) { return Profiler::Get().BeginScope(name); }
         void EndJobScope() { Profiler::Get().EndScope(); }
-        const JobHooks kJobHooks{&BeginJobScope, &EndJobScope};
+        const JobHooks kJobHooks{&BeginJobScope, &EndJobScope, &BeginTaskScope};
     }
 
     Profiler& Profiler::Get() noexcept

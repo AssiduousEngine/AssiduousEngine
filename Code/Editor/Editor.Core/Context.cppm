@@ -73,6 +73,7 @@ export namespace editor
         {
             m_buildLane = m_tasks.CreateLane(u8"Build");
             m_lightLane = m_tasks.CreateLane(u8"Light");
+            m_watchLane = m_tasks.CreateLane(u8"Watch");
             // The argument-less action calls (menus, chords, the palette, the MCP bridge) run over
             // the active page; a page's own toolbar names its page instead.
             m_actions.ActiveSubject = [this]() { return m_activePage; };
@@ -443,6 +444,9 @@ export namespace editor
         /// Short side work that must never wait behind the build lane (thumbnails, a font page's
         /// bake), one at a time.
         [[nodiscard]] TaskLane LightLane() const noexcept { return m_lightLane; }
+        /// The cook's sweeps of Sources/ and Content/ for changes made outside, one at a time,
+        /// never waiting behind the build lane or a batch of thumbnails.
+        [[nodiscard]] TaskLane WatchLane() const noexcept { return m_watchLane; }
 
         /// The editor's actions (see :actions): registered in the composition roots, every
         /// surface built from them, executed through them.
@@ -686,6 +690,7 @@ export namespace editor
         TaskPool m_tasks;
         TaskLane m_buildLane = TaskLane::Shared;
         TaskLane m_lightLane = TaskLane::Shared;
+        TaskLane m_watchLane = TaskLane::Shared;
         EditorActionRegistry m_actions;
         pipeline::AssetCreatorRegistry m_creators;
         String m_clipboardKind;

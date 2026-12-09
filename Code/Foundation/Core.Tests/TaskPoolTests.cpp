@@ -318,3 +318,53 @@ TEST_CASE("task pool: CancelAll drops what waits and tells what runs; Finish the
         CHECK_FALSE(pool.IsLaneBusy(lane));
     }
 }
+
+namespace
+{
+    Array<String>* g_taskNames = nullptr;
+    i32 g_taskEnds = 0;
+    i32 g_jobBegins = 0;
+    bool g_taskAnswer = true; // what beginTask answers: true opened a scope
+    bool HookJob()
+    {
+        ++g_jobBegins;
+        return true;
+    }
+    bool HookTask(StringView name)
+    {
+        g_taskNames->PushBack(String(name));
+        return g_taskAnswer;
+    }
+    void HookEnd() { ++g_taskEnds; }
+    const JobHooks kTaskHooks{&HookJob, &HookEnd, &HookTask};
+}
+
+TEST_CASE("task pool: the job hooks bracket each task by its name, and end only what they opened")
+{
+    // How the profiler shows a task: as a scope named for it, not as a nameless job.
+    Array<String> names;
+    g_taskNames = &names;
+    g_taskEnds = 0;
+    g_jobBegins = 0;
+    g_taskAnswer = true;
+    SetJobHooks(&kTaskHooks);
+    {
+        TaskPool pool(DefaultAllocator(), 0u); // tasks run here, in Finish
+        (void)pool.Submit(u8"Content sweep", [](TaskContext&) { return Status{}; });
+        (void)pool.Submit(u8"Reading Rider.glb", [](TaskContext&) { return Status{}; });
+        pool.Finish();
+        REQUIRE(names.Size() == 2u);
+        CHECK(names[0] == StringView(u8"Content sweep"));
+        CHECK(names[1] == StringView(u8"Reading Rider.glb"));
+        CHECK(g_taskEnds == 2);
+        CHECK(g_jobBegins == 0); // a task is not a job
+
+        g_taskAnswer = false; // a begin that opened nothing is not ended
+        (void)pool.Submit(u8"Thumbnail", [](TaskContext&) { return Status{}; });
+        pool.Finish();
+        CHECK(names.Size() == 3u);
+        CHECK(g_taskEnds == 2);
+    }
+    SetJobHooks(nullptr);
+    g_taskNames = nullptr;
+}

@@ -4,9 +4,10 @@
 // The Content/ watcher: a file written outside the editor taken in only once it has settled, a
 // burst one refresh with each record told once, settled paths held back only so long by one that
 // keeps changing, the editor's own writes never reported, a deleted record reported with where it
-// lived, an unreadable envelope tried again until it reads; the cook service polling it, held off
-// while a reader has the databases and at once when the window comes back; and an open page of a
-// deleted asset kept, told, and written back by its save.
+// lived, an unreadable envelope tried again until it reads, a sweep taken in after the editor's
+// writes reporting none of them; the cook service polling it, held off while a reader has the
+// databases and at once when the window comes back, its sweeps on a task pool's lane; and an open
+// page of a deleted asset kept, told, and written back by its save.
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
 #include "Core/Reflection/Reflect.h"
@@ -306,6 +307,60 @@ TEST_CASE("content-watcher: the editor's own writes are never reported")
     Quiet(watcher, changes, "deleted");
 }
 
+// A sweep made on a worker reads Content/ before the editor writes it and is taken in after. It
+// compares with what was taken in before the writes, which it holds while the watcher works on a
+// copy, so it reports none of them and leaves nothing waiting.
+TEST_CASE("content-watcher: a sweep taken in after the editor's writes reports none of them")
+{
+    Bed bed(u8"scratch_content_watch_stale");
+    ContentWatcher watcher(*bed.project);
+    content::ContentChanges changes;
+    content::ContentDatabase& db = bed.project->SourceDb();
+
+    WatchedRecord record;
+    content::Instance* kept = db.RootGroup()->CreateGroup(u8"mine")->CreateInstance(u8"kept", WatchedRecord::StaticType());
+    content::Instance* gone = db.RootGroup()->GetGroup(u8"mine")->CreateInstance(u8"gone", WatchedRecord::StaticType());
+    REQUIRE(kept != nullptr);
+    REQUIRE(gone != nullptr);
+    REQUIRE(kept->WriteObject(record).IsOk());
+    REQUIRE(gone->WriteObject(record).IsOk());
+    Quiet(watcher, changes, "written");
+
+    // Nothing holds what was taken in: the watcher changes it where it is.
+    const ContentWatcher::Snapshot* unheld = watcher.Baseline().Get();
+    record.shininess = 9;
+    REQUIRE(kept->WriteObject(record).IsOk());
+    Quiet(watcher, changes, "written while nothing held the baseline");
+    CHECK(watcher.Baseline().Get() == unheld);
+
+    RefPtr<ContentWatcher::Snapshot> baseline = watcher.Baseline(); // as a sweep's work holds it
+    ContentWatcher::Found stale;
+    ContentWatcher::Sweep(watcher.Mount(), StringView{}, stale.files);
+    // After the sweep: one record changed, one made, one deleted.
+    record.shininess = 4096;
+    REQUIRE(kept->WriteObject(record).IsOk());
+    content::Instance* made = db.RootGroup()->GetGroup(u8"mine")->CreateInstance(u8"made", WatchedRecord::StaticType());
+    REQUIRE(made != nullptr);
+    REQUIRE(made->WriteObject(record).IsOk());
+    REQUIRE(db.DeleteInstance(gone->Id()).IsOk());
+
+    ContentWatcher::Compare(baseline->files, stale);
+    CHECK(stale.differing.IsEmpty()); // as it was before the writes
+    CHECK(stale.missing.IsEmpty());
+
+    // Taken in while the sweep's work still holds the baseline (a look made here beside one out
+    // on a worker): the writes go to a copy, and the held one stays as the sweep saw it.
+    CHECK_FALSE(watcher.Apply(stale, changes));
+    CHECK(changes.IsEmpty());
+    CHECK(watcher.PendingCount() == 0u);
+    CHECK(watcher.Baseline().Get() != baseline.Get());
+    String gonePath(u8"mine/gone");
+    gonePath += engine::project::kSourceAssetExtension;
+    CHECK(baseline->files.Contains(gonePath));
+    baseline.Reset(); // the work ends
+    Quiet(watcher, changes, "the next looks match what the writes took in");
+}
+
 TEST_CASE("content-watcher: a record deleted outside is reported removed, with where it lived")
 {
     Bed bed(u8"scratch_content_watch_delete");
@@ -397,15 +452,71 @@ TEST_CASE("content-watcher: the cook service looks at Content/, held off while a
     CHECK(bed.project->SourceDb().GetInstance(id) == nullptr);
     busy = false;
     // The window coming back has the next Update look, whatever its clock says.
-    cook.PollContentSoon();
+    cook.PollSoon();
     cook.Update({});
     CHECK(heard == 0); // seen once
-    cook.PollContentSoon();
+    cook.PollSoon();
     cook.Update({});
     CHECK(heard == 1);
     CHECK(added == id);
     CHECK(bed.project->SourceDb().GetInstance(id) != nullptr);
     cook.Shutdown();
+}
+
+// With a task pool the sweep runs on its lane and what it found is taken in by the completion, on
+// the thread that pumps; a reader that took the databases meanwhile has the look dropped; Shutdown
+// waits for a sweep in flight, whose completion then never runs.
+TEST_CASE("content-watcher: with a task pool the cook service sweeps on its lane and takes in when pumped")
+{
+    Bed bed(u8"scratch_content_watch_tasks");
+    pipeline::BuilderRegistry builders{DefaultAllocator()};
+    TaskPool tasks(DefaultAllocator(), 1);
+    const TaskLane lane = tasks.CreateLane(u8"Watch");
+    EditorCookService cook;
+    cook.Initialize(*bed.project, builders);
+    cook.SetTasks(&tasks, lane);
+    i32 heard = 0;
+    cook.OnContentChanged = [&heard](const content::ContentChanges&, Span<const ContentWatcher::RemovedRecord>) { ++heard; };
+    bool busy = false;
+    cook.ExternalMutationLock = [&busy]() { return busy; };
+    const auto look = [&]()
+    {
+        cook.PollSoon();
+        cook.Update({});
+        tasks.Finish(); // the sweeps end and their completions run here
+    };
+
+    const Guid id = bed.WriteOutside(u8"mats", u8"steel", 7);
+    cook.PollSoon();
+    cook.Update({});
+    CHECK(tasks.InFlight() > 0u); // the sweep is out, nothing taken in yet
+    tasks.Finish();
+    CHECK(heard == 0); // seen once
+    look();
+    CHECK(heard == 1);
+    CHECK(bed.project->SourceDb().GetInstance(id) != nullptr);
+
+    // A reader takes the databases while the sweep is out: what it found goes.
+    const Guid later = bed.WriteOutside(u8"mats", u8"iron", 9);
+    cook.PollSoon();
+    cook.Update({});
+    busy = true;
+    tasks.Finish();
+    busy = false;
+    look();
+    CHECK(heard == 1); // only one look counted: seen once
+    look();
+    CHECK(heard == 2);
+    CHECK(bed.project->SourceDb().GetInstance(later) != nullptr);
+
+    // Shut down with a sweep out: waited for, and its completion never runs.
+    (void)bed.WriteOutside(u8"mats", u8"tin", 3);
+    look();
+    cook.PollSoon();
+    cook.Update({});
+    cook.Shutdown();
+    tasks.Finish();
+    CHECK(heard == 2);
 }
 
 TEST_CASE("content-watcher: an open page of an asset deleted outside stays, is told, and its save writes it back")
