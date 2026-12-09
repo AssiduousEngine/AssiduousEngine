@@ -271,13 +271,13 @@ namespace editor::app
                           PathJoin(GetUserDataDirectory().AsView(), StringView(EditorWindow::kThemeFolder)).AsView()))
             OpenDock();
         // Back from another window (where a pull or another tool changed the project's files):
-        // Content/ is looked at now, not at the next tick of its clock.
+        // Sources/ and Content/ are looked at now, not at the next tick of their clocks.
         if (m_window.Host() != nullptr)
             m_focusListener = m_window.Host()->AddWindowEventListener(
                 [self](gui::SceneRoot&, const foundation::shell::WindowEvent& event)
                 {
                     if (event.type == foundation::shell::WindowEventType::FocusGained)
-                        self->m_cookService.PollContentSoon();
+                        self->m_cookService.PollSoon();
                 });
         // The window's close button asks about unsaved pages first, as File > Exit does.
         if (host.Shell() != nullptr)

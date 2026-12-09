@@ -78,6 +78,7 @@ namespace editor
 
     void EditorCookService::Shutdown()
     {
+        WaitForSweeps(); // they read the mounts that go below
         JoinWorker();
         // Reset to quiescent, whatever phase the join cut short: a worker joined mid-plan never
         // reaches the build that clears m_cooking, and a stuck flag would leave the next project's
@@ -91,6 +92,8 @@ namespace editor
         m_pendingRootsForce = false;
         m_idleQueue.Clear();
         m_watcher = nullptr; // owned by the sources mount
+        m_watchChanged.Clear();
+        m_sourcesPollSoon = false;
         m_contentWatcher.Reset(); // before the project goes: it stops the project keeping writes
         m_contentPollSoon = false;
         m_driver.Reset();
@@ -327,39 +330,131 @@ namespace editor
             }
         }
 
-        // Watcher: a throttled stat sweep, where any source change queues an incremental cook.
+        // Sources/: a throttled stat sweep, where any source change queues an incremental cook.
         // Held off while any background DB reader runs (a cook during an export would rewrite
         // the cooked files the export job is packing).
-        if (m_watcher != nullptr && !MutationLocked())
+        if (m_watcher != nullptr && !MutationLocked() && m_sourcesSweep.Get() == nullptr)
         {
             const f64 now = TicksToSeconds(GetTicks());
-            if (now - m_lastWatchPoll >= kWatchPollSeconds)
+            if (m_sourcesPollSoon || now - m_lastWatchPoll >= kWatchPollSeconds)
             {
+                m_sourcesPollSoon = false;
                 m_lastWatchPoll = now;
-                m_watchChanged.Clear();
-                if (m_watcher->Poll(m_watchChanged))
+                if (m_tasks != nullptr)
                 {
-                    // New code an outside editor made becomes an asset before the cook takes it.
-                    if (m_importers != nullptr && m_project != nullptr)
-                        (void)m_project->AdoptNewCode(Span<const String>{m_watchChanged.Data(), m_watchChanged.Size()}, *m_importers);
-                    LOG_INFO(u8"Cook", u8"{} source file(s) changed - recooking",
-                                      m_watchChanged.Size());
-                    RequestCook(false);
+                    StartSourcesSweep();
+                }
+                else
+                {
+                    PollSources();
                 }
             }
         }
+        ActOnSourceChanges();
 
         // Content/, about once a second and at once when the window comes back (a pull is made
         // with the editor behind another window); never while a background reader has the
         // databases, since taking a change in changes the source database's index.
-        if (m_contentWatcher && !MutationLocked())
+        if (m_contentWatcher && !MutationLocked() && m_contentSweep.Get() == nullptr)
         {
             const f64 now = TicksToSeconds(GetTicks());
             if (m_contentPollSoon || now - m_lastContentPoll >= kContentPollSeconds)
             {
-                (void)PollContent();
+                if (m_tasks != nullptr)
+                {
+                    StartContentSweep();
+                }
+                else
+                {
+                    (void)PollContent();
+                }
             }
         }
+    }
+
+    void EditorCookService::PollSources()
+    {
+        (void)m_watcher->Poll(m_watchChanged);
+    }
+
+    void EditorCookService::StartSourcesSweep()
+    {
+        RefPtr<SourcesSweep> sweep = MakeRef<SourcesSweep>(editor::EditorRootAllocator());
+        foundation::vfs::IChangeSource* watcher = m_watcher; // only this sweep touches it while it runs
+        EditorCookService* self = this;
+        m_sourcesSweep = m_tasks->Submit(
+            u8"Sources sweep",
+            [watcher, sweep](TaskContext&)
+            {
+                (void)watcher->Poll(sweep->changed);
+                return Status{};
+            },
+            [self, sweep](Status)
+            {
+                self->m_sourcesSweep.Reset();
+                for (String& path : sweep->changed)
+                {
+                    self->m_watchChanged.PushBack(Move(path));
+                }
+                self->ActOnSourceChanges();
+            },
+            m_watchLane);
+    }
+
+    void EditorCookService::ActOnSourceChanges()
+    {
+        if (m_watchChanged.IsEmpty() || MutationLocked())
+        {
+            return;
+        }
+        // New code an outside editor made becomes an asset before the cook takes it.
+        if (m_importers != nullptr && m_project != nullptr)
+            (void)m_project->AdoptNewCode(Span<const String>{m_watchChanged.Data(), m_watchChanged.Size()}, *m_importers);
+        LOG_INFO(u8"Cook", u8"{} source file(s) changed - recooking", m_watchChanged.Size());
+        m_watchChanged.Clear();
+        RequestCook(false);
+    }
+
+    void EditorCookService::StartContentSweep()
+    {
+        m_contentPollSoon = false;
+        m_lastContentPoll = TicksToSeconds(GetTicks());
+        RefPtr<ContentSweep> sweep = MakeRef<ContentSweep>(editor::EditorRootAllocator());
+        foundation::vfs::NativeFileSystem* mount = &m_contentWatcher->Mount();
+        EditorCookService* self = this;
+        m_contentSweep = m_tasks->Submit(
+            u8"Content sweep",
+            [mount, sweep](TaskContext&)
+            {
+                ContentWatcher::Sweep(*mount, StringView{}, sweep->files);
+                return Status{};
+            },
+            [self, sweep](Status)
+            {
+                self->m_contentSweep.Reset();
+                // A reader that took the databases meanwhile: this look goes, and the next one
+                // after it is done sees the same.
+                if (self->m_contentWatcher && !self->MutationLocked())
+                {
+                    (void)self->TakeInContent(sweep->files);
+                }
+            },
+            m_watchLane);
+    }
+
+    void EditorCookService::WaitForSweeps()
+    {
+        const auto wait = [this](RefPtr<TaskHandle>& sweep)
+        {
+            if (sweep.Get() != nullptr)
+            {
+                sweep->Cancel(); // its completion never runs
+                m_tasks->Wait(*sweep);
+                sweep.Reset();
+            }
+        };
+        wait(m_sourcesSweep);
+        wait(m_contentSweep);
     }
 
     bool EditorCookService::PollContent()
@@ -370,7 +465,14 @@ namespace editor
         }
         m_contentPollSoon = false;
         m_lastContentPoll = TicksToSeconds(GetTicks());
-        if (!m_contentWatcher->Poll(m_contentChanges))
+        ContentWatcher::Files files;
+        ContentWatcher::Sweep(m_contentWatcher->Mount(), StringView{}, files);
+        return TakeInContent(files);
+    }
+
+    bool EditorCookService::TakeInContent(const ContentWatcher::Files& files)
+    {
+        if (!m_contentWatcher->Apply(files, m_contentChanges))
         {
             return false;
         }

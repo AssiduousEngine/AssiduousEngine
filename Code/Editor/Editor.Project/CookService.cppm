@@ -14,11 +14,14 @@
 //   Cooked:    record and product exist (a stale recipe still shows Cooked until the next cook)
 //
 // The service also watches the project's Sources/ tree (the native mount's stat-sweep
-// IChangeSource, polled every couple of seconds from Update): an external edit of a source file
-// queues an automatic incremental cook, and the driver's plan recomputes exactly what the change
-// dirtied. And Content/, through a ContentWatcher polled about once a second and when the window
-// regains focus: a record changed, added or deleted outside the editor is taken into the source
-// database and reported (OnContentChanged), an asset that cooks cooked again. After every cook,
+// IChangeSource, polled every couple of seconds from Update and when the window regains focus): an
+// external edit of a source file queues an automatic incremental cook, and the driver's plan
+// recomputes exactly what the change dirtied. And Content/, through a ContentWatcher polled about
+// once a second and when the window regains focus: a record changed, added or deleted outside the
+// editor is taken into the source database and reported (OnContentChanged), an asset that cooks
+// cooked again. Both sweeps walk every file, so with a task pool (SetTasks) they run on its lane
+// and what they found is acted on in the pool's completions, on the main thread; without one they
+// run in Update. After every cook,
 // LastCookedProducts() lists the rebuilt product guids so the application can hot-reload them
 // through the ResourceManager (a proxy swap in live scenes).
 //
@@ -81,11 +84,25 @@ export namespace editor
         /// valid for the call.
         Function<void(const foundation::content::ContentChanges&, Span<const ContentWatcher::RemovedRecord>)> OnContentChanged;
 
-        /// The editor's window regained focus: Content/ is looked at on the next Update, since
-        /// what changed on disk changed while the user was elsewhere.
-        void PollContentSoon() noexcept { m_contentPollSoon = true; }
+        /// The editor's window regained focus: Sources/ and Content/ are looked at on the next
+        /// Update, since what changed on disk changed while the user was elsewhere.
+        void PollSoon() noexcept
+        {
+            m_sourcesPollSoon = true;
+            m_contentPollSoon = true;
+        }
 
-        /// One look at Content/ now (Update calls it on its clock; a test drives it): what has
+        /// Where the watchers' sweeps run: on `lane` of `tasks`, one at a time, what they found
+        /// acted on in the completions `tasks` runs on the main thread. Null (the default) sweeps
+        /// in Update. `tasks` must outlive the service's project (Shutdown waits for a sweep in
+        /// flight).
+        void SetTasks(TaskPool* tasks, TaskLane lane) noexcept
+        {
+            m_tasks = tasks;
+            m_watchLane = lane;
+        }
+
+        /// One look at Content/ now, on this thread (a test drives it; Update without tasks): what has
         /// settled since is taken into the source database and goes to OnContentChanged, and an
         /// asset that cooks, changed, added or removed, has a cook asked for, as a Sources/ change
         /// does. False, with nothing looked at, while a background reader has the databases; else
@@ -180,6 +197,25 @@ export namespace editor
 
         [[nodiscard]] static String FormatPlanned(usize dirty, usize orphans);
 
+        // A sweep's findings, written on the worker and read by its completion.
+        struct ContentSweep final : RefCounted
+        {
+            ContentWatcher::Files files;
+        };
+        struct SourcesSweep final : RefCounted
+        {
+            Array<String> changed;
+        };
+        void PollSources();
+        void StartSourcesSweep();
+        void StartContentSweep();
+        // What a Content/ sweep found, taken in: the source database refreshed, OnContentChanged
+        // told, a cook asked for when what changed cooks.
+        bool TakeInContent(const ContentWatcher::Files& files);
+        // The Sources/ paths seen changed, acted on once no reader has the databases.
+        void ActOnSourceChanges();
+        void WaitForSweeps();
+
         static constexpr f64 kWatchPollSeconds = 2.0;
         // Content/ is looked at more often than Sources/: what changes there is what open pages show.
         static constexpr f64 kContentPollSeconds = 1.0;
@@ -210,11 +246,16 @@ export namespace editor
         CookPlan m_plan; // planned on the worker, prepared on the main thread, built on the worker
         Atomic<bool> m_planReady{false};
         foundation::vfs::IChangeSource* m_watcher = nullptr; // borrowed (sources mount owns it)
-        Array<String> m_watchChanged;
+        Array<String> m_watchChanged; // seen changed, waiting for no reader to have the databases
         f64 m_lastWatchPoll = 0.0;
+        bool m_sourcesPollSoon = false; // the window came back: look at Sources/ on the next Update
         UniquePtr<ContentWatcher> m_contentWatcher;
         foundation::content::ContentChanges m_contentChanges;
         f64 m_lastContentPoll = 0.0;
         bool m_contentPollSoon = false; // the window came back: look at Content/ on the next Update
+        TaskPool* m_tasks = nullptr; // borrowed (SetTasks); null sweeps in Update
+        TaskLane m_watchLane = TaskLane::Shared;
+        RefPtr<TaskHandle> m_sourcesSweep; // in flight, until its completion
+        RefPtr<TaskHandle> m_contentSweep;
     };
 }
