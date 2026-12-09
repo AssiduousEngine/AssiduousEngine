@@ -57,7 +57,7 @@ namespace editor
     {
         // Before the sweep: a worker's write landing during it is taken in at the first poll.
         m_project->RecordContentWrites(true);
-        Sweep(StringView{}, m_snapshot);
+        Sweep(Mount(), StringView{}, m_snapshot);
     }
 
     ContentWatcher::~ContentWatcher()
@@ -67,13 +67,18 @@ namespace editor
 
     bool ContentWatcher::Poll(foundation::content::ContentChanges& out)
     {
+        Files now;
+        Sweep(Mount(), StringView{}, now);
+        return Apply(now, out);
+    }
+
+    bool ContentWatcher::Apply(const Files& now, foundation::content::ContentChanges& out)
+    {
         out.Clear();
         m_removed.Clear();
         TakeInWrites();
 
-        HashMap<String, Look> now;
-        Sweep(StringView{}, now);
-        for (auto& [path, look] : now)
+        for (const auto& [path, look] : now)
         {
             const Look* known = m_snapshot.Find(path);
             if (known != nullptr && known->Same(look))
@@ -240,7 +245,7 @@ namespace editor
         const String key(path);
         m_pending.Remove(key);
         Look look;
-        if (LookAt(path, look))
+        if (LookAt(Mount(), path, look))
         {
             m_snapshot.InsertOrAssign(key, look);
             return;
@@ -252,16 +257,14 @@ namespace editor
         }
         RemoveUnder(m_snapshot, path);
         RemoveUnder(m_pending, path);
-        if (m_project->ContentMount().Exists(path))
+        if (Mount().Exists(path))
         {
-            Sweep(path, m_snapshot);
+            Sweep(Mount(), path, m_snapshot);
         }
     }
 
-    // Every regular file under `folder`, recursively, into `into` with its look.
-    void ContentWatcher::Sweep(StringView folder, HashMap<String, Look>& into)
+    void ContentWatcher::Sweep(foundation::vfs::NativeFileSystem& mount, StringView folder, Files& into)
     {
-        foundation::vfs::NativeFileSystem& mount = m_project->ContentMount();
         Array<foundation::vfs::DirEntry> entries;
         if (!mount.Enumerate(folder, entries).IsOk())
         {
@@ -277,11 +280,11 @@ namespace editor
             child.Append(entry.name.AsView());
             if (entry.isDirectory)
             {
-                Sweep(child.AsView(), into);
+                Sweep(mount, child.AsView(), into);
                 continue;
             }
             Look look;
-            if (LookAt(child.AsView(), look))
+            if (LookAt(mount, child.AsView(), look))
             {
                 into.InsertOrAssign(child, look);
             }
@@ -289,10 +292,10 @@ namespace editor
     }
 
     // False when `path` is not a regular file on the mount.
-    bool ContentWatcher::LookAt(StringView path, Look& out)
+    bool ContentWatcher::LookAt(foundation::vfs::NativeFileSystem& mount, StringView path, Look& out)
     {
         foundation::vfs::FileStatInfo info;
-        if (!m_project->ContentMount().Stat(path, info))
+        if (!mount.Stat(path, info))
         {
             return false;
         }

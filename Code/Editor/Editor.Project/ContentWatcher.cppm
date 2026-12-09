@@ -23,7 +23,11 @@
 //
 // A sweep is O(files), so the caller throttles it (EditorCookService polls about once a second and
 // when the window regains focus) and holds it off while a background reader has the database,
-// since a refresh changes its index. Main thread only.
+// since a refresh changes its index. The sweep only reads the mount, so it may run on another
+// thread (Sweep) and be taken in on the main thread after (Apply); everything else is main thread
+// only. A sweep that read a file before the editor wrote it shows the file as it was: Apply takes
+// the editor's writes in first, the stale look waits as pending, and the next look, matching what
+// was taken in, drops it.
 
 module;
 #include "Core/Prelude.h"
@@ -68,16 +72,7 @@ export namespace editor
         /// Where each record the last Poll removed lived, valid until the next Poll.
         [[nodiscard]] Span<const RemovedRecord> RemovedRecords() const noexcept { return m_removed.AsSpan(); }
 
-        /// Paths seen changing (or settled and waiting) that have not been acted on yet.
-        [[nodiscard]] usize PendingCount() const noexcept { return m_pending.Size(); }
-
-        /// One look at Content/: what the editor wrote since is taken in without a word, then
-        /// every path that changed and has settled goes to the source database in one refresh, its
-        /// changes into `out` (cleared first) and where each removed record lived into
-        /// RemovedRecords. True when the refresh added, changed or removed a record.
-        bool Poll(foundation::content::ContentChanges& out);
-
-    private:
+        /// A file's size and modification time, as a sweep saw it.
         struct Look
         {
             bool exists = false;
@@ -88,6 +83,30 @@ export namespace editor
                 return exists == other.exists && size == other.size && modified == other.modified;
             }
         };
+        /// Every regular file a sweep found, by its path under the mount.
+        using Files = HashMap<String, Look>;
+
+        /// Paths seen changing (or settled and waiting) that have not been acted on yet.
+        [[nodiscard]] usize PendingCount() const noexcept { return m_pending.Size(); }
+
+        /// The Content/ mount a sweep reads.
+        [[nodiscard]] foundation::vfs::NativeFileSystem& Mount() noexcept { return m_project->ContentMount(); }
+
+        /// Every regular file under `folder` of `mount`, recursively, into `into` with its look.
+        /// Reads the mount only: any thread, beside the main thread's writes through it.
+        static void Sweep(foundation::vfs::NativeFileSystem& mount, StringView folder, Files& into);
+
+        /// One look at Content/: a sweep now, then Apply.
+        bool Poll(foundation::content::ContentChanges& out);
+
+        /// One look at Content/ from a sweep made before (on any thread): what the editor wrote
+        /// since is taken in without a word, then every path that changed and has settled goes to
+        /// the source database in one refresh, its changes into `out` (cleared first) and where
+        /// each removed record lived into RemovedRecords. True when the refresh added, changed or
+        /// removed a record. Main thread.
+        bool Apply(const Files& now, foundation::content::ContentChanges& out);
+
+    private:
         // A path seen to differ from what was taken in, not acted on yet.
         struct Pending
         {
@@ -99,11 +118,10 @@ export namespace editor
         void Observe(StringView path, const Look& look);
         void TakeInWrites();
         void TakeIn(StringView path);
-        void Sweep(StringView folder, HashMap<String, Look>& into);
-        [[nodiscard]] bool LookAt(StringView path, Look& out);
+        [[nodiscard]] static bool LookAt(foundation::vfs::NativeFileSystem& mount, StringView path, Look& out);
 
         EditorProject* m_project; // borrowed
-        HashMap<String, Look> m_snapshot; // every file under Content/ as last taken in
+        Files m_snapshot; // every file under Content/ as last taken in
         HashMap<String, Pending> m_pending;
         Array<RemovedRecord> m_removed;
     };

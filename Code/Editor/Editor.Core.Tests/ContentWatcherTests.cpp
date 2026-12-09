@@ -4,7 +4,8 @@
 // The Content/ watcher: a file written outside the editor taken in only once it has settled, a
 // burst one refresh with each record told once, settled paths held back only so long by one that
 // keeps changing, the editor's own writes never reported, a deleted record reported with where it
-// lived, an unreadable envelope tried again until it reads; the cook service polling it, held off
+// lived, an unreadable envelope tried again until it reads, a sweep taken in after the editor's
+// writes reporting none of them; the cook service polling it, held off
 // while a reader has the databases and at once when the window comes back; and an open page of a
 // deleted asset kept, told, and written back by its save.
 #include <doctest/doctest.h>
@@ -304,6 +305,40 @@ TEST_CASE("content-watcher: the editor's own writes are never reported")
 
     REQUIRE(db.DeleteInstance(id).IsOk());
     Quiet(watcher, changes, "deleted");
+}
+
+// A sweep made on a worker reads Content/ before the editor writes it and is taken in after: the
+// stale looks wait as pending and the next look, matching what the writes took in, drops them.
+TEST_CASE("content-watcher: a sweep taken in after the editor's writes reports none of them")
+{
+    Bed bed(u8"scratch_content_watch_stale");
+    ContentWatcher watcher(*bed.project);
+    content::ContentChanges changes;
+    content::ContentDatabase& db = bed.project->SourceDb();
+
+    WatchedRecord record;
+    content::Instance* kept = db.RootGroup()->CreateGroup(u8"mine")->CreateInstance(u8"kept", WatchedRecord::StaticType());
+    content::Instance* gone = db.RootGroup()->GetGroup(u8"mine")->CreateInstance(u8"gone", WatchedRecord::StaticType());
+    REQUIRE(kept != nullptr);
+    REQUIRE(gone != nullptr);
+    REQUIRE(kept->WriteObject(record).IsOk());
+    REQUIRE(gone->WriteObject(record).IsOk());
+    Quiet(watcher, changes, "written");
+
+    ContentWatcher::Files stale;
+    ContentWatcher::Sweep(watcher.Mount(), StringView{}, stale);
+    // After the sweep: one record changed, one made, one deleted.
+    record.shininess = 4096;
+    REQUIRE(kept->WriteObject(record).IsOk());
+    content::Instance* made = db.RootGroup()->GetGroup(u8"mine")->CreateInstance(u8"made", WatchedRecord::StaticType());
+    REQUIRE(made != nullptr);
+    REQUIRE(made->WriteObject(record).IsOk());
+    REQUIRE(db.DeleteInstance(gone->Id()).IsOk());
+
+    CHECK_FALSE(watcher.Apply(stale, changes));
+    CHECK(changes.IsEmpty());
+    CHECK(watcher.PendingCount() == 3u); // each stale look waits
+    Quiet(watcher, changes, "the next looks match what the writes took in");
 }
 
 TEST_CASE("content-watcher: a record deleted outside is reported removed, with where it lived")
