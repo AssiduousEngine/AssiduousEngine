@@ -724,18 +724,47 @@ export namespace foundation::xml
             XmlDocument doc{DefaultAllocator()}; // the factory signature carries no allocator
             XmlSerializer* xmlSer = nullptr;
 
+            // The first read of a document read for its leading elements: enough for an envelope's
+            // header, which sits in its first lines.
+            static constexpr usize kLeadingRead = 4096;
+
             // SerializerFactory's fixed (IStream&, SerializeMode) signature carries no
-            // allocator, so the contexts root on the process allocator.
-            explicit XmlReadSerializerContext(IStream& stream) : doc(DefaultAllocator())
+            // allocator, so the contexts root on the process allocator. With a root element limit
+            // the stream is read a piece at a time until the leading elements parse, so the rest
+            // of a large file is neither read nor parsed.
+            explicit XmlReadSerializerContext(IStream& stream, u32 rootElementLimit = 0) : doc(DefaultAllocator())
             {
+                XmlParseSettings settings = XmlParseSettings::Default();
+                settings.RootElementLimit = rootElementLimit;
                 const i64 sz = stream.Size();
-                Array<utf8char> buf(static_cast<usize>(sz > 0 ? sz : 0));
-                const u64 n = buf.IsEmpty() ? 0 : stream.Read(buf.Data(), buf.Size());
-                const XmlResult parsed = n == buf.Size() ? doc.Parse(StringView(buf.Data(), buf.Size()))
-                                                         : XmlResult::UnexpectedEndOfFile;
+                const usize whole = static_cast<usize>(sz > 0 ? sz : 0);
+                Array<utf8char> buf;
+                usize have = 0;
+                usize want = rootElementLimit == 0 ? whole : Min(whole, kLeadingRead);
+                bool readWhole = true;
+                XmlResult parsed = XmlResult::UnexpectedEndOfFile;
+                while (true)
+                {
+                    buf.Resize(want);
+                    const u64 n = want == have ? 0 : stream.Read(buf.Data() + have, want - have);
+                    if (n != want - have)
+                    {
+                        readWhole = false;
+                        break;
+                    }
+                    have = want;
+                    parsed = doc.Parse(StringView(buf.Data(), have), settings);
+                    // A piece that parses short of the limit may still have more after it (another
+                    // root, say) for the whole read to check.
+                    if (have == whole || (parsed == XmlResult::Ok && doc.StoppedAtLimit()))
+                    {
+                        break;
+                    }
+                    want = Min(whole, want * 4);
+                }
                 xmlSer = DefaultAllocator().New<XmlSerializer>(doc);
                 serializer = xmlSer;
-                if (sz < 0 || n != buf.Size())
+                if (sz < 0 || !readWhole)
                 {
                     xmlSer->FailDocument(u8"the file could not be read whole");
                 }
@@ -784,15 +813,18 @@ export namespace foundation::xml
         };
     }
 
-    [[nodiscard]] inline SerializerFactory XmlSerializerFactory()
+    /// An XML factory whose readers read only the root's first `rootElements` elements (0: all of
+    /// them), so a reader asking for a key after those finds none. For reading a file's leading
+    /// keys, such as an envelope's header, without parsing the rest. Writers write whole.
+    [[nodiscard]] inline SerializerFactory XmlLeadingSerializerFactory(u32 rootElements)
     {
         return SerializerFactory{
-            [](IStream& stream, SerializeMode mode) -> UniquePtr<SerializerContext>
+            [rootElements](IStream& stream, SerializeMode mode) -> UniquePtr<SerializerContext>
             {
                 SerializerContext* ctx = nullptr;
                 if (mode == SerializeMode::Read)
                 {
-                    ctx = DefaultAllocator().New<detail::XmlReadSerializerContext>(stream);
+                    ctx = DefaultAllocator().New<detail::XmlReadSerializerContext>(stream, rootElements);
                 }
                 else
                 {
@@ -800,5 +832,11 @@ export namespace foundation::xml
                 }
                 return UniquePtr<SerializerContext>(ctx, DefaultAllocator());
             }};
+    }
+
+    /// The XML factory: readers parse the whole file.
+    [[nodiscard]] inline SerializerFactory XmlSerializerFactory()
+    {
+        return XmlLeadingSerializerFactory(0);
     }
 }

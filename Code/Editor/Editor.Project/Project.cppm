@@ -175,9 +175,11 @@ export namespace editor
         }
 
         // Opens an existing project: reads the manifest, ensures the fixed subdirectories exist,
-        // mounts Content/ and Cooked/, and scans both content databases.
+        // mounts Content/ and Cooked/, and scans both content databases. `onScanned` hears how
+        // many source assets the scan has read, as it reads them.
         [[nodiscard]] static UniquePtr<EditorProject> Open(IAllocator& allocator,
-                                                           StringView directory)
+                                                           StringView directory,
+                                                           Function<void(usize)> onScanned = {})
         {
             vfs::NativeFileSystem root(directory, allocator);
             ProjectSettings settings;
@@ -219,7 +221,7 @@ export namespace editor
             // Read from the manifest here: the project's own copy of the settings is a serialized
             // one, which carries no count (it is never written).
             const u32 msaaBeforeLevels = settings.msaaSamplesBeforeLevels;
-            EditorProject* project = allocator.New<EditorProject>(allocator, directory, settings);
+            EditorProject* project = allocator.New<EditorProject>(allocator, directory, settings, static_cast<Function<void(usize)>&&>(onScanned));
             // The project's copy was serialized, so it read no version: the version comes from here.
             project->m_settings.readDataVersion = settings.readDataVersion;
             if (msaaBeforeLevels != 0 && project->m_settings.qualityLevelIds.IsEmpty())
@@ -431,9 +433,18 @@ export namespace editor
             return editor::SaveExportRoots(*writable, m_exportRoots);
         }
 
+        // The sources' scan reads each envelope's header alone, not the payload after it.
+        [[nodiscard]] static foundation::content::ContentScanOptions SourceScanOptions(Function<void(usize)> onScanned)
+        {
+            foundation::content::ContentScanOptions options;
+            options.headerFactory = foundation::xml::XmlLeadingSerializerFactory(foundation::content::ContentDatabase::kHeaderKeyCount);
+            options.onScanned = static_cast<Function<void(usize)>&&>(onScanned);
+            return options;
+        }
+
         // Internal (public for allocator New); use Create/Open. Fields are moved out of
         // `settings` one by one (ISerializable's deleted copy suppresses the implicit move).
-        EditorProject(IAllocator& allocator, StringView directory, ProjectSettings& settings)
+        EditorProject(IAllocator& allocator, StringView directory, ProjectSettings& settings, Function<void(usize)> onScanned = {})
             : m_allocator(&allocator), m_directory(directory),
               m_contentMount(MakeUnique<vfs::NativeFileSystem>(
                   (*m_allocator), PathJoin(directory, kProjectContentDir).AsView(),
@@ -443,7 +454,8 @@ export namespace editor
                   (*m_allocator))),
               m_sourceDb(MakeUnique<foundation::content::ContentDatabase>(
                   (*m_allocator), (*m_allocator), *m_contentMount,
-                  foundation::xml::XmlSerializerFactory(), kSourceAssetExtension)),
+                  foundation::xml::XmlSerializerFactory(), kSourceAssetExtension,
+                  SourceScanOptions(static_cast<Function<void(usize)>&&>(onScanned)))),
               m_cookedDb(MakeUnique<foundation::content::ContentDatabase>(
                   (*m_allocator), (*m_allocator), *m_cookedMount,
                   BinarySerializerFactory(), kCookedAssetExtension)),

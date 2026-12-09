@@ -300,6 +300,17 @@ export namespace foundation::content
         }
     };
 
+    /// How a ContentDatabase reads its envelopes' headers, beyond its format.
+    struct ContentScanOptions
+    {
+        /// Reads the headers at the scan and on refresh; empty, the database's own factory does.
+        /// A factory that reads only the leading ContentDatabase::kHeaderKeyCount keys spares
+        /// parsing each file whole (XmlLeadingSerializerFactory).
+        SerializerFactory headerFactory;
+        /// Told how many envelopes the scan at construction has read so far, as it reads them.
+        Function<void(usize)> onScanned;
+    };
+
     // =======================================================================
     // ContentDatabase: VFS-backed. Scans the mount on construction; reads and
     // writes through the mount's enumerable/writable capabilities. The
@@ -315,6 +326,14 @@ export namespace foundation::content
                                  StringView fileExtension,
                                  SerializableRegistry& serializables = GlobalSerializableRegistry(),
                                  TypeRegistry& types = GlobalTypeRegistry());
+        ContentDatabase(IAllocator& allocator, IFileSystem& mount, SerializerFactory factory,
+                        StringView fileExtension, ContentScanOptions options,
+                        SerializableRegistry& serializables = GlobalSerializableRegistry(),
+                        TypeRegistry& types = GlobalTypeRegistry());
+
+        /// The keys an envelope's header holds, first in the file: guid, typeNamespace, typeName
+        /// and source.
+        static constexpr u32 kHeaderKeyCount = 4;
 
         ~ContentDatabase() override
         {
@@ -572,6 +591,10 @@ export namespace foundation::content
             ++m_scanStats.envelopes;
             const i64 streamSize = stream->Size();
             m_scanStats.bytesOpened += streamSize > 0 ? static_cast<u64>(streamSize) : 0;
+            if (m_onScanned)
+            {
+                m_onScanned(m_scanStats.envelopes);
+            }
 
             Header header;
             if (!ReadHeader(*stream, header))
@@ -589,6 +612,8 @@ export namespace foundation::content
         IAllocator* m_allocator;
         IFileSystem* m_mount;
         SerializerFactory m_factory;
+        SerializerFactory m_headerFactory; // empty: m_factory reads the headers
+        Function<void(usize)> m_onScanned; // the construction's scan only
         String m_extension;
         ScanStats m_scanStats;
         SerializableRegistry* m_serializables;

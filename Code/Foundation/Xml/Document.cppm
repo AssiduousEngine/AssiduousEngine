@@ -29,6 +29,10 @@ export namespace foundation::xml
         bool IgnoreComments = false;
         bool IgnoreProcessingInstructions = false;
         bool ValidateNamespaces = true;
+        // Stops the parse once the root element holds this many child elements (0: no limit). The
+        // text after them is not read, so a document cut off there parses, and the rest is not
+        // checked. For reading a document's leading elements without parsing all of it.
+        u32 RootElementLimit = 0;
 
         [[nodiscard]] static XmlParseSettings Default() { return XmlParseSettings{}; }
     };
@@ -57,6 +61,9 @@ export namespace foundation::xml
         [[nodiscard]] XmlElement* RootElement() const { return m_rootElement; }
         [[nodiscard]] i32 ErrorLine() const { return m_errorLine; }
         [[nodiscard]] i32 ErrorColumn() const { return m_errorColumn; }
+        /// Whether the last parse stopped at the settings' RootElementLimit, leaving the text after
+        /// it unread.
+        [[nodiscard]] bool StoppedAtLimit() const { return m_stopped; }
 
         // --- parsing ---
         [[nodiscard]] XmlResult Parse(StringView text)
@@ -76,6 +83,8 @@ export namespace foundation::xml
             m_lineEnd = text.Data() + text.Size();
             m_lineAt = 1;
             m_depth = 0;
+            m_rootElements = 0;
+            m_stopped = false;
 
             StringView remaining = text;
             const XmlResult result = ParseDocument(remaining);
@@ -249,7 +258,7 @@ export namespace foundation::xml
             }
 
             const XmlResult rootResult = ParseElement(text, this);
-            if (rootResult != XmlResult::Ok)
+            if (rootResult != XmlResult::Ok || m_stopped)
             {
                 return rootResult;
             }
@@ -461,7 +470,7 @@ export namespace foundation::xml
             ++m_depth;
             const XmlResult contentResult = ParseContent(text, element);
             --m_depth;
-            if (contentResult != XmlResult::Ok)
+            if (contentResult != XmlResult::Ok || m_stopped)
             {
                 return contentResult;
             }
@@ -576,9 +585,15 @@ export namespace foundation::xml
                 else if (text.StartsWith(StringView(u8"<")))
                 {
                     const XmlResult r = ParseElement(text, parent);
-                    if (r != XmlResult::Ok)
+                    if (r != XmlResult::Ok || m_stopped)
                     {
                         return r;
+                    }
+                    if (parent == m_rootElement && m_parseSettings.RootElementLimit != 0 &&
+                        ++m_rootElements >= m_parseSettings.RootElementLimit)
+                    {
+                        m_stopped = true;
+                        return XmlResult::Ok;
                     }
                 }
                 else
@@ -790,6 +805,10 @@ export namespace foundation::xml
         // the stack out.
         u32 m_depth = 0;
         static constexpr u32 kMaxNesting = 512;
+        // The root's child elements parsed so far, and whether the parse stopped at the settings'
+        // RootElementLimit.
+        u32 m_rootElements = 0;
+        bool m_stopped = false;
 
         // Whether the character at `c` ends a line: a `\n`, or a `\r` that a `\n` does not follow (a
         // CRLF ends one line, at its `\n`; a lone CR, as old Mac text has it, ends one too).

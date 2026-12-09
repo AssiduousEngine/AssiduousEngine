@@ -771,8 +771,7 @@ TEST_CASE("content: the open scan reports envelope count + bytes opened (I4b ins
     }
     {
         ContentDatabase db(foundation::core::DefaultAllocator(), mount, foundation::xml::XmlSerializerFactory(), u8".xasset");
-        // The reopen scan touched all three envelopes and counted their full file sizes:
-        // the number that prices the open-time header scan (XML DOM-parses whole files).
+        // The reopen scan touched all three envelopes and counted their full file sizes.
         CHECK(db.LastScanStats().envelopes == 3);
         CHECK(db.LastScanStats().bytesOpened > 0);
     }
@@ -1638,5 +1637,113 @@ TEST_CASE("content: a name is claimed ignoring case, as a case-insensitive file 
     REQUIRE(stone->WriteObject(m).IsOk());
     CHECK(db.RenameInstance(stone->Id(), u8"rOCK").Code() == ErrorCode::AlreadyExists);
     CHECK(db.RenameInstance(rock->Id(), u8"ROCK").IsOk()); // its own name in another case
+    (void)RemoveDirectoryRecursive(dir);
+}
+
+TEST_CASE("content: a leading header factory reads the envelopes' headers without parsing their payloads")
+{
+    GlobalTypeRegistry().Register(SourcedRecord::StaticType());
+    RegisterSerializable<SourcedRecord>();
+    const StringView dir = u8"scratch_content_leading_header";
+    (void)RemoveDirectoryRecursive(dir);
+    NativeFileSystem mount(dir, DefaultAllocator());
+    Array<Guid> ids;
+    {
+        ContentDatabase db(DefaultAllocator(), mount, MakeXmlFactory(), u8".xasset");
+        Group* records = db.RootGroup()->CreateGroup(u8"records");
+        for (i32 i = 0; i < 3; ++i)
+        {
+            foundation::content::Instance* record = records->CreateInstance(Format(u8"r{}", i).AsView(), SourcedRecord::StaticType());
+            REQUIRE(record != nullptr);
+            SourcedRecord value;
+            value.file = Format(u8"Art/r{}.png", i);
+            REQUIRE(record->WriteObject(value).IsOk());
+            ids.PushBack(record->Id());
+        }
+    }
+    // Each payload is cut off after the header: a whole parse refuses the file, a header read
+    // never reaches the cut.
+    for (i32 i = 0; i < 3; ++i)
+    {
+        const String path = JoinPath(JoinPath(dir, u8"records").AsView(), Format(u8"r{}.xasset", i).AsView());
+        Result<Array<byte>> text = ReadFile(path.AsView());
+        REQUIRE(text.HasValue());
+        const StringView xml(reinterpret_cast<const utf8char*>(text.Value().Data()), text.Value().Size());
+        const usize payload = xml.Find(u8"<array name=\"dataVersions\"");
+        REQUIRE(payload != StringView::kNotFound);
+        String cut(xml.SubStr(0, payload));
+        cut += u8"<array name=\"dataVersions\" count=\"1\"><broken";
+        REQUIRE(WriteFile(path.AsView(), Span<const byte>(reinterpret_cast<const byte*>(cut.Data()), cut.Size())).IsOk());
+    }
+    {
+        ContentDatabase whole(DefaultAllocator(), mount, MakeXmlFactory(), u8".xasset");
+        CHECK(whole.GetInstance(ids[0]) == nullptr);
+    }
+    ContentScanOptions options;
+    options.headerFactory = foundation::xml::XmlLeadingSerializerFactory(ContentDatabase::kHeaderKeyCount);
+    Array<usize> told;
+    options.onScanned = [&told](usize scanned) { told.PushBack(scanned); };
+    ContentDatabase db(DefaultAllocator(), mount, MakeXmlFactory(), u8".xasset", static_cast<ContentScanOptions&&>(options));
+    for (i32 i = 0; i < 3; ++i)
+    {
+        foundation::content::Instance* record = db.GetInstance(ids[i]);
+        REQUIRE(record != nullptr);
+        CHECK(record->Name() == Format(u8"r{}", i).AsView());
+        CHECK(record->TypeName() == StringView(u8"SourcedRecord"));
+        CHECK(record->SourceName() == Format(u8"Art/r{}.png", i).AsView());
+    }
+    REQUIRE(told.Size() == 3);
+    CHECK(told[0] == 1);
+    CHECK(told[2] == 3);
+    (void)RemoveDirectoryRecursive(dir);
+}
+
+TEST_CASE("content: a leading header factory reads a header past its first piece, and one without a source")
+{
+    GlobalTypeRegistry().Register(SourcedRecord::StaticType());
+    RegisterSerializable<SourcedRecord>();
+    const StringView dir = u8"scratch_content_leading_long";
+    (void)RemoveDirectoryRecursive(dir);
+    NativeFileSystem mount(dir, DefaultAllocator());
+    Guid longId;
+    Guid oldId;
+    {
+        ContentDatabase db(DefaultAllocator(), mount, MakeXmlFactory(), u8".xasset");
+        // A source name longer than the first piece the reader takes (4 KB).
+        SourcedRecord value;
+        for (i32 i = 0; i < 600; ++i)
+            value.file += u8"Folder/";
+        value.file += u8"art.png";
+        foundation::content::Instance* longRecord = db.RootGroup()->CreateInstance(u8"long", SourcedRecord::StaticType());
+        REQUIRE(longRecord != nullptr);
+        REQUIRE(longRecord->WriteObject(value).IsOk());
+        longId = longRecord->Id();
+        value.file = String(u8"Art/old.png");
+        foundation::content::Instance* oldRecord = db.RootGroup()->CreateInstance(u8"old", SourcedRecord::StaticType());
+        REQUIRE(oldRecord != nullptr);
+        REQUIRE(oldRecord->WriteObject(value).IsOk());
+        oldId = oldRecord->Id();
+    }
+    // An envelope from before the header named its source: its fourth key is the payload's.
+    const String oldPath = JoinPath(dir, u8"old.xasset");
+    Result<Array<byte>> text = ReadFile(oldPath.AsView());
+    REQUIRE(text.HasValue());
+    const StringView xml(reinterpret_cast<const utf8char*>(text.Value().Data()), text.Value().Size());
+    const String old = ReplaceAll(xml, u8"<string name=\"source\">Art/old.png</string>", u8"");
+    REQUIRE(old.AsView() != xml);
+    REQUIRE(WriteFile(oldPath.AsView(), Span<const byte>(reinterpret_cast<const byte*>(old.Data()), old.Size())).IsOk());
+
+    ContentScanOptions options;
+    options.headerFactory = foundation::xml::XmlLeadingSerializerFactory(ContentDatabase::kHeaderKeyCount);
+    ContentDatabase db(DefaultAllocator(), mount, MakeXmlFactory(), u8".xasset", static_cast<ContentScanOptions&&>(options));
+    foundation::content::Instance* longRecord = db.GetInstance(longId);
+    REQUIRE(longRecord != nullptr);
+    CHECK(longRecord->SourceName().Size() > 4096);
+    CHECK(EndsWith(longRecord->SourceName(), u8"/art.png"));
+    SourcedRecord::reads = 0;
+    foundation::content::Instance* oldRecord = db.GetInstance(oldId);
+    REQUIRE(oldRecord != nullptr);
+    CHECK(oldRecord->SourceName() == StringView(u8"Art/old.png")); // learnt from the payload, on asking
+    CHECK(SourcedRecord::reads == 1);
     (void)RemoveDirectoryRecursive(dir);
 }
