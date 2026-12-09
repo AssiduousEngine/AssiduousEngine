@@ -564,3 +564,61 @@ TEST_CASE("xml.serialize: a string of spaces round-trips; indentation is still d
     }
     CHECK(children == 2u);
 }
+
+TEST_CASE("xml serializer: a leading factory reads the root's first elements and leaves the rest unread")
+{
+    // Two leading keys, then a large payload cut off before its end.
+    String text(u8"<root>\n\t<string name=\"guid\">abc</string>\n\t<string name=\"name\">first</string>\n\t<object name=\"payload\">\n");
+    for (i32 i = 0; i < 4000; ++i)
+        text += u8"\t\t<i32>7</i32>\n";
+    text += u8"\t\t<i32";
+    MemoryStream stream;
+    REQUIRE(stream.Write(text.Data(), text.Size()) == text.Size());
+    REQUIRE(stream.Seek(0, SeekOrigin::Begin) == 0);
+
+    UniquePtr<SerializerContext> ctx = XmlLeadingSerializerFactory(2)(stream, SerializeMode::Read);
+    REQUIRE(ctx);
+    Serializer& ar = *ctx->serializer;
+    String guid;
+    String name;
+    ar.Key("guid");
+    ar.Text(guid);
+    ar.Key("name");
+    ar.Text(name);
+    CHECK(ar.IsOk());
+    CHECK(guid == StringView(u8"abc"));
+    CHECK(name == StringView(u8"first"));
+    CHECK_FALSE(ar.HasKey("payload")); // past the limit
+    CHECK(stream.Tell() < static_cast<i64>(text.Size())); // the rest was never read
+
+    // The whole factory reads the same file to its end, and finds it cut off.
+    REQUIRE(stream.Seek(0, SeekOrigin::Begin) == 0);
+    UniquePtr<SerializerContext> whole = XmlSerializerFactory()(stream, SerializeMode::Read);
+    REQUIRE(whole);
+    CHECK_FALSE(whole->serializer->IsOk());
+
+    // Leading elements that end past the first piece read: the reader reads on until they parse.
+    String longName(u8"<root><string name=\"guid\">");
+    for (i32 i = 0; i < 3000; ++i)
+        longName += u8"abc";
+    longName += u8"</string><string name=\"name\">n</string><payload><cut";
+    MemoryStream longStream;
+    REQUIRE(longStream.Write(longName.Data(), longName.Size()) == longName.Size());
+    REQUIRE(longStream.Seek(0, SeekOrigin::Begin) == 0);
+    UniquePtr<SerializerContext> longCtx = XmlLeadingSerializerFactory(2)(longStream, SerializeMode::Read);
+    REQUIRE(longCtx);
+    String longGuid;
+    longCtx->serializer->Key("guid");
+    longCtx->serializer->Text(longGuid);
+    CHECK(longCtx->serializer->IsOk());
+    CHECK(longGuid.Size() == 9000);
+
+    // A file that ends short of the limit is read whole and checked whole.
+    const StringView shortBroken = u8"<root><string name=\"guid\">abc</string>";
+    MemoryStream shortStream;
+    REQUIRE(shortStream.Write(shortBroken.Data(), shortBroken.Size()) == shortBroken.Size());
+    REQUIRE(shortStream.Seek(0, SeekOrigin::Begin) == 0);
+    UniquePtr<SerializerContext> shortCtx = XmlLeadingSerializerFactory(2)(shortStream, SerializeMode::Read);
+    REQUIRE(shortCtx);
+    CHECK_FALSE(shortCtx->serializer->IsOk());
+}
