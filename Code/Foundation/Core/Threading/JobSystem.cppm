@@ -48,14 +48,16 @@ export namespace foundation::core
 {
     class Counter;
 
-    // Called around every job any JobSystem runs, on the thread running it: how a profiler shows
-    // a worker's jobs without Core knowing the profiler. `begin` answers whether it opened
-    // anything, and `end` runs only when it did. Installed once by whoever wants them (the
-    // profiler); a null set calls nothing.
+    // Called around every job any JobSystem runs, and every task a TaskPool runs, on the thread
+    // running it: how a profiler shows a worker's work without Core knowing the profiler. A job
+    // has `begin`, a task `beginTask` with its name; each answers whether it opened anything, and
+    // `end` runs only when it did. Installed once by whoever wants them (the profiler); a null set,
+    // or a null begin, calls nothing.
     struct JobHooks
     {
         bool (*begin)() = nullptr;
         void (*end)() = nullptr;
+        bool (*beginTask)(StringView name) = nullptr;
     };
 
     // Defined in JobSystemImpl.cpp, so there is one per process across shared libraries.

@@ -425,11 +425,11 @@ export namespace foundation::core
             return {};
         }
 
-        // Runs `task`'s work on this thread, with the profiler's hooks around it.
+        // Runs `task`'s work on this thread, with the profiler's hooks around it, by its name.
         static Status Run(TaskHandle& task)
         {
             const JobHooks* hooks = CurrentJobHooks();
-            const bool began = hooks != nullptr && hooks->begin != nullptr && hooks->begin();
+            const bool began = hooks != nullptr && hooks->beginTask != nullptr && hooks->beginTask(task.Name());
             TaskContext context(task);
             const Status result = task.m_work(context);
             task.m_work = {}; // what it captured goes here, on the thread that ran it
