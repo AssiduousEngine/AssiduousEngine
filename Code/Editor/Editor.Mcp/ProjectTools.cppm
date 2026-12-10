@@ -738,7 +738,7 @@ export namespace editor::mcp
             const String sourcesRoot = project.SourcesRoot();
             const String cacheRoot = project.CacheRoot();
             vfs::NativeFileSystem sourcesMount(sourcesRoot.AsView(), editor::EditorRootAllocator());
-            project.AddCodeFolder(sourcesMount);
+            project.LinkSourceFolders(sourcesMount);
             vfs::NativeFileSystem cacheMount(cacheRoot.AsView(), editor::EditorRootAllocator());
             JobSystem jobs(editor::EditorRootAllocator());
             pipeline::CookDriver driver(editor::EditorRootAllocator(), project.SourceDb(),

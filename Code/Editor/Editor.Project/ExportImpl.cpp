@@ -474,7 +474,7 @@ namespace editor
                          Array<Guid>& outReachable, const ExportProgress& onProgress)
     {
         foundation::vfs::NativeFileSystem sourcesMount(project.SourcesRoot().AsView(), editor::EditorRootAllocator());
-        project.AddCodeFolder(sourcesMount);
+        project.LinkSourceFolders(sourcesMount);
         foundation::vfs::NativeFileSystem cacheMount(project.CacheRoot().AsView(), editor::EditorRootAllocator());
         JobSystem jobs(editor::EditorRootAllocator()); // export tool root
         CookDriver driver(editor::EditorRootAllocator(), project.SourceDb(), project.CookedDb(),
@@ -602,7 +602,7 @@ namespace editor
         hostRecords.Load(cacheMount);
 
         foundation::vfs::NativeFileSystem sourcesMount(project.SourcesRoot().AsView(), editor::EditorRootAllocator());
-        project.AddCodeFolder(sourcesMount);
+        project.LinkSourceFolders(sourcesMount);
         JobSystem jobs(editor::EditorRootAllocator()); // export tool root
         usize failed = 0;
         for (const ContentVariant& v : variants)
@@ -886,7 +886,7 @@ namespace editor
             onProgress(u8"Cooking content...", 0.05f);
         }
         foundation::vfs::NativeFileSystem sourcesMount(project.SourcesRoot().AsView(), editor::EditorRootAllocator());
-        project.AddCodeFolder(sourcesMount);
+        project.LinkSourceFolders(sourcesMount);
         foundation::vfs::NativeFileSystem cacheMount(project.CacheRoot().AsView(), editor::EditorRootAllocator());
         JobSystem jobs(editor::EditorRootAllocator()); // export tool root
         CookDriver driver(editor::EditorRootAllocator(), project.SourceDb(), project.CookedDb(),

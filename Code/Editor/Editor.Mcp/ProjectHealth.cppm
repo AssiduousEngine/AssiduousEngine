@@ -184,7 +184,7 @@ export namespace editor::mcp
                 }
                 content::ContentDatabase& db = s->project->SourceDb();
                 vfs::NativeFileSystem sourcesMount(s->project->SourcesRoot().AsView(), editor::EditorRootAllocator());
-                s->project->AddCodeFolder(sourcesMount);
+                s->project->LinkSourceFolders(sourcesMount);
                 // The reference and deserializability sweep.
                 detail::HealthSweep sweep;
                 detail::SweepHealth(db.RootGroup(), db, *bld, sourcesMount, sweep);
@@ -224,7 +224,7 @@ export namespace editor::mcp
                 const String sourcesRoot = s->project->SourcesRoot();
                 const String cacheRoot = s->project->CacheRoot();
                 vfs::NativeFileSystem planSources(sourcesRoot.AsView(), editor::EditorRootAllocator());
-                s->project->AddCodeFolder(planSources);
+                s->project->LinkSourceFolders(planSources);
                 vfs::NativeFileSystem cacheMount(cacheRoot.AsView(), editor::EditorRootAllocator());
                 pipeline::CookDriver driver(editor::EditorRootAllocator(), db,
                                             s->project->CookedDb(), *bld, &planSources,

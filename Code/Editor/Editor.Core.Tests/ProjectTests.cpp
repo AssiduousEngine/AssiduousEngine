@@ -1842,3 +1842,150 @@ TEST_CASE("project: the linked script languages are the language plugins linked,
     CHECK(languages[1].id == StringView(u8"luau"));
     CHECK(LinkedScriptLanguages(DefaultAllocator(), {}).IsEmpty()); // a build with no language
 }
+
+namespace
+{
+    // A plugin package's content: one record, `name`, in `<package>/Content`, written as the
+    // project's source database writes its own. Its guid.
+    Guid WritePackageRecord(StringView package, StringView name, i32 shininess)
+    {
+        foundation::vfs::NativeFileSystem mount(PathJoin(package, u8"Content").AsView(), DefaultAllocator());
+        foundation::content::ContentDatabase db(DefaultAllocator(), mount, foundation::xml::XmlSerializerFactory(), engine::project::kSourceAssetExtension);
+        foundation::content::Instance* record = db.RootGroup()->CreateInstance(name, TestMaterial::StaticType());
+        REQUIRE(record != nullptr);
+        TestMaterial material;
+        material.shininess = shininess;
+        REQUIRE(record->WriteObject(material).IsOk());
+        return record->Id();
+    }
+}
+
+// An enabled plugin's content is the group Plugins/<id> of the project's source database, read and
+// written through the link (the edit lands in the package), fixed in place, and gone when the
+// plugin is turned off.
+TEST_CASE("editor-project: an enabled package's Content/ is linked as Plugins/<id>, edited in the package, unlinked when off")
+{
+    GlobalTypeRegistry().Register(TestMaterial::StaticType());
+    RegisterSerializable<TestMaterial>();
+    const StringView dir = u8"scratch_editor_plugin_content";
+    (void)RemoveDirectoryRecursive(dir);
+    REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P").IsOk());
+    const String package = PathJoin(dir, u8"Plugins/Lamp");
+    const Guid id = WritePackageRecord(package.AsView(), u8"Shade", 3);
+    {
+        UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
+        REQUIRE(static_cast<bool>(project));
+        CHECK(project->SourceDb().GetInstance(id) == nullptr); // not enabled yet
+        project->Settings().EnablePlugin(u8"lamp").path = String(u8"Plugins/Lamp");
+        REQUIRE(project->SaveSettings().IsOk());
+        const foundation::content::ContentChanges changes = project->RelinkPluginContent();
+        REQUIRE(changes.added.Size() == 1u);
+        CHECK(changes.added[0] == id);
+    }
+
+    UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
+    REQUIRE(static_cast<bool>(project));
+    REQUIRE(project->PluginContentLinks().Size() == 1u);
+    CHECK_FALSE(project->PluginContentLinks()[0].readOnly);
+    foundation::content::Instance* record = project->SourceDb().GetInstance(id);
+    REQUIRE(record != nullptr);
+    CHECK(record->Path() == String(u8"Plugins/lamp/Shade"));
+    CHECK(project->SourceDb().GetInstance(u8"Plugins/lamp/Shade") == record);
+
+    // An edit writes into the package; nothing appears under the project's own Content/.
+    TestMaterial edited;
+    edited.shininess = 9;
+    REQUIRE(record->WriteObject(edited).IsOk());
+    const Result<Array<byte>> written = ReadFile(PathJoin(package.AsView(), u8"Content/Shade.xasset").AsView());
+    REQUIRE(written.HasValue());
+    CHECK(StringView(reinterpret_cast<const utf8char*>(written.Value().Data()), written.Value().Size()).Contains(u8"9"));
+    CHECK_FALSE(DirectoryExists(PathJoin(dir, u8"Content/Plugins").AsView()));
+
+    // The link's group and the one above it stay where they are.
+    foundation::content::Group* plugins = project->SourceDb().RootGroup()->GetGroup(u8"Plugins");
+    REQUIRE(plugins != nullptr);
+    foundation::content::Group* lamp = plugins->GetGroup(u8"lamp");
+    REQUIRE(lamp != nullptr);
+    CHECK(project->SourceDb().RenameGroup(*lamp, u8"torch").Code() == ErrorCode::NotSupported);
+    CHECK(project->SourceDb().DeleteGroup(*lamp).Code() == ErrorCode::NotSupported);
+    CHECK(project->SourceDb().DeleteGroup(*plugins).Code() == ErrorCode::NotSupported);
+    CHECK(FileExists(PathJoin(package.AsView(), u8"Content/Shade.xasset").AsView()));
+
+    // Turned off, its records leave; turned on again, they come back.
+    REQUIRE(project->Settings().DisablePlugin(u8"lamp"));
+    foundation::content::ContentChanges off = project->RelinkPluginContent();
+    REQUIRE(off.removed.Size() == 1u);
+    CHECK(project->SourceDb().GetInstance(id) == nullptr);
+    project->Settings().EnablePlugin(u8"lamp");
+    foundation::content::ContentChanges on = project->RelinkPluginContent();
+    CHECK(on.added.Size() == 1u);
+    CHECK(project->SourceDb().GetInstance(id) != nullptr);
+
+    project.Reset();
+    (void)RemoveDirectoryRecursive(dir);
+}
+
+// A record of the project's own and a plugin's with one guid: a reference reaches the project's,
+// whichever the scan reads first, and the clash is named.
+TEST_CASE("editor-project: the project's own record answers a guid a plugin's record holds too")
+{
+    GlobalTypeRegistry().Register(TestMaterial::StaticType());
+    RegisterSerializable<TestMaterial>();
+    const StringView dir = u8"scratch_editor_plugin_clash";
+    (void)RemoveDirectoryRecursive(dir);
+    REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P").IsOk());
+    const String package = PathJoin(dir, u8"Plugins/Lamp");
+    const Guid id = WritePackageRecord(package.AsView(), u8"Shade", 3);
+    const Result<Array<byte>> bytes = ReadFile(PathJoin(package.AsView(), u8"Content/Shade.xasset").AsView());
+    REQUIRE(bytes.HasValue());
+    REQUIRE(CreateDirectories(PathJoin(dir, u8"Content/Alder").AsView()));
+    REQUIRE(WriteFile(PathJoin(dir, u8"Content/Alder/Shade.xasset").AsView(), Span<const byte>(bytes.Value().Data(), bytes.Value().Size())).IsOk());
+    {
+        UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
+        REQUIRE(static_cast<bool>(project));
+        project->Settings().EnablePlugin(u8"lamp").path = String(u8"Plugins/Lamp");
+        REQUIRE(project->SaveSettings().IsOk());
+    }
+    UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
+    REQUIRE(static_cast<bool>(project));
+    foundation::content::Instance* answering = project->SourceDb().GetInstance(id);
+    REQUIRE(answering != nullptr);
+    CHECK(answering->Path() == String(u8"Alder/Shade"));
+    REQUIRE(project->SourceDb().DuplicateIds().Size() == 1u);
+    CHECK(project->SourceDb().DuplicateIds()[0].other == String(u8"Plugins/lamp/Shade"));
+
+    project.Reset();
+    (void)RemoveDirectoryRecursive(dir);
+}
+
+// A project with a content group of its own named Plugins: enabling a plugin with content is
+// refused, naming the group, and nothing is linked over it; one with no content is not refused.
+TEST_CASE("editor-project: a plugin with content is not enabled while the project has its own Plugins group")
+{
+    GlobalTypeRegistry().Register(TestMaterial::StaticType());
+    RegisterSerializable<TestMaterial>();
+    const StringView dir = u8"scratch_editor_plugin_own_group";
+    (void)RemoveDirectoryRecursive(dir);
+    REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P").IsOk());
+    (void)WritePackageRecord(PathJoin(dir, u8"Plugins/Lamp").AsView(), u8"Shade", 3);
+    REQUIRE(CreateDirectories(PathJoin(dir, u8"Plugins/Bare").AsView())); // a package with no content
+    REQUIRE(CreateDirectories(PathJoin(dir, u8"Content/Plugins").AsView()));
+
+    UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
+    REQUIRE(static_cast<bool>(project));
+    const String refusal = project->PluginEnableRefusal(u8"lamp", u8"Plugins/Lamp");
+    CHECK(refusal.AsView().Contains(u8"'lamp'"));
+    CHECK(refusal.AsView().Contains(u8"'Plugins'"));
+    CHECK(project->PluginEnableRefusal(u8"bare", u8"Plugins/Bare").IsEmpty());
+
+    // An older project that enabled it already opens with nothing linked over its group.
+    project->Settings().EnablePlugin(u8"lamp").path = String(u8"Plugins/Lamp");
+    REQUIRE(project->SaveSettings().IsOk());
+    project.Reset();
+    project = EditorProject::Open(DefaultAllocator(), dir);
+    REQUIRE(static_cast<bool>(project));
+    CHECK(project->PluginContentLinks().IsEmpty());
+
+    project.Reset();
+    (void)RemoveDirectoryRecursive(dir);
+}

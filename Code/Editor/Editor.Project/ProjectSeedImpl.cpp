@@ -356,7 +356,7 @@ namespace editor
             if (!used && !language.projectExtension.IsEmpty())
             {
                 foundation::vfs::NativeFileSystem sourceFs(project.SourcesRoot().AsView(), project.Allocator());
-                project.AddCodeFolder(sourceFs);
+                project.LinkSourceFolders(sourceFs);
                 used = !pipeline::ListSourcesUnder(sourceFs, StringView{}, language.projectExtension).IsEmpty();
             }
             if (used)

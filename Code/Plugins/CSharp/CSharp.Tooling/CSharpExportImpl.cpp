@@ -20,7 +20,7 @@ namespace csharp
         folder.Clear();
         refusal.Clear();
         foundation::vfs::NativeFileSystem sourceFs(project.SourcesRoot().AsView(), project.Allocator());
-        project.AddCodeFolder(sourceFs); // where a project's C# lives
+        project.LinkSourceFolders(sourceFs); // where a project's C# lives
         Array<String> found = pipeline::ListSourcesUnder(sourceFs, StringView{}, u8"csproj");
         if (found.IsEmpty())
         {

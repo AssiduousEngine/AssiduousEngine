@@ -216,6 +216,9 @@ export namespace editor::app
             context.SetExportHooks(m_services.exportHooks);
             // One folder per load, so a package's parts land together and find each other there.
             ++m_stageGeneration;
+            // The enabled plugins' content, linked into the source database (a plugin turned on or
+            // off since the project opened comes or goes with its records).
+            (void)project.RelinkPluginContent();
             engine::project::AddProjectPackages(*plugins, project.Directory(), project.Settings(), m_allocator,
                                                 [this, &project](StringView library) { return StageLibrary(project, library); });
             (void)engine::project::LoadProjectPlugins(*plugins, m_services.linkedPlugins, project.Settings());
