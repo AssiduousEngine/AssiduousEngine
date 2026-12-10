@@ -309,7 +309,9 @@ Sources/, which keeps its name) or `keepBoth` (this one under the next free name
 claims its folder the same way. Under Sources/, a copy never overwrites another file's: it takes
 the next free name ("a.2.png"); a copy two assets share (the very same bytes from two folders) is
 overwritten for neither, so a `replace` over one of them copies in beside.
-`asset_list`/`asset_info` to inspect either database. `asset_delete` removes a source asset as the
+`asset_list`/`asset_info` to inspect either database; a plugin's asset (under `Plugins/<id>`) says
+its `plugin` and whether it is `readOnly` (an official plugin's in an editor distribution), and a
+write, rename or delete of a read-only one is refused, saying so. `asset_delete` removes a source asset as the
 Assets browser does (the next cook sweeps its product; the original file under Sources/ stays,
 unless `deleteSource`, which removes it when no other asset names that file and says so in
 `sourceDeleted`, or why not in `sourceKept`: delete a script or project file that way before making

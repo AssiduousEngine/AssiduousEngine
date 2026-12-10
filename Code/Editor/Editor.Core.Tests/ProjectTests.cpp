@@ -1989,3 +1989,33 @@ TEST_CASE("editor-project: a plugin with content is not enabled while the projec
     project.Reset();
     (void)RemoveDirectoryRecursive(dir);
 }
+
+// An official plugin's content in an editor distribution is linked read-only: renaming one of its
+// records is refused, saying it is a plugin's read-only content, and nothing changes.
+TEST_CASE("editor-project: a rename of a read-only plugin record is refused, saying so")
+{
+    GlobalTypeRegistry().Register(TestMaterial::StaticType());
+    RegisterSerializable<TestMaterial>();
+    const StringView dir = u8"scratch_editor_plugin_readonly";
+    (void)RemoveDirectoryRecursive(dir);
+    REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P").IsOk());
+    const String package = PathJoin(dir, u8"Torch");
+    const Guid id = WritePackageRecord(package.AsView(), u8"Flame", 3);
+
+    UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
+    REQUIRE(static_cast<bool>(project));
+    // Linked as a distribution links an official plugin's copy.
+    project->ContentMount().Link(u8"Plugins/torch", PathJoin(package.AsView(), u8"Content").AsView(), /*readOnly=*/true);
+    const String envelope(u8"Plugins/torch/Flame.xasset");
+    foundation::content::ContentChanges changes;
+    project->SourceDb().Refresh(Span<const String>(&envelope, 1), changes);
+    REQUIRE(project->SourceDb().GetInstance(id) != nullptr);
+
+    const String refused = project->RenameAsset(id, u8"Ember");
+    CHECK(refused.AsView().Contains(u8"read-only"));
+    CHECK(project->SourceDb().GetInstance(id)->Name() == StringView(u8"Flame"));
+    CHECK(FileExists(PathJoin(package.AsView(), u8"Content/Flame.xasset").AsView()));
+
+    project.Reset();
+    (void)RemoveDirectoryRecursive(dir);
+}

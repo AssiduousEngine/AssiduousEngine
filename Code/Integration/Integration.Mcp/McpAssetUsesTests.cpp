@@ -633,6 +633,22 @@ TEST_CASE("integration.mcp: project_health - a plugin's assets reach only their 
         REQUIRE(reaching->WriteObject(material).IsOk());
     }
 
+    // asset_list says which plugin's content a record is, and whether it may change.
+    editor::mcp::RegisterAssetTools(server, session);
+    const JsonValue listed = UsesCallOk(server, u8"asset_list", UsesObj());
+    usize plugins = 0;
+    for (i64 i = 0; i < listed.Get(u8"assets").Count(); ++i)
+    {
+        const JsonValue& asset = listed.Get(u8"assets").At(static_cast<usize>(i));
+        if (asset.Has(u8"plugin"))
+        {
+            ++plugins;
+            CHECK(asset.Get(u8"plugin").AsString() == StringView(u8"lamp"));
+            CHECK(asset.Get(u8"readOnly").AsBool() == false);
+        }
+    }
+    CHECK(plugins == 3u); // glass, own, reaching; the project's stone says none
+
     JsonValue health = UsesCallOk(server, u8"project_health", UsesObj());
     CHECK(health.Get(u8"sound").AsBool() == false);
     const JsonValue& references = health.Get(u8"pluginReferences");

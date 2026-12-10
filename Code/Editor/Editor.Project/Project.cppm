@@ -309,8 +309,8 @@ export namespace editor
             if (instance->OwningGroup().GetInstance(name) != nullptr)
                 return Format(u8"an asset named '{}' already exists in '{}'", name, instance->OwningGroup().Path());
             const String oldPath = instance->Path();
-            if (!m_sourceDb->RenameInstance(id, name).IsOk())
-                return String(u8"the rename failed (the log says why)");
+            if (const Status renamed = m_sourceDb->RenameInstance(id, name); !renamed.IsOk())
+                return renamed.Code() == ErrorCode::ReadOnly ? ReadOnlyContent(*instance) : String(u8"the rename failed (the log says why)");
             (void)m_cookedDb->RenameInstance(id, name); // its product keeps step; a product not cooked yet has none
             if (m_settings.defaultSceneId == id || m_settings.defaultScene == oldPath)
             {
@@ -319,6 +319,13 @@ export namespace editor
                 (void)SaveSettings();
             }
             return String{};
+        }
+
+        /// What a write refused as read-only says: the record is a plugin's content, read-only in
+        /// this editor (an official plugin's in an editor distribution).
+        [[nodiscard]] static String ReadOnlyContent(const foundation::content::Instance& instance)
+        {
+            return Format(u8"'{}' is a plugin's content, read-only in this editor: nothing was changed", instance.Path());
         }
 
         /// The quality levels the manifest lists, in its order, each named by its asset's path

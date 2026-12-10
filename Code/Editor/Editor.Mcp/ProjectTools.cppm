@@ -73,6 +73,26 @@ namespace editor::mcp::detail
 
     // Recursively append every instance under `group` (depth-first) to `out` as {guid,name,type,
     // typeNamespace,group}. `path` is the slash-joined group path ("" at the root).
+    /// The plugin whose content holds `group` (the linked group it is in, Plugins/<id>, names
+    /// it), or empty for the project's own.
+    [[nodiscard]] inline StringView ContentPlugin(const content::Group& group)
+    {
+        for (const content::Group* at = &group; at != nullptr; at = at->Parent())
+            if (at->Database().IsLinked(*at))
+                return at->Name();
+        return {};
+    }
+
+    /// A plugin's record says so: `plugin` (its id) and `readOnly` when nothing may change it.
+    inline void SetContentPlugin(const content::Instance& instance, JsonValue& e)
+    {
+        const StringView plugin = ContentPlugin(instance.OwningGroup());
+        if (plugin.IsEmpty())
+            return;
+        e.Set(u8"plugin", JsonValue::MakeString(String(plugin)));
+        e.Set(u8"readOnly", JsonValue::MakeBool(instance.OwningGroup().Database().IsReadOnly(instance.OwningGroup())));
+    }
+
     inline void CollectAssets(content::Group* group, const String& path, JsonValue& out)
     {
         if (group == nullptr)
@@ -90,6 +110,7 @@ namespace editor::mcp::detail
             {
                 e.Set(u8"group", JsonValue::MakeString(path));
             }
+            SetContentPlugin(*inst, e);
             out.Add(Move(e));
         }
         for (content::Group* sub : group->Groups())
@@ -342,7 +363,8 @@ export namespace editor::mcp
 
         server.RegisterTool(
             u8"asset_list",
-            u8"List the assets in the open project's content database (guid, name, type, group).",
+            u8"List the assets in the open project's content database (guid, name, type, group; a plugin's "
+            u8"content, under Plugins/<id>, adds plugin and readOnly).",
             SchemaBuilder()
                 .Enum(u8"database", detail::DatabaseChoices(),
                       u8"which content database (default: source)")
@@ -364,7 +386,7 @@ export namespace editor::mcp
 
         server.RegisterTool(
             u8"asset_info",
-            u8"Details about one asset in the open project, by guid.",
+            u8"Details about one asset in the open project, by guid (a plugin's adds plugin and readOnly).",
             SchemaBuilder()
                 .Str(u8"guid", u8"the asset guid (canonical 8-4-4-4-12 form)", true)
                 .Enum(u8"database", detail::DatabaseChoices(),
@@ -393,6 +415,7 @@ export namespace editor::mcp
                 out.Set(u8"name", JsonValue::MakeString(String(inst->Name())));
                 out.Set(u8"type", JsonValue::MakeString(String(inst->TypeName())));
                 out.Set(u8"typeNamespace", JsonValue::MakeString(String(inst->TypeNamespace())));
+                detail::SetContentPlugin(*inst, out);
                 return out;
             });
     }
@@ -839,9 +862,11 @@ export namespace editor::mcp
         /// Deletes at once: no pages here, and the next cook sweeps the orphaned product.
         [[nodiscard]] OperationStep<bool> Delete(foundation::mcp::ToolCall&, const Guid& id) override
         {
-            if (!m_session->project->SourceDb().DeleteInstance(id).IsOk())
+            foundation::content::Instance* instance = m_session->project->SourceDb().GetInstance(id);
+            if (const Status deleted = m_session->project->SourceDb().DeleteInstance(id); !deleted.IsOk())
             {
-                return Err(String(u8"could not delete the asset (log_read says why)"));
+                return Err(deleted.Code() == ErrorCode::ReadOnly && instance != nullptr ? editor::EditorProject::ReadOnlyContent(*instance)
+                                                                                        : String(u8"could not delete the asset (log_read says why)"));
             }
             return Optional<bool>(true);
         }
