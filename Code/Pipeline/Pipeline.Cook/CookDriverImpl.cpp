@@ -253,6 +253,8 @@ namespace pipeline
                 for (const Guid& id : deps.references)
                     queue.PushBack(id);
             }
+            for (const Guid& root : m_heldBackRoots)
+                queue.PushBack(root);
             for (usize head = 0; head < queue.Size() && waiting.Size() > 0; ++head)
             {
                 content::Instance** reached = waiting.Find(queue[head]);

@@ -271,6 +271,9 @@ export namespace pipeline
         /// record (it cooked before, reached or shown), which keeps it fresh. PlanFor plans what it
         /// is asked for whatever this says. Empty (the default), nothing is held back.
         void SetHeldBack(Function<bool(const content::Instance&)> heldBack) { m_heldBack = Move(heldBack); }
+        /// Records a held-back Plan() treats as reached though nothing it plans refers to them (what
+        /// the project's or a plugin's settings name), with what they reach in turn.
+        void SetHeldBackRoots(Array<Guid> roots) { m_heldBackRoots = Move(roots); }
 
         /// A value folded into each record's recipe (a plugin's version, for its content), so a
         /// change to it cooks the record again. Empty (the default) folds nothing.
@@ -375,6 +378,7 @@ export namespace pipeline
         JobSystem* m_jobs;           // nullable: serial execution
 
         Function<bool(const content::Instance&)> m_heldBack; // SetHeldBack; empty: nothing held back
+        Array<Guid> m_heldBackRoots;                         // SetHeldBackRoots
         Function<u64(const content::Instance&)> m_recipeSalt; // SetRecipeSalt; empty: nothing folded
         CookTarget m_target = HostTarget(); // the export target this driver cooks for
         content::ContentDatabase* m_hostCookedDb = nullptr; // copy-forward source; null = off

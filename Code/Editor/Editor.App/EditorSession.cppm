@@ -547,6 +547,15 @@ export namespace editor::app
                 return source != nullptr && cook->BadgeFor(*source) == editor::CookBadge::Missing;
             };
             context.OnCookRequestedFor = [cook](Array<Guid> roots) { cook->RequestCookFor(Move(roots), false); };
+            // What the settings name cooks though no record refers to it (a plugin's box sheet).
+            editor::EditorContext* settingsContext = &context;
+            cook->SettingsAssets = [settingsContext](Array<Guid>& out)
+            {
+                if (editor::EditorProject* project = settingsContext->Project())
+                    engine::project::ForEachSettingAsset(project->Settings(), [&out](const PropertyInfo&, const Guid& id) { out.PushBack(id); });
+                if (const foundation::runtime::PluginHost* plugins = settingsContext->Plugins())
+                    engine::project::ForEachPluginSettingAsset(*plugins, [&out](StringView, const PropertyInfo&, const Guid& id) { out.PushBack(id); });
+            };
             context.SourceAssetTypesOf = [builders](const TypeInfo& product) { return editor::mcp::SourceAssetTypesFor(*builders, product); };
             // The build lane's work (an export, an import's writes) reads the databases: mutations and new
             // cooks wait while it has any, as during a cook.

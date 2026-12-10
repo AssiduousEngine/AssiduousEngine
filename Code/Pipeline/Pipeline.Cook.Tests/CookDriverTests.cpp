@@ -916,6 +916,7 @@ TEST_CASE("cook driver: a held-back record cooks when reached or once shown, aga
     const Guid glass = f.AddWidget(u8"heldGlass", 1);
     const Guid lonely = f.AddWidget(u8"heldLonely", 1);
     const Guid lamp = f.AddChain(u8"lamp", Guid{}, glass); // the project's own, referring to the plugin's glass
+    const Guid named = f.AddWidget(u8"heldNamed", 1);     // nothing refers to it; a setting names it
 
     CookDriver driver = f.MakeDriver();
     driver.SetHeldBack([](const content::Instance& instance) { return instance.Name().StartsWith(u8"held"); });
@@ -929,7 +930,11 @@ TEST_CASE("cook driver: a held-back record cooks when reached or once shown, aga
         return false;
     };
 
+    Array<Guid> roots;
+    roots.PushBack(named);
+    driver.SetHeldBackRoots(Move(roots));
     CookPlan first = driver.Plan();
+    CHECK(planned(first, named)); // a root of the held-back plan
     CHECK(planned(first, lamp));
     CHECK(planned(first, glass)); // reached through the lamp's reference
     CHECK_FALSE(planned(first, lonely));
@@ -945,7 +950,7 @@ TEST_CASE("cook driver: a held-back record cooks when reached or once shown, aga
     CookPlan settled = driver.Plan();
     CHECK(settled.dirty.IsEmpty());
     CHECK(settled.heldBack == 0u);
-    CHECK(settled.upToDate == 3u);
+    CHECK(settled.upToDate == 4u);
 
     // A new plugin version cooks its content again, and nothing of the project's.
     salt = 2;
@@ -954,10 +959,11 @@ TEST_CASE("cook driver: a held-back record cooks when reached or once shown, aga
     CHECK(planned(updated, lonely));
     CHECK_FALSE(planned(updated, lamp));
     (void)driver.Execute(updated);
+    REQUIRE(f.sourceDb->DeleteInstance(named).IsOk());
 
     // The plugin turned off: its records leave the sources, and their products are swept.
     REQUIRE(f.sourceDb->DeleteInstance(glass).IsOk());
     REQUIRE(f.sourceDb->DeleteInstance(lonely).IsOk());
     CookPlan off = driver.Plan();
-    CHECK(off.orphans.Size() == 2u);
+    CHECK(off.orphans.Size() == 3u);
 }

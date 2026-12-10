@@ -218,6 +218,12 @@ export namespace editor
         // Takes the project's plugin content links again when they changed: the sources mount's
         // links and the plugins' recipe salts. Main thread, while no cook runs.
         void FollowPluginLinks();
+    public:
+        /// Adds the assets the project's settings and its loaded plugins' settings name (set by the
+        /// session): a plugin's content they name cooks though no record refers to it. Asked on the
+        /// main thread before each whole cook.
+        Function<void(Array<Guid>&)> SettingsAssets;
+    private:
 
         static constexpr f64 kWatchPollSeconds = 2.0;
         // Content/ is looked at more often than Sources/: what changes there is what open pages show.

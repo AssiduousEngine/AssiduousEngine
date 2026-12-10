@@ -164,6 +164,12 @@ namespace editor
         }
         JoinWorker(); // reap the previous worker's handle
         FollowPluginLinks();
+        if (SettingsAssets)
+        {
+            Array<Guid> named;
+            SettingsAssets(named);
+            m_driver->SetHeldBackRoots(Move(named));
+        }
 
         // Three phases, so the UI never stalls and nothing races:
         //   1. Plan on the worker. It only reads the DBs, and their structure is frozen while
