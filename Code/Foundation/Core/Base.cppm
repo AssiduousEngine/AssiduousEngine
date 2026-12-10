@@ -229,6 +229,7 @@ export namespace foundation::core
         Cancelled, ///< told to stop through its CancelToken, and stopped
         OutOfDate, ///< no longer matches what it serves (a swapchain its surface outgrew): make it again
         Unavailable, ///< what it needs is not here (a plugin not loaded): not done, and no fault of its own
+        ReadOnly, ///< where it would write is read-only (a plugin's content in a distribution): nothing written
     };
 
     class Status

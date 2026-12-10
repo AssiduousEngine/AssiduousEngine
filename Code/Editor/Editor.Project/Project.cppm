@@ -395,7 +395,7 @@ export namespace editor
         /// sources are read through (the cook, an export, the tools) is given it.
         void AddCodeFolder(foundation::vfs::NativeFileSystem& sources) const
         {
-            sources.MapFolder(pipeline::kCodeGroup, CodeRoot().AsView());
+            sources.Link(pipeline::kCodeGroup, CodeRoot().AsView());
         }
         /// Per-user editor state directory (dock layout, open pages).
         [[nodiscard]] String EditorStateRoot() const

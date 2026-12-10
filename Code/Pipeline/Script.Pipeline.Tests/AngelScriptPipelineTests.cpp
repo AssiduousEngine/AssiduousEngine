@@ -390,7 +390,7 @@ TEST_CASE("script.pipeline: an imported script plays its class deriving from a k
     content::ContentDatabase sourceDb(DefaultAllocator(), mount, BinarySerializerFactory(), u8".asset");
     content::Group& group = *sourceDb.RootGroup();
     foundation::vfs::NativeFileSystem sourcesMount(sources.AsView(), DefaultAllocator());
-    sourcesMount.MapFolder(kCodeGroup, code.AsView());
+    sourcesMount.Link(kCodeGroup, code.AsView());
     ImportContext context{DefaultAllocator(), sourcesMount};
     context.ledgerPath = ImportLedgerPath(PathJoin(root.AsView(), u8".cache").AsView());
     ScriptFileImporter importer;

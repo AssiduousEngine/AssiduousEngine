@@ -26,7 +26,7 @@ using namespace foundation::core;
 export namespace pipeline
 {
     /// The top-level folder of the sources that holds code (scripts, script projects): Code/Weapon.cs
-    /// is a script's file. A project lays its own code folder there (NativeFileSystem::MapFolder).
+    /// is a script's file. A project lays its own code folder there (NativeFileSystem::Link).
     inline constexpr StringView kCodeGroup = u8"Code";
 
     /// Where a creator makes its asset: the group the user picked, if any, the source database's

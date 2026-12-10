@@ -320,7 +320,7 @@ TEST_CASE("script assembly: a project's local files are written beside it when i
     // beside it, the cook's local files; nothing under the sources folder.
     const String code = PathAbsolute(PathJoin(bed.root.AsView(), u8"code").AsView());
     foundation::vfs::NativeFileSystem sourcesMount(src.AsView(), DefaultAllocator());
-    sourcesMount.MapFolder(kCodeGroup, code.AsView());
+    sourcesMount.Link(kCodeGroup, code.AsView());
     AssetCreationContext context;
     context.root = bed.sourceDb->RootGroup();
     context.sources = &sourcesMount;

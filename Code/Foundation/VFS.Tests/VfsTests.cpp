@@ -490,7 +490,7 @@ TEST_CASE("vfs: NativeFileSystem maps one top-level folder to another on disk")
     REQUIRE(disk.Save(u8"scratch_vfs_map/Sources/Code/Old.cs", Span<const byte>{hidden, 1}).IsOk());
 
     NativeFileSystem project(sources, DefaultAllocator());
-    project.MapFolder(u8"Code", code);
+    project.Link(u8"Code", code);
     CHECK(project.Exists(u8"Models/a.bin"));
     CHECK(project.Exists(u8"Code/Weapon.cs"));
     CHECK_FALSE(project.Exists(u8"Code/Old.cs")); // the folder of that name under Sources/ is hidden
@@ -657,4 +657,94 @@ TEST_CASE("vfs: a layered mount's watch sees a change in a layer, one laid after
     CHECK(sawExtra);
 
     (void)RemoveDirectoryRecursive(u8"scratch_vfs_watch");
+}
+
+// A plugin's content is linked into a project's sources at Plugins/<id>: the mount reads, lists,
+// writes and renames through the link as through its own folders, shows Plugins though nothing is on
+// disk for it, and forgets the link's files when it is taken away.
+TEST_CASE("vfs: a link at a nested path is read, listed, written and renamed through, and leaves with Unlink")
+{
+    (void)RemoveDirectoryRecursive(u8"scratch_vfs_link");
+    WriteTree(u8"scratch_vfs_link/Sources", {u8"Models/a.bin"});
+    WriteTree(u8"scratch_vfs_link/Lamp/Content", {u8"Shades/red.xasset"});
+
+    NativeFileSystem sources(u8"scratch_vfs_link/Sources", DefaultAllocator());
+    sources.Link(u8"Plugins/lamp", u8"scratch_vfs_link/Lamp/Content");
+    CHECK(sources.Exists(u8"Plugins"));
+    CHECK(sources.Exists(u8"Plugins/lamp"));
+    CHECK(sources.Exists(u8"Plugins/lamp/Shades/red.xasset"));
+    CHECK(static_cast<bool>(sources.Open(u8"Plugins/lamp/Shades/red.xasset", FileMode::Read)));
+
+    Array<DirEntry> top;
+    REQUIRE(sources.Enumerate(u8"", top).IsOk());
+    usize plugins = 0;
+    for (const DirEntry& entry : top)
+        plugins += entry.name == StringView(u8"Plugins") && entry.isDirectory ? 1u : 0u;
+    CHECK(plugins == 1u);
+    Array<DirEntry> links;
+    REQUIRE(sources.Enumerate(u8"Plugins", links).IsOk()); // nothing on disk for Plugins itself
+    REQUIRE(links.Size() == 1u);
+    CHECK(links[0].name == StringView(u8"lamp"));
+
+    // Writes and a rename land in the linked folder.
+    const byte two[] = {byte{2}, byte{2}};
+    REQUIRE(sources.Save(u8"Plugins/lamp/Shades/blue.xasset", Span<const byte>{two, 2}).IsOk());
+    CHECK(FileExists(u8"scratch_vfs_link/Lamp/Content/Shades/blue.xasset"));
+    REQUIRE(sources.Move(u8"Plugins/lamp/Shades/blue.xasset", u8"Plugins/lamp/Shades/green.xasset").IsOk());
+    CHECK(FileExists(u8"scratch_vfs_link/Lamp/Content/Shades/green.xasset"));
+    CHECK_FALSE(FileExists(u8"scratch_vfs_link/Sources/Plugins/lamp/Shades/green.xasset"));
+
+    // The link's own folder and the one above it are the link's, not the mount's.
+    CHECK(sources.DeleteDirectory(u8"Plugins/lamp").Code() == ErrorCode::NotSupported);
+    CHECK(sources.Move(u8"Plugins", u8"Other").Code() == ErrorCode::NotSupported);
+    CHECK(sources.CreateDirectory(u8"Plugins").IsOk()); // there already: nothing to make
+
+    // A watch of the root sees a file added through the link.
+    IChangeSource* changes = sources.ChangeSource();
+    REQUIRE(changes != nullptr);
+    changes->Track(u8"");
+    WriteTree(u8"scratch_vfs_link/Lamp/Content", {u8"Shades/new.xasset"});
+    Array<String> changed;
+    (void)changes->Poll(changed);
+    bool sawNew = false;
+    for (const String& path : changed)
+        sawNew = sawNew || path == StringView(u8"Plugins/lamp/Shades/new.xasset");
+    CHECK(sawNew);
+
+    CHECK(sources.Unlink(u8"Plugins/lamp"));
+    CHECK_FALSE(sources.Unlink(u8"Plugins/lamp"));
+    CHECK_FALSE(sources.Exists(u8"Plugins/lamp/Shades/red.xasset"));
+    CHECK_FALSE(sources.Exists(u8"Plugins"));
+    CHECK(FileExists(u8"scratch_vfs_link/Lamp/Content/Shades/red.xasset")); // the files stay where they are
+
+    (void)RemoveDirectoryRecursive(u8"scratch_vfs_link");
+}
+
+TEST_CASE("vfs: a read-only link refuses every write through it, and reads as any other")
+{
+    (void)RemoveDirectoryRecursive(u8"scratch_vfs_readonly");
+    WriteTree(u8"scratch_vfs_readonly/Sources", {u8"Models/a.bin"});
+    WriteTree(u8"scratch_vfs_readonly/Lamp", {u8"red.xasset"});
+
+    NativeFileSystem sources(u8"scratch_vfs_readonly/Sources", DefaultAllocator());
+    sources.Link(u8"Plugins/lamp", u8"scratch_vfs_readonly/Lamp", /*readOnly=*/true);
+    CHECK(sources.IsReadOnly(u8"Plugins/lamp/red.xasset"));
+    CHECK_FALSE(sources.IsReadOnly(u8"Models/a.bin"));
+    CHECK(static_cast<bool>(sources.Open(u8"Plugins/lamp/red.xasset", FileMode::Read)));
+
+    const byte two[] = {byte{2}, byte{2}};
+    CHECK(sources.Save(u8"Plugins/lamp/red.xasset", Span<const byte>{two, 2}).Code() == ErrorCode::ReadOnly);
+    CHECK(sources.Save(u8"Plugins/lamp/blue.xasset", Span<const byte>{two, 2}).Code() == ErrorCode::ReadOnly);
+    CHECK(sources.Delete(u8"Plugins/lamp/red.xasset").Code() == ErrorCode::ReadOnly);
+    CHECK(sources.Move(u8"Plugins/lamp/red.xasset", u8"Models/red.xasset").Code() == ErrorCode::ReadOnly);
+    CHECK(sources.Move(u8"Models/a.bin", u8"Plugins/lamp/a.bin").Code() == ErrorCode::ReadOnly);
+    CHECK(sources.CreateDirectory(u8"Plugins/lamp/More").Code() == ErrorCode::ReadOnly);
+    CHECK_FALSE(FileExists(u8"scratch_vfs_readonly/Lamp/blue.xasset"));
+    CHECK(FileExists(u8"scratch_vfs_readonly/Lamp/red.xasset"));
+    CHECK(FileExists(u8"scratch_vfs_readonly/Sources/Models/a.bin"));
+
+    // The rest of the mount writes as before.
+    CHECK(sources.Save(u8"Models/b.bin", Span<const byte>{two, 2}).IsOk());
+
+    (void)RemoveDirectoryRecursive(u8"scratch_vfs_readonly");
 }

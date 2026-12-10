@@ -6,6 +6,13 @@
 // NativeFileSystem: backs logical paths with a real directory prefix. Supports
 // read, enumerate, write, stat, and watch.
 //
+// Links make a folder within the mount another folder on disk ("Code" a project's code folder,
+// "Plugins/dialogue" a plugin package's content): a path under a link resolves under its folder,
+// listing the link's parent shows it in place of any folder of its name there, and the folders
+// above it are listed though nothing is on disk for them. A read-only link refuses every write
+// through it (ErrorCode::ReadOnly), and a link's own folder, or one above it, cannot be moved,
+// deleted or made by hand.
+//
 // The watch capability is a stat-sweep change source: Track(dir) snapshots every regular file
 // under the directory (recursive; "" is the whole mount), and each Poll() re-walks the tracked
 // trees and diffs (size, mtime) against the snapshot, emitting added, changed and removed
@@ -167,7 +174,7 @@ export namespace foundation::vfs
     {
     public:
         NativeFileSystem(StringView root, IAllocator& allocator)
-            : m_root(root, allocator), m_allocator(&allocator)
+            : m_root(root, allocator), m_allocator(&allocator), m_links(allocator)
         {
         }
 
@@ -190,6 +197,8 @@ export namespace foundation::vfs
 
         [[nodiscard]] bool Exists(StringView path) override
         {
+            if (AboveLink(path))
+                return true;
             const String full = FullPath(path);
             return FileExists(full.AsView()) || DirectoryExists(full.AsView());
         }
@@ -220,7 +229,8 @@ export namespace foundation::vfs
         [[nodiscard]] Status Enumerate(StringView folder, Array<DirEntry>& out) override
         {
             const String full = FullPath(folder);
-            const bool ok = ListDirectory(
+            const usize first = out.Size();
+            bool ok = ListDirectory(
                 full.AsView(),
                 [](void* ctx, StringView name, bool isDir)
                 {
@@ -228,14 +238,31 @@ export namespace foundation::vfs
                     dst->PushBack(DirEntry{String(name), isDir});
                 },
                 &out);
-            if (ok && !m_mappedName.IsEmpty() && IsTop(folder))
+            // A link directly in the folder stands in for any folder of its name there; one deeper
+            // shows the folder on its way, made or not.
+            for (const LinkedFolder& link : m_links)
             {
-                // The mapped folder stands in for any folder of its name under the root.
-                for (usize i = out.Size(); i-- > 0;)
-                    if (out[i].name == m_mappedName)
+                StringView below;
+                if (!Within(link.path.AsView(), folder, below) || below.IsEmpty())
+                    continue;
+                const usize slash = below.Find(utf8char('/'));
+                const StringView name = slash == StringView::kNotFound ? below : below.SubStr(0, slash);
+                const bool direct = slash == StringView::kNotFound;
+                bool listed = false;
+                for (usize i = out.Size(); i-- > first;)
+                {
+                    if (out[i].name != name)
+                        continue;
+                    if (direct)
                         out.RemoveAt(i);
-                if (DirectoryExists(m_mappedRoot.AsView()))
-                    out.PushBack(DirEntry{String(m_mappedName), true});
+                    else
+                        listed = listed || out[i].isDirectory;
+                }
+                if (!listed && (!direct || DirectoryExists(link.folder.AsView())))
+                {
+                    out.PushBack(DirEntry{String(name), true});
+                    ok = true;
+                }
             }
             return ok ? Status{} : Status{ErrorCode::NotFound};
         }
@@ -243,6 +270,8 @@ export namespace foundation::vfs
         // --- IWritableFileSystem ---
         [[nodiscard]] Status Save(StringView path, Span<const byte> data) override
         {
+            if (const Status refused = RefuseWrite(path); !refused.IsOk())
+                return refused;
             const String full = FullPath(path);
             EnsureParentDirectories(full.AsView());
 
@@ -255,6 +284,8 @@ export namespace foundation::vfs
 
         [[nodiscard]] Status Delete(StringView path) override
         {
+            if (const Status refused = RefuseWrite(path); !refused.IsOk())
+                return refused;
             const String full = FullPath(path);
             const bool deleted = FileDelete(full.AsView());
             if (deleted)
@@ -266,6 +297,10 @@ export namespace foundation::vfs
 
         [[nodiscard]] Status Move(StringView from, StringView to) override
         {
+            if (const Status refused = RefuseWrite(from); !refused.IsOk())
+                return refused;
+            if (const Status refused = RefuseWrite(to); !refused.IsOk())
+                return refused;
             const String fullFrom = FullPath(from);
             const String fullTo = FullPath(to);
             EnsureParentDirectories(fullTo.AsView());
@@ -280,6 +315,8 @@ export namespace foundation::vfs
 
         [[nodiscard]] Status DeleteDirectory(StringView path) override
         {
+            if (const Status refused = RefuseWrite(path); !refused.IsOk())
+                return refused;
             const String full = FullPath(path);
             const bool removed = RemoveDirectory(full.AsView());
             if (removed)
@@ -291,6 +328,10 @@ export namespace foundation::vfs
 
         [[nodiscard]] Status CreateDirectory(StringView path) override
         {
+            if (AboveLink(path) || IsLink(path))
+                return Status{}; // there already
+            if (const Status refused = RefuseWrite(path); !refused.IsOk())
+                return refused;
             const String full = FullPath(path);
             EnsureParentDirectories(full.AsView()); // the ancestors
             // ...then the leaf itself (qualified: the member CreateDirectory shadows it here).
@@ -305,22 +346,43 @@ export namespace foundation::vfs
         /// The mount's folder on disk, as it was given.
         [[nodiscard]] StringView Root() const noexcept { return m_root.AsView(); }
 
-        /// Makes the top-level folder `name` of this mount another folder on disk, `folder`: a path
-        /// whose first part is `name` resolves under `folder`, and listing the root shows `name` in
-        /// place of any folder of that name under it: two folders on disk read as one. One mapping; a
-        /// second replaces the first.
-        void MapFolder(StringView name, StringView folder)
+        /// Makes the folder `path` within this mount (one part, "Code", or more, "Plugins/dialogue")
+        /// the folder `folder` on disk: a path under it resolves under `folder`, and listing its
+        /// parent shows it in place of any folder of its name there. A read-only link refuses every
+        /// write through it. A second link at the same path replaces the first.
+        void Link(StringView path, StringView folder, bool readOnly = false)
         {
-            m_mappedName = String(name, *m_allocator);
-            m_mappedRoot = String(folder, *m_allocator);
+            (void)Unlink(path);
+            m_links.PushBack(LinkedFolder{String(path, *m_allocator), String(folder, *m_allocator), readOnly});
+        }
+
+        /// Takes the link at `path` away; what it showed is gone from the mount. False when none is there.
+        bool Unlink(StringView path)
+        {
+            for (usize i = 0; i < m_links.Size(); ++i)
+            {
+                if (m_links[i].path.AsView() == path)
+                {
+                    m_links.RemoveAt(i);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// Whether a write to `path` is refused: it is under a read-only link.
+        [[nodiscard]] bool IsReadOnly(StringView path) const
+        {
+            const LinkedFolder* link = LinkOf(path);
+            return link != nullptr && link->readOnly;
         }
 
         /// The file on disk that `path` (relative to the mount) names.
         [[nodiscard]] String FullPath(StringView path) const
         {
             StringView rest;
-            if (AfterFolder(path, m_mappedName.AsView(), rest))
-                return rest.IsEmpty() ? String(m_mappedRoot.AsView(), *m_allocator) : PathJoin(m_mappedRoot.AsView(), rest, *m_allocator);
+            if (const LinkedFolder* link = LinkOf(path, &rest))
+                return rest.IsEmpty() ? String(link->folder.AsView(), *m_allocator) : PathJoin(link->folder.AsView(), rest, *m_allocator);
             return PathJoin(m_root.AsView(), path, *m_allocator);
         }
 
@@ -353,13 +415,80 @@ export namespace foundation::vfs
             }
         }
 
-        // Whether `folder` is the mount's root.
-        static bool IsTop(StringView folder) { return folder.IsEmpty() || folder == StringView(u8"."); }
+        struct LinkedFolder
+        {
+            String path;   // within the mount
+            String folder; // on disk
+            bool readOnly = false;
+        };
+
+        // Whether `path` is `folder` or under it (the root, "" or ".", holds everything); `rest` is
+        // what follows it.
+        static bool Within(StringView path, StringView folder, StringView& rest)
+        {
+            if (folder.IsEmpty() || folder == StringView(u8"."))
+            {
+                rest = path;
+                return true;
+            }
+            return AfterFolder(path, folder, rest);
+        }
+
+        // The link `path` is at or under (the deepest), `rest` what follows it; null when none.
+        [[nodiscard]] const LinkedFolder* LinkOf(StringView path, StringView* rest = nullptr) const
+        {
+            const LinkedFolder* found = nullptr;
+            StringView after;
+            for (const LinkedFolder& link : m_links)
+            {
+                StringView candidate;
+                if (AfterFolder(path, link.path.AsView(), candidate) && (found == nullptr || link.path.Size() > found->path.Size()))
+                {
+                    found = &link;
+                    after = candidate;
+                }
+            }
+            if (rest != nullptr)
+                *rest = after;
+            return found;
+        }
+
+        // Whether `path` is a link's own folder.
+        [[nodiscard]] bool IsLink(StringView path) const
+        {
+            for (const LinkedFolder& link : m_links)
+                if (link.path.AsView() == path)
+                    return true;
+            return false;
+        }
+
+        // Whether `path` is a folder on the way to a link ("Plugins" for "Plugins/dialogue"), which
+        // the mount shows whether or not it is on disk.
+        [[nodiscard]] bool AboveLink(StringView path) const
+        {
+            if (path.IsEmpty())
+                return false;
+            for (const LinkedFolder& link : m_links)
+            {
+                StringView below;
+                if (AfterFolder(link.path.AsView(), path, below) && !below.IsEmpty())
+                    return true;
+            }
+            return false;
+        }
+
+        // Why a write to `path` is refused, or Ok: under a read-only link (ReadOnly), or a link's
+        // own folder or one above it, which are the links' and not the mount's (NotSupported).
+        [[nodiscard]] Status RefuseWrite(StringView path) const
+        {
+            if (IsLink(path) || AboveLink(path))
+                return Status{ErrorCode::NotSupported};
+            return IsReadOnly(path) ? Status{ErrorCode::ReadOnly} : Status{};
+        }
 
         String m_root;
         IAllocator* m_allocator;
-        String m_mappedName; // MapFolder: empty when nothing is mapped
-        String m_mappedRoot;
+        Array<LinkedFolder> m_links;
         UniquePtr<NativeChangeSource> m_changeSource; // lazy (most mounts never watch)
     };
 }
