@@ -338,6 +338,8 @@ namespace editor
             return u8"always-export-group";
         case ExportRootReason::ManifestDefault:
             return u8"manifest-default";
+        case ExportRootReason::Own:
+            return u8"own";
         }
         return u8"?";
     }
@@ -413,6 +415,33 @@ namespace editor
             for (const Guid& id : members)
             {
                 add(id, ExportRootReason::Group);
+            }
+        }
+        return roots;
+    }
+
+    Array<ExportRoot> ContentRoots(EditorProject& project, const foundation::runtime::PluginHost* plugins, StringView platform)
+    {
+        Array<ExportRoot> roots;
+        Array<foundation::content::Instance*> records;
+        detail::CollectAllInstances(*project.SourceDb().RootGroup(), records);
+        HashMap<Guid, u8> seen;
+        for (foundation::content::Instance* record : records)
+        {
+            StringView rest;
+            if (foundation::vfs::AfterFolder(record->Path().AsView(), engine::project::kPluginContentGroup, rest))
+            {
+                continue; // a plugin's: only when reached
+            }
+            seen.InsertOrAssign(record->Id(), u8(1));
+            roots.PushBack(ExportRoot{record->Id(), record->Path(), ExportRootReason::Own});
+        }
+        for (ExportRoot& root : CollectExportRoots(project, plugins, platform))
+        {
+            if (seen.Find(root.id) == nullptr)
+            {
+                seen.InsertOrAssign(root.id, u8(1));
+                roots.PushBack(Move(root));
             }
         }
         return roots;
@@ -738,7 +767,9 @@ namespace editor
             detail::CollectAllInstances(*project.CookedDb().RootGroup(), cooked);
             for (foundation::content::Instance* product : cooked)
             {
-                if (reachable->Find(product->Id()) != nullptr)
+                // A product whose source is gone (a plugin turned off, before a cook swept it) does
+                // not ship, though a reference to it is kept as written.
+                if (reachable->Find(product->Id()) != nullptr && project.SourceDb().GetInstance(product->Id()) != nullptr)
                 {
                     reachablePaths->InsertOrAssign(product->Path(), u8(1));
                     ++keptProducts;
@@ -2246,18 +2277,32 @@ namespace editor
             VariantsForPlatform(project, preset.platform.AsView());
         const Span<const ContentVariant> variantSpan(variants.Data(), variants.Size());
 
+        // A project with plugin content ships, when it does not prune, all of its own content and a
+        // plugin's only where something reaches it (or it is flagged): the same reach, from every
+        // record of its own. Without the scenes' references (no scanner, nothing found for it)
+        // nothing is dropped, and that is said.
+        bool reachPlugins = !prune && !project.PluginContentLinks().IsEmpty();
+        if (reachPlugins && !haveScanner && plugins.contentReach == nullptr)
+        {
+            LOG_WARNING(u8"Export",
+                        u8"preset '{}': the plugins' content ships whole - no scene-reference scanner or reach was supplied to "
+                        u8"leave out what the game does not use",
+                        preset.name);
+            reachPlugins = false;
+        }
+
         Status contentStatus;
-        if (prune)
+        if (prune || reachPlugins)
         {
             // Seed the roots, expand the scene-graph edges, take the PlanFor closure, then cook,
             // stage and pack only that. The scene-edge expansion is either precomputed (the editor's
             // main-thread pre-scan) or run inline through the scanner (CLI). `seeds` is still
             // recomputed here for the report (metadata only, safe in the background); it drives the
             // display, while planRoots drives the cook and the pack.
-            const Array<ExportRoot> seeds = CollectExportRoots(project, plugins.host, preset.platform.AsView());
-            const Array<Guid> planRoots = havePrecomputed
-                                              ? *precomputedReachableRoots
-                                              : ExpandReachableRoots(project, seeds, *scanner);
+            const Array<ExportRoot> seeds = prune ? CollectExportRoots(project, plugins.host, preset.platform.AsView())
+                                                  : ContentRoots(project, plugins.host, preset.platform.AsView());
+            const Array<Guid>* precomputed = prune ? precomputedReachableRoots : plugins.contentReach;
+            const Array<Guid> planRoots = precomputed != nullptr ? *precomputed : ExpandReachableRoots(project, seeds, *scanner);
             Array<Guid> reachableList;
             contentStatus = CookReachable(project, builders,
                                           Span<const Guid>(planRoots.Data(), planRoots.Size()),
@@ -2277,8 +2322,8 @@ namespace editor
                 }
                 contentStatus =
                     ExportContent(project, contentDir.AsView(), result.content, onProgress,
-                                  sceneStreams, &reachable, &seeds, &result.pruning, variantSpan,
-                                  preset.includeShaderSource);
+                                  sceneStreams, &reachable, prune ? &seeds : nullptr, prune ? &result.pruning : nullptr,
+                                  variantSpan, preset.includeShaderSource);
             }
         }
         else if (cook)

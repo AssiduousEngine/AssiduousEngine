@@ -131,6 +131,8 @@ export namespace editor::app
             HashMap<Guid, Array<byte>> sceneStreams;
             Array<Guid> reachableRoots;
             bool reachableValid = false;
+            Array<Guid> contentReach; // a preset that does not prune, with plugin content (ExportPlugins::contentReach)
+            bool contentReachValid = false;
             editor::ExportResult result;
             bool jobDone = false;
             Status jobStatus;

@@ -71,6 +71,8 @@ export namespace editor
         Group, // an instance under a group flagged "Always export contents" (ExportRoots::groups)
         ManifestDefault, // an asset the manifest's settings or a loaded plugin's settings name
                          // (input map, bus layout, UI font, the loading document, a dialogue cast)
+        Own,             // a record of the project's own: an export that does not prune ships them
+                         // all, and a plugin's content only when they reach it
     };
 
     [[nodiscard]] StringView ExportRootReasonName(ExportRootReason r);
@@ -551,6 +553,12 @@ export namespace editor
     /// CookDriver::PlanFor with; PlanFor then closes the asset-to-asset edges. `scanner` supplies
     /// the scene-to-asset edges. Without it the scene contents cannot be discovered, so the caller
     /// must supply it when pruning.
+    /// The roots of an export that does not prune, in a project with plugin content: every record
+    /// of the project's own (Own), then the export roots, so all of the project's content ships and
+    /// a plugin's only where something reaches it.
+    [[nodiscard]] Array<ExportRoot> ContentRoots(EditorProject& project, const foundation::runtime::PluginHost* plugins,
+                                                 StringView platform);
+
     [[nodiscard]] Array<Guid> ExpandReachableRoots(EditorProject& project,
                                                    const Array<ExportRoot>& seeds,
                                                    const SceneReferenceScanner& scanner);
@@ -722,6 +730,12 @@ export namespace editor
     {
         const foundation::runtime::PluginHost* host = nullptr; // what the scripts are checked against
         const ExportPluginServices* hooks = nullptr;           // what runs over the staged dist
+        /// For a preset that does not prune, in a project with plugin content: the reachable roots
+        /// from every record of the project's own and the export roots (ContentRoots, expanded
+        /// across the scenes), found where scenes load (the editor's main thread). A plugin's
+        /// content ships only when they reach it. Null: found with the scanner when one is given,
+        /// else everything ships, with a warning.
+        const Array<Guid>* contentReach = nullptr;
     };
 
     /// Produces one preset's dist under `outRoot`: resolves its template, exports the content

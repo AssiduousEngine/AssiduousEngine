@@ -4143,3 +4143,125 @@ TEST_CASE("export: a plugin's player hook chooses a player of the project's own,
     project.Reset();
     NukeTree(projectDir.AsView());
 }
+
+namespace plugincontent
+{
+    // An asset that may refer to one other (its product needs that one at runtime).
+    class LinkedAsset final : public pipeline::Asset
+    {
+        RTTI_OBJECT(LinkedAsset, pipeline::Asset)
+    public:
+        Guid refers;
+        void Serialize(ISerializer& ar) override
+        {
+            pipeline::Asset::Serialize(ar);
+            foundation::core::Serialize(ar, "refers", refers);
+        }
+    };
+
+    class LinkedProduct final : public ISerializable
+    {
+        RTTI_OBJECT(LinkedProduct, ISerializable)
+    public:
+        i32 value = 0;
+        void Serialize(ISerializer& ar) override { foundation::core::Serialize(ar, "value", value); }
+    };
+
+    class LinkedBuilder final : public pipeline::DefaultAssetBuilder
+    {
+    public:
+        [[nodiscard]] const TypeInfo* AssetType() const override { return &LinkedAsset::StaticType(); }
+        [[nodiscard]] const TypeInfo* ProductType() const override { return &LinkedProduct::StaticType(); }
+        void ScanDependencies(const pipeline::Asset& asset, pipeline::AssetBuildContext&, pipeline::AssetDependencies& out) override
+        {
+            const auto& linked = static_cast<const LinkedAsset&>(asset);
+            if (!linked.refers.IsNil())
+                out.references.PushBack(linked.refers);
+        }
+        [[nodiscard]] Status Build(const pipeline::Asset&, pipeline::AssetBuildContext& ctx) override
+        {
+            LinkedProduct product;
+            product.value = 1;
+            return ctx.output->WriteObject(product);
+        }
+    };
+}
+RTTI_DEFINE_OBJECT(plugincontent::LinkedAsset, "rtti::tests::export::plugincontent")
+RTTI_DEFINE_OBJECT(plugincontent::LinkedProduct, "rtti::tests::export::plugincontent")
+
+// A plugin's content ships only where the game reaches it, whether or not the preset prunes: the
+// project's own asset refers to the plugin's glass, so it ships and the plugin's spare does not, until
+// it is flagged Always Export; with the plugin off nothing of it ships, the reference kept as written.
+TEST_CASE("export: a plugin's content ships where the project's reaches it or it is flagged, and not when the plugin is off")
+{
+    GlobalTypeRegistry().Register(plugincontent::LinkedAsset::StaticType());
+    GlobalTypeRegistry().Register(plugincontent::LinkedProduct::StaticType());
+    RegisterSerializable<plugincontent::LinkedAsset>();
+    RegisterSerializable<plugincontent::LinkedProduct>();
+    const String projectDir = TempDir(u8"scratch_export_plugin_content");
+    const String outRoot = TempDir(u8"scratch_export_plugin_content_out");
+    NukeTree(projectDir.AsView());
+    NukeTree(outRoot.AsView());
+    REQUIRE(editor::EditorProject::Create(DefaultAllocator(), projectDir.AsView(), u8"Lamps", {}, {}).IsOk());
+    UniquePtr<editor::EditorProject> project = editor::EditorProject::Open(DefaultAllocator(), projectDir.AsView());
+    REQUIRE(static_cast<bool>(project));
+    REQUIRE(CreateDirectories(PathJoin(projectDir.AsView(), u8"Plugins/Lamp/Content").AsView()));
+    project->Settings().EnablePlugin(u8"lamp").path = String(u8"Plugins/Lamp");
+    REQUIRE(project->SaveSettings().IsOk());
+    (void)project->RelinkPluginContent();
+
+    foundation::content::Group* root = project->SourceDb().RootGroup();
+    foundation::content::Group* lamp = root->CreateGroup(u8"Plugins")->CreateGroup(u8"lamp");
+    const auto make = [](foundation::content::Group& group, StringView name, const Guid& refers)
+    {
+        foundation::content::Instance* record = group.CreateInstance(name, plugincontent::LinkedAsset::StaticType());
+        REQUIRE(record != nullptr);
+        plugincontent::LinkedAsset asset;
+        asset.refers = refers;
+        REQUIRE(record->WriteObject(asset).IsOk());
+        return record->Id();
+    };
+    const Guid glass = make(*lamp, u8"glass", Guid{});
+    const Guid spare = make(*lamp, u8"spare", Guid{});
+    (void)make(*root, u8"post", glass);
+
+    editor::TemplateRegistry registry;
+    editor::ExportPreset preset;
+    preset.name = String(u8"Host");
+    preset.platform = String(GetHostPlatformName());
+    preset.outputSubdir = String(u8"host");
+    pipeline::BuilderRegistry builders{DefaultAllocator()};
+    builders.Register(UniquePtr<pipeline::IAssetBuilder>(DefaultAllocator().New<plugincontent::LinkedBuilder>(), DefaultAllocator()));
+    const editor::SceneReferenceScanner noScenes = [](foundation::content::Instance&, foundation::content::ContentDatabase&, editor::SceneReferences&) {};
+
+    const auto shipped = [&](StringView path)
+    {
+        editor::ExportResult result;
+        REQUIRE(editor::ExportOne(*project, preset, registry, builders, outRoot.AsView(), TestDataRoot(), false, &result, {}, true,
+                                  nullptr, &noScenes, nullptr, {}, /*contentOnly*/ true)
+                    .IsOk());
+        foundation::vfs::PakFileSystem pak(PathJoin(result.outputDir.AsView(), project::kDistContentPak).AsView());
+        REQUIRE(pak.IsValid());
+        foundation::content::ContentDatabase db(DefaultAllocator(), pak, BinarySerializerFactory(), project::kCookedAssetExtension);
+        return db.GetInstance(path) != nullptr;
+    };
+    CHECK(shipped(u8"post"));
+    CHECK(shipped(u8"Plugins/lamp/glass"));
+    CHECK_FALSE(shipped(u8"Plugins/lamp/spare"));
+
+    // Flagged Always Export, it ships though nothing reaches it.
+    project->ExportRoots().instances.PushBack(spare);
+    CHECK(shipped(u8"Plugins/lamp/spare"));
+    project->ExportRoots().instances.Clear();
+
+    // The plugin off: its content is gone, the project's asset still ships, its reference kept.
+    REQUIRE(project->Settings().DisablePlugin(u8"lamp"));
+    (void)project->RelinkPluginContent();
+    CHECK(project->SourceDb().GetInstance(glass) == nullptr);
+    CHECK(shipped(u8"post"));
+    CHECK_FALSE(shipped(u8"Plugins/lamp/glass"));
+
+    project.Reset();
+    NukeTree(projectDir.AsView());
+    NukeTree(outRoot.AsView());
+}

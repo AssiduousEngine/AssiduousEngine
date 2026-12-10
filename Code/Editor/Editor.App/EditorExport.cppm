@@ -299,6 +299,37 @@ export namespace editor::app
                 m_reachableRoots = editor::ExpandReachableRoots(*project, seeds, adapter);
                 m_reachableValid = true;
             }
+            // A preset that does not prune, in a project with plugin content, ships a plugin's content
+            // only where the project's own reaches it: that reach is found here too, from the roots
+            // of each such preset's platform.
+            m_contentReach.Clear();
+            m_contentReachValid = false;
+            if (!project->PluginContentLinks().IsEmpty() && context.SceneRefScanner)
+            {
+                editor::EditorContext* contextPtr = &context;
+                const editor::SceneReferenceScanner adapter =
+                    [contextPtr](foundation::content::Instance& inst, foundation::content::ContentDatabase& db, editor::SceneReferences& refs)
+                { contextPtr->SceneRefScanner(inst, db, refs.resources, refs.prefabs); };
+                Array<editor::ExportRoot> seeds;
+                for (const editor::ExportPreset& p : m_presets.presets)
+                {
+                    if (p.pruneToReachable || (!all && p.name.AsView() != presetName.AsView()))
+                        continue;
+                    for (editor::ExportRoot& root : editor::ContentRoots(*project, context.Plugins(), p.platform.AsView()))
+                    {
+                        bool known = false;
+                        for (const editor::ExportRoot& seen : seeds)
+                            known = known || seen.id == root.id;
+                        if (!known)
+                            seeds.PushBack(Move(root));
+                    }
+                }
+                if (!seeds.IsEmpty())
+                {
+                    m_contentReach = editor::ExpandReachableRoots(*project, seeds, adapter);
+                    m_contentReachValid = true;
+                }
+            }
             const Array<Guid>* reachableRoots = m_reachableValid ? &m_reachableRoots : nullptr;
             const editor::ExportPresetSet* presetsPtr = &m_presets;
 
@@ -308,7 +339,8 @@ export namespace editor::app
             const String outRoot = Absolutize(PathJoin(project->Directory(), engine::project::kProjectDistDir).AsView());
             const String title(all ? StringView(u8"Export All") : StringView(u8"Export"));
             // The project's plugins as the editor loaded them: the scripts' check and the export hooks.
-            const editor::ExportPlugins plugins{m_services.context->Plugins(), m_services.context->ExportHooks()};
+            const editor::ExportPlugins plugins{m_services.context->Plugins(), m_services.context->ExportHooks(),
+                                                m_contentReachValid ? &m_contentReach : nullptr};
             EditorExport* self = this;
             (void)m_services.tasks->Submit(
                 title.AsView(),
@@ -361,5 +393,7 @@ export namespace editor::app
         editor::ExportPresetSet m_presets;                   // the running job's presets
         Array<Guid> m_reachableRoots;                        // the running job's reachable closure
         bool m_reachableValid = false;
+        Array<Guid> m_contentReach; // the running job's reach for presets that do not prune (ExportPlugins::contentReach)
+        bool m_contentReachValid = false;
     };
 }
