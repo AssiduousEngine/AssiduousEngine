@@ -223,7 +223,7 @@ namespace engine::runtime
             core::IAllocator& allocator = host.Subsystems().Allocator();
             core::UniquePtr<foundation::vfs::LayeredFileSystem> layered = core::MakeUnique<foundation::vfs::LayeredFileSystem>(
                 allocator, core::Move(m_dataFileSystem), u8"the data root", allocator);
-            LayLinkedPluginData(*layered);
+            LayOwnPluginData(*layered, m_dataRoot.AsView());
             m_dataLayers = layered.Get();
             m_dataFileSystem = core::Move(layered);
         }
@@ -307,26 +307,25 @@ namespace engine::runtime
 
     }
 
-    bool LayPluginData(foundation::vfs::LayeredFileSystem& data, core::StringView id, core::StringView packageDir)
+    bool LayPluginData(foundation::vfs::LayeredFileSystem& data, core::StringView id, core::StringView folder)
     {
-        const core::String folder = core::PathJoin(packageDir, u8"Data");
-        if (!core::DirectoryExists(folder.AsView()) || data.HasLayer(id))
+        if (!core::DirectoryExists(folder) || data.HasLayer(id))
             return true;
         core::IAllocator& allocator = data.Allocator();
         core::String refusal;
-        if (!data.AddLayer(id, core::MakeUnique<foundation::vfs::NativeFileSystem>(allocator, folder.AsView(), allocator), &refusal).IsOk())
+        if (!data.AddLayer(id, core::MakeUnique<foundation::vfs::NativeFileSystem>(allocator, folder, allocator), &refusal).IsOk())
         {
-            LOG_ERROR(u8"App", u8"plugin '{}': its Data/ is not laid over the data root: {}", id, refusal);
+            LOG_ERROR(u8"App", u8"plugin '{}': its data files are not laid over the data root: {}", id, refusal);
             return false;
         }
-        LOG_INFO(u8"App", u8"plugin '{}': Data/ laid over the data root from {}", id, folder);
+        LOG_INFO(u8"App", u8"plugin '{}': data files laid over the data root from {}", id, folder);
         return true;
     }
 
-    void LayLinkedPluginData(foundation::vfs::LayeredFileSystem& data)
+    void LayOwnPluginData(foundation::vfs::LayeredFileSystem& data, core::StringView dataRoot)
     {
-        for (const foundation::runtime::LinkedPluginFolder& plugin : foundation::runtime::ReadOwnPluginFolders())
-            (void)LayPluginData(data, plugin.id.AsView(), plugin.packageDir.AsView());
+        for (const foundation::runtime::PluginDataFolder& plugin : foundation::runtime::FindOwnPluginDataFolders(dataRoot))
+            (void)LayPluginData(data, plugin.id.AsView(), plugin.folder.AsView());
     }
 
     void DefaultApplication::LayProjectPluginData(core::StringView projectDir, core::Span<const foundation::runtime::EnabledPlugin> enabled)
@@ -337,8 +336,8 @@ namespace engine::runtime
         {
             if (entry.path.IsEmpty() || !m_plugins->IsLoaded(entry.id.AsView()) || m_dataLayers->HasLayer(entry.id.AsView()))
                 continue;
-            const core::String packageDir = core::PathJoin(projectDir, entry.path.AsView());
-            if (LayPluginData(*m_dataLayers, entry.id.AsView(), packageDir.AsView()) && m_dataLayers->HasLayer(entry.id.AsView()))
+            const core::String folder = core::PathJoin(core::PathJoin(projectDir, entry.path.AsView()).AsView(), u8"Data");
+            if (LayPluginData(*m_dataLayers, entry.id.AsView(), folder.AsView()) && m_dataLayers->HasLayer(entry.id.AsView()))
                 m_projectDataLayers.PushBack(core::String(entry.id.AsView()));
         }
     }

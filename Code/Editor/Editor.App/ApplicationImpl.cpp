@@ -240,7 +240,7 @@ namespace editor::app
         m_dataMount = MakeUnique<foundation::vfs::LayeredFileSystem>(
             m_editorAllocator, MakeUnique<foundation::vfs::NativeFileSystem>(m_editorAllocator, m_config.dataRoot.AsView(), m_editorAllocator),
             u8"the data root", m_editorAllocator);
-        engine::runtime::LayLinkedPluginData(*m_dataMount);
+        engine::runtime::LayOwnPluginData(*m_dataMount, m_config.dataRoot.AsView());
         ReportStartup(u8"Loading settings", 0.12f);
         LoadEditorSettings();
         m_context.SetUserEditorSettings(&m_editorSettings);

@@ -66,14 +66,15 @@ export namespace engine::runtime
     // Foundation aliases (sibling engine::* namespaces would otherwise shadow these).
     namespace net = foundation::net;
 
-    /// Lays the `Data/` folder of the plugin package `packageDir` over `data` under the plugin's
+    /// Lays the plugin's data folder `folder` (its package's Data/) over `data` under the plugin's
     /// id, so a file it holds is read at the path it would have under the data root. True when laid
-    /// or when the package has no Data/; false, logged naming both, when a file in it is already in
+    /// or when there is no such folder; false, logged naming both, when a file in it is already in
     /// the mount.
-    bool LayPluginData(foundation::vfs::LayeredFileSystem& data, core::StringView id, core::StringView packageDir);
-    /// Lays the Data/ of every plugin the running binary links, as the build listed their packages
-    /// beside it (a source checkout's; a distribution lists none).
-    void LayLinkedPluginData(foundation::vfs::LayeredFileSystem& data);
+    bool LayPluginData(foundation::vfs::LayeredFileSystem& data, core::StringView id, core::StringView folder);
+    /// Lays the data folder of every plugin the running binary has: the packages the build listed
+    /// beside it (a source checkout's), and the copies an editor distribution keeps under
+    /// `dataRoot` (Plugins/<id>/Data).
+    void LayOwnPluginData(foundation::vfs::LayeredFileSystem& data, core::StringView dataRoot);
 
     class DefaultApplication : public IApplication,
                                public foundation::scene::ISceneObserver,

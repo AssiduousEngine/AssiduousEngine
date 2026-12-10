@@ -70,7 +70,7 @@ TEST_CASE("plugin data: a host lays the Data/ of each plugin the build lists bes
     REQUIRE_FALSE(dataRoot.IsEmpty());
     foundation::vfs::LayeredFileSystem data(MakeUnique<foundation::vfs::NativeFileSystem>(DefaultAllocator(), dataRoot.AsView(), DefaultAllocator()),
                                             u8"the data root", DefaultAllocator());
-    engine::runtime::LayLinkedPluginData(data);
+    engine::runtime::LayOwnPluginData(data, dataRoot.AsView());
     for (const foundation::runtime::LinkedPluginFolder& plugin : foundation::runtime::ReadOwnPluginFolders())
     {
         INFO(Text(plugin.id.AsView()));

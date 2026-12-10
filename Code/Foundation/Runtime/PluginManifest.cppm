@@ -466,6 +466,91 @@ export namespace foundation::runtime
         return ReadLinkedPluginFolders(GetExecutableDirectory().AsView(), name);
     }
 
+    // Where an editor distribution keeps the official plugins' files, under its data root: each
+    // plugin's under `Plugins/<id>/` (its data files in `Plugins/<id>/Data`), since no package
+    // folder is there.
+    inline constexpr StringView kDistributionPluginsFolder = u8"Plugins";
+
+    // A plugin's data folder: the files it reads at the paths they would have under the data root.
+    struct PluginDataFolder
+    {
+        String id;
+        String folder;
+    };
+
+    // Where plugin `id`'s data files are: its package's Data/ as `listed` names the package (a
+    // source checkout's), else the copy an editor distribution keeps under `dataRoot`
+    // (`Plugins/<id>/Data`); empty when neither is there.
+    [[nodiscard]] inline String FindPluginDataFolder(StringView dataRoot, StringView id, Span<const LinkedPluginFolder> listed)
+    {
+        for (const LinkedPluginFolder& plugin : listed)
+        {
+            if (plugin.id.AsView() == id)
+            {
+                String folder = PathJoin(plugin.packageDir.AsView(), u8"Data");
+                if (DirectoryExists(folder.AsView()))
+                {
+                    return folder;
+                }
+            }
+        }
+        if (!dataRoot.IsEmpty())
+        {
+            String copied = PathJoin(PathJoin(PathJoin(dataRoot, kDistributionPluginsFolder).AsView(), id).AsView(), u8"Data");
+            if (DirectoryExists(copied.AsView()))
+            {
+                return copied;
+            }
+        }
+        return String();
+    }
+
+    // Every plugin data folder the running binary has: each listed package's Data/ (a source
+    // checkout's), and each copy an editor distribution keeps under `dataRoot`.
+    [[nodiscard]] inline Array<PluginDataFolder> FindOwnPluginDataFolders(StringView dataRoot)
+    {
+        Array<PluginDataFolder> found;
+        const Array<LinkedPluginFolder> listed = ReadOwnPluginFolders();
+        for (const LinkedPluginFolder& plugin : listed)
+        {
+            String folder = PathJoin(plugin.packageDir.AsView(), u8"Data");
+            if (DirectoryExists(folder.AsView()))
+            {
+                found.PushBack(PluginDataFolder{String(plugin.id.AsView()), Move(folder)});
+            }
+        }
+        if (dataRoot.IsEmpty())
+        {
+            return found;
+        }
+        const String copies = PathJoin(dataRoot, kDistributionPluginsFolder);
+        Array<String> ids;
+        (void)ListDirectory(
+            copies.AsView(),
+            [](void* context, StringView name, bool isDirectory)
+            {
+                if (isDirectory)
+                {
+                    static_cast<Array<String>*>(context)->PushBack(String(name));
+                }
+            },
+            &ids);
+        for (const String& id : ids)
+        {
+            bool known = false;
+            for (const PluginDataFolder& plugin : found)
+            {
+                known = known || plugin.id == id;
+            }
+            String folder = PathJoin(PathJoin(copies.AsView(), id.AsView()).AsView(), u8"Data");
+            if (!known && DirectoryExists(folder.AsView()))
+            {
+                found.PushBack(PluginDataFolder{String(id.AsView()), Move(folder)});
+            }
+        }
+        return found;
+    }
+
     // Writes `manifest` as XML into `out` (the scaffold and the tests write manifests this way).
     [[nodiscard]] inline Status WritePluginManifest(PluginManifest& manifest, MemoryStream& out)
     {

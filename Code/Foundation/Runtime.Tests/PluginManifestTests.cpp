@@ -449,3 +449,27 @@ TEST_CASE("plugin manifest: the build read every manifest the way the C++ reader
     }
     CHECK(sawFixture); // the four-part fixture, with dependencies, is always among them
 }
+
+// A plugin's data files are in its package in a source checkout, and in the copy an editor
+// distribution keeps under its data root, where no package folder is.
+TEST_CASE("plugin data folder: the listed package's Data/, else the distribution's copy under the data root")
+{
+    const StringView root = u8"scratch_runtime_plugin_data";
+    (void)RemoveDirectoryRecursive(root);
+    REQUIRE(CreateDirectories(PathJoin(root, u8"Code/Plugins/Lamp/Data/Engine").AsView()));
+    REQUIRE(CreateDirectories(PathJoin(root, u8"Data/Plugins/torch/Data/Editor").AsView()));
+    REQUIRE(CreateDirectories(PathJoin(root, u8"Code/Plugins/Bare").AsView()));
+    const String data = PathJoin(root, u8"Data");
+
+    const LinkedPluginFolder listed[] = {
+        {String(u8"lamp"), PathJoin(root, u8"Code/Plugins/Lamp")},
+        {String(u8"bare"), PathJoin(root, u8"Code/Plugins/Bare")},
+    };
+    const Span<const LinkedPluginFolder> list(listed, 2);
+    CHECK(FindPluginDataFolder(data.AsView(), u8"lamp", list) == PathJoin(root, u8"Code/Plugins/Lamp/Data"));
+    CHECK(FindPluginDataFolder(data.AsView(), u8"torch", list) == PathJoin(data.AsView(), u8"Plugins/torch/Data"));
+    CHECK(FindPluginDataFolder(data.AsView(), u8"bare", list).IsEmpty()); // a package with no Data/
+    CHECK(FindPluginDataFolder(u8"", u8"torch", list).IsEmpty());
+
+    (void)RemoveDirectoryRecursive(root);
+}

@@ -315,3 +315,25 @@ TEST_CASE("defaultapp: a project package's Data/ is in the data mount while its 
 
     (void)RemoveDirectoryRecursive(project);
 }
+
+// An editor distribution has no package folders: it keeps the official plugins' data files under
+// its data root, Plugins/<id>/Data, and its host lays them over the root as a checkout's are laid
+// from the packages.
+TEST_CASE("defaultapp: a distribution's plugin data under Data/Plugins/<id>/Data is read at the engine's paths")
+{
+    const StringView root = u8"scratch_defaultapp_dist_data";
+    (void)RemoveDirectoryRecursive(root);
+    foundation::vfs::NativeFileSystem disk(root, foundation::core::DefaultAllocator());
+    const byte one[] = {byte{1}};
+    REQUIRE(disk.Save(u8".dataroot", Span<const byte>(one, 1)).IsOk());
+    REQUIRE(disk.Save(u8"Plugins/torch/Data/Editor/Torch/Page.xml", Span<const byte>(one, 1)).IsOk());
+
+    StubHost host;
+    engine::runtime::DefaultApplication app;
+    app.SetDataRoot(root);
+    app.Configure(host);
+    CHECK(app.DataFileSystem().Exists(u8"Editor/Torch/Page.xml"));
+    CHECK(app.DataFileSystem().Exists(u8"Plugins/torch/Data/Editor/Torch/Page.xml")); // the copy itself stays where it is
+
+    (void)RemoveDirectoryRecursive(root);
+}
