@@ -4,7 +4,8 @@ add_executable(Engine.Project.Tests
     TestsMain.cpp
     QualityLevelTests.cpp
     PresentModeTests.cpp
-    SettingAssetTests.cpp)
+    SettingAssetTests.cpp
+    PluginContentTests.cpp)
 
 target_link_libraries(Engine.Project.Tests PRIVATE Engine::Project Foundation::Core doctest::doctest)
 

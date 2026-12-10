@@ -478,31 +478,46 @@ export namespace foundation::runtime
         String folder;
     };
 
-    // Where plugin `id`'s data files are: its package's Data/ as `listed` names the package (a
-    // source checkout's), else the copy an editor distribution keeps under `dataRoot`
-    // (`Plugins/<id>/Data`); empty when neither is there.
-    [[nodiscard]] inline String FindPluginDataFolder(StringView dataRoot, StringView id, Span<const LinkedPluginFolder> listed)
+    // The marker an editor distribution writes beside its data root's .dataroot: in one, the
+    // official plugins' files are copies under Plugins/<id>/ and their content is read-only.
+    inline constexpr StringView kDistributionMarker = u8".distribution";
+
+    // Whether the data root `dataRoot` is an editor distribution's (it holds the marker).
+    [[nodiscard]] inline bool IsDistribution(StringView dataRoot)
+    {
+        return !dataRoot.IsEmpty() && FileExists(PathJoin(dataRoot, kDistributionMarker).AsView());
+    }
+
+    // The folder holding plugin `id`'s files (Data/, Content/, Sources/): its package as `listed`
+    // names it (a source checkout's), else the copy an editor distribution keeps under `dataRoot`
+    // (`Plugins/<id>`); empty when neither is there.
+    [[nodiscard]] inline String FindPluginPackageFolder(StringView dataRoot, StringView id, Span<const LinkedPluginFolder> listed)
     {
         for (const LinkedPluginFolder& plugin : listed)
         {
-            if (plugin.id.AsView() == id)
+            if (plugin.id.AsView() == id && DirectoryExists(plugin.packageDir.AsView()))
             {
-                String folder = PathJoin(plugin.packageDir.AsView(), u8"Data");
-                if (DirectoryExists(folder.AsView()))
-                {
-                    return folder;
-                }
+                return String(plugin.packageDir.AsView());
             }
         }
         if (!dataRoot.IsEmpty())
         {
-            String copied = PathJoin(PathJoin(PathJoin(dataRoot, kDistributionPluginsFolder).AsView(), id).AsView(), u8"Data");
+            String copied = PathJoin(PathJoin(dataRoot, kDistributionPluginsFolder).AsView(), id);
             if (DirectoryExists(copied.AsView()))
             {
                 return copied;
             }
         }
         return String();
+    }
+
+    // Where plugin `id`'s data files are: the Data/ of the folder FindPluginPackageFolder finds;
+    // empty when it has none.
+    [[nodiscard]] inline String FindPluginDataFolder(StringView dataRoot, StringView id, Span<const LinkedPluginFolder> listed)
+    {
+        const String package = FindPluginPackageFolder(dataRoot, id, listed);
+        String folder = package.IsEmpty() ? String() : PathJoin(package.AsView(), u8"Data");
+        return DirectoryExists(folder.AsView()) ? folder : String();
     }
 
     // Every plugin data folder the running binary has: each listed package's Data/ (a source
