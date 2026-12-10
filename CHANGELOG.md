@@ -24,6 +24,10 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   has a group of its own named `Plugins`, and of two records with one guid the project's answers.
   `project_health` lists `pluginIdClashes` and `pluginReferences` (a plugin's asset referring to one
   outside its plugin and the plugins it depends on).
+- Export: a plugin's assets ship only where the game reaches them or they are flagged Always Export,
+  whether or not the preset prunes. A player run from a project folder reads the enabled plugins'
+  assets as the editor does, and an editor distribution carries the official plugins' assets under
+  `Data/Plugins/<id>/`, read-only there.
 - Editor: a plugin's content group shows a linked folder in the asset browser and the pickers. A
   rename, move, duplicate or delete the plugins' groups or a read-only plugin's assets cannot take
   is refused saying why, and `asset_list` and `asset_info` give a plugin's asset its `plugin` and

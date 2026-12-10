@@ -131,16 +131,20 @@ rm -rf "$DIST/Data/Editor/Mock"
 cp "Data/.dataroot" "$DIST/Data/.dataroot"
 echo "An editor distribution: official plugins' files are under Plugins/<id>." > "$DIST/Data/.distribution"
 
-#    The official plugins' data files, which live in their packages (Code/Plugins/<Name>/Data), no
-#    package folder being in a distribution: each one's Data/ and manifest under Data/Plugins/<id>,
-#    where the editor lays them over the data root as a checkout's are laid from the package.
+#    The official plugins' files, which live in their packages (Code/Plugins/<Name>), no package
+#    folder being in a distribution: each one's Data/ (its data files), Content/ and Sources/ (its
+#    assets and what they import from) and manifest under Data/Plugins/<id>. The editor lays the
+#    data files over the data root and links the content into a project read-only, as a checkout's
+#    are laid and linked from the package.
 PLUGIN_SHADERS=()
 for package in Code/Plugins/*/; do
-    [ -d "$package/Data" ] || continue
+    [ -d "$package/Data" ] || [ -d "$package/Content" ] || continue
     id=$(sed -n 's|.*<string name="id">\(.*\)</string>.*|\1|p' "$package/Plugin.xml" | head -1)
     [ -n "$id" ] || { echo "no id in $package/Plugin.xml" >&2; exit 1; }
     mkdir -p "$DIST/Data/Plugins/$id"
-    cp -r "$package/Data" "$DIST/Data/Plugins/$id/Data"
+    for part in Data Content Sources; do
+        if [ -d "$package/$part" ]; then cp -r "$package/$part" "$DIST/Data/Plugins/$id/$part"; fi
+    done
     cp "$package/Plugin.xml" "$DIST/Data/Plugins/$id/Plugin.xml"
     if [ -d "$package/Data/Engine/Shaders" ]; then
         PLUGIN_SHADERS+=(--plugin "$package/Data/Engine/Shaders")
