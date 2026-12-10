@@ -370,8 +370,12 @@ export namespace foundation::vfs
             return false;
         }
 
+        /// Whether `path` is a link's own folder or one on the way to a link ("Plugins" for
+        /// "Plugins/dialogue"): the links', which no write through the mount moves or deletes.
+        [[nodiscard]] bool IsFixed(StringView path) const override { return IsLink(path) || AboveLink(path); }
+
         /// Whether a write to `path` is refused: it is under a read-only link.
-        [[nodiscard]] bool IsReadOnly(StringView path) const
+        [[nodiscard]] bool IsReadOnly(StringView path) const override
         {
             const LinkedFolder* link = LinkOf(path);
             return link != nullptr && link->readOnly;
@@ -478,10 +482,12 @@ export namespace foundation::vfs
         }
 
         // Why a write to `path` is refused, or Ok: under a read-only link (ReadOnly), or a link's
-        // own folder or one above it, which are the links' and not the mount's (NotSupported).
+        // own folder, one above it or something new in one above it, which are the links' and not
+        // the mount's (NotSupported).
         [[nodiscard]] Status RefuseWrite(StringView path) const
         {
-            if (IsLink(path) || AboveLink(path))
+            // Nor is anything made beside the links in a folder above them ("Plugins/Other").
+            if (IsLink(path) || AboveLink(path) || AboveLink(PathParent(path)))
                 return Status{ErrorCode::NotSupported};
             return IsReadOnly(path) ? Status{ErrorCode::ReadOnly} : Status{};
         }

@@ -309,6 +309,10 @@ export namespace foundation::content
         SerializerFactory headerFactory;
         /// Told how many envelopes the scan at construction has read so far, as it reads them.
         Function<void(usize)> onScanned;
+        /// When another envelope claims a guid the index holds: whether the record held keeps it
+        /// (by the two records' paths). Empty, the later one takes it. A project keeps its own
+        /// record over a plugin's, whichever was read first.
+        Function<bool(StringView heldPath, StringView claimingPath)> keepsIdentity;
     };
 
     // =======================================================================
@@ -364,14 +368,14 @@ export namespace foundation::content
 
         [[nodiscard]] const ScanStats& LastScanStats() const noexcept { return m_scanStats; }
 
-        /// Two envelopes claiming one identity (a copied file, a bad merge): the guid, the record
-        /// the index already held and the one that took it over. Each is logged as it is found;
-        /// the index answers with the later one, as before, and tooling can name both.
+        /// Two envelopes claiming one identity (a copied file, a bad merge, a project's record and
+        /// a plugin's): the guid, the record the index answers with and the other. Each is logged
+        /// as it is found, and tooling can name both.
         struct DuplicateId
         {
             Guid id;
-            String kept;     // the path the index held
-            String replaced; // the path that claimed it after
+            String answering; // the path the index answers the guid with
+            String other;     // the path that claims it too
         };
         [[nodiscard]] Span<const DuplicateId> DuplicateIds() const noexcept
         {
@@ -522,7 +526,13 @@ export namespace foundation::content
             {
                 if (Instance* const* held = m_byGuid.Find(id); held != nullptr && *held != instance)
                 {
-                    NoteDuplicate(id, **held, *instance);
+                    Instance& holder = **held;
+                    if (m_keepsIdentity && m_keepsIdentity(holder.Path().AsView(), instance->Path().AsView()))
+                    {
+                        NoteDuplicate(id, holder, *instance);
+                        return instance;
+                    }
+                    NoteDuplicate(id, *instance, holder);
                 }
                 m_byGuid.InsertOrAssign(id, instance);
             }
@@ -543,8 +553,9 @@ export namespace foundation::content
         [[nodiscard]] bool ReadHeader(IStream& stream, Header& out) const;
 
         void RefreshEnvelope(StringView path, StringView recordPath, ContentChanges& out);
-        // Records and logs two records claiming one guid (DuplicateIds).
-        void NoteDuplicate(const Guid& id, const Instance& kept, const Instance& replaced);
+        // Records and logs two records claiming one guid (DuplicateIds): the one the index answers
+        // with and the other.
+        void NoteDuplicate(const Guid& id, const Instance& answering, const Instance& other);
         void RefreshDataStream(StringView path, ContentChanges& out);
         // Drops a record from the index and frees it, without touching its files. Another record
         // claiming the same identity (two envelopes with one guid) takes the index over.
@@ -614,6 +625,7 @@ export namespace foundation::content
         SerializerFactory m_factory;
         SerializerFactory m_headerFactory; // empty: m_factory reads the headers
         Function<void(usize)> m_onScanned; // the construction's scan only
+        Function<bool(StringView, StringView)> m_keepsIdentity; // empty: a later claim takes a guid
         String m_extension;
         ScanStats m_scanStats;
         SerializableRegistry* m_serializables;

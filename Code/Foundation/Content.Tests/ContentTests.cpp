@@ -1604,9 +1604,89 @@ TEST_CASE("content: two envelopes with one guid are reported, both named")
     ContentDatabase db(DefaultAllocator(), mount, BinarySerializerFactory(), u8".rasset");
     REQUIRE(db.DuplicateIds().Size() == 1u);
     const ContentDatabase::DuplicateId& duplicate = db.DuplicateIds()[0];
-    const bool both = (duplicate.kept.AsView().Contains(u8"original") && duplicate.replaced.AsView().Contains(u8"copy")) ||
-                      (duplicate.kept.AsView().Contains(u8"copy") && duplicate.replaced.AsView().Contains(u8"original"));
+    const bool both = (duplicate.answering.AsView().Contains(u8"original") && duplicate.other.AsView().Contains(u8"copy")) ||
+                      (duplicate.answering.AsView().Contains(u8"copy") && duplicate.other.AsView().Contains(u8"original"));
     CHECK(both);
+    (void)RemoveDirectoryRecursive(dir);
+}
+
+// A project's own record and a plugin's with one guid: the project's answers whichever the scan
+// reads first, as the scan option says.
+TEST_CASE("content: a scan's keepsIdentity decides which of two records with one guid answers")
+{
+    const StringView dir = u8"scratch_content_keeps_identity";
+    (void)RemoveDirectoryRecursive(dir);
+    GlobalTypeRegistry().Register(MaterialResource::StaticType());
+    RegisterSerializable<MaterialResource>();
+    Guid id;
+    {
+        NativeFileSystem mount(dir, DefaultAllocator());
+        ContentDatabase db(DefaultAllocator(), mount, BinarySerializerFactory(), u8".rasset");
+        foundation::content::Group* plugins = db.RootGroup()->CreateGroup(u8"Plugins");
+        REQUIRE(plugins != nullptr);
+        foundation::content::Instance* theirs = plugins->CreateInstance(u8"shade", MaterialResource::StaticType());
+        REQUIRE(theirs != nullptr);
+        MaterialResource material;
+        REQUIRE(theirs->WriteObject(material).IsOk());
+        id = theirs->Id();
+    }
+    // The same envelope, under a group the scan reads after Plugins and one it reads before.
+    for (const StringView group : {StringView(u8"Zinc"), StringView(u8"Alder")})
+    {
+        NativeFileSystem mount(dir, DefaultAllocator());
+        const Result<Array<byte>> bytes = ReadFile(PathJoin(dir, u8"Plugins/shade.rasset").AsView());
+        REQUIRE(bytes.HasValue());
+        REQUIRE(mount.Save(Format(u8"{}/shade.rasset", group).AsView(), Span<const byte>(bytes.Value().Data(), bytes.Value().Size())).IsOk());
+        ContentScanOptions options;
+        options.keepsIdentity = [](StringView held, StringView claiming)
+        { return !held.StartsWith(u8"Plugins/") && claiming.StartsWith(u8"Plugins/"); };
+        ContentDatabase db(DefaultAllocator(), mount, BinarySerializerFactory(), u8".rasset", Move(options));
+        foundation::content::Instance* answering = db.GetInstance(id);
+        REQUIRE(answering != nullptr);
+        CHECK(answering->Path() == Format(u8"{}/shade", group));
+        REQUIRE(db.DuplicateIds().Size() == 1u);
+        CHECK(db.DuplicateIds()[0].answering == Format(u8"{}/shade", group));
+        CHECK(db.DuplicateIds()[0].other == String(u8"Plugins/shade"));
+        REQUIRE(mount.Delete(Format(u8"{}/shade.rasset", group).AsView()).IsOk());
+    }
+    (void)RemoveDirectoryRecursive(dir);
+}
+
+// A plugin's content linked read-only (an official plugin's in a distribution): its records read,
+// and every change to them is refused with the mount's ReadOnly, nothing on disk touched.
+TEST_CASE("content: a record under a read-only link reads, and a write, rename, move or delete is refused")
+{
+    const StringView dir = u8"scratch_content_readonly_link";
+    (void)RemoveDirectoryRecursive(dir);
+    GlobalTypeRegistry().Register(MaterialResource::StaticType());
+    RegisterSerializable<MaterialResource>();
+    Guid id;
+    {
+        NativeFileSystem package(PathJoin(dir, u8"Torch").AsView(), DefaultAllocator());
+        ContentDatabase db(DefaultAllocator(), package, BinarySerializerFactory(), u8".rasset");
+        foundation::content::Instance* record = db.RootGroup()->CreateInstance(u8"flame", MaterialResource::StaticType());
+        REQUIRE(record != nullptr);
+        MaterialResource material;
+        REQUIRE(record->WriteObject(material).IsOk());
+        id = record->Id();
+    }
+    REQUIRE(CreateDirectories(PathJoin(dir, u8"Content/Mine").AsView()));
+    NativeFileSystem mount(PathJoin(dir, u8"Content").AsView(), DefaultAllocator());
+    mount.Link(u8"Plugins/torch", PathJoin(dir, u8"Torch").AsView(), /*readOnly=*/true);
+    ContentDatabase db(DefaultAllocator(), mount, BinarySerializerFactory(), u8".rasset");
+    foundation::content::Instance* record = db.GetInstance(id);
+    REQUIRE(record != nullptr);
+    CHECK(record->ReadObject().Get() != nullptr);
+
+    MaterialResource material;
+    CHECK(record->WriteObject(material).Code() == ErrorCode::ReadOnly);
+    CHECK(db.RenameInstance(id, u8"ember").Code() == ErrorCode::ReadOnly);
+    foundation::content::Group* mine = db.RootGroup()->GetGroup(u8"Mine");
+    REQUIRE(mine != nullptr);
+    CHECK(db.MoveInstance(id, *mine).Code() == ErrorCode::ReadOnly);
+    CHECK(db.DeleteInstance(id).Code() == ErrorCode::ReadOnly);
+    CHECK(db.GetInstance(id) != nullptr);
+    CHECK(FileExists(PathJoin(dir, u8"Torch/flame.rasset").AsView()));
     (void)RemoveDirectoryRecursive(dir);
 }
 

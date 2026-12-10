@@ -89,6 +89,21 @@ export namespace foundation::vfs
             (void)to;
             return Status{ErrorCode::NotSupported};
         }
+        /// Whether a write to `path` is refused for the place it is in (a read-only link): what
+        /// changes several files asks first, so it refuses before changing any. Default: none is.
+        [[nodiscard]] virtual bool IsReadOnly(StringView path) const
+        {
+            (void)path;
+            return false;
+        }
+        /// Whether the folder `path` is one the mount keeps where it is (a link's own folder, or one
+        /// on the way to a link): it cannot be moved or deleted, so nothing under it may be emptied
+        /// out for a delete either. Default: none is.
+        [[nodiscard]] virtual bool IsFixed(StringView path) const
+        {
+            (void)path;
+            return false;
+        }
         /// Remove an empty directory. Callers empty it first: deleting a directory tree is a
         /// policy decision that belongs above the mount. Default: unsupported.
         [[nodiscard]] virtual Status DeleteDirectory(StringView path)
