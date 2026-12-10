@@ -395,7 +395,7 @@ export namespace editor
             return PathJoin(m_directory.AsView(), engine::project::kProjectCodeDir);
         }
         /// The file on disk a source path names (an asset's fileName): under Code/ when it starts
-        /// with Code/, else under Sources/.
+        /// with Code/, in a linked plugin's Sources/ under Plugins/<id>, else under Sources/.
         [[nodiscard]] String SourceFile(StringView sourceName) const { return m_sourcesMount->FullPath(sourceName); }
         /// The project's sources, its code folder laid in as their code group (LinkSourceFolders): what
         /// an import, a creator or a script page writes and reads a source file through.
@@ -454,6 +454,8 @@ export namespace editor
             if (!paths.IsEmpty() || now.Size() != m_pluginLinks.Size())
                 ++m_pluginLinksRevision;
             m_pluginLinks = Move(now);
+            m_sourcesMount->UnlinkAll();
+            LinkSourceFolders(*m_sourcesMount);
             foundation::content::ContentChanges changes;
             if (!paths.IsEmpty())
                 m_sourceDb->Refresh(Span<const String>(paths.Data(), paths.Size()), changes);
@@ -545,10 +547,8 @@ export namespace editor
               m_cookedDb(MakeUnique<foundation::content::ContentDatabase>(
                   (*m_allocator), (*m_allocator), *m_cookedMount,
                   BinarySerializerFactory(), kCookedAssetExtension)),
-              m_resourceDb(MakeUnique<foundation::content::LayeredContentDatabase>((*m_allocator), *m_cookedDb, m_sourceDb.Get())),
-              m_sourcesMount(MakeUnique<vfs::NativeFileSystem>((*m_allocator), PathJoin(directory, kProjectSourcesDir).AsView(), (*m_allocator)))
+              m_resourceDb(MakeUnique<foundation::content::LayeredContentDatabase>((*m_allocator), *m_cookedDb, m_sourceDb.Get()))
         {
-            LinkSourceFolders(*m_sourcesMount);
             // The manifest's one copy (ISerializable deletes copy and move) goes through its
             // Serialize body, so no field can be left behind.
             (void)engine::project::CopyProjectSettings(settings, m_settings);
@@ -562,6 +562,9 @@ export namespace editor
                 vfs::NativeFileSystem root(directory, (*m_allocator));
                 (void)LoadExportRoots(root, m_exportRoots);
             }
+
+            m_sourcesMount = MakeUnique<vfs::NativeFileSystem>(*m_allocator, SourcesRoot().AsView(), *m_allocator);
+            LinkSourceFolders(*m_sourcesMount);
 
             // Every write into Content/ goes through this mount (the source database's records,
             // data streams, renames, moves and deletes, a group's folder); it names each path, and
@@ -677,10 +680,10 @@ export namespace editor
         u64 m_pluginLinksRevision = 0;                              // PluginLinksRevision
         UniquePtr<vfs::NativeFileSystem> m_contentMount;
         UniquePtr<vfs::NativeFileSystem> m_cookedMount;
+        UniquePtr<vfs::NativeFileSystem> m_sourcesMount; // Sources/ with Code/ and the plugins' Sources/ linked (SourcesMount)
         UniquePtr<foundation::content::ContentDatabase> m_sourceDb;
         UniquePtr<foundation::content::ContentDatabase> m_cookedDb;
         UniquePtr<foundation::content::LayeredContentDatabase> m_resourceDb; // the cooked over the sources (ResourceDb)
-        UniquePtr<vfs::NativeFileSystem> m_sourcesMount; // Sources/ with Code/ and the plugins' Sources/ linked (SourcesMount)
         // The paths written through the Content/ mount while a watcher listens
         // (RecordContentWrites), from whichever thread wrote, until it takes them.
         Mutex m_contentWritesMutex;

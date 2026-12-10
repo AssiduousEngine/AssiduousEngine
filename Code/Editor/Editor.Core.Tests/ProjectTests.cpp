@@ -2019,3 +2019,30 @@ TEST_CASE("editor-project: a rename of a read-only plugin record is refused, say
     project.Reset();
     (void)RemoveDirectoryRecursive(dir);
 }
+
+// A plugin's sources are linked at Plugins/<id> too: a source name there resolves into its
+// package's Sources/, for the project and for an import into the plugin's group.
+TEST_CASE("editor-project: a source name under a plugin's group resolves into its package's Sources/")
+{
+    const StringView dir = u8"scratch_editor_plugin_sources";
+    (void)RemoveDirectoryRecursive(dir);
+    REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P").IsOk());
+    REQUIRE(CreateDirectories(PathJoin(dir, u8"Plugins/Lamp/Content").AsView()));
+    REQUIRE(CreateDirectories(PathJoin(dir, u8"Plugins/Lamp/Sources").AsView()));
+    {
+        UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
+        REQUIRE(static_cast<bool>(project));
+        project->Settings().EnablePlugin(u8"lamp").path = String(u8"Plugins/Lamp");
+        REQUIRE(project->SaveSettings().IsOk());
+    }
+    UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
+    REQUIRE(static_cast<bool>(project));
+    const String expected = PathJoin(dir, u8"Plugins/Lamp/Sources/Shades/red.css");
+    CHECK(project->SourceFile(u8"Plugins/lamp/Shades/red.css") == expected);
+    CHECK(project->SourceFile(u8"Models/a.glb") == PathJoin(dir, u8"Sources/Models/a.glb"));
+    pipeline::ImportContext context{DefaultAllocator(), project->SourcesMount()};
+    CHECK(context.FileOf(u8"Plugins/lamp/Shades/red.css") == expected);
+
+    project.Reset();
+    (void)RemoveDirectoryRecursive(dir);
+}
