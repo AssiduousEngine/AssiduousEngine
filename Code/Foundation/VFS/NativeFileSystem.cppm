@@ -20,7 +20,7 @@ export module foundation.vfs:native_filesystem;
 
 import foundation.core;
 import :ifilesystem;
-import :source_path; // AfterFolder, the Code/ rule
+import :source_path; // AfterFolder
 
 using namespace foundation::core;
 
@@ -307,8 +307,8 @@ export namespace foundation::vfs
 
         /// Makes the top-level folder `name` of this mount another folder on disk, `folder`: a path
         /// whose first part is `name` resolves under `folder`, and listing the root shows `name` in
-        /// place of any folder of that name under it (a project's Code/ beside its Sources/, read as
-        /// one). One mapping; a second replaces the first.
+        /// place of any folder of that name under it: two folders on disk read as one. One mapping; a
+        /// second replaces the first.
         void MapFolder(StringView name, StringView folder)
         {
             m_mappedName = String(name, *m_allocator);
