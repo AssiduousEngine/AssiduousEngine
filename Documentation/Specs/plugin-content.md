@@ -3,7 +3,7 @@
 > PROPOSED 2026-12-09, amended the same day after a review and a read of how Traktor links its
 > engine content into a project, and again on 2026-12-10 after a second review and the user's
 > ruling that nothing reads file permissions. Work began 2026-12-10 on the branch `plugin-content`,
-> cut from dev at the user's word; step 1 is built. Facts are from master
+> cut from dev at the user's word; steps 1 to 5 are built. Facts are from master
 > at fc8ac7c68, read and not run, and from Traktor at c3e3207. The physics and audio plugin
 > branches are not on master yet; where they change a fact below it is said.
 
@@ -262,8 +262,9 @@ distribution, the web build and the export's shader pack read `Data/Engine/Shade
    plugin assets outside it left uncooked and cooked when first shown; the plugin's version in the
    key. Tests: reached and unreached assets, one cooked when shown, a version change cooking
    again, the plugin turned off.
-7. **Editor.** The browser shows the link groups; pickers offer plugin assets; thumbnails;
-   read-only refusals said. MCP: asset listings say which plugin a record is from.
+7. **Editor.** The browser shows the link groups, each with an icon of its own (the user,
+   2026-12-10), so a linked group is told from a project's own at a glance; pickers offer plugin
+   assets; thumbnails; read-only refusals said. MCP: asset listings say which plugin a record is from.
 8. **Export, player and distribution.** Reached plugin products in the pak; the folder-run player
    links the content; the editor distribution copies official content to `Data/Plugins/<id>/`, linked
    read-only there; unresolved

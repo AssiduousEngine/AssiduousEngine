@@ -64,7 +64,56 @@ namespace editor::mcp::detail
         };
         Array<Warning> warnings;
         usize unbuildable = 0; // no registered builder (scenes and prefabs excluded: they are staged)
+        // Every edge from a plugin's asset (one under Plugins/<id>), for the check of what it may reach.
+        struct Edge
+        {
+            content::Instance* from = nullptr;
+            Guid to;
+        };
+        Array<Edge> pluginEdges;
     };
+
+    // The plugin whose linked content holds the record at `path` (Plugins/<id>/...), or empty for
+    // one of the project's own.
+    [[nodiscard]] inline StringView ContentPluginOf(StringView path)
+    {
+        StringView rest;
+        if (!vfs::AfterFolder(path, engine::project::kPluginContentGroup, rest) || rest.IsEmpty())
+            return {};
+        const usize slash = rest.Find(utf8char('/'));
+        return slash == StringView::kNotFound ? StringView{} : rest.SubStr(0, slash);
+    }
+
+    // Whether plugin `from`'s assets may refer to plugin `to`'s: its own, and those of the plugins it
+    // depends on (by id, or as a provider of a slot it depends on).
+    [[nodiscard]] inline bool PluginMayReach(const foundation::runtime::PluginHost* plugins, StringView from, StringView to)
+    {
+        if (from == to)
+            return true;
+        const foundation::runtime::PluginManifest* manifest = plugins != nullptr ? plugins->Manifest(from) : nullptr;
+        const foundation::runtime::PluginManifest* target = plugins != nullptr ? plugins->Manifest(to) : nullptr;
+        if (manifest == nullptr || to.IsEmpty())
+            return false;
+        for (const foundation::runtime::PluginDependency& dependency : manifest->dependsOn)
+        {
+            if (!dependency.IsSlot() && dependency.id.AsView() == to)
+                return true;
+            if (dependency.IsSlot() && target != nullptr)
+                for (const String& slot : target->provides)
+                    if (slot == dependency.slot)
+                        return true;
+        }
+        return false;
+    }
+
+    inline void AppendPluginEdges(content::Instance* from, const Array<Guid>& targets, HealthSweep& out)
+    {
+        if (ContentPluginOf(from->Path().AsView()).IsEmpty())
+            return;
+        for (const Guid& id : targets)
+            if (!id.IsNil())
+                out.pluginEdges.PushBack(HealthSweep::Edge{from, id});
+    }
 
     inline void AppendDangling(content::Instance* from, const Array<Guid>& targets,
                                StringView edge, content::ContentDatabase& db, HealthSweep& out)
@@ -102,6 +151,8 @@ namespace editor::mcp::detail
                 }
                 AppendDangling(inst, resources, u8"scene-resource", db, out);
                 AppendDangling(inst, prefabs, u8"prefab-instance", db, out);
+                AppendPluginEdges(inst, resources, out);
+                AppendPluginEdges(inst, prefabs, out);
                 continue;
             }
             pipeline::IAssetBuilder* builder = builders.FindByTypeName(inst->TypeName());
@@ -132,6 +183,8 @@ namespace editor::mcp::detail
             builder->ScanDependencies(*asset, ctx, deps);
             AppendDangling(inst, deps.reads, u8"reads", db, out);
             AppendDangling(inst, deps.references, u8"references", db, out);
+            AppendPluginEdges(inst, deps.reads, out);
+            AppendPluginEdges(inst, deps.references, out);
         }
         for (content::Group* sub : group->Groups())
         {
@@ -169,7 +222,10 @@ export namespace editor::mcp
             u8"deserialize, scenes/prefabs that no longer load, plus the cook state (dirty vs "
             u8"up-to-date, orphaned products, sources with no builder, last-cook failures). Also "
             u8"lists warnings (without flipping sound): what an asset's builder flags as a likely mistake "
-            u8"though it cooks, such as a sound cue with no clip. "
+            u8"though it cooks, such as a sound cue with no clip. A plugin's content (Plugins/<id>) adds "
+            u8"pluginIdClashes, a guid its record shares with another (answering: the one a reference "
+            u8"reaches), and pluginReferences, its asset referring to one outside its plugin and those it "
+            u8"depends on. "
             u8"Returns sound=true only when nothing is broken; a dirty count alone is normal - "
             u8"run asset_cook to clear it. Call after destructive changes (delete/rename) or "
             u8"before an export to catch breakage early; fix dangling refs by re-pointing or "
@@ -268,10 +324,44 @@ export namespace editor::mcp
                     warnings.Add(Move(entry));
                 }
 
+                // The plugins' content: a guid a plugin's record shares with the project or another
+                // plugin (the one that answers named first), and a plugin's asset referring to one
+                // neither its own plugin nor one it depends on holds.
+                JsonValue idClashes = JsonValue::MakeArray();
+                for (const content::ContentDatabase::DuplicateId& duplicate : db.DuplicateIds())
+                {
+                    if (detail::ContentPluginOf(duplicate.answering.AsView()).IsEmpty() &&
+                        detail::ContentPluginOf(duplicate.other.AsView()).IsEmpty())
+                        continue;
+                    JsonValue e = JsonValue::MakeObject();
+                    e.Set(u8"guid", detail::GuidToJson(duplicate.id));
+                    e.Set(u8"answering", JsonValue::MakeString(String(duplicate.answering.AsView())));
+                    e.Set(u8"other", JsonValue::MakeString(String(duplicate.other.AsView())));
+                    idClashes.Add(Move(e));
+                }
+                JsonValue pluginReferences = JsonValue::MakeArray();
+                for (const detail::HealthSweep::Edge& edge : sweep.pluginEdges)
+                {
+                    content::Instance* target = db.GetInstance(edge.to);
+                    if (target == nullptr)
+                        continue; // dangling, said above
+                    const StringView from = detail::ContentPluginOf(edge.from->Path().AsView());
+                    const StringView to = detail::ContentPluginOf(target->Path().AsView());
+                    if (detail::PluginMayReach(s->plugins, from, to))
+                        continue;
+                    JsonValue e = JsonValue::MakeObject();
+                    e.Set(u8"from", detail::InstanceToJson(edge.from));
+                    e.Set(u8"to", detail::InstanceToJson(target));
+                    e.Set(u8"plugin", JsonValue::MakeString(String(from)));
+                    e.Set(u8"reason", JsonValue::MakeString(to.IsEmpty() ? Format(u8"plugin '{}' refers to the project's own asset", from)
+                                                                          : Format(u8"plugin '{}' refers to plugin '{}', which it does not depend on", from, to)));
+                    pluginReferences.Add(Move(e));
+                }
+
                 const bool sound = sweep.dangling.IsEmpty() && sweep.undeserializable.IsEmpty() &&
                                    sweep.unreadableScenes.IsEmpty() &&
                                    settingsDangling.Count() == 0 && plan.orphans.IsEmpty() &&
-                                   failedCooks == 0;
+                                   failedCooks == 0 && idClashes.Count() == 0 && pluginReferences.Count() == 0;
 
                 JsonValue out = JsonValue::MakeObject();
                 out.Set(u8"sound", JsonValue::MakeBool(sound));
@@ -280,6 +370,8 @@ export namespace editor::mcp
                 out.Set(u8"undeserializable", Move(undeserializable));
                 out.Set(u8"unreadableScenes", Move(unreadableScenes));
                 out.Set(u8"warnings", Move(warnings)); // likely mistakes that still cook
+                out.Set(u8"pluginIdClashes", Move(idClashes));
+                out.Set(u8"pluginReferences", Move(pluginReferences));
                 out.Set(u8"dirty", JsonValue::MakeNumber(static_cast<f64>(plan.dirty.Size())));
                 out.Set(u8"upToDate", JsonValue::MakeNumber(static_cast<f64>(plan.upToDate)));
                 out.Set(u8"orphans", JsonValue::MakeNumber(static_cast<f64>(plan.orphans.Size())));
