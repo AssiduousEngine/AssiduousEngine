@@ -2325,7 +2325,7 @@ TEST_CASE(
     // submitting the background job), then export with a null scanner and the precomputed guid set.
     // The scene loading, which is unsafe off the main thread, has already happened.
     const editor::SceneReferenceScanner scanner = MakePruningScanner();
-    const Array<editor::ExportRoot> seeds = editor::CollectExportRoots(*project);
+    const Array<editor::ExportRoot> seeds = editor::CollectExportRoots(*project, nullptr, GetHostPlatformName());
     const Array<Guid> reachable = editor::ExpandReachableRoots(*project, seeds, scanner);
     CHECK(reachable.Size() >= 2u); // at least the scene and its referenced mesh
 
@@ -2744,7 +2744,7 @@ TEST_CASE("export: CollectExportRoots seeds Always-Export flags + group members,
     // The default scene is also flagged directly; it must dedupe to one root, keeping DefaultScene.
     project->ExportRoots().SetInstance(mainScene, true);
 
-    const Array<editor::ExportRoot> roots = editor::CollectExportRoots(*project);
+    const Array<editor::ExportRoot> roots = editor::CollectExportRoots(*project, nullptr, GetHostPlatformName());
 
     const auto reasonOf = [&](const Guid& id) -> const editor::ExportRoot*
     {
@@ -2774,6 +2774,103 @@ TEST_CASE("export: CollectExportRoots seeds Always-Export flags + group members,
     CHECK(reopened->ExportRoots().HasInstance(weaponMesh));
     CHECK(reopened->ExportRoots().HasGroup(u8"RuntimeLoaded"));
 
+    NukeTree(projectDir.AsView());
+}
+
+namespace rootprobe
+{
+    // A plugin's settings naming an asset, as the audio's name its bus layout.
+    class ChimeSettings final : public ISerializable
+    {
+        RTTI_OBJECT(ChimeSettings, ISerializable)
+    public:
+        Guid toneId;
+
+        void Serialize(ISerializer& ar) override { foundation::core::Serialize(ar, "toneId", toneId); }
+    };
+
+    REFLECT_MEMBERS(ChimeSettings, "rtti::rootprobe")
+    {
+        builder.DataVersion(1);
+        builder.Property<&ChimeSettings::toneId>("toneId")
+            .PropAttribute(foundation::settings::kSettingAssetTypeAttribute, String(u8"SceneDocument"));
+    }
+}
+
+namespace
+{
+    constexpr char8_t kChimePlugin[] = u8"chime";
+    rootprobe::ChimeSettings* g_chimeSettings = nullptr;
+
+    void LoadChime(foundation::runtime::PluginContext& context)
+    {
+        g_chimeSettings = context.Settings<rootprobe::ChimeSettings>();
+    }
+    void UnloadChime(foundation::runtime::PluginContext&) { g_chimeSettings = nullptr; }
+    const foundation::runtime::PluginPart* ChimeEngine()
+    {
+        static constexpr foundation::runtime::PluginPart part{kChimePlugin, foundation::runtime::PluginPartKind::Engine,
+                                                              &LoadChime, &UnloadChime};
+        return &part;
+    }
+}
+
+// An asset only a plugin's settings name is a root when the export has the plugin loaded and the
+// project enables it on the export's platform, so a pruned dist carries it.
+TEST_CASE("export: CollectExportRoots seeds the assets a loaded plugin's settings name")
+{
+    const String projectDir = TempDir(u8"scratch_export_roots_plugin");
+    NukeTree(projectDir.AsView());
+    REQUIRE(editor::EditorProject::Create(DefaultAllocator(), projectDir.AsView(), u8"Roots", {}).IsOk());
+    UniquePtr<editor::EditorProject> project = editor::EditorProject::Open(DefaultAllocator(), projectDir.AsView());
+    REQUIRE(static_cast<bool>(project));
+    const Guid tone =
+        project->SourceDb().RootGroup()->CreateInstance(u8"Tone", scene::SceneDocument::StaticType())->Id();
+
+    foundation::runtime::EnabledPlugin entry;
+    entry.id = String(kChimePlugin);
+    entry.platforms.PushBack(String(GetHostPlatformName()));
+    project->Settings().plugins.PushBack(Move(entry));
+
+    foundation::runtime::PluginManifest manifest;
+    manifest.id = String(kChimePlugin);
+    manifest.version = String(u8"1.0.0");
+    manifest.engineVersion = String(engine::project::kEngineVersionString);
+    manifest.parts.PushBack(foundation::runtime::PluginManifestPart{String(u8"Engine")});
+    manifest.platforms.PushBack(foundation::runtime::PluginPlatform{String(GetHostPlatformName())});
+    MemoryStream xml;
+    REQUIRE(foundation::runtime::WritePluginManifest(manifest, xml).IsOk());
+    Array<byte> manifestText;
+    for (byte b : xml.Bytes())
+    {
+        manifestText.PushBack(b);
+    }
+    manifestText.PushBack(byte{0});
+    const foundation::runtime::PluginPartEntryFn parts[] = {&ChimeEngine};
+    const foundation::runtime::LinkedPlugin linked{reinterpret_cast<const char8_t*>(manifestText.Data()), parts, 1};
+
+    foundation::runtime::SubsystemManager subsystems(DefaultAllocator());
+    foundation::runtime::PluginHost host(DefaultAllocator(), subsystems, foundation::runtime::HostRole::Export,
+                                         engine::project::kEngineVersionString);
+    REQUIRE(host.AddLinked(Span<const foundation::runtime::LinkedPlugin>(&linked, 1)).IsOk());
+    REQUIRE(host.Load(Span<const foundation::runtime::EnabledPlugin>(project->Settings().plugins.Data(),
+                                                                     project->Settings().plugins.Size()))
+                .loaded.Size() == 1u);
+    REQUIRE(g_chimeSettings != nullptr);
+    g_chimeSettings->toneId = tone;
+
+    const Array<editor::ExportRoot> roots = editor::CollectExportRoots(*project, &host, GetHostPlatformName());
+    REQUIRE(roots.Size() == 1u);
+    CHECK(roots[0].id == tone);
+    CHECK(roots[0].reason == editor::ExportRootReason::ManifestDefault);
+    CHECK(roots[0].name.AsView().EndsWith(u8"Tone"));
+
+    // Not on a platform the project does not enable the plugin on, nor without a host.
+    CHECK(editor::CollectExportRoots(*project, &host, u8"Web").IsEmpty());
+    CHECK(editor::CollectExportRoots(*project, nullptr, GetHostPlatformName()).IsEmpty());
+
+    host.Unload();
+    project.Reset();
     NukeTree(projectDir.AsView());
 }
 

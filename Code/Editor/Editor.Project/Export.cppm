@@ -69,8 +69,8 @@ export namespace editor
         StartupScript, // the startup script's own imported asset (the script file ships regardless)
         Flag,          // an instance flagged "Always Export" (ExportRoots::instances)
         Group, // an instance under a group flagged "Always export contents" (ExportRoots::groups)
-        ManifestDefault, // a manifest default reference (input map, bus layout, UI theme, UI font,
-                         // the loading document)
+        ManifestDefault, // an asset the manifest's settings or a loaded plugin's settings name
+                         // (input map, bus layout, UI font, the loading document, a dialogue cast)
     };
 
     [[nodiscard]] StringView ExportRootReasonName(ExportRootReason r);
@@ -526,12 +526,15 @@ export namespace editor
     // === Reachability pruning helpers ===
 
     /// Seeds the export roots, the entry points whose closure the dist ships: the default scene,
-    /// the startup script's own imported asset (if any), every asset the manifest's settings name,
-    /// and the project's explicit "Always Export" set (ExportRoots), which is flagged instances
-    /// (Flag) and every instance under a flagged group subtree (Group). Deduplicated by guid,
-    /// keeping the first (highest-priority) reason, so the pruning report lists each root once
-    /// with a stable reason.
-    [[nodiscard]] Array<ExportRoot> CollectExportRoots(EditorProject& project);
+    /// the startup script's own imported asset (if any), every asset the manifest's settings name
+    /// and those named by the settings of the plugins `plugins` loaded that the project enables on
+    /// `platform` (none without a host), and the project's explicit "Always Export" set
+    /// (ExportRoots), which is flagged instances (Flag) and every instance under a flagged group
+    /// subtree (Group). Deduplicated by guid, keeping the first (highest-priority) reason, so the
+    /// pruning report lists each root once with a stable reason.
+    [[nodiscard]] Array<ExportRoot> CollectExportRoots(EditorProject& project,
+                                                       const foundation::runtime::PluginHost* plugins,
+                                                       StringView platform);
 
     /// Expands seed roots across the scene-graph edges the cook does not model: scans each scene or
     /// prefab root for its component resource Refs (fed to PlanFor) and its prefab instances

@@ -335,7 +335,8 @@ namespace editor
         return u8"?";
     }
 
-    Array<ExportRoot> CollectExportRoots(EditorProject& project)
+    Array<ExportRoot> CollectExportRoots(EditorProject& project, const foundation::runtime::PluginHost* plugins,
+                                         StringView platform)
     {
         Array<ExportRoot> roots;
         HashMap<Guid, u8> seen;
@@ -369,6 +370,26 @@ namespace editor
         // scene and the script above keep their own reasons (add keeps the first).
         engine::project::ForEachSettingAsset(
             settings, [&add](const PropertyInfo&, const Guid& id) { add(id, ExportRootReason::ManifestDefault); });
+        // A plugin's settings live in its entry in the manifest, and the plugin binds what they name
+        // at startup just the same (the audio's bus layout, the dialogue's cast). A plugin the
+        // project does not enable on the platform is not in the game there, so its assets are not
+        // either.
+        if (plugins != nullptr)
+        {
+            engine::project::ForEachPluginSettingAsset(
+                *plugins,
+                [&](StringView plugin, const PropertyInfo&, const Guid& id)
+                {
+                    const foundation::runtime::EnabledPlugin* entry = project.Settings().FindPlugin(plugin);
+                    const foundation::runtime::PluginManifest* manifest = plugins->Manifest(plugin);
+                    if (entry != nullptr && manifest != nullptr &&
+                        foundation::runtime::EnablementOn(*entry, *manifest, platform) ==
+                            foundation::runtime::PluginEnablement::Enabled)
+                    {
+                        add(id, ExportRootReason::ManifestDefault);
+                    }
+                });
+        }
 
         // "Always Export": explicit instance flags, then group subtrees (membership is dynamic:
         // whatever is under the flagged folder now). A group that also contains the default scene
@@ -2186,7 +2207,7 @@ namespace editor
             // main-thread pre-scan) or run inline through the scanner (CLI). `seeds` is still
             // recomputed here for the report (metadata only, safe in the background); it drives the
             // display, while planRoots drives the cook and the pack.
-            const Array<ExportRoot> seeds = CollectExportRoots(project);
+            const Array<ExportRoot> seeds = CollectExportRoots(project, plugins.host, preset.platform.AsView());
             const Array<Guid> planRoots = havePrecomputed
                                               ? *precomputedReachableRoots
                                               : ExpandReachableRoots(project, seeds, *scanner);
