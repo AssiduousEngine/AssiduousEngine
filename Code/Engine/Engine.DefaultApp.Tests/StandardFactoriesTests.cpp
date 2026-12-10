@@ -199,7 +199,7 @@ namespace
     }
 
     // Loads the probe plugin into a fresh plugin host of `app`'s.
-    void LoadFactoriesProbe(engine::runtime::DefaultApplication& app, const Array<byte>& manifest)
+    void LoadFactoriesProbe(engine::runtime::DefaultApplication& app, const Array<byte>& manifest, StringView packagePath = {})
     {
         runtime::PluginHost* plugins = app.CreatePluginHost(runtime::HostRole::Player);
         REQUIRE(plugins != nullptr);
@@ -208,6 +208,7 @@ namespace
         REQUIRE(plugins->AddLinked(Span<const runtime::LinkedPlugin>(linked, 1)).IsOk());
         runtime::EnabledPlugin probe;
         probe.id = String(kFactoriesProbeId);
+        probe.path = String(packagePath);
         REQUIRE(plugins->Load(Span<const runtime::EnabledPlugin>(&probe, 1)).loaded.Size() == 1u);
     }
 }
@@ -275,4 +276,42 @@ TEST_CASE("defaultapp: a plugin loaded before the manager is attached has its fa
     app.DestroyPluginHost();
     CHECK_FALSE(resources.HasFactory(ProbeProduct::StaticType().id));
     app.AttachResourceManager(nullptr, host);
+}
+
+// A project's own package carries data files in its Data/, read at the paths they would have under
+// the data root: laid over the app's data mount once the plugin loads, and gone with its host.
+TEST_CASE("defaultapp: a project package's Data/ is in the data mount while its plugin is loaded")
+{
+    const StringView project = u8"scratch_defaultapp_plugin_data";
+    (void)RemoveDirectoryRecursive(project);
+    foundation::vfs::NativeFileSystem disk(project, foundation::core::DefaultAllocator());
+    const byte one[] = {byte{1}};
+    REQUIRE(disk.Save(u8"Plugins/Probe/Data/Editor/Probe/Page.xml", Span<const byte>(one, 1)).IsOk());
+
+    StubHost host;
+    engine::runtime::DefaultApplication app;
+    app.Configure(host);
+    foundation::vfs::IFileSystem& data = app.DataFileSystem();
+    CHECK_FALSE(data.Exists(u8"Editor/Probe/Page.xml"));
+
+    const Array<byte> manifest = FactoriesProbeManifest();
+    LoadFactoriesProbe(app, manifest, u8"Plugins/Probe");
+    runtime::EnabledPlugin entry;
+    entry.id = String(kFactoriesProbeId);
+    entry.path = String(u8"Plugins/Probe");
+    app.LayProjectPluginData(project, Span<const runtime::EnabledPlugin>(&entry, 1));
+    CHECK(data.Exists(u8"Editor/Probe/Page.xml"));
+    CHECK(data.Exists(u8".dataroot")); // the data root is still there beneath it
+
+    app.DestroyPluginHost();
+    CHECK_FALSE(data.Exists(u8"Editor/Probe/Page.xml"));
+
+    // A package that holds a path the data root holds is not laid at all.
+    REQUIRE(disk.Save(u8"Plugins/Probe/Data/.dataroot", Span<const byte>(one, 1)).IsOk());
+    LoadFactoriesProbe(app, manifest, u8"Plugins/Probe");
+    app.LayProjectPluginData(project, Span<const runtime::EnabledPlugin>(&entry, 1));
+    CHECK_FALSE(data.Exists(u8"Editor/Probe/Page.xml"));
+    app.DestroyPluginHost();
+
+    (void)RemoveDirectoryRecursive(project);
 }

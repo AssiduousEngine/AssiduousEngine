@@ -175,6 +175,8 @@ namespace engine::player
             {
                 project::AddProjectPackages(*plugins, m_options.projectDir.AsView(), m_settings, AppRoot());
                 (void)project::LoadProjectPlugins(*plugins, runtime::LinkedPluginList(), m_settings);
+                LayProjectPluginData(m_options.projectDir.AsView(),
+                                     Span<const runtime::EnabledPlugin>(m_settings.plugins.Data(), m_settings.plugins.Size()));
             }
         }
 

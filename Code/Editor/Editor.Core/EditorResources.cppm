@@ -36,14 +36,22 @@ export namespace editor
     {
     public:
 
-        /// Over the folder `root` (the data root, which holds Editor/); paths are relative to it
-        /// ("Editor/Icons/save.svg"). Poll sweeps `watched`, a folder under it (empty: all of it).
+        /// Over the folder `root` (the theme folder); paths are relative to it. Poll sweeps
+        /// `watched`, a folder under it (empty: all of it).
         EditorResources(IAllocator& allocator, StringView root, StringView watched = {})
-            : IResourceProvider(allocator), m_allocator(allocator), m_fs(root, allocator), m_images(allocator), m_svgs(allocator),
+            : IResourceProvider(allocator), m_allocator(allocator), m_own(MakeUnique<foundation::vfs::NativeFileSystem>(allocator, root, allocator)),
+              m_fs(m_own.Get()), m_images(allocator), m_svgs(allocator), m_setAside(allocator), m_lastChanged(allocator)
+        {
+            Track(watched);
+        }
+
+        /// Over the mount `data` (the data mount, which holds Editor/ and the plugins' Data/ laid over
+        /// it), borrowed; paths are relative to it ("Editor/Icons/save.svg").
+        EditorResources(IAllocator& allocator, foundation::vfs::IFileSystem& data, StringView watched = {})
+            : IResourceProvider(allocator), m_allocator(allocator), m_fs(&data), m_images(allocator), m_svgs(allocator),
               m_setAside(allocator), m_lastChanged(allocator)
         {
-            if (foundation::vfs::IChangeSource* source = m_fs.ChangeSource())
-                source->Track(watched);
+            Track(watched);
         }
 
         // === IResourceProvider ===
@@ -88,7 +96,7 @@ export namespace editor
         }
 
         /// Whether a file is there (an icon a type may or may not have).
-        [[nodiscard]] bool Exists(StringView path) { return m_fs.Exists(path); }
+        [[nodiscard]] bool Exists(StringView path) { return m_fs->Exists(path); }
 
         // === Reload ===
         /// Sweeps the files for changes since the last sweep. Returns true when any changed; the
@@ -96,7 +104,7 @@ export namespace editor
         /// whatever tracks the changes runs again.
         bool Poll()
         {
-            foundation::vfs::IChangeSource* source = m_fs.ChangeSource();
+            foundation::vfs::IChangeSource* source = ChangeSource();
             if (source == nullptr)
                 return false;
             Array<String> changed(m_allocator);
@@ -128,7 +136,7 @@ export namespace editor
 
         bool ReadBytes(StringView path, Array<byte>& out)
         {
-            UniquePtr<IStream> stream = m_fs.Open(path, FileMode::Read);
+            UniquePtr<IStream> stream = m_fs->Open(path, FileMode::Read);
             if (!stream)
                 return false;
             const i64 length = stream->Size();
@@ -163,7 +171,19 @@ export namespace editor
         };
 
         IAllocator& m_allocator;
-        foundation::vfs::NativeFileSystem m_fs;
+        [[nodiscard]] foundation::vfs::IChangeSource* ChangeSource()
+        {
+            foundation::vfs::IWatchableFileSystem* watchable = m_fs->AsWatchable();
+            return watchable != nullptr ? watchable->ChangeSource() : nullptr;
+        }
+        void Track(StringView watched)
+        {
+            if (foundation::vfs::IChangeSource* source = ChangeSource())
+                source->Track(watched);
+        }
+
+        UniquePtr<foundation::vfs::NativeFileSystem> m_own; // over a folder: the mount it reads
+        foundation::vfs::IFileSystem* m_fs;
         Array<ImageEntry> m_images;
         Array<SvgEntry> m_svgs;
         Array<SetAside> m_setAside; // replaced while the GUI may still borrow them

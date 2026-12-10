@@ -192,25 +192,40 @@ namespace engine::runtime
         // missing, the run ends with an error naming what was searched; the mount still points at
         // the place a dist would need (Data/ beside the executable), so every miss on the way out
         // is explicit.
-        if (m_dataFileSystem)
+        if (m_dataLayers != nullptr)
         {
-            LOG_INFO(u8"App", u8"data root: the mount the host gave");
-        }
-        else if (m_dataRoot = foundation::vfs::ResolveDataRoot(m_dataRootOverride.AsView()); m_dataRoot.IsEmpty())
-        {
-            LOG_ERROR(u8"App", u8"no data root - cannot start (expected Data/.dataroot beside the "
-                               u8"executable or up the tree, or --data-root <dir>)");
-            host.RequestExit(1);
-            m_dataFileSystem = core::MakeUnique<foundation::vfs::NativeFileSystem>(
-                host.Subsystems().Allocator(),
-                core::PathJoin(core::GetExecutableDirectory().AsView(), u8"Data").AsView(),
-                host.Subsystems().Allocator());
+            LOG_INFO(u8"App", u8"data root: the layered mount the host gave");
         }
         else
         {
-            LOG_INFO(u8"App", u8"data root: {}", m_dataRoot);
-            m_dataFileSystem = core::MakeUnique<foundation::vfs::NativeFileSystem>(
-                host.Subsystems().Allocator(), m_dataRoot.AsView(), host.Subsystems().Allocator());
+            if (m_dataFileSystem)
+            {
+                LOG_INFO(u8"App", u8"data root: the mount the host gave");
+            }
+            else if (m_dataRoot = foundation::vfs::ResolveDataRoot(m_dataRootOverride.AsView()); m_dataRoot.IsEmpty())
+            {
+                LOG_ERROR(u8"App", u8"no data root - cannot start (expected Data/.dataroot beside the "
+                                   u8"executable or up the tree, or --data-root <dir>)");
+                host.RequestExit(1);
+                m_dataFileSystem = core::MakeUnique<foundation::vfs::NativeFileSystem>(
+                    host.Subsystems().Allocator(),
+                    core::PathJoin(core::GetExecutableDirectory().AsView(), u8"Data").AsView(),
+                    host.Subsystems().Allocator());
+            }
+            else
+            {
+                LOG_INFO(u8"App", u8"data root: {}", m_dataRoot);
+                m_dataFileSystem = core::MakeUnique<foundation::vfs::NativeFileSystem>(
+                    host.Subsystems().Allocator(), m_dataRoot.AsView(), host.Subsystems().Allocator());
+            }
+            // Plugin packages lay their Data/ over the root: in a source checkout each linked
+            // plugin's package, as the build listed it beside the binary.
+            core::IAllocator& allocator = host.Subsystems().Allocator();
+            core::UniquePtr<foundation::vfs::LayeredFileSystem> layered = core::MakeUnique<foundation::vfs::LayeredFileSystem>(
+                allocator, core::Move(m_dataFileSystem), u8"the data root", allocator);
+            LayLinkedPluginData(*layered);
+            m_dataLayers = layered.Get();
+            m_dataFileSystem = core::Move(layered);
         }
         m_scenes = host.Subsystems().AddSubsystem<engine::scene::SceneSubsystem>();
         // The scene-assembly blueprint: every registered manager's CreateScene assembles from the
@@ -225,7 +240,7 @@ namespace engine::runtime
         if (GraphicsDevice* gfx = host.Graphics(); gfx != nullptr && gfx->Raw() != nullptr)
         {
             m_render = host.Subsystems().AddSubsystem<engine::render::RenderSubsystem>(
-                host.Subsystems().Allocator(), *gfx->Raw(), gfx->FramesInFlight(), *m_dataFileSystem);
+                host.Subsystems().Allocator(), *gfx->Raw(), gfx->FramesInFlight(), *m_dataLayers);
             // Camera views draw plain meshes from retained mesh scenes (unless --no-mesh-scene), which see a
             // reload through whichever resource manager the app has at the time.
             m_render->SetMeshSceneResources(core::Function<const foundation::resource::ResourceManager*()>{
@@ -247,7 +262,7 @@ namespace engine::runtime
         m_primaryRun.SetInputSource(&m_input->ShellSource());
         // Every run's action runtime reaches the GUI's consumption and touch guide through the runs.
         // The engine's GUI: every game has it (its screen tier, its components, `gui` in its scripts).
-        m_gui = host.Subsystems().AddSubsystem<engine::gui::GuiSubsystem>(host.Subsystems().Allocator(), *m_dataFileSystem);
+        m_gui = host.Subsystems().AddSubsystem<engine::gui::GuiSubsystem>(host.Subsystems().Allocator(), *m_dataLayers);
         // Its prompts name the game's bindings: the primary instance's runtime, which the game runs on.
         m_gui->SetPromptRuntime(&m_primaryRun.InputRuntime());
 
@@ -290,6 +305,42 @@ namespace engine::runtime
         m_scripts->SetResourceManager(core::Function<foundation::resource::ResourceManager*()>{
             [self]() -> foundation::resource::ResourceManager* { return self->Resources(); }});
 
+    }
+
+    bool LayPluginData(foundation::vfs::LayeredFileSystem& data, core::StringView id, core::StringView packageDir)
+    {
+        const core::String folder = core::PathJoin(packageDir, u8"Data");
+        if (!core::DirectoryExists(folder.AsView()) || data.HasLayer(id))
+            return true;
+        core::IAllocator& allocator = data.Allocator();
+        core::String refusal;
+        if (!data.AddLayer(id, core::MakeUnique<foundation::vfs::NativeFileSystem>(allocator, folder.AsView(), allocator), &refusal).IsOk())
+        {
+            LOG_ERROR(u8"App", u8"plugin '{}': its Data/ is not laid over the data root: {}", id, refusal);
+            return false;
+        }
+        LOG_INFO(u8"App", u8"plugin '{}': Data/ laid over the data root from {}", id, folder);
+        return true;
+    }
+
+    void LayLinkedPluginData(foundation::vfs::LayeredFileSystem& data)
+    {
+        for (const foundation::runtime::LinkedPluginFolder& plugin : foundation::runtime::ReadOwnPluginFolders())
+            (void)LayPluginData(data, plugin.id.AsView(), plugin.packageDir.AsView());
+    }
+
+    void DefaultApplication::LayProjectPluginData(core::StringView projectDir, core::Span<const foundation::runtime::EnabledPlugin> enabled)
+    {
+        if (!m_plugins || m_dataLayers == nullptr || projectDir.IsEmpty())
+            return; // a dist player runs no project folder: its packages' data is staged with it
+        for (const foundation::runtime::EnabledPlugin& entry : enabled)
+        {
+            if (entry.path.IsEmpty() || !m_plugins->IsLoaded(entry.id.AsView()) || m_dataLayers->HasLayer(entry.id.AsView()))
+                continue;
+            const core::String packageDir = core::PathJoin(projectDir, entry.path.AsView());
+            if (LayPluginData(*m_dataLayers, entry.id.AsView(), packageDir.AsView()) && m_dataLayers->HasLayer(entry.id.AsView()))
+                m_projectDataLayers.PushBack(core::String(entry.id.AsView()));
+        }
     }
 
     engine::behavior::BehaviorSubsystem* DefaultApplication::Scripts() const noexcept
@@ -707,7 +758,7 @@ namespace engine::runtime
         core::UniquePtr<foundation::runtime::PluginHost> plugins = core::MakeUnique<foundation::runtime::PluginHost>(
             allocator, allocator, m_host->Subsystems(), role, engine::project::kEngineVersionString);
         m_clientServices.host = m_host;
-        m_clientServices.data = m_dataFileSystem.Get();
+        m_clientServices.data = m_dataLayers;
         if (!m_enginePluginServices)
         {
             m_enginePluginServices = core::MakeUnique<engine::EnginePluginServices>(allocator, allocator);
@@ -726,6 +777,10 @@ namespace engine::runtime
             m_plugins->Unload(closeLibraries);
             m_plugins.Reset();
         }
+        for (const core::String& id : m_projectDataLayers)
+            if (m_dataLayers != nullptr)
+                (void)m_dataLayers->RemoveLayer(id.AsView());
+        m_projectDataLayers.Clear();
     }
 
     void DefaultApplication::TearDownRuns()

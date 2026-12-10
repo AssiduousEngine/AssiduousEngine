@@ -219,6 +219,10 @@ export namespace editor::app
             engine::project::AddProjectPackages(*plugins, project.Directory(), project.Settings(), m_allocator,
                                                 [this, &project](StringView library) { return StageLibrary(project, library); });
             (void)engine::project::LoadProjectPlugins(*plugins, m_services.linkedPlugins, project.Settings());
+            // The loaded packages' Data/ over the data mount, off again with the plugin host.
+            m_services.embeddedApp->LayProjectPluginData(project.Directory(),
+                                                         Span<const foundation::runtime::EnabledPlugin>(project.Settings().plugins.Data(),
+                                                                                                        project.Settings().plugins.Size()));
             context.SetPlugins(plugins);
             if (m_services.pluginsChanged)
                 m_services.pluginsChanged(plugins);

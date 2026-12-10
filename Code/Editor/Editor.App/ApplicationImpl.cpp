@@ -237,6 +237,10 @@ namespace editor::app
         if (host.MainRenderWindow() == nullptr)
             return;
         m_starting = true; // the splash hears startup's steps until the editor is ready
+        m_dataMount = MakeUnique<foundation::vfs::LayeredFileSystem>(
+            m_editorAllocator, MakeUnique<foundation::vfs::NativeFileSystem>(m_editorAllocator, m_config.dataRoot.AsView(), m_editorAllocator),
+            u8"the data root", m_editorAllocator);
+        engine::runtime::LayLinkedPluginData(*m_dataMount);
         ReportStartup(u8"Loading settings", 0.12f);
         LoadEditorSettings();
         m_context.SetUserEditorSettings(&m_editorSettings);
@@ -267,7 +271,7 @@ namespace editor::app
 
         ReportStartup(u8"Preparing the interface", 0.30f);
         const EditorLook look = LookFrom(m_editorSettings.Find<editor::EditorUiSettings>());
-        if (m_window.Open(host, m_config.dataRoot.AsView(), look,
+        if (m_window.Open(host, *m_dataMount, m_config.dataRoot.AsView(), look,
                           PathJoin(GetUserDataDirectory().AsView(), StringView(EditorWindow::kThemeFolder)).AsView()))
             OpenDock();
         // Back from another window (where a pull or another tool changed the project's files):
@@ -410,7 +414,7 @@ namespace editor::app
                                                                LOG_INFO(u8"Editor", u8"embedded app requested exit({}) with no Game tab playing it", code);
                                                            }});
         m_embeddedApp = MakeUnique<engine::runtime::DefaultApplication>(m_editorAllocator);
-        m_embeddedApp->SetDataRoot(m_config.dataRoot.AsView()); // the editor's data root, rather than searching for it again
+        m_embeddedApp->SetDataLayers(*m_dataMount); // the editor's data mount, rather than searching for the root again
         m_embeddedApp->Configure(*m_embeddedHost);
         // Unbound input does not reach scene-tier game UI here: editing and Simulate HUDs render as
         // they will in the game but take no input. The Game tab is where the game is played.
