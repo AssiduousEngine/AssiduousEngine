@@ -28,6 +28,10 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   whether or not the preset prunes. A player run from a project folder reads the enabled plugins'
   assets as the editor does, and an editor distribution carries the official plugins' assets under
   `Data/Plugins/<id>/`, read-only there.
+- Dialogue: the plugin's content holds a conversation box, a document (`DialogueBox`) and a sheet
+  (`DialogueBoxSheet`) under `Plugins/dialogue`, which a project names in the new Stock box document
+  and Stock box sheet settings to start from. Millbrook's box is that one now. An import into a
+  plugin's group copies its file into the plugin's package.
 - Editor: a plugin's content group shows a linked folder in the asset browser and the pickers. A
   rename, move, duplicate or delete the plugins' groups or a read-only plugin's assets cannot take
   is refused saying why, and `asset_list` and `asset_info` give a plugin's asset its `plugin` and

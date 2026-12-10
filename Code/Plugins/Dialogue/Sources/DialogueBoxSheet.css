@@ -1,7 +1,6 @@
-/* Millbrook's look for the dialogue plugin's stock box (the plugin's stockBoxSheet, set by
-   dialogue.py), in place of the plugin's own: a parchment card with a brown edge, the speaker's name
-   in fair red, the answers as wooden tags. It styles the box alone, so it is its own sheet, not the
-   project's GUI sheet. */
+/* The dialogue plugin's conversation box sheet, a project's stockBoxSheet to start from: a
+   parchment card with a brown edge, the speaker's name in red, the answers as wooden tags. It styles
+   the box alone (DialogueBox's classes), so it is a sheet of its own, not the project's GUI sheet. */
 .dialogue-screen { flex-grow: 1; flex-direction: column; justify-content: end; align-items: center; padding: 24px; }
 .dialogue-box { flex-direction: row; align-items: start; gap: 18px; width: 100%; max-width: 900px; padding: 18px 22px;
                 background-color: rgba(242, 226, 194, 0.96); border: 3px solid #7A5230; border-radius: 14px; }

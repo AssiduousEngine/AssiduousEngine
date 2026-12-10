@@ -44,7 +44,7 @@
 			<object name="settings">
 				<array name="dataVersions" count="1">
 					<u64 name="type">3137474752225931533</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<string name="cast">b3ed5de3-45b9-4c20-b696-427546fb37f4</string>
 				<string name="assets">07ad5361-0013-4056-b3a3-414f5eaec0bb</string>
@@ -64,7 +64,8 @@
 					<f32 name="w">1</f32>
 				</object>
 				<bool name="stockBox">true</bool>
-				<string name="stockBoxSheet">8b22eb53-6e2b-4826-b272-46827c8e3c7e</string>
+				<string name="stockBoxDocument">6c951bc9-7ee4-41e2-b441-076289e6f810</string>
+				<string name="stockBoxSheet">17a27a95-5949-41bf-953b-b7201d91c247</string>
 				<f32 name="typingSpeed">40</f32>
 				<string name="advanceAction">Interact</string>
 				<bool name="portraitOnRight">false</bool>
@@ -110,4 +111,6 @@
 	<array name="qualityLevelIds" count="0"/>
 	<string name="defaultQualityId">00000000-0000-0000-0000-000000000000</string>
 	<array name="mcpFolders" count="0"/>
+	<u8 name="presentMode">0</u8>
+	<array name="disabledPlugins" count="0"/>
 </root>

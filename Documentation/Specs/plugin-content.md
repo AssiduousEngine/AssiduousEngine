@@ -3,7 +3,7 @@
 > PROPOSED 2026-12-09, amended the same day after a review and a read of how Traktor links its
 > engine content into a project, and again on 2026-12-10 after a second review and the user's
 > ruling that nothing reads file permissions. Work began 2026-12-10 on the branch `plugin-content`,
-> cut from dev at the user's word; steps 1 to 8 are built. Facts are from master
+> cut from dev at the user's word; steps 1 to 9 are built. Facts are from master
 > at fc8ac7c68, read and not run, and from Traktor at c3e3207. The physics and audio plugin
 > branches are not on master yet; where they change a fact below it is said.
 

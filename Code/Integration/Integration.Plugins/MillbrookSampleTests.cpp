@@ -24,6 +24,7 @@ import pipeline.registration;
 import engine.composition;
 import editor.project;
 import editor.mcp;
+import dialogue.foundation; // DialogueSettings: what names the conversation box
 
 using namespace foundation::core;
 using namespace foundation::mcp;
@@ -123,6 +124,18 @@ TEST_CASE("plugins: the Millbrook sample reads with the dialogue plugin, its con
         REQUIRE(session.plugins != nullptr);
         CHECK(session.plugins->IsLoaded(u8"dialogue"));
 
+        // Its conversation box is the dialogue plugin's own, from the plugin's content linked into the
+        // project (Plugins/dialogue), which the plugin's settings name.
+        foundation::content::Instance* boxDocument = session.project->SourceDb().GetInstance(u8"Plugins/dialogue/DialogueBox");
+        foundation::content::Instance* boxSheet = session.project->SourceDb().GetInstance(u8"Plugins/dialogue/DialogueBoxSheet");
+        REQUIRE(boxDocument != nullptr);
+        REQUIRE(boxSheet != nullptr);
+        const auto* dialogueSettings = static_cast<const dialogue::DialogueSettings*>(session.plugins->Settings(u8"dialogue"));
+        REQUIRE(dialogueSettings != nullptr);
+        CHECK(dialogueSettings->stockBoxDocument == boxDocument->Id());
+        CHECK(dialogueSettings->stockBoxSheet == boxSheet->Id());
+        CHECK(session.project->SourceDb().GetInstance(u8"UI/MillbrookBox") == nullptr); // its own sheet is gone
+
         // The three dialogue files (the square, the bakery, the mill) check clean against the cast,
         // the dialogue assets and the settings' commands and flags.
         const Called validated = Call(server, u8"dialogue_validate", JsonValue::MakeObject());
@@ -152,6 +165,8 @@ TEST_CASE("plugins: the Millbrook sample reads with the dialogue plugin, its con
         REQUIRE_FALSE(cooked.error);
         CHECK(cooked.value.Get(u8"cooked").AsNumber() >= 600.0);
         CHECK(cooked.value.Get(u8"failed").AsNumber() == doctest::Approx(0.0));
+        CHECK(session.project->CookedDb().GetInstance(boxDocument->Id()) != nullptr); // the plugin's box cooks with the game
+        CHECK(session.project->CookedDb().GetInstance(boxSheet->Id()) != nullptr);
 
         session.plugins = nullptr;
         owner.plugins.Reset();
