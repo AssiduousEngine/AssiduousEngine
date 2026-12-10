@@ -13,6 +13,7 @@ target_sources(VFS
             IFileSystem.cppm
             SourcePath.cppm
             NativeFileSystem.cppm
+            LayeredFileSystem.cppm
             VirtualFileSystem.cppm
             DataRoot.cppm)
 

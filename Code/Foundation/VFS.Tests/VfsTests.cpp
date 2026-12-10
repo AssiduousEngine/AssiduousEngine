@@ -3,6 +3,8 @@
 
 #include <doctest/doctest.h>
 
+#include <initializer_list>
+
 #include "Core/Prelude.h"
 
 import foundation.core;
@@ -535,4 +537,124 @@ TEST_CASE("vfs: NativeFileSystem maps one top-level folder to another on disk")
                                     StringView(u8"scratch_vfs_map/Code"), StringView(u8"scratch_vfs_map")};
     for (const StringView folder : folders)
         (void)RemoveDirectory(folder);
+}
+
+namespace
+{
+    // A folder of files on disk for the layer tests: `files` written with one byte each.
+    void WriteTree(StringView root, std::initializer_list<StringView> files)
+    {
+        NativeFileSystem disk(root, DefaultAllocator());
+        const byte one[] = {byte{1}};
+        for (const StringView file : files)
+            REQUIRE(disk.Save(file, Span<const byte>{one, 1}).IsOk());
+    }
+
+    [[nodiscard]] bool Lists(LayeredFileSystem& fs, StringView folder, StringView name)
+    {
+        Array<DirEntry> entries;
+        if (!fs.Enumerate(folder, entries).IsOk())
+            return false;
+        usize count = 0;
+        for (const DirEntry& entry : entries)
+            count += entry.name == name ? 1u : 0u;
+        return count == 1u;
+    }
+}
+
+TEST_CASE("vfs: a layer's files are read at their paths in the base, and leave with it")
+{
+    (void)RemoveDirectoryRecursive(u8"scratch_vfs_layers");
+    WriteTree(u8"scratch_vfs_layers/Data", {u8"Engine/Shaders/forward.hlsl", u8"Editor/Code/xml.xml"});
+    WriteTree(u8"scratch_vfs_layers/Lamp/Data", {u8"Engine/Shaders/lamp.hlsl", u8"Editor/Lamp/Page.xml"});
+
+    LayeredFileSystem data(MakeUnique<NativeFileSystem>(DefaultAllocator(), u8"scratch_vfs_layers/Data", DefaultAllocator()),
+                           u8"the data root", DefaultAllocator());
+    CHECK_FALSE(data.Exists(u8"Engine/Shaders/lamp.hlsl"));
+    REQUIRE(data.AddLayer(u8"lamp", MakeUnique<NativeFileSystem>(DefaultAllocator(), u8"scratch_vfs_layers/Lamp/Data",
+                                                                 DefaultAllocator())).IsOk());
+    CHECK(data.HasLayer(u8"lamp"));
+    CHECK(data.Exists(u8"Engine/Shaders/lamp.hlsl"));
+    CHECK(data.Exists(u8"Engine/Shaders/forward.hlsl"));
+    CHECK(static_cast<bool>(data.Open(u8"Editor/Lamp/Page.xml", FileMode::Read)));
+    FileStatInfo info;
+    CHECK(data.Stat(u8"Engine/Shaders/lamp.hlsl", info));
+    CHECK(info.size == 1u);
+
+    // A folder both hold is listed once, with the files of each.
+    CHECK(Lists(data, u8"", u8"Engine"));
+    CHECK(Lists(data, u8"Engine/Shaders", u8"forward.hlsl"));
+    CHECK(Lists(data, u8"Engine/Shaders", u8"lamp.hlsl"));
+    CHECK(Lists(data, u8"Editor", u8"Lamp"));
+
+    // A write lands where the path is held; a new file goes to the base.
+    const byte two[] = {byte{2}, byte{2}};
+    REQUIRE(data.Save(u8"Editor/Lamp/Page.xml", Span<const byte>{two, 2}).IsOk());
+    CHECK(FileExists(u8"scratch_vfs_layers/Lamp/Data/Editor/Lamp/Page.xml"));
+    CHECK_FALSE(FileExists(u8"scratch_vfs_layers/Data/Editor/Lamp/Page.xml"));
+    REQUIRE(data.Save(u8"Editor/new.xml", Span<const byte>{two, 2}).IsOk());
+    CHECK(FileExists(u8"scratch_vfs_layers/Data/Editor/new.xml"));
+
+    CHECK(data.RemoveLayer(u8"lamp"));
+    CHECK_FALSE(data.RemoveLayer(u8"lamp"));
+    CHECK_FALSE(data.Exists(u8"Engine/Shaders/lamp.hlsl"));
+    CHECK_FALSE(Lists(data, u8"Editor", u8"Lamp"));
+    CHECK(data.Exists(u8"Engine/Shaders/forward.hlsl"));
+
+    (void)RemoveDirectoryRecursive(u8"scratch_vfs_layers");
+}
+
+TEST_CASE("vfs: a layer holding a path already held is refused, naming both")
+{
+    (void)RemoveDirectoryRecursive(u8"scratch_vfs_clash");
+    WriteTree(u8"scratch_vfs_clash/Data", {u8"Engine/Shaders/forward.hlsl"});
+    WriteTree(u8"scratch_vfs_clash/Lamp", {u8"Engine/Shaders/lamp.hlsl"});
+    WriteTree(u8"scratch_vfs_clash/Torch", {u8"Engine/Shaders/lamp.hlsl"});
+    WriteTree(u8"scratch_vfs_clash/Bad", {u8"Engine/Shaders/forward.hlsl"});
+    const auto mount = [](StringView dir) { return MakeUnique<NativeFileSystem>(DefaultAllocator(), dir, DefaultAllocator()); };
+
+    LayeredFileSystem data(mount(u8"scratch_vfs_clash/Data"), u8"the data root", DefaultAllocator());
+    REQUIRE(data.AddLayer(u8"lamp", mount(u8"scratch_vfs_clash/Lamp")).IsOk());
+
+    String refusal;
+    const Status torch = data.AddLayer(u8"torch", mount(u8"scratch_vfs_clash/Torch"), &refusal);
+    CHECK(torch.Code() == ErrorCode::AlreadyExists);
+    CHECK(refusal == StringView(u8"'Engine/Shaders/lamp.hlsl' is in both torch and lamp"));
+    CHECK_FALSE(data.HasLayer(u8"torch"));
+
+    const Status bad = data.AddLayer(u8"bad", mount(u8"scratch_vfs_clash/Bad"), &refusal);
+    CHECK(bad.Code() == ErrorCode::AlreadyExists);
+    CHECK(refusal == StringView(u8"'Engine/Shaders/forward.hlsl' is in both bad and the data root"));
+
+    // A second layer of a name already laid is refused too.
+    CHECK(data.AddLayer(u8"lamp", mount(u8"scratch_vfs_clash/Torch"), &refusal).Code() == ErrorCode::InvalidArgument);
+    CHECK(data.LayerCount() == 1u);
+
+    (void)RemoveDirectoryRecursive(u8"scratch_vfs_clash");
+}
+
+TEST_CASE("vfs: a layered mount's watch sees a change in a layer, one laid after the watch began included")
+{
+    (void)RemoveDirectoryRecursive(u8"scratch_vfs_watch");
+    WriteTree(u8"scratch_vfs_watch/Data", {u8"Engine/Shaders/forward.hlsl"});
+    WriteTree(u8"scratch_vfs_watch/Lamp", {u8"Engine/Shaders/lamp.hlsl"});
+
+    LayeredFileSystem data(MakeUnique<NativeFileSystem>(DefaultAllocator(), u8"scratch_vfs_watch/Data", DefaultAllocator()),
+                           u8"the data root", DefaultAllocator());
+    IChangeSource* changes = data.ChangeSource();
+    REQUIRE(changes != nullptr);
+    changes->Track(u8"Engine/Shaders");
+    REQUIRE(data.AddLayer(u8"lamp", MakeUnique<NativeFileSystem>(DefaultAllocator(), u8"scratch_vfs_watch/Lamp",
+                                                                 DefaultAllocator())).IsOk());
+    Array<String> changed;
+    CHECK_FALSE(changes->Poll(changed)); // what was there when it was laid is no change
+
+    WriteTree(u8"scratch_vfs_watch/Lamp", {u8"Engine/Shaders/lamp_extra.hlsl"});
+    REQUIRE(changes->Poll(changed));
+    bool sawExtra = false;
+    for (const String& path : changed)
+        sawExtra = sawExtra || path == StringView(u8"Engine/Shaders/lamp_extra.hlsl");
+    CHECK(sawExtra);
+
+    (void)RemoveDirectoryRecursive(u8"scratch_vfs_watch");
 }
