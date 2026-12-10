@@ -41,6 +41,10 @@ export namespace dialogue
         Float4 fadeColor{0.0f, 0.0f, 0.0f, 1.0f};
         /// The plugin's own dialogue box shows lines and choices.
         bool stockBox = false;
+        /// A GUI document that lays the stock box out in place of the plugin's own (the dialogue
+        /// plugin's content holds one to start from, DialogueBox): its element ids are the box's
+        /// (dialogue-box, dialogue-portrait, dialogue-name, dialogue-text, dialogue-answers).
+        Guid stockBoxDocument;
         /// A sheet (a GUI style sheet) that styles the stock box in place of the plugin's own.
         Guid stockBoxSheet;
         /// The stock box types a line out at this many characters a second; 0 shows it whole.

@@ -120,8 +120,9 @@ export namespace dialogue
         void StopTalking();
         void ReleaseFade();
         void UpdateFade(f32 deltaTime);
-        // The box's sheet: the project's (`stockBoxSheet`) when it loads, else the plugin's.
-        [[nodiscard]] String BoxSheet() const;
+        // The box's markup and sheet: the project's (`stockBoxDocument`, `stockBoxSheet`) each when
+        // it loads, else the plugin's built in.
+        [[nodiscard]] DialogueBoxLook BoxLook() const;
         // The GUI and the run's screen stack the box goes on; false when there are none.
         [[nodiscard]] bool BoxPlace(engine::gui::GuiSubsystem*& gui, foundation::gui::ScreenStack*& stack) const;
 

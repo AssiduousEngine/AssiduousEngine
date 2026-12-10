@@ -110,14 +110,14 @@ namespace dialogue
 
     DialogueStockBox::~DialogueStockBox() { Hide(); }
 
-    bool DialogueStockBox::Ensure(engine::gui::GuiSubsystem& guiSystem, gui::ScreenStack& stack, StringView css)
+    bool DialogueStockBox::Ensure(engine::gui::GuiSubsystem& guiSystem, gui::ScreenStack& stack, const DialogueBoxLook& look)
     {
         if (m_screen && m_screen->GetStack() != nullptr)
         {
             return true;
         }
         gui::GuiDocument document;
-        document.markup = String(DialogueStockBoxMarkup());
+        document.markup = String(look.markup.AsView());
         RefPtr<gui::Node> tree = guiSystem.BuildDocument(document);
         gui::Screen* screen = tree ? Cast<gui::Screen>(tree.Get()) : nullptr;
         if (screen == nullptr)
@@ -143,14 +143,14 @@ namespace dialogue
         (void)m_box->AddEventListener(gui::EventType::MouseClick, [self](const gui::Event&) { self->m_boxPressed = true; });
         (void)stack.Push(*screen);
         // Once it is in the GUI: a subtree's sheet is kept by the tree's element reference.
-        m_styled = guiSystem.Styles().SetSubtreeSheet(*screen, gui::CSSParser::Parse(css, u8"dialogue stock box"));
+        m_styled = guiSystem.Styles().SetSubtreeSheet(*screen, gui::CSSParser::Parse(look.css.AsView(), u8"dialogue stock box"));
         return true;
     }
 
-    void DialogueStockBox::ShowLine(engine::gui::GuiSubsystem& guiSystem, gui::ScreenStack& stack, StringView css,
+    void DialogueStockBox::ShowLine(engine::gui::GuiSubsystem& guiSystem, gui::ScreenStack& stack, const DialogueBoxLook& look,
                                     const DialogueLineNotice& notice, const DialogueSpeaker* speaker)
     {
-        if (!Ensure(guiSystem, stack, css))
+        if (!Ensure(guiSystem, stack, look))
         {
             return;
         }
@@ -169,10 +169,10 @@ namespace dialogue
         ShowTyped();
     }
 
-    void DialogueStockBox::ShowChoice(engine::gui::GuiSubsystem& guiSystem, gui::ScreenStack& stack, StringView css,
+    void DialogueStockBox::ShowChoice(engine::gui::GuiSubsystem& guiSystem, gui::ScreenStack& stack, const DialogueBoxLook& look,
                                       const DialogueChoiceNotice& notice)
     {
-        if (!Ensure(guiSystem, stack, css))
+        if (!Ensure(guiSystem, stack, look))
         {
             return;
         }

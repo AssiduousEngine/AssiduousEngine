@@ -496,17 +496,34 @@ namespace dialogue
         }
     }
 
-    String DialogueRunHost::BoxSheet() const
+    DialogueBoxLook DialogueRunHost::BoxLook() const
     {
+        DialogueBoxLook look;
+        if (!m_settings->stockBoxDocument.IsNil())
+        {
+            if (RefPtr<foundation::gui::GuiDocument> document =
+                    Load<foundation::gui::GuiDocument>(Resources(), m_settings->stockBoxDocument))
+            {
+                look.markup = String(document->markup.AsView());
+            }
+        }
+        if (look.markup.IsEmpty())
+        {
+            look.markup = String(DialogueStockBoxMarkup());
+        }
         if (!m_settings->stockBoxSheet.IsNil())
         {
             if (RefPtr<foundation::gui::GuiStyleSheet> sheet =
                     Load<foundation::gui::GuiStyleSheet>(Resources(), m_settings->stockBoxSheet))
             {
-                return sheet->css;
+                look.css = String(sheet->css.AsView());
             }
         }
-        return String(DialogueStockBoxSheet());
+        if (look.css.IsEmpty())
+        {
+            look.css = String(DialogueStockBoxSheet());
+        }
+        return look;
     }
 
     bool DialogueRunHost::BoxPlace(engine::gui::GuiSubsystem*& gui, foundation::gui::ScreenStack*& stack) const
@@ -598,7 +615,7 @@ namespace dialogue
             foundation::gui::ScreenStack* stack = nullptr;
             if (BoxPlace(gui, stack))
             {
-                m_box.ShowLine(*gui, *stack, BoxSheet().AsView(), notice, speaker);
+                m_box.ShowLine(*gui, *stack, BoxLook(), notice, speaker);
             }
         }
         Publish(*m_run, kDialogueLineEvent, notice);
@@ -613,7 +630,7 @@ namespace dialogue
             foundation::gui::ScreenStack* stack = nullptr;
             if (BoxPlace(gui, stack))
             {
-                m_box.ShowChoice(*gui, *stack, BoxSheet().AsView(), notice);
+                m_box.ShowChoice(*gui, *stack, BoxLook(), notice);
             }
         }
         Publish(*m_run, kDialogueChoiceEvent, notice);
