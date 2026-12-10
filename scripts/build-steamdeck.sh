@@ -72,7 +72,11 @@ fi
 [[ -x "$SHADERPACK" ]] || { echo "!! no host Tools.ShaderPack at $SHADERPACK" >&2; exit 1; }
 echo "== cooking shaders.dpak on the host ($SHADERPACK) =="
 mkdir -p build
-"$SHADERPACK" "Data/Engine/Shaders" "build/steamdeck-shaders.dpak" spirv
+PLUGIN_SHADERS=() # the official plugins' shaders, in their packages, cooked with the engine's
+for folder in Code/Plugins/*/Data/Engine/Shaders; do
+    [ -d "$folder" ] && PLUGIN_SHADERS+=(--plugin "$folder")
+done
+"$SHADERPACK" "Data/Engine/Shaders" "build/steamdeck-shaders.dpak" spirv "${PLUGIN_SHADERS[@]}"
 
 echo "== building the engine inside the container =="
 USER_ARGS=()

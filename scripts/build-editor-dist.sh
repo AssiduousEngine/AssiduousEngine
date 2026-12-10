@@ -129,12 +129,30 @@ cp -r "Data/Branding" "$DIST/Data/Branding"
 cp -r "Data/Templates" "$DIST/Data/Templates"
 rm -rf "$DIST/Data/Editor/Mock"
 cp "Data/.dataroot" "$DIST/Data/.dataroot"
+echo "An editor distribution: official plugins' files are under Plugins/<id>." > "$DIST/Data/.distribution"
+
+#    The official plugins' data files, which live in their packages (Code/Plugins/<Name>/Data), no
+#    package folder being in a distribution: each one's Data/ and manifest under Data/Plugins/<id>,
+#    where the editor lays them over the data root as a checkout's are laid from the package.
+PLUGIN_SHADERS=()
+for package in Code/Plugins/*/; do
+    [ -d "$package/Data" ] || continue
+    id=$(sed -n 's|.*<string name="id">\(.*\)</string>.*|\1|p' "$package/Plugin.xml" | head -1)
+    [ -n "$id" ] || { echo "no id in $package/Plugin.xml" >&2; exit 1; }
+    mkdir -p "$DIST/Data/Plugins/$id"
+    cp -r "$package/Data" "$DIST/Data/Plugins/$id/Data"
+    cp "$package/Plugin.xml" "$DIST/Data/Plugins/$id/Plugin.xml"
+    if [ -d "$package/Data/Engine/Shaders" ]; then
+        PLUGIN_SHADERS+=(--plugin "$package/Data/Engine/Shaders")
+    fi
+done
 
 # 5. Data/Engine/Shaders: the pack into the dist's data root (Data/Engine/Shaders/shaders.dpak is the
-#    one path the runtime opens; a pack beside the exe is never found), and the marker that makes
-#    this editor start from the pack (the sources beside it came with Data/Engine).
+#    one path the runtime opens; a pack beside the exe is never found), the plugins' shaders in it
+#    with the engine's, and the marker that makes this editor start from the pack (the sources
+#    beside it came with Data/Engine and Data/Plugins).
 log "Cooking Data/Engine/Shaders/shaders.dpak ($FORMATS)"
-"$BIN/Tools.ShaderPack" "Data/Engine/Shaders" "$DIST/Data/Engine/Shaders/shaders.dpak" $FORMATS
+"$BIN/Tools.ShaderPack" "Data/Engine/Shaders" "$DIST/Data/Engine/Shaders/shaders.dpak" $FORMATS "${PLUGIN_SHADERS[@]}"
 echo "An editor distribution: start from shaders.dpak; the sources are for cooking." \
     > "$DIST/Data/Engine/Shaders/.pack-first"
 

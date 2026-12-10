@@ -43,10 +43,11 @@ if(EMSCRIPTEN)
         "${BUILDSYSTEM_HOST_BIN_DIR}/${BUILDSYSTEM_SHADERPACKCOOK_BASENAME}${BUILDSYSTEM_HOST_EXE_SUFFIX}")
     file(GLOB _engine_shader_sources CONFIGURE_DEPENDS
         "${CMAKE_SOURCE_DIR}/Data/Engine/Shaders/*.hlsl" "${CMAKE_SOURCE_DIR}/Data/Engine/Shaders/*.hlsli")
+    util_plugin_shader_cook(_plugin_shader_arguments _plugin_shader_sources) # the plugins' shaders too
     add_custom_command(
         OUTPUT "${_web_shader_pack}"
-        COMMAND "${_cook_tool}" "${CMAKE_SOURCE_DIR}/Data/Engine/Shaders" "${_web_shader_pack}" wgsl
-        DEPENDS ${_engine_shader_sources} "${_cook_tool}"
+        COMMAND "${_cook_tool}" "${CMAKE_SOURCE_DIR}/Data/Engine/Shaders" "${_web_shader_pack}" wgsl ${_plugin_shader_arguments}
+        DEPENDS ${_engine_shader_sources} ${_plugin_shader_sources} "${_cook_tool}"
         COMMENT "WebScene: cooking WGSL shaders.dpak (native Tools.ShaderPack)"
         VERBATIM)
     add_custom_target(WebSceneShaderPack DEPENDS "${_web_shader_pack}")

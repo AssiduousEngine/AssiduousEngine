@@ -746,12 +746,14 @@ namespace
         {u8"vg_blur", ShaderStage::Fragment, ShaderFlags::None, u8"type.VGBlur", Span<const FieldRow>(kVGBlur)},
     };
 
-    // The engine's shaders cooked once to SPIR-V, as the engine cook does.
+    // The engine's shaders and the official plugins' cooked once to SPIR-V, as the engine cook does.
     struct CookedCorpus
     {
         shaders::Compiler* compiler = nullptr;
         shaders::CookedShaderPack pack;
         bool ok = false;
+        Array<String> pluginFolders;        // the plugins' shader folders the options point into
+        Array<StringView> pluginFolderViews;
 
         CookedCorpus()
         {
@@ -765,9 +767,29 @@ namespace
                 return;
             }
             const String shaderDir = foundation::vfs::DataPath(dataRoot.AsView(), u8"Engine/Shaders");
+            // The official plugins' shaders, in their packages beside the data root, with the engine's.
+            const String plugins = PathJoin(PathParent(dataRoot.AsView()), u8"Code/Plugins");
+            Array<String> packages;
+            (void)ListDirectory(
+                plugins.AsView(),
+                [](void* context, StringView name, bool isDirectory)
+                {
+                    if (isDirectory)
+                        static_cast<Array<String>*>(context)->PushBack(String(name));
+                },
+                &packages);
+            for (const String& package : packages)
+            {
+                String folder = PathJoin(PathJoin(plugins.AsView(), package.AsView()).AsView(), u8"Data/Engine/Shaders");
+                if (DirectoryExists(folder.AsView()))
+                    pluginFolders.PushBack(Move(folder));
+            }
+            for (const String& folder : pluginFolders)
+                pluginFolderViews.PushBack(folder.AsView());
             const shaders::CookedShaderFormat formats[] = {shaders::CookedShaderFormat::SpirV};
             shaders::ShaderCookOptions opts;
             opts.shaderDir = shaderDir.AsView();
+            opts.pluginShaderDirs = Span<const StringView>(pluginFolderViews.Data(), pluginFolderViews.Size());
             opts.scratchDir = u8".test-scratch";
             opts.formats = Span<const shaders::CookedShaderFormat>(formats, 1);
             ok = shaders::CookEngineShaders(*compiler, opts, pack).success;
