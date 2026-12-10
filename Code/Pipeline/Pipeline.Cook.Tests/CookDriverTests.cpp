@@ -906,3 +906,58 @@ TEST_CASE("cook: a declared stream rewritten under an unchanged envelope recooks
     REQUIRE(rewritten.dirty.Size() == 1u);
     CHECK(rewritten.dirty[0].source == c);
 }
+
+// A plugin's content in the editor's cook: held back until what is planned reaches it, cooked when
+// shown (a scoped plan asks for it) and kept fresh after, cooked again when its salt (its plugin's
+// version) changes, and swept when it goes (the plugin turned off).
+TEST_CASE("cook driver: a held-back record cooks when reached or once shown, again on a new salt, and is swept when gone")
+{
+    Fixture f(u8"scratch_cook_held_back");
+    const Guid glass = f.AddWidget(u8"heldGlass", 1);
+    const Guid lonely = f.AddWidget(u8"heldLonely", 1);
+    const Guid lamp = f.AddChain(u8"lamp", Guid{}, glass); // the project's own, referring to the plugin's glass
+
+    CookDriver driver = f.MakeDriver();
+    driver.SetHeldBack([](const content::Instance& instance) { return instance.Name().StartsWith(u8"held"); });
+    u64 salt = 1;
+    driver.SetRecipeSalt([&salt](const content::Instance& instance) -> u64 { return instance.Name().StartsWith(u8"held") ? salt : 0; });
+    const auto planned = [](const CookPlan& plan, const Guid& id)
+    {
+        for (const CookItem& item : plan.dirty)
+            if (item.source == id)
+                return true;
+        return false;
+    };
+
+    CookPlan first = driver.Plan();
+    CHECK(planned(first, lamp));
+    CHECK(planned(first, glass)); // reached through the lamp's reference
+    CHECK_FALSE(planned(first, lonely));
+    CHECK(first.heldBack == 1u);
+    (void)driver.Execute(first);
+    CHECK(f.CookedValue(glass) == 1); // the widget builder cooks its quality
+    CHECK(f.CookedValue(lonely) == -1);
+
+    // Shown: a scoped plan cooks it, and from then on the whole plan keeps it fresh.
+    CookPlan shown = driver.PlanFor(Span<const Guid>(&lonely, 1));
+    CHECK(planned(shown, lonely));
+    (void)driver.Execute(shown);
+    CookPlan settled = driver.Plan();
+    CHECK(settled.dirty.IsEmpty());
+    CHECK(settled.heldBack == 0u);
+    CHECK(settled.upToDate == 3u);
+
+    // A new plugin version cooks its content again, and nothing of the project's.
+    salt = 2;
+    CookPlan updated = driver.Plan();
+    CHECK(planned(updated, glass));
+    CHECK(planned(updated, lonely));
+    CHECK_FALSE(planned(updated, lamp));
+    (void)driver.Execute(updated);
+
+    // The plugin turned off: its records leave the sources, and their products are swept.
+    REQUIRE(f.sourceDb->DeleteInstance(glass).IsOk());
+    REQUIRE(f.sourceDb->DeleteInstance(lonely).IsOk());
+    CookPlan off = driver.Plan();
+    CHECK(off.orphans.Size() == 2u);
+}

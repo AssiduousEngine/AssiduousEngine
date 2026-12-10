@@ -77,6 +77,10 @@ host's registries (`PipelineRegistries`), and they are unregistered by key when 
 or asset at a time, and export pruning's closure), and `Execute(plan, progress)`, which the editor
 splits into `PrepareProducts` (main thread: sweep orphans, create product instances, snapshot the
 source pointers, since the DBs are not thread-safe) and `ExecuteBuilds` (worker-safe, builds only).
+The editor's driver holds a plugin's content back (`SetHeldBack`): Plan cooks a record under
+`Plugins/<id>` only when the dependencies of what it plans reach it, or once it has a cook record (a
+page or a thumbnail asked for it through `PlanFor`), which keeps it fresh after; and `SetRecipeSalt`
+folds the plugin's version, and an official plugin's engine version, into its records' recipes.
 Read-deps induce a topological order; independent assets in one dependency level cook in PARALLEL on
 the JobSystem. A failed build keeps the last good product + marks the record failed (listed in the
 Console; rebuild retries; a failed record never counts as clean). An **orphan sweep** in Plan deletes
