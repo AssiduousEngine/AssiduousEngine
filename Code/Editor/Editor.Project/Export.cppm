@@ -117,6 +117,14 @@ export namespace editor
 
     namespace detail
     {
+        // The shader folders (<plugin data>/Engine/Shaders) of the plugins the project enables on
+        // `platform`, which the export's shader pack cooks with the engine's: a project package's in
+        // its folder, an official plugin's in its package as the build listed it beside this tool or
+        // the player (a source checkout's), else in the copy an editor distribution keeps under the
+        // data root. A plugin whose manifest is found and does not enable it there is left out.
+        // Defined in ExportImpl.cpp.
+        [[nodiscard]] Array<String> PluginShaderFolders(const EditorProject& project, StringView dataRoot, StringView platform);
+
         // Which player a preset's dist runs: the template's when it carries every plugin the project
         // enables on the preset's platform at a version at least the one known here and the project
         // enables none of its own packages there, else one built for the project (`reason` says why).

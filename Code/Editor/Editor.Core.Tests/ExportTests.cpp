@@ -2874,6 +2874,46 @@ TEST_CASE("export: CollectExportRoots seeds the assets a loaded plugin's setting
     NukeTree(projectDir.AsView());
 }
 
+// A plugin carries its shaders in its package; the export's shader pack takes those of the plugins
+// the project enables on the preset's platform, and none of a plugin it leaves off there.
+TEST_CASE("export: the shader pack takes the shaders of the plugins the project enables on the platform")
+{
+    const String projectDir = TempDir(u8"scratch_export_plugin_shaders");
+    NukeTree(projectDir.AsView());
+    REQUIRE(editor::EditorProject::Create(DefaultAllocator(), projectDir.AsView(), u8"Lamps", {}).IsOk());
+    UniquePtr<editor::EditorProject> project = editor::EditorProject::Open(DefaultAllocator(), projectDir.AsView());
+    REQUIRE(static_cast<bool>(project));
+
+    // A project package, Plugins/Lamp, with a shader folder, made for the host platform alone.
+    const String package = PathJoin(projectDir.AsView(), u8"Plugins/Lamp");
+    REQUIRE(CreateDirectories(PathJoin(package.AsView(), u8"Data/Engine/Shaders").AsView()));
+    foundation::runtime::PluginManifest manifest;
+    manifest.id = String(u8"lamp");
+    manifest.version = String(u8"1.0.0");
+    manifest.engineVersion = String(engine::project::kEngineVersionString);
+    manifest.parts.PushBack(foundation::runtime::PluginManifestPart{String(u8"Engine")});
+    manifest.platforms.PushBack(foundation::runtime::PluginPlatform{String(GetHostPlatformName())});
+    MemoryStream xml;
+    REQUIRE(foundation::runtime::WritePluginManifest(manifest, xml).IsOk());
+    REQUIRE(WriteFile(PathJoin(package.AsView(), u8"Plugin.xml").AsView(), xml.Bytes()).IsOk());
+
+    foundation::runtime::EnabledPlugin entry;
+    entry.id = String(u8"lamp");
+    entry.path = String(u8"Plugins/Lamp");
+    project->Settings().plugins.PushBack(Move(entry));
+
+    const Array<String> host = editor::detail::PluginShaderFolders(*project, u8"", GetHostPlatformName());
+    REQUIRE(host.Size() == 1u);
+    CHECK(host[0] == PathJoin(package.AsView(), u8"Data/Engine/Shaders"));
+    CHECK(editor::detail::PluginShaderFolders(*project, u8"", u8"Web").IsEmpty()); // the plugin is not made for it
+
+    project->Settings().plugins.Clear();
+    CHECK(editor::detail::PluginShaderFolders(*project, u8"", GetHostPlatformName()).IsEmpty()); // not enabled
+
+    project.Reset();
+    NukeTree(projectDir.AsView());
+}
+
 TEST_CASE("export: template create recognizes a WEB build dir (player page + web sidecars)")
 {
     // A wasm build dir holds the browser player page (html) and js/wasm sidecars, not a host

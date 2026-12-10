@@ -234,8 +234,15 @@ namespace editor
             }
 
             const Array<shaders::CookedShaderFormat> formats = FormatsForPlatform(platform);
+            const Array<String> pluginShaders = detail::PluginShaderFolders(project, dataRoot, platform);
+            Array<StringView> pluginShaderViews;
+            for (const String& folder : pluginShaders)
+            {
+                pluginShaderViews.PushBack(folder.AsView());
+            }
             shaders::ShaderCookOptions opts;
             opts.shaderDir = shaderDir.AsView();
+            opts.pluginShaderDirs = Span<const StringView>(pluginShaderViews.Data(), pluginShaderViews.Size());
             opts.scratchDir = outputDir; // WGSL intermediates (deleted); unused for SPIR-V/DXIL
             opts.formats = Span<const shaders::CookedShaderFormat>(formats.Data(), formats.Size());
 
@@ -1154,6 +1161,37 @@ namespace editor
             names.Append(id.AsView());
             names.Append(u8"'");
         }
+    }
+
+    Array<String> detail::PluginShaderFolders(const EditorProject& project, StringView dataRoot, StringView platform)
+    {
+        Array<foundation::runtime::LinkedPluginFolder> listed = foundation::runtime::ReadOwnPluginFolders();
+        for (foundation::runtime::LinkedPluginFolder& player :
+             foundation::runtime::ReadLinkedPluginFolders(GetExecutableDirectory().AsView(), kPlayerBaseName))
+        {
+            listed.PushBack(Move(player));
+        }
+        const Span<const foundation::runtime::LinkedPluginFolder> list(listed.Data(), listed.Size());
+        Array<String> folders;
+        for (const foundation::runtime::EnabledPlugin& entry : project.Settings().plugins)
+        {
+            const String package = entry.path.IsEmpty() ? String() : PathJoin(project.Directory(), entry.path.AsView());
+            const String data = entry.path.IsEmpty() ? foundation::runtime::FindPluginDataFolder(dataRoot, entry.id.AsView(), list)
+                                                     : PathJoin(package.AsView(), u8"Data");
+            const String shaderFolder = PathJoin(data.AsView(), shaders::kShaderFolder);
+            if (data.IsEmpty() || !DirectoryExists(shaderFolder.AsView()))
+            {
+                continue;
+            }
+            foundation::runtime::PluginManifest manifest;
+            if (foundation::runtime::LoadPluginManifest(PathParent(data.AsView()), manifest, editor::EditorRootAllocator()).IsOk() &&
+                foundation::runtime::EnablementOn(entry, manifest, platform) != foundation::runtime::PluginEnablement::Enabled)
+            {
+                continue;
+            }
+            folders.PushBack(shaderFolder);
+        }
+        return folders;
     }
 
     String detail::CheckScriptsOn(EditorProject& project, const foundation::runtime::PluginHost* plugins,
