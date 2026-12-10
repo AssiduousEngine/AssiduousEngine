@@ -65,7 +65,7 @@ export namespace pipeline
         [[nodiscard]] StringView SourceName() const override { return fileName.View(); }
 
         // Whether its file is code (a script, a script project), which lives in the project's
-        // Code/ folder: its fileName starts Code/ (foundation::vfs::kSourcesCodeFolder).
+        // Code/ folder: its fileName starts Code/ (kCodeGroup).
         [[nodiscard]] virtual bool IsCode() const { return false; }
 
         // The files beside its file that belong with it, relative to its folder (a .gltf's buffers
@@ -354,7 +354,7 @@ export namespace pipeline
                           Asset& asset, StringView folder = {})
     {
         foundation::content::Group* target = context.Target();
-        if (target == nullptr || context.sourcesRoot.IsEmpty())
+        if (target == nullptr || context.sources == nullptr)
         {
             return nullptr;
         }

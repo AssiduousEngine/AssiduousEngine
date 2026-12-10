@@ -669,21 +669,20 @@ export namespace pipeline{
         [[nodiscard]] virtual bool Read(StringView path, String& out) = 0;
     };
 
-    /// Included files read from a folder on disk: a project's sources root (the editor's check,
-    /// an agent's validation), where the cook's builder reads through its mount instead.
-    class FolderIncludeReader final : public IScriptIncludeReader
+    /// Included files read from the project's sources mount, its code folder laid in as Code/ (the
+    /// editor's check, an agent's validation), where the cook's builder reads through its own.
+    class SourcesIncludeReader final : public IScriptIncludeReader
     {
     public:
-        /// Reads includes from the project's sources folder `root`, and those starting Code/ from its
-        /// code folder `codeRoot` when given.
-        explicit FolderIncludeReader(StringView root, StringView codeRoot = {}) : m_root(root), m_codeRoot(codeRoot) {}
+        /// Reads includes through `sources`; null reads none.
+        explicit SourcesIncludeReader(const foundation::vfs::NativeFileSystem* sources) : m_sources(sources) {}
         [[nodiscard]] bool Read(StringView path, String& out) override
         {
-            if (m_root.IsEmpty())
+            if (m_sources == nullptr)
             {
                 return false;
             }
-            Result<Array<byte>> bytes = ReadFile(foundation::vfs::SourceFileOnDisk(m_root.AsView(), m_codeRoot.AsView(), path).AsView());
+            Result<Array<byte>> bytes = ReadFile(m_sources->FullPath(path).AsView());
             if (!bytes.HasValue())
             {
                 return false;
@@ -693,8 +692,7 @@ export namespace pipeline{
         }
 
     private:
-        String m_root;
-        String m_codeRoot;
+        const foundation::vfs::NativeFileSystem* m_sources;
     };
 
     class IScriptLanguageCook
@@ -1412,7 +1410,7 @@ export namespace pipeline{
             pipeline::ImportClashKind clash = pipeline::ImportClashKind::None;
             Result<content::Instance*> claimed =
                 pipeline::ClaimSingleAsset(context, group, options, sourcePath, ScriptClassAsset::StaticType(), fileName, &clash,
-                                           foundation::vfs::kSourcesCodeFolder); // code goes in the project's Code/
+                                           pipeline::kCodeGroup); // code goes in the project's Code/
             if (!claimed.HasValue())
             {
                 return Err(claimed.Error());
@@ -1471,7 +1469,7 @@ export namespace pipeline{
             String fileName;
             Result<content::Instance*> claimed =
                 pipeline::ClaimSingleAsset(context, group, options, sourcePath, ScriptAssemblyAsset::StaticType(), fileName, nullptr,
-                                           foundation::vfs::kSourcesCodeFolder);
+                                           pipeline::kCodeGroup);
             if (!claimed.HasValue())
             {
                 return Err(claimed.Error());
@@ -1511,13 +1509,12 @@ export namespace pipeline{
             String message;
         };
 
-        /// Bind to an asset's source file: the project's Sources/ root, the asset's file name,
-        /// its language id (empty defaults to AngelScript, matching the builder) and the project's
-        /// Code/ folder, which a file name starting Code/ is in.
-        void Bind(StringView sourcesRoot, StringView fileName, StringView language, StringView codeRoot = {})
+        /// Bind to an asset's source file: the project's sources mount (its code folder laid in as
+        /// Code/), the asset's file name and its language id (empty defaults to AngelScript,
+        /// matching the builder). The mount outlives the document.
+        void Bind(const foundation::vfs::NativeFileSystem* sources, StringView fileName, StringView language)
         {
-            m_sourcesRoot = String(sourcesRoot);
-            m_codeRoot = String(codeRoot);
+            m_sources = sources;
             m_fileName = String(fileName);
             m_language = language.IsEmpty() ? String(u8"angelscript") : String(language);
         }
@@ -1528,7 +1525,11 @@ export namespace pipeline{
         /// Read the bound source file into the edit buffer (and mark it as the saved baseline).
         [[nodiscard]] Status Load()
         {
-            const String path = foundation::vfs::SourceFileOnDisk(m_sourcesRoot.AsView(), m_codeRoot.AsView(), m_fileName.AsView());
+            if (m_sources == nullptr)
+            {
+                return Status{ErrorCode::InvalidArgument};
+            }
+            const String path = m_sources->FullPath(m_fileName.AsView());
             Result<Array<byte>> bytes = ReadFile(path.AsView());
             if (!bytes.HasValue())
             {
@@ -1549,7 +1550,11 @@ export namespace pipeline{
         /// The caller drives the recook and hot reload afterwards (EditorContext::RequestCook).
         [[nodiscard]] Status Save()
         {
-            const String path = foundation::vfs::SourceFileOnDisk(m_sourcesRoot.AsView(), m_codeRoot.AsView(), m_fileName.AsView());
+            if (m_sources == nullptr)
+            {
+                return Status{ErrorCode::InvalidArgument};
+            }
+            const String path = m_sources->FullPath(m_fileName.AsView());
             const Status written = WriteFile(
                 path.AsView(),
                 Span<const byte>(reinterpret_cast<const byte*>(m_source.Data()), m_source.Size()));
@@ -1580,7 +1585,7 @@ export namespace pipeline{
             }
             CookScriptErrorSink sink;
             String className;
-            FolderIncludeReader includes(m_sourcesRoot.AsView(), m_codeRoot.AsView()); // the files it includes, from the project
+            SourcesIncludeReader includes(m_sources); // the files it includes, from the project
             const bool ok = cook->Check(m_source.AsView(), m_fileName.AsView(), sink, className,
                                         Span<const TypeId>{}, &includes);
             for (const CookScriptErrorSink::Entry& entry : sink.errors)
@@ -1609,8 +1614,7 @@ export namespace pipeline{
         [[nodiscard]] bool LastCompileOk() const noexcept { return m_lastCompileOk; }
 
     private:
-        String m_sourcesRoot;
-        String m_codeRoot;
+        const foundation::vfs::NativeFileSystem* m_sources = nullptr;
         String m_fileName;
         String m_language;
         String m_source;

@@ -365,22 +365,22 @@ export namespace editor
         {
             return PathJoin(m_directory.AsView(), kProjectSourcesDir);
         }
-        /// The project's code folder, read through the sources mount as its Code/ (AddCodeFolder).
+        /// The project's code folder, read through the sources mount as its code group (AddCodeFolder).
         [[nodiscard]] String CodeRoot() const
         {
             return PathJoin(m_directory.AsView(), engine::project::kProjectCodeDir);
         }
         /// The file on disk a source path names (an asset's fileName): under Code/ when it starts
         /// with Code/, else under Sources/.
-        [[nodiscard]] String SourceFile(StringView sourceName) const
-        {
-            return foundation::vfs::SourceFileOnDisk(SourcesRoot().AsView(), CodeRoot().AsView(), sourceName);
-        }
-        /// Makes a mount of SourcesRoot read the code folder as its Code/: every mount the sources
-        /// are read through (the cook, an export, the tools) is given it.
+        [[nodiscard]] String SourceFile(StringView sourceName) const { return m_sourcesMount->FullPath(sourceName); }
+        /// The project's sources, its code folder laid in as their code group (AddCodeFolder): what
+        /// an import, a creator or a script page writes and reads a source file through.
+        [[nodiscard]] vfs::NativeFileSystem& SourcesMount() const { return *m_sourcesMount; }
+        /// Makes a mount of SourcesRoot read the code folder as its code group: every mount the
+        /// sources are read through (the cook, an export, the tools) is given it.
         void AddCodeFolder(foundation::vfs::NativeFileSystem& sources) const
         {
-            sources.MapFolder(engine::project::kProjectCodeDir, CodeRoot().AsView());
+            sources.MapFolder(pipeline::kCodeGroup, CodeRoot().AsView());
         }
         /// Per-user editor state directory (dock layout, open pages).
         [[nodiscard]] String EditorStateRoot() const
@@ -434,8 +434,10 @@ export namespace editor
               m_cookedDb(MakeUnique<foundation::content::ContentDatabase>(
                   (*m_allocator), (*m_allocator), *m_cookedMount,
                   BinarySerializerFactory(), kCookedAssetExtension)),
-              m_resourceDb(MakeUnique<foundation::content::LayeredContentDatabase>((*m_allocator), *m_cookedDb, m_sourceDb.Get()))
+              m_resourceDb(MakeUnique<foundation::content::LayeredContentDatabase>((*m_allocator), *m_cookedDb, m_sourceDb.Get())),
+              m_sourcesMount(MakeUnique<vfs::NativeFileSystem>((*m_allocator), PathJoin(directory, kProjectSourcesDir).AsView(), (*m_allocator)))
         {
+            AddCodeFolder(*m_sourcesMount);
             // The manifest's one copy (ISerializable deletes copy and move) goes through its
             // Serialize body, so no field can be left behind.
             (void)engine::project::CopyProjectSettings(settings, m_settings);
@@ -491,6 +493,7 @@ export namespace editor
         UniquePtr<foundation::content::ContentDatabase> m_sourceDb;
         UniquePtr<foundation::content::ContentDatabase> m_cookedDb;
         UniquePtr<foundation::content::LayeredContentDatabase> m_resourceDb; // the cooked over the sources (ResourceDb)
+        UniquePtr<vfs::NativeFileSystem> m_sourcesMount; // Sources/ with Code/ laid in (SourcesMount)
         // The paths written through the Content/ mount while a watcher listens
         // (RecordContentWrites), from whichever thread wrote, until it takes them.
         Mutex m_contentWritesMutex;

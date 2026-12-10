@@ -161,7 +161,7 @@ function Mover:onUpdate(dt) end
 
     // Load: the document reads the bound source file into its edit buffer.
     ScriptSourceDocument doc;
-    doc.Bind(bed.srcDir.AsView(), u8"mover.luau", u8"luau");
+    doc.Bind(bed.sources.Get(), u8"mover.luau", u8"luau");
     REQUIRE(doc.Load().IsOk());
     CHECK(doc.Source() == kMover);
     CHECK_FALSE(doc.IsModified());
@@ -191,7 +191,7 @@ function Mover:onUpdate(dt) end
 
     // The bytes persisted (a fresh document reads them back).
     ScriptSourceDocument reopened;
-    reopened.Bind(bed.srcDir.AsView(), u8"mover.luau", u8"luau");
+    reopened.Bind(bed.sources.Get(), u8"mover.luau", u8"luau");
     REQUIRE(reopened.Load().IsOk());
     CHECK(reopened.Source() == kBroken);
 
@@ -223,7 +223,7 @@ TEST_CASE("script.pipeline: luau ScriptSourceDocument::Validate compiles without
                                     u8"end\n";
     bed.WriteSource(u8"mover.luau", kRaising);
     ScriptSourceDocument doc;
-    doc.Bind(bed.srcDir.AsView(), u8"mover.luau", u8"luau");
+    doc.Bind(bed.sources.Get(), u8"mover.luau", u8"luau");
     REQUIRE(doc.Load().IsOk());
     CHECK(doc.Validate());
     CHECK(doc.ClassName() == u8"Mover");

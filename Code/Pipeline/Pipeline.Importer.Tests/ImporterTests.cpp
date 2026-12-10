@@ -11,6 +11,7 @@
 
 import foundation.core;
 import foundation.content;
+import pipeline.core; // kCodeGroup, the sources mount
 import pipeline.importer;
 
 using namespace foundation::core;
@@ -116,12 +117,13 @@ TEST_CASE("importer: CopyIntoSources lands the bytes in the project's Sources tr
     // provides a bare scratch tree.
     const String sourcesRoot = PathJoin(dir, u8"Sources");
     REQUIRE(CreateDirectories(sourcesRoot.AsView()));
+    foundation::vfs::NativeFileSystem sourcesMount(sourcesRoot.AsView(), DefaultAllocator());
 
     // A loose OS file to import.
     const byte payload[4] = {byte{9}, byte{8}, byte{7}, byte{6}};
     REQUIRE(WriteFile(u8"scratch_importer_loose.bin", Span<const byte>(payload, 4)).IsOk());
 
-    Result<String> name = CopyIntoSources(ImportContext{DefaultAllocator(), sourcesRoot.AsView()}, u8"scratch_importer_loose.bin");
+    Result<String> name = CopyIntoSources(ImportContext{DefaultAllocator(), sourcesMount}, u8"scratch_importer_loose.bin");
     REQUIRE(name.HasValue());
     CHECK(name.Value() == StringView(u8"scratch_importer_loose.bin"));
 
@@ -132,9 +134,9 @@ TEST_CASE("importer: CopyIntoSources lands the bytes in the project's Sources tr
     CHECK(bytes.Value()[0] == byte{9});
 
     // Reimporting the same name reuses the existing copy (no error).
-    CHECK(CopyIntoSources(ImportContext{DefaultAllocator(), sourcesRoot.AsView()}, u8"scratch_importer_loose.bin").HasValue());
+    CHECK(CopyIntoSources(ImportContext{DefaultAllocator(), sourcesMount}, u8"scratch_importer_loose.bin").HasValue());
     // Missing source is a clean failure.
-    CHECK_FALSE(CopyIntoSources(ImportContext{DefaultAllocator(), sourcesRoot.AsView()}, u8"scratch_importer_missing.bin").HasValue());
+    CHECK_FALSE(CopyIntoSources(ImportContext{DefaultAllocator(), sourcesMount}, u8"scratch_importer_missing.bin").HasValue());
 
     FileDelete(u8"scratch_importer_loose.bin");
     FileDelete(copied.AsView());
@@ -173,7 +175,8 @@ TEST_CASE("importer: a copy never overwrites another file's; a re-import overwri
         REQUIRE(bytes.HasValue());
         return String(StringView(reinterpret_cast<const utf8char*>(bytes.Value().Data()), bytes.Value().Size()));
     };
-    ImportContext context{DefaultAllocator(), sources.AsView()};
+    foundation::vfs::NativeFileSystem sourcesMount(sources.AsView(), DefaultAllocator());
+    ImportContext context{DefaultAllocator(), sourcesMount};
     context.ledgerPath = ImportLedgerPath(PathJoin(dir.AsView(), u8".cache").AsView());
 
     const String first = write(one, u8"first");
@@ -202,7 +205,7 @@ TEST_CASE("importer: a copy never overwrites another file's; a re-import overwri
     CHECK(SourcesNameFor(context, second.AsView(), false) == StringView(u8"a.2.png"));
 
     // No ledger: a copy there of unknown origin is overwritten only when the caller allows it.
-    ImportContext bare{DefaultAllocator(), sources.AsView()};
+    ImportContext bare{DefaultAllocator(), sourcesMount};
     const String third = PathJoin(dir.AsView(), u8"third.png");
     REQUIRE(WriteFile(third.AsView(), Span<const byte>(reinterpret_cast<const byte*>(u8"x"), 1)).IsOk());
     REQUIRE(CopyIntoSources(bare, third.AsView()).HasValue()); // third.png, new
@@ -212,7 +215,7 @@ TEST_CASE("importer: a copy never overwrites another file's; a re-import overwri
     (void)RemoveDirectoryRecursive(dir.AsView());
 }
 
-// A copy into a folder under the sources: Code, which the context's code folder holds. The name
+// A copy into a folder under the sources: Code, which the context's mount lays in from the code folder. The name
 // carries the folder (Code/Hero.as), the file lands in the code folder, a second file of that name
 // goes beside it (Code/Hero.2.as), and the ledger keys the names with their folder.
 TEST_CASE("importer: a copy into Code lands in the project's code folder")
@@ -233,8 +236,9 @@ TEST_CASE("importer: a copy into Code lands in the project's code folder")
         REQUIRE(WriteFile(path.AsView(), Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size())).IsOk());
         return path;
     };
-    ImportContext context{DefaultAllocator(), sources.AsView()};
-    context.codeRoot = code;
+    foundation::vfs::NativeFileSystem sourcesMount(sources.AsView(), DefaultAllocator());
+    sourcesMount.MapFolder(kCodeGroup, code.AsView());
+    ImportContext context{DefaultAllocator(), sourcesMount};
     context.ledgerPath = ImportLedgerPath(PathJoin(dir.AsView(), u8".cache").AsView());
     context.folder = String(u8"Code");
 

@@ -319,10 +319,11 @@ TEST_CASE("script assembly: a project's local files are written beside it when i
     // Made: the project file in the project's code folder (its fileName Code/Made.siproj) and,
     // beside it, the cook's local files; nothing under the sources folder.
     const String code = PathAbsolute(PathJoin(bed.root.AsView(), u8"code").AsView());
+    foundation::vfs::NativeFileSystem sourcesMount(src.AsView(), DefaultAllocator());
+    sourcesMount.MapFolder(kCodeGroup, code.AsView());
     AssetCreationContext context;
     context.root = bed.sourceDb->RootGroup();
-    context.sourcesRoot = src.AsView();
-    context.codeRoot = code.AsView();
+    context.sources = &sourcesMount;
     context.name = u8"Made";
     content::Instance* made = CreateScriptProjectInstance(context, kLanguage, u8".siproj");
     REQUIRE(made != nullptr);

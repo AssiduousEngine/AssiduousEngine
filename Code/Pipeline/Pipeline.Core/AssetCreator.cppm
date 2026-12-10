@@ -19,26 +19,27 @@ export module pipeline.core:asset_creator;
 
 import foundation.core;
 import foundation.content;
-import foundation.vfs; // SourceFileOnDisk, the Code/ rule
+import foundation.vfs; // NativeFileSystem, the sources mount
 
 using namespace foundation::core;
 
 export namespace pipeline
 {
+    /// The top-level folder of the sources that holds code (scripts, script projects): Code/Weapon.cs
+    /// is a script's file. A project lays its own code folder there (NativeFileSystem::MapFolder).
+    inline constexpr StringView kCodeGroup = u8"Code";
+
     /// Where a creator makes its asset: the group the user picked, if any, the source database's
-    /// root, the project's sources folder (where a file-backed asset writes its starter file),
+    /// root, the project's sources mount (where a file-backed asset writes its starter file),
     /// the name asked for and the creator's default group. No editor.
     struct AssetCreationContext
     {
         /// The group the creation was asked for; null leaves the choice to the default group.
         foundation::content::Group* picked = nullptr;
         foundation::content::Group* root = nullptr;
-        /// Absolute; empty when the host has no sources folder, which a file-backed creator
-        /// refuses.
-        StringView sourcesRoot;
-        /// Absolute; the project's Code/ folder, which a source name starting Code/ names. Empty:
-        /// such a name is a folder under the sources.
-        StringView codeRoot;
+        /// The project's sources, its code folder laid in as Code/; null when the host has none,
+        /// which a file-backed creator refuses.
+        foundation::vfs::NativeFileSystem* sources = nullptr;
         /// The name asked for; empty lets the creator use its own ("Material"). A creator makes
         /// it unique in the group, so a caller that wants it exact refuses a taken name first.
         StringView name;
@@ -48,7 +49,7 @@ export namespace pipeline
         /// The file on disk a name under the sources (an asset's fileName) is.
         [[nodiscard]] String FileOf(StringView sourcesName) const
         {
-            return foundation::vfs::SourceFileOnDisk(sourcesRoot, codeRoot, sourcesName);
+            return sources != nullptr ? sources->FullPath(sourcesName) : String{};
         }
 
         /// The name asked for, else the creator's `fallback`.
@@ -103,8 +104,8 @@ export namespace pipeline
         /// Runs the creator with its default group in the context: what every host calls.
         [[nodiscard]] foundation::content::Instance* Create(foundation::content::Group* picked,
                                                             foundation::content::Group* root,
-                                                            StringView sourcesRoot,
-                                                            StringView name = {}, StringView codeRoot = {}) const
+                                                            foundation::vfs::NativeFileSystem* sources,
+                                                            StringView name = {}) const
         {
             if (!run)
             {
@@ -113,8 +114,7 @@ export namespace pipeline
             AssetCreationContext context;
             context.picked = picked;
             context.root = root;
-            context.sourcesRoot = sourcesRoot;
-            context.codeRoot = codeRoot;
+            context.sources = sources;
             context.name = name;
             context.defaultGroup = defaultGroup.AsView();
             return run(context);

@@ -129,8 +129,7 @@ export namespace editor::mcp
                 pipeline::CookScriptErrorSink sink;
                 foundation::script::BehaviorClassSource harvested;
                 // The files it includes, from the open project's sources (`name` is its path there).
-                pipeline::FolderIncludeReader includes(session.project != nullptr ? session.project->SourcesRoot().AsView() : StringView{},
-                                                       session.project != nullptr ? session.project->CodeRoot().AsView() : StringView{});
+                pipeline::SourcesIncludeReader includes(session.project != nullptr ? &session.project->SourcesMount() : nullptr);
                 bool ok = cook->Cook(source.AsView(), name.AsView(), sink, harvested, &includes);
                 // Then against the platform's surface, when one is asked for and lacks plugins.
                 String absent;

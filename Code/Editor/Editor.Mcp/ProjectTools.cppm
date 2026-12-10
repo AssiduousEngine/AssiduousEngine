@@ -766,8 +766,7 @@ export namespace editor::mcp
             editor::EditorProject& project = *m_session->project;
             content::Group* group = detail::ResolveGroupPath(project.SourceDb().RootGroup(),
                                                              request.groupPath.AsView());
-            pipeline::ImportContext ctx{editor::EditorRootAllocator(), project.SourcesRoot().AsView()};
-            ctx.codeRoot = project.CodeRoot();
+            pipeline::ImportContext ctx{editor::EditorRootAllocator(), project.SourcesMount()};
             ctx.onConflict = request.onConflict;
             ctx.ledgerPath = pipeline::ImportLedgerPath(project.CacheRoot().AsView());
             pipeline::IFileImporter& importer = *request.importer;

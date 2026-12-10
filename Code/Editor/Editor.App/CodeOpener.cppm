@@ -20,6 +20,7 @@ export module editor.app:code_opener;
 import foundation.core;
 import foundation.content;
 import foundation.vfs;
+import pipeline.core; // kCodeGroup
 import foundation.settings;
 import editor.project;
 import editor.core;
@@ -94,7 +95,7 @@ export namespace editor::app
         [[nodiscard]] static bool IsCode(const foundation::content::Instance& instance)
         {
             StringView rest;
-            return foundation::vfs::AfterFolder(instance.SourceName(), foundation::vfs::kSourcesCodeFolder, rest) && !rest.IsEmpty();
+            return foundation::vfs::AfterFolder(instance.SourceName(), pipeline::kCodeGroup, rest) && !rest.IsEmpty();
         }
 
     private:
@@ -137,7 +138,7 @@ export namespace editor::app
             if (instance != nullptr && m_services.openPage)
                 page = m_services.openPage(*instance);
             else if (instance == nullptr && m_services.openFile &&
-                     foundation::vfs::AfterFolder(name.AsView(), foundation::vfs::kSourcesCodeFolder, rest) && FileExists(file))
+                     foundation::vfs::AfterFolder(name.AsView(), pipeline::kCodeGroup, rest) && FileExists(file))
                 page = m_services.openFile(file);
             if (page == nullptr)
             {
@@ -160,7 +161,7 @@ export namespace editor::app
             StringView rest;
             const String code = project.CodeRoot();
             if (foundation::vfs::AfterFolder(path.AsView(), code.AsView(), rest) && !rest.IsEmpty())
-                return PathJoin(foundation::vfs::kSourcesCodeFolder, rest);
+                return PathJoin(pipeline::kCodeGroup, rest);
             const String sources = project.SourcesRoot();
             if (foundation::vfs::AfterFolder(path.AsView(), sources.AsView(), rest) && !rest.IsEmpty())
                 return String(rest);

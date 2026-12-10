@@ -105,10 +105,8 @@ namespace editor
             context.Notify(NoticeKind::Error, u8"Make Profile: nothing creates this profile.");
             return nullptr;
         }
-        const String sourcesRoot = project->SourcesRoot();
-        const String codeRoot = project->CodeRoot();
         foundation::content::Instance* instance =
-            creator->Create(nullptr, project->SourceDb().RootGroup(), sourcesRoot.AsView(), name, codeRoot.AsView());
+            creator->Create(nullptr, project->SourceDb().RootGroup(), &project->SourcesMount(), name);
         if (instance == nullptr ||
             !WriteSettingsProfileValues(*instance, system->EffectiveSettingsInstance()).IsOk())
         {

@@ -1175,7 +1175,7 @@ namespace editor
             const StringView source(reinterpret_cast<const utf8char*>(bytes.Value().Data()), bytes.Value().Size());
             pipeline::CookScriptErrorSink sink;
             String className;
-            pipeline::FolderIncludeReader includes(project.SourcesRoot().AsView(), project.CodeRoot().AsView());
+            pipeline::SourcesIncludeReader includes(&project.SourcesMount());
             if (cook->Check(source, script->fileName.View(), sink, className,
                             Span<const TypeId>(hidden.Data(), hidden.Size()), &includes))
             {

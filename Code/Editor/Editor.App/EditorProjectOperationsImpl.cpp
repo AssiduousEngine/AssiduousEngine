@@ -226,8 +226,7 @@ namespace editor::app
             editor::EditorProject& project = *m_seams.project;
             content::Group* group = editor::mcp::detail::ResolveGroupPath(
                 project.SourceDb().RootGroup(), request.groupPath.AsView());
-            pipeline::ImportContext ctx{*m_seams.allocator, project.SourcesRoot().AsView()};
-            ctx.codeRoot = project.CodeRoot();
+            pipeline::ImportContext ctx{*m_seams.allocator, project.SourcesMount()};
             ctx.onConflict = request.onConflict;
             ctx.ledgerPath = pipeline::ImportLedgerPath(project.CacheRoot().AsView());
             const Stopwatch clock = Stopwatch::StartNew();

@@ -219,7 +219,8 @@ TEST_CASE("gui.pipeline: an import's name clashes: another type refused; another
     content::Group& group = *sourceDb.RootGroup();
     GuiFileImporter guiImporter;
     IFileImporter& importer = guiImporter; // the interface's defaults (no options, no deferred writes)
-    ImportContext context{DefaultAllocator(), sources.AsView()};
+    foundation::vfs::NativeFileSystem sourcesMount(sources.AsView(), DefaultAllocator());
+    ImportContext context{DefaultAllocator(), sourcesMount};
     context.ledgerPath = ImportLedgerPath(PathJoin(root.AsView(), u8".cache").AsView());
     auto fileOf = [](content::Instance& instance)
     {
@@ -308,7 +309,8 @@ TEST_CASE("gui.pipeline: Replace leaves a copy another asset shares, and copies 
     content::Group& group = *sourceDb.RootGroup();
     GuiFileImporter guiImporter;
     IFileImporter& importer = guiImporter;
-    ImportContext context{DefaultAllocator(), sources.AsView()};
+    foundation::vfs::NativeFileSystem sourcesMount(sources.AsView(), DefaultAllocator());
+    ImportContext context{DefaultAllocator(), sourcesMount};
     context.ledgerPath = ImportLedgerPath(PathJoin(root.AsView(), u8".cache").AsView());
     auto fileOf = [](content::Instance& instance)
     {

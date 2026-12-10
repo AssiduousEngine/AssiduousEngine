@@ -318,12 +318,46 @@ TEST_CASE("script pipeline: a language's project build is found while registered
 // names the plugin to enable, rather than a compile failure.
 TEST_CASE("script pipeline: a script in a language whose plugin is not loaded names the plugin to enable")
 {
+    foundation::vfs::NativeFileSystem sources(u8".", DefaultAllocator());
     ScriptSourceDocument doc;
-    doc.Bind(u8".", u8"lost.lost", u8"lostlang");
+    doc.Bind(&sources, u8"lost.lost", u8"lostlang");
     doc.SetSource(u8"anything\n");
     CHECK_FALSE(doc.Validate());
     REQUIRE(doc.Errors().Size() == 1u);
     CHECK(doc.Errors()[0].message == StringView(u8"written in lostlang, whose plugin is not loaded here - enable plugin 'lostlang' to check it"));
+}
+
+// A script's file named Code/... is read and saved where its mount lays the code folder, not under
+// the sources folder; a document bound to no mount refuses both.
+TEST_CASE("script pipeline: a script document reads and saves its file through the sources mount")
+{
+    const String root = PathJoin(GetCurrentDirectory().AsView(), u8"scratch_scriptdoc_mount");
+    (void)RemoveDirectoryRecursive(root.AsView());
+    const String sources = PathJoin(root.AsView(), u8"Sources");
+    const String code = PathJoin(root.AsView(), u8"Code");
+    REQUIRE(CreateDirectories(sources.AsView()));
+    REQUIRE(CreateDirectories(code.AsView()));
+    const StringView text = u8"first\n";
+    REQUIRE(WriteFile(PathJoin(code.AsView(), u8"Hero.as").AsView(), Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size())).IsOk());
+
+    foundation::vfs::NativeFileSystem mount(sources.AsView(), DefaultAllocator());
+    mount.MapFolder(kCodeGroup, code.AsView());
+    ScriptSourceDocument doc;
+    doc.Bind(&mount, u8"Code/Hero.as", u8"angelscript");
+    REQUIRE(doc.Load().IsOk());
+    CHECK(doc.Source() == text);
+    doc.SetSource(u8"second\n");
+    REQUIRE(doc.Save().IsOk());
+    Result<Array<byte>> saved = ReadFile(PathJoin(code.AsView(), u8"Hero.as").AsView());
+    REQUIRE(saved.HasValue());
+    CHECK(StringView(reinterpret_cast<const utf8char*>(saved.Value().Data()), saved.Value().Size()) == StringView(u8"second\n"));
+    CHECK_FALSE(FileExists(PathJoin(sources.AsView(), u8"Code/Hero.as").AsView()));
+
+    ScriptSourceDocument unbound;
+    unbound.Bind(nullptr, u8"Code/Hero.as", u8"angelscript");
+    CHECK_FALSE(unbound.Load().IsOk());
+    CHECK_FALSE(unbound.Save().IsOk());
+    (void)RemoveDirectoryRecursive(root.AsView());
 }
 
 // The cook skips a script whose language's plugin is not loaded instead of failing it: its builder

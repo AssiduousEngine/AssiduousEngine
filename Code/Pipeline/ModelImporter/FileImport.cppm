@@ -1010,8 +1010,7 @@ export namespace pipeline
             }
             const StringView dir = originalPath.SubStr(0, dirEnd);
 
-            foundation::vfs::NativeFileSystem sources(context.sourcesRoot.AsView(),
-                                                      *context.allocator);
+            foundation::vfs::NativeFileSystem& sources = *context.sources;
             for (const String& sidecar : GltfSidecarUris(text))
             {
                 const StringView uri = sidecar.AsView();
@@ -1168,9 +1167,7 @@ export namespace pipeline
                     {
                         return nullptr;
                     }
-                    foundation::vfs::NativeFileSystem sources(context.sourcesRoot.AsView(),
-                                                              *context.allocator);
-                    if (!sources.AsWritable()
+                    if (!context.sources->AsWritable()
                              ->Save(fileName, Span<const byte>(bytes.Value().Data(),
                                                                bytes.Value().Size()))
                              .IsOk())

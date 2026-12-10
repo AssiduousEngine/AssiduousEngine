@@ -88,10 +88,12 @@ TEST_CASE("shader creator: a new shader links its starter file and takes its ins
         CHECK(creator->category == u8"Materials");
 
         const String sourcesRoot = PathJoin(GetCurrentDirectory().AsView(), kSources);
+
+        foundation::vfs::NativeFileSystem sourcesMount(sourcesRoot.AsView(), DefaultAllocator());
         foundation::content::Instance* first =
-            creator->Create(nullptr, db.RootGroup(), sourcesRoot.AsView(), u8"Lava");
+            creator->Create(nullptr, db.RootGroup(), &sourcesMount, u8"Lava");
         foundation::content::Instance* second =
-            creator->Create(nullptr, db.RootGroup(), sourcesRoot.AsView(), u8"Lava");
+            creator->Create(nullptr, db.RootGroup(), &sourcesMount, u8"Lava");
         REQUIRE(first != nullptr);
         REQUIRE(second != nullptr);
         CHECK(db.RootGroup()->GetGroup(u8"Shaders") != nullptr); // its default folder
@@ -135,7 +137,8 @@ TEST_CASE("shader importer: a dropped .hlsl is staged into Sources and linked, n
         ShaderFileImporter importer;
         CHECK(importer.Accepts(u8"hlsl"));
         CHECK_FALSE(importer.Accepts(u8"hlsli")); // a library include is not a shader
-        ImportContext context{DefaultAllocator(), sourcesRoot.AsView()};
+        NativeFileSystem sourcesMount(sourcesRoot.AsView(), DefaultAllocator());
+        ImportContext context{DefaultAllocator(), sourcesMount};
         Result<foundation::content::Instance*> imported =
             importer.Import(loose.AsView(), context, *db.RootGroup(), nullptr, nullptr, nullptr);
         REQUIRE(imported.HasValue());

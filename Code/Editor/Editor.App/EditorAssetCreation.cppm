@@ -59,10 +59,8 @@ export namespace editor::app
                 context.Notify(editor::NoticeKind::Error, u8"Create failed: no project is open.");
                 return;
             }
-            const String sourcesRoot(m_project->SourcesRoot().AsView());
-            const String codeRoot(m_project->CodeRoot().AsView());
             foundation::content::Instance* instance =
-                creator.Create(group, m_project->SourceDb().RootGroup(), sourcesRoot.AsView(), name, codeRoot.AsView());
+                creator.Create(group, m_project->SourceDb().RootGroup(), &m_project->SourcesMount(), name);
             if (instance == nullptr)
             {
                 context.Notify(editor::NoticeKind::Error, Format(u8"Create failed: the {} could not be written.", creator.label).AsView());
