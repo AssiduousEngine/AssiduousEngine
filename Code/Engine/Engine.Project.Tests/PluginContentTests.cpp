@@ -25,6 +25,14 @@ TEST_CASE("plugin content: an official plugin's in a distribution is read-only, 
     REQUIRE(CreateDirectories(PathJoin(data.AsView(), u8"Plugins/torch/Sources").AsView()));
     REQUIRE(CreateDirectories(PathJoin(data.AsView(), u8"Plugins/plain").AsView())); // no content
     REQUIRE(CreateDirectories(PathJoin(project.AsView(), u8"Plugins/Lamp/Content").AsView()));
+    {
+        foundation::runtime::PluginManifest manifest;
+        manifest.id = String(u8"lamp");
+        manifest.version = String(u8"2.1.0");
+        MemoryStream xml;
+        REQUIRE(foundation::runtime::WritePluginManifest(manifest, xml).IsOk());
+        REQUIRE(WriteFile(PathJoin(project.AsView(), u8"Plugins/Lamp/Plugin.xml").AsView(), xml.Bytes()).IsOk());
+    }
 
     engine::project::ProjectSettings settings;
     const StringView ids[] = {u8"torch", u8"plain", u8"lamp"};
@@ -38,7 +46,7 @@ TEST_CASE("plugin content: an official plugin's in a distribution is read-only, 
     }
 
     // Without the distribution's marker, the copy is editable (as a checkout's package is).
-    Array<engine::project::PluginContentLink> links = engine::project::FindPluginContentLinks(project.AsView(), settings, data.AsView());
+    Array<engine::project::PluginContentLink> links = engine::project::FindPluginContentLinks(project.AsView(), settings, data.AsView(), DefaultAllocator());
     REQUIRE(links.Size() == 2u);
     CHECK(links[0].id == String(u8"torch"));
     CHECK(links[0].path == String(u8"Plugins/torch"));
@@ -49,10 +57,13 @@ TEST_CASE("plugin content: an official plugin's in a distribution is read-only, 
     CHECK(links[1].content == PathJoin(project.AsView(), u8"Plugins/Lamp/Content"));
     CHECK(links[1].sources.IsEmpty());
     CHECK_FALSE(links[1].readOnly);
+    CHECK(links[0].official);
+    CHECK_FALSE(links[1].official);
+    CHECK(links[1].version == String(u8"2.1.0")); // from the package's manifest; its cook key takes it
 
     // In a distribution the official plugin's content is read-only; the project's own package stays editable.
     REQUIRE(WriteFile(PathJoin(data.AsView(), foundation::runtime::kDistributionMarker).AsView(), Span<const byte>()).IsOk());
-    links = engine::project::FindPluginContentLinks(project.AsView(), settings, data.AsView());
+    links = engine::project::FindPluginContentLinks(project.AsView(), settings, data.AsView(), DefaultAllocator());
     REQUIRE(links.Size() == 2u);
     CHECK(links[0].readOnly);
     CHECK_FALSE(links[1].readOnly);

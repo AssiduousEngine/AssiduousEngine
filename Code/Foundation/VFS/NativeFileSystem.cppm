@@ -370,6 +370,9 @@ export namespace foundation::vfs
             return false;
         }
 
+        /// Takes every link away (what follows a changed set links it again).
+        void UnlinkAll() { m_links.Clear(); }
+
         /// Whether `path` is a link's own folder or one on the way to a link ("Plugins" for
         /// "Plugins/dialogue"): the links', which no write through the mount moves or deletes.
         [[nodiscard]] bool IsFixed(StringView path) const override { return IsLink(path) || AboveLink(path); }

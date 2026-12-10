@@ -215,6 +215,9 @@ export namespace editor
         // The Sources/ paths seen changed, acted on once no reader has the databases.
         void ActOnSourceChanges();
         void WaitForSweeps();
+        // Takes the project's plugin content links again when they changed: the sources mount's
+        // links and the plugins' recipe salts. Main thread, while no cook runs.
+        void FollowPluginLinks();
 
         static constexpr f64 kWatchPollSeconds = 2.0;
         // Content/ is looked at more often than Sources/: what changes there is what open pages show.
@@ -226,6 +229,10 @@ export namespace editor
         UniquePtr<foundation::vfs::NativeFileSystem> m_cache;
         UniquePtr<JobSystem> m_jobs;
         UniquePtr<CookDriver> m_driver;
+        // Each linked plugin's recipe salt, by id (its version, and the engine's for an official
+        // one), read by the plan on the worker and changed only while no cook runs.
+        HashMap<String, u64> m_pluginSalts;
+        u64 m_pluginLinksRevision = ~u64(0); // the project's, as last followed
         UniquePtr<Thread> m_worker;
 
         Atomic<bool> m_cooking{false};

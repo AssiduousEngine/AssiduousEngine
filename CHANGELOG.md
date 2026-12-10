@@ -15,8 +15,10 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   over it, and a project's own package while its plugin is loaded. A package holding a path the
   data root or another package already holds is not laid, and the log names both.
 - Plugins: a package may carry assets in `Content/` (and the files they import from in
-  `Sources/`). An enabled plugin's assets are the group `Plugins/<id>` of the project's assets, read,
-  cooked and referred to as the project's own, and gone when the plugin is turned off. An edit to
+  `Sources/`). An enabled plugin's assets are the group `Plugins/<id>` of the project's assets, read
+  and referred to as the project's own, and gone when the plugin is turned off. The editor cooks one
+  when the project's assets reach it or a page or thumbnail shows it, keeps it cooked after, and
+  cooks it again when its plugin's version (an official one's, the engine's too) changes. An edit to
   one writes into the package; an official plugin's are read-only in an editor distribution. The
   group cannot be renamed, moved or deleted, a plugin with assets is not enabled while the project
   has a group of its own named `Plugins`, and of two records with one guid the project's answers.

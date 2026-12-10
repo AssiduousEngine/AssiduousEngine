@@ -410,12 +410,16 @@ export namespace editor
             return Span<const engine::project::PluginContentLink>(m_pluginLinks.Data(), m_pluginLinks.Size());
         }
 
+        /// Counts the changes to the plugin content links: what keeps a copy of them (a sources
+        /// mount, the cook's keys) takes them again when it moves.
+        [[nodiscard]] u64 PluginLinksRevision() const noexcept { return m_pluginLinksRevision; }
+
         /// Brings the plugin content links in line with the plugins the manifest enables now (one
         /// turned on links its content, one turned off unlinks it), and the source database with
         /// them: the changes are the records that came and went.
         foundation::content::ContentChanges RelinkPluginContent()
         {
-            Array<engine::project::PluginContentLink> now = PluginLinksFor(m_directory.AsView(), m_settings);
+            Array<engine::project::PluginContentLink> now = PluginLinksFor(m_directory.AsView(), m_settings, *m_allocator);
             const auto same = [](const engine::project::PluginContentLink& a, const engine::project::PluginContentLink& b)
             { return a.path == b.path && a.content == b.content && a.sources == b.sources && a.readOnly == b.readOnly; };
             const auto holds = [&same](const Array<engine::project::PluginContentLink>& links, const engine::project::PluginContentLink& link)
@@ -440,6 +444,8 @@ export namespace editor
                 m_contentMount->Link(link.path.AsView(), link.content.AsView(), link.readOnly);
                 CollectEnvelopeFiles(link.path.AsView(), paths);
             }
+            if (!paths.IsEmpty() || now.Size() != m_pluginLinks.Size())
+                ++m_pluginLinksRevision;
             m_pluginLinks = Move(now);
             foundation::content::ContentChanges changes;
             if (!paths.IsEmpty())
@@ -460,7 +466,7 @@ export namespace editor
             entry.id = String(id);
             entry.path = String(packagePath);
             probe.plugins.PushBack(Move(entry));
-            if (engine::project::FindPluginContentLinks(m_directory.AsView(), probe, foundation::vfs::FindDataRoot()).IsEmpty())
+            if (engine::project::FindPluginContentLinks(m_directory.AsView(), probe, foundation::vfs::FindDataRoot(), *m_allocator).IsEmpty())
                 return String();
             return Format(u8"plugin '{}' has content, which is shown in the group '{}', and the project has a group of its "
                           u8"own named '{}': rename it first",
@@ -535,7 +541,7 @@ export namespace editor
         // `settings` one by one (ISerializable's deleted copy suppresses the implicit move).
         EditorProject(IAllocator& allocator, StringView directory, ProjectSettings& settings, Function<void(usize)> onScanned = {})
             : m_allocator(&allocator), m_directory(directory),
-              m_pluginLinks(PluginLinksFor(directory, settings)),
+              m_pluginLinks(PluginLinksFor(directory, settings, allocator)),
               m_contentMount(ContentMountFor(*m_allocator, directory,
                                              Span<const engine::project::PluginContentLink>(m_pluginLinks.Data(), m_pluginLinks.Size()))),
               m_cookedMount(MakeUnique<vfs::NativeFileSystem>(
@@ -585,10 +591,11 @@ export namespace editor
 
         // The content links of the plugins `settings` enables; none while the project has its own
         // Plugins group (an older project), which is said once.
-        [[nodiscard]] static Array<engine::project::PluginContentLink> PluginLinksFor(StringView directory, const ProjectSettings& settings)
+        [[nodiscard]] static Array<engine::project::PluginContentLink> PluginLinksFor(StringView directory, const ProjectSettings& settings,
+                                                                                     IAllocator& allocator)
         {
             Array<engine::project::PluginContentLink> links =
-                engine::project::FindPluginContentLinks(directory, settings, foundation::vfs::FindDataRoot());
+                engine::project::FindPluginContentLinks(directory, settings, foundation::vfs::FindDataRoot(), allocator);
             if (!links.IsEmpty() && HasOwnPluginContentGroup(directory))
             {
                 LOG_WARNING(u8"Project", u8"the plugins' content is not linked: the project has a content group of its own named '{}' "
@@ -676,6 +683,7 @@ export namespace editor
         ProjectSettings m_settings;
         ExportRootsSet m_exportRoots; // "Always Export" set (export_roots.xml); empty when absent
         Array<engine::project::PluginContentLink> m_pluginLinks; // the plugins' content, linked into the mounts
+        u64 m_pluginLinksRevision = 0;                              // PluginLinksRevision
         UniquePtr<vfs::NativeFileSystem> m_contentMount;
         UniquePtr<vfs::NativeFileSystem> m_cookedMount;
         UniquePtr<foundation::content::ContentDatabase> m_sourceDb;

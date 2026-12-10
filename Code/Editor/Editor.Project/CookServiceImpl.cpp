@@ -36,12 +36,41 @@ import pipeline.core;
 import pipeline.cook;
 import :project;
 import :content_watcher;
+import engine.project; // the plugin content links (kPluginContentGroup, the engine's version)
 
 using namespace foundation::core;
 using namespace pipeline;
 
 namespace editor
 {
+    namespace
+    {
+        // The plugin whose linked content holds the record at `path` (Plugins/<id>/...), or empty.
+        [[nodiscard]] StringView PluginOfContent(StringView path)
+        {
+            StringView rest;
+            if (!foundation::vfs::AfterFolder(path, engine::project::kPluginContentGroup, rest))
+                return {};
+            const usize slash = rest.Find(utf8char('/'));
+            return slash == StringView::kNotFound ? StringView{} : rest.SubStr(0, slash);
+        }
+    }
+
+    void EditorCookService::FollowPluginLinks()
+    {
+        if (m_project == nullptr || m_project->PluginLinksRevision() == m_pluginLinksRevision)
+            return;
+        m_pluginLinksRevision = m_project->PluginLinksRevision();
+        m_sources->UnlinkAll();
+        m_project->LinkSourceFolders(*m_sources);
+        m_pluginSalts.Clear();
+        for (const engine::project::PluginContentLink& link : m_project->PluginContentLinks())
+        {
+            const String key = link.official ? Format(u8"{}|{}", link.version, engine::project::kEngineVersionString) : String(link.version.AsView());
+            m_pluginSalts.InsertOrAssign(String(link.id.AsView()), HashBytes(key.Data(), key.Size()));
+        }
+    }
+
     void EditorCookService::Initialize(EditorProject& project, BuilderRegistry& builders)
     {
         Shutdown();
@@ -57,6 +86,19 @@ namespace editor
                                           editor::EditorRootAllocator(), project.SourceDb(),
                                           project.CookedDb(), builders, m_sources.Get(),
                                           m_cache.Get(), m_jobs.Get());
+        // A plugin's content cooks when the project's reaches it, when it is shown (a page or a
+        // thumbnail asks for it) or once it has cooked; and again when its plugin's version changes.
+        m_pluginLinksRevision = ~u64(0);
+        FollowPluginLinks();
+        m_driver->SetHeldBack([](const foundation::content::Instance& instance)
+                              { return !PluginOfContent(instance.Path().AsView()).IsEmpty(); });
+        EditorCookService* self = this;
+        m_driver->SetRecipeSalt(
+            [self](const foundation::content::Instance& instance) -> u64
+            {
+                const u64* salt = self->m_pluginSalts.Find(String(PluginOfContent(instance.Path().AsView())));
+                return salt != nullptr ? *salt : 0;
+            });
 
         // Watch Sources/ for external edits (stat sweep; throttled from Update).
         if (foundation::vfs::IWatchableFileSystem* watchable = m_sources->AsWatchable())
@@ -121,6 +163,7 @@ namespace editor
             return;
         }
         JoinWorker(); // reap the previous worker's handle
+        FollowPluginLinks();
 
         // Three phases, so the UI never stalls and nothing races:
         //   1. Plan on the worker. It only reads the DBs, and their structure is frozen while
@@ -176,6 +219,7 @@ namespace editor
             return;
         }
         JoinWorker();
+        FollowPluginLinks();
         m_cooking.store(true);
         CookDriver* driver = m_driver.Get();
         EditorCookService* self = this;

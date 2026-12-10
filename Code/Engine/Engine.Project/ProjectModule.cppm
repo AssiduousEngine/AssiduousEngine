@@ -979,15 +979,18 @@ export namespace engine::project
         String path;    // Plugins/<id>, in both mounts
         String content; // the package's Content/, on disk
         String sources; // the package's Sources/, on disk; empty when it has none
+        String version; // the plugin's, from its manifest (empty when that does not read)
+        bool official = false; // the engine's, not a project package: its content cooks per engine version too
         bool readOnly = false;
     };
 
     /// The content links of the plugins `settings` enables, for the project at `projectDir`: a
     /// project package's from its folder, an official plugin's from its package as this binary's
     /// plugins list names it (a source checkout's), else from the copy the editor distribution at
-    /// `dataRoot` keeps. A plugin with no Content/ has none.
+    /// `dataRoot` keeps. A plugin with no Content/ has none. Each carries its plugin's version, read
+    /// from the package's manifest.
     [[nodiscard]] inline Array<PluginContentLink> FindPluginContentLinks(StringView projectDir, const ProjectSettings& settings,
-                                                                        StringView dataRoot)
+                                                                        StringView dataRoot, IAllocator& allocator)
     {
         Array<PluginContentLink> links;
         const Array<foundation::runtime::LinkedPluginFolder> listed = foundation::runtime::ReadOwnPluginFolders();
@@ -1007,6 +1010,10 @@ export namespace engine::project
             link.content = Move(content);
             if (String sources = PathJoin(package.AsView(), kProjectSourcesDir); DirectoryExists(sources.AsView()))
                 link.sources = Move(sources);
+            foundation::runtime::PluginManifest manifest;
+            if (foundation::runtime::LoadPluginManifest(package.AsView(), manifest, allocator).IsOk())
+                link.version = String(manifest.version.AsView());
+            link.official = official;
             link.readOnly = official && distribution;
             links.PushBack(Move(link));
         }
