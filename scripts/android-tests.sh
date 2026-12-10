@@ -54,6 +54,13 @@ if [[ "${DATA:-1}" != "0" ]]; then
     for part in .dataroot Engine Tests Samples Editor; do
         "${ADB[@]}" push --sync "Data/$part" "$REMOTE/Data/" > /dev/null
     done
+    # The official plugins' data files live in their packages beside Data/, as in the checkout:
+    # each package's Data/ and manifest.
+    for package in Code/Plugins/*/; do
+        [ -d "$package/Data" ] || continue
+        "${ADB[@]}" shell mkdir -p "$REMOTE/$package" > /dev/null
+        "${ADB[@]}" push --sync "$package/Data" "$package/Plugin.xml" "$REMOTE/$package" > /dev/null
+    done
 fi
 
 # The libraries a suite loads at runtime (Core.Tests' TestPlugin) go beside it: it loads them from

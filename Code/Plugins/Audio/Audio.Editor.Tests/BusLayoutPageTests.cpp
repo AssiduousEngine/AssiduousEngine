@@ -10,6 +10,7 @@
 #include "Core/Prelude.h"
 
 import foundation.core;
+import foundation.runtime; // FindSourceDataFile: a data file in Data/ or in a plugin's package
 import foundation.content;
 import foundation.audio;
 import audio.pipeline;
@@ -201,7 +202,7 @@ namespace
 
     RefPtr<gui::Node> LoadBusMarkup(StringView relative)
     {
-        const String path = PathJoin(PathJoin(StringView(reinterpret_cast<const char8_t*>(TEST_SOURCE_DIR)), u8"Data").AsView(), relative);
+        const String path = foundation::runtime::FindSourceDataFile(StringView(reinterpret_cast<const char8_t*>(TEST_SOURCE_DIR)), relative, DefaultAllocator());
         Result<Array<byte>> bytes = ReadFile(path.AsView());
         REQUIRE(bytes.HasValue());
         gui::RegisterGuiElements();

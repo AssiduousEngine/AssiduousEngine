@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026-Present Robert Campbell
-// Editor::App tests: the code languages. Each shared definition (Data/Editor/Code) is read by its id
+// Editor::App tests: the code languages. Each shared definition (Editor/Code under the data root or in a script plugin's package) is read by its id
 // the first time it is asked for and then kept; an id with no file finds none and is not read again.
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
 
 import foundation.core;
+import foundation.runtime; // FindSourceDataFile: a data file in Data/ or in a plugin's package
 import foundation.gui.code;
 import editor.app;
 
@@ -20,7 +21,7 @@ namespace
         return [&reads](StringView path, String& out)
         {
             ++reads;
-            const String full = PathJoin(PathJoin(StringView(reinterpret_cast<const char8_t*>(TEST_SOURCE_DIR)), u8"Data").AsView(), path);
+            const String full = foundation::runtime::FindSourceDataFile(StringView(reinterpret_cast<const char8_t*>(TEST_SOURCE_DIR)), path, DefaultAllocator());
             Result<Array<byte>> bytes = ReadFile(full.AsView());
             if (!bytes.HasValue())
                 return false;

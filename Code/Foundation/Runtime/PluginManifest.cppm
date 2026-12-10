@@ -551,6 +551,59 @@ export namespace foundation::runtime
         return found;
     }
 
+    // The official plugins' data folders in the source checkout at `checkout`
+    // (Code/Plugins/<Name>/Data), each under its manifest's id. For what reads a checkout's files by
+    // path rather than through a host's data mount: the suites, a sample.
+    [[nodiscard]] inline Array<PluginDataFolder> FindSourcePluginDataFolders(StringView checkout, IAllocator& allocator)
+    {
+        const String plugins = PathJoin(checkout, u8"Code/Plugins");
+        Array<String> names;
+        (void)ListDirectory(
+            plugins.AsView(),
+            [](void* context, StringView name, bool isDirectory)
+            {
+                if (isDirectory)
+                {
+                    static_cast<Array<String>*>(context)->PushBack(String(name));
+                }
+            },
+            &names);
+        Array<PluginDataFolder> found;
+        for (const String& name : names)
+        {
+            const String package = PathJoin(plugins.AsView(), name.AsView());
+            String folder = PathJoin(package.AsView(), u8"Data");
+            PluginManifest manifest;
+            if (DirectoryExists(folder.AsView()) && LoadPluginManifest(package.AsView(), manifest, allocator).IsOk())
+            {
+                found.PushBack(PluginDataFolder{String(manifest.id.AsView()), Move(folder)});
+            }
+        }
+        return found;
+    }
+
+    // The file a data-relative path names in the source checkout at `checkout`, as a host's data
+    // mount would read it: `<checkout>/Data/<relative>`, else the official plugin package that holds
+    // it (Code/Plugins/<Name>/Data/<relative>); empty when neither does. For the suites, which read
+    // a checkout's files by path.
+    [[nodiscard]] inline String FindSourceDataFile(StringView checkout, StringView relative, IAllocator& allocator)
+    {
+        String engine = PathJoin(PathJoin(checkout, u8"Data").AsView(), relative);
+        if (FileExists(engine.AsView()))
+        {
+            return engine;
+        }
+        for (const PluginDataFolder& plugin : FindSourcePluginDataFolders(checkout, allocator))
+        {
+            String file = PathJoin(plugin.folder.AsView(), relative);
+            if (FileExists(file.AsView()))
+            {
+                return file;
+            }
+        }
+        return String();
+    }
+
     // Writes `manifest` as XML into `out` (the scaffold and the tests write manifests this way).
     [[nodiscard]] inline Status WritePluginManifest(PluginManifest& manifest, MemoryStream& out)
     {

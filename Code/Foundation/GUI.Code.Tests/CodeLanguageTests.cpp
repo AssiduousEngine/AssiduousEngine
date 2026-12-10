@@ -14,6 +14,9 @@ import foundation.gui;
 import foundation.gui.code;
 
 using namespace foundation::gui;
+// One of the shared code language definitions, read as the editor reads it (SharedLanguage.cpp).
+bool LoadSharedLanguage(const char* id, foundation::gui::CodeLanguage& out);
+
 namespace core = foundation::core;
 namespace xml = foundation::xml;
 using core::u32;
@@ -229,21 +232,6 @@ TEST_CASE("code editor: keeps each line's tokens, tokenizing again only what cha
 
 namespace
 {
-    // One of the shared definitions (Data/Editor/Code), read as the sandbox and the editor read it.
-    bool LoadSharedLanguage(const char* id, CodeLanguage& out)
-    {
-        const core::String path = core::Format(u8"{}/{}.xml", core::StringView(reinterpret_cast<const char8_t*>(GUI_CODE_LANGUAGES)),
-                                               core::StringView(reinterpret_cast<const char8_t*>(id)));
-        const core::Result<core::Array<core::byte>> bytes = core::ReadFile(path.AsView());
-        if (!bytes.HasValue())
-            return false;
-        xml::XmlDocument doc(core::DefaultAllocator());
-        if (doc.Parse(core::StringView(reinterpret_cast<const char8_t*>(bytes.Value().Data()), bytes.Value().Size())) != xml::XmlResult::Ok)
-            return false;
-        xml::XmlSerializer reader(doc);
-        Serialize(reader, out);
-        return reader.IsOk() && !out.Contexts.IsEmpty();
-    }
 }
 
 TEST_CASE("code language: the shared definitions read, each tokenizing its language")
