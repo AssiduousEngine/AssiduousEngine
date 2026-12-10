@@ -594,18 +594,16 @@ export namespace engine::project
                SettingAttribute(property, foundation::settings::kSettingAssetTypeAttribute) != nullptr;
     }
 
-    /// Every asset the settings name, each with the setting that names it (a list setting once
-    /// per entry); unset (nil) ones are skipped. Export roots, asset_uses and project_health walk
-    /// this, so a new asset setting reaches all three by being reflected.
-    inline void ForEachSettingAsset(const ProjectSettings& settings,
+    /// Every asset a reflected settings object names, each with the setting that names it (a list
+    /// setting once per entry); unset (nil) ones are skipped.
+    inline void ForEachSettingAsset(const Instance& settings,
                                     const Function<void(const PropertyInfo&, const Guid&)>& visit)
     {
-        const Instance instance(const_cast<ProjectSettings*>(&settings), &ProjectSettings::StaticType());
-        for (const PropertyInfo& property : Properties(ProjectSettings::StaticType()))
+        for (const PropertyInfo& property : Properties(*settings.Type()))
         {
             if (IsAssetSetting(property))
             {
-                const Guid& id = *static_cast<const Guid*>(property.address(instance));
+                const Guid& id = *static_cast<const Guid*>(property.address(settings));
                 if (!id.IsNil())
                 {
                     visit(property, id);
@@ -613,7 +611,7 @@ export namespace engine::project
             }
             else if (IsAssetListSetting(property))
             {
-                for (const Guid& id : *static_cast<const Array<Guid>*>(property.address(instance)))
+                for (const Guid& id : *static_cast<const Array<Guid>*>(property.address(settings)))
                 {
                     if (!id.IsNil())
                     {
@@ -621,6 +619,33 @@ export namespace engine::project
                     }
                 }
             }
+        }
+    }
+
+    /// Every asset the project's settings name. Export roots, asset_uses and project_health walk
+    /// this and ForEachPluginSettingAsset, so a new asset setting reaches all three by being
+    /// reflected.
+    inline void ForEachSettingAsset(const ProjectSettings& settings,
+                                    const Function<void(const PropertyInfo&, const Guid&)>& visit)
+    {
+        ForEachSettingAsset(Instance(const_cast<ProjectSettings*>(&settings), &ProjectSettings::StaticType()), visit);
+    }
+
+    /// Every asset the settings of the plugins `host` loaded name, each with its plugin's id and
+    /// the setting that names it. A plugin that is not loaded is skipped: its settings are bytes
+    /// no type here reads.
+    inline void ForEachPluginSettingAsset(const foundation::runtime::PluginHost& host,
+                                          const Function<void(StringView, const PropertyInfo&, const Guid&)>& visit)
+    {
+        for (const String& id : host.Loaded())
+        {
+            ISerializable* settings = host.Settings(id.AsView());
+            if (settings == nullptr)
+            {
+                continue;
+            }
+            ForEachSettingAsset(Instance(settings, settings->GetType()),
+                                [&](const PropertyInfo& property, const Guid& named) { visit(id.AsView(), property, named); });
         }
     }
 

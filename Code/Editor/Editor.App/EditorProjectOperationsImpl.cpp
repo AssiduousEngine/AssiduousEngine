@@ -377,7 +377,8 @@ namespace editor::app
                     [context](content::Instance& instance, content::ContentDatabase& db,
                               editor::SceneReferences& refs)
                 { context->SceneRefScanner(instance, db, refs.resources, refs.prefabs); };
-                const Array<editor::ExportRoot> seeds = editor::CollectExportRoots(project);
+                const Array<editor::ExportRoot> seeds =
+                    editor::CollectExportRoots(project, context->Plugins(), shared.preset.platform.AsView());
                 shared.reachableRoots = editor::ExpandReachableRoots(project, seeds, adapter);
                 shared.reachableValid = true;
             }

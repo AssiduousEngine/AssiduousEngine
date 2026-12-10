@@ -274,7 +274,28 @@ export namespace editor::app
                 const editor::SceneReferenceScanner adapter =
                     [contextPtr](foundation::content::Instance& inst, foundation::content::ContentDatabase& db, editor::SceneReferences& refs)
                 { contextPtr->SceneRefScanner(inst, db, refs.resources, refs.prefabs); };
-                const Array<editor::ExportRoot> seeds = editor::CollectExportRoots(*project);
+                // One reachable set serves every preset the job exports, so it starts from the roots
+                // of each pruning preset's platform (a plugin's assets go where it is enabled).
+                Array<editor::ExportRoot> seeds;
+                for (const editor::ExportPreset& p : m_presets.presets)
+                {
+                    if (!p.pruneToReachable || (!all && p.name.AsView() != presetName.AsView()))
+                    {
+                        continue;
+                    }
+                    for (editor::ExportRoot& root : editor::CollectExportRoots(*project, context.Plugins(), p.platform.AsView()))
+                    {
+                        bool known = false;
+                        for (const editor::ExportRoot& seen : seeds)
+                        {
+                            known = known || seen.id == root.id;
+                        }
+                        if (!known)
+                        {
+                            seeds.PushBack(Move(root));
+                        }
+                    }
+                }
                 m_reachableRoots = editor::ExpandReachableRoots(*project, seeds, adapter);
                 m_reachableValid = true;
             }

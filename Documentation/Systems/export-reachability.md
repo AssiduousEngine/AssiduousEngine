@@ -13,7 +13,9 @@ whole cooked dir. Phases 1 + 2 shipped. Overview: `Documentation/Systems/export.
 `pruneToReachable` seeds roots (`CollectExportRoots`) from `defaultSceneId`, the startup script's own
 asset, and every asset the manifest's settings name (`ManifestDefault`: the input map, the bus
 layout, the UI fonts and sheets, the loading document, the quality levels, through
-`engine::project::ForEachSettingAsset`); a `SceneReferenceScanner` bridges the scene->asset edges the
+`engine::project::ForEachSettingAsset`), and every asset the settings of the plugins the export
+loaded name, for each plugin the project enables on the preset's platform (the dialogue's cast,
+through `ForEachPluginSettingAsset`); a `SceneReferenceScanner` bridges the scene->asset edges the
 `CookDriver`'s plan cannot see; the closure (`ExpandReachableRoots`, then `CookReachable` over `CookDriver::PlanFor`) drives BOTH cook
 and pack, and applies to every content variant pak; an `export-report.txt` (`FormatPruningReport`:
 kept roots + reasons, dropped list) is written beside the dist (an Android export keeps it beside the

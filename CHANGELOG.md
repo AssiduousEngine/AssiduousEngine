@@ -71,6 +71,11 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   type, which sit in the file's first lines: on a project with 4,500 assets (360 MB) that held the
   splash still for half a minute in a Debug build. It now reads the header alone, and the splash
   counts the assets as it reads them.
+- Export: a pruned export carries the assets a plugin's settings name (the dialogue's cast, asset
+  list and style sheet). Only the project's own settings were roots, so a game whose dialogue cast
+  nothing else used lost it.
+- MCP: `asset_uses` and `asset_delete` count a loaded plugin's setting as a use, and
+  `project_health` reports one naming an asset that is gone, each as `<plugin>.<setting>`.
 - GUI: a scene's billboards take the pointer under a canvas. The box that holds a canvas fills the
   view and caught the pointer itself, so a billboard beneath was neither hovered nor clicked.
 - GUI: a click lands where it was made, in the editor and in a game. The GUI read the mouse once a

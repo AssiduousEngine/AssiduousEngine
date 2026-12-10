@@ -88,7 +88,7 @@ export namespace editor::mcp
                 if (!call.isReentry && !args.Get(u8"force").AsBool())
                 {
                     const Array<detail::AssetUse> users = detail::UsesOf(*s->project, *bld, id);
-                    const Array<String> settings = detail::SettingsUsesOf(s->project->Settings(), id);
+                    const Array<String> settings = detail::SettingsUsesOf(s->project->Settings(), s->plugins, id);
                     if (!users.IsEmpty() || !settings.IsEmpty())
                     {
                         String refusal = Format(u8"refused - '{}' is still used", instance->Name());
