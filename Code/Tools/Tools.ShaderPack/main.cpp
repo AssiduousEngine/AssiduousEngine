@@ -8,9 +8,11 @@
 // (paths baked into foundation.shaders), so it is a desktop authoring tool. The web build ships the
 // WGSL pack it produces and loads it at runtime, since there is no compiler in the browser.
 //
-//   Tools.ShaderPack <shaderDir> <output.dpak> [wgsl] [spirv] [dxil]
+//   Tools.ShaderPack <shaderDir> <output.dpak> [wgsl] [spirv] [dxil] [--plugin <dir>]...
 //   Tools.ShaderPack --entries <dir> <output.dpak> [spirv] [dxil]
 //
+// Each --plugin names a plugin package's shader folder (<package>/Data/Engine/Shaders), cooked
+// beside the engine's with the engine's folder on its include path.
 // Defaults to wgsl when no formats are given. --entries cooks shaders that name their entry
 // points in their own comments (`// entry: vertex VSMain`, the RHI samples' under
 // Data/Samples/RHI), every .hlsl under <dir>, each entry under "<file>:<entry>"; it defaults to
@@ -31,7 +33,7 @@ namespace
     void PrintUsage()
     {
         std::fprintf(stderr,
-                     "usage: Tools.ShaderPack <shaderDir> <output.dpak> [wgsl] [spirv] [dxil]\n"
+                     "usage: Tools.ShaderPack <shaderDir> <output.dpak> [wgsl] [spirv] [dxil] [--plugin <dir>]...\n"
                      "       Tools.ShaderPack --entries <dir> <output.dpak> [spirv] [dxil]\n");
     }
 }
@@ -50,10 +52,15 @@ int main(int argc, char** argv)
     const StringView outputPath(reinterpret_cast<const char8_t*>(argv[first + 1]));
 
     Array<shaders::CookedShaderFormat> formats;
+    Array<StringView> pluginDirs;
     for (int i = first + 2; i < argc; ++i)
     {
         const StringView flag(reinterpret_cast<const char8_t*>(argv[i]));
-        if (flag == u8"wgsl")
+        if (flag == u8"--plugin" && !entries && i + 1 < argc)
+        {
+            pluginDirs.PushBack(StringView(reinterpret_cast<const char8_t*>(argv[++i])));
+        }
+        else if (flag == u8"wgsl")
         {
             formats.PushBack(shaders::CookedShaderFormat::Wgsl);
         }
@@ -91,6 +98,7 @@ int main(int argc, char** argv)
     opts.shaderDir = shaderDir;
     opts.scratchDir = scratchDir;
     opts.formats = Span<const shaders::CookedShaderFormat>(formats.Data(), formats.Size());
+    opts.pluginShaderDirs = Span<const StringView>(pluginDirs.Data(), pluginDirs.Size());
 
     shaders::CookedShaderPack pack;
     shaders::ShaderCookReport report;
