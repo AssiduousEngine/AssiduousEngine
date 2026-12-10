@@ -31,6 +31,7 @@ import pipeline.core;
 import engine.composition;
 import editor.project;
 import engine.project; // ForEachSettingAsset (the settings' asset references, by reflection)
+import foundation.runtime; // PluginHost: the loaded plugins whose settings name assets too
 import :session;
 
 using namespace foundation::core;
@@ -153,8 +154,11 @@ namespace editor::mcp::detail
     }
 
     // The project settings naming `target`, each by the setting's name, as project_info and
-    // project_settings_set know it (a list setting is named once).
-    inline Array<String> SettingsUsesOf(const engine::project::ProjectSettings& settings, const Guid& target)
+    // project_settings_set know it, then the settings of the plugins `plugins` loaded, each as
+    // `<plugin>.<setting>` (plugin_list's id and the name plugin_settings_set takes). A list setting
+    // is named once.
+    inline Array<String> SettingsUsesOf(const engine::project::ProjectSettings& settings,
+                                        const foundation::runtime::PluginHost* plugins, const Guid& target)
     {
         Array<String> names;
         const PropertyInfo* last = nullptr;
@@ -168,6 +172,20 @@ namespace editor::mcp::detail
                                                      last = &property;
                                                  }
                                              });
+        if (plugins != nullptr)
+        {
+            engine::project::ForEachPluginSettingAsset(
+                *plugins,
+                [&](StringView plugin, const PropertyInfo& property, const Guid& named)
+                {
+                    if (named == target && &property != last)
+                    {
+                        names.PushBack(Format(u8"{}.{}", plugin,
+                                              StringView(reinterpret_cast<const utf8char*>(property.name))));
+                        last = &property;
+                    }
+                });
+        }
         return names;
     }
 }
@@ -245,7 +263,7 @@ export namespace editor::mcp
                 // The manifest's own references (a scene can be "in use" by the project itself),
                 // each by the setting's name, as project_info and project_settings_set know it.
                 JsonValue settingsUses = JsonValue::MakeArray();
-                for (const String& name : detail::SettingsUsesOf(s->project->Settings(), id))
+                for (const String& name : detail::SettingsUsesOf(s->project->Settings(), s->plugins, id))
                 {
                     settingsUses.Add(JsonValue::MakeString(name));
                 }

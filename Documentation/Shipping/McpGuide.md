@@ -621,7 +621,9 @@ preset. A project with its own native packages does not export to Android yet.
   prefab instances whose prefab is not in the project - they would be SKIPPED on load. Treat
   warnings as breakage to fix, not noise.
 - `asset_uses` reports DIRECT users only; re-run on a user to walk the chain. An empty
-  result plus empty `projectSettingsUses` is the "safe to touch" signal.
+  result plus empty `projectSettingsUses` is the "safe to touch" signal. That list, the
+  settings `asset_delete` refuses over and `project_health`'s `projectSettingsDangling` name a
+  loaded plugin's setting as `<plugin>.<setting>` (`dialogue.cast`).
 - `log_read` is incremental - always pass the previous `lastSequence`; a non-zero
   `dropped` means the ring overflowed and old lines are gone. An entry that names a project
   file or asset carries `references` (`source`: file, line, column; `asset`: guid): read the

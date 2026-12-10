@@ -31,6 +31,7 @@ import pipeline.cook;
 import audio.pipeline; // SoundCueAsset (empty-cue audit)
 import editor.project;
 import engine.project; // ForEachSettingAsset (the settings' asset references, by reflection)
+import foundation.runtime; // PluginHost: the loaded plugins whose settings name assets too
 import :session;
 import :asset_uses; // shares the edge machinery (CollectSceneReferences, ContainsGuid)
 
@@ -192,7 +193,8 @@ export namespace editor::mcp
                 detail::SweepHealth(db.RootGroup(), db, *bld, sourcesMount, sweep);
 
                 // Settings edges: manifest fields pointing at instances that no longer exist, each by
-                // the setting's name, as project_info and project_settings_set know it.
+                // the setting's name, as project_info and project_settings_set know it, and a loaded
+                // plugin's as `<plugin>.<setting>`.
                 JsonValue settingsDangling = JsonValue::MakeArray();
                 const PropertyInfo* last = nullptr;
                 engine::project::ForEachSettingAsset(
@@ -206,6 +208,20 @@ export namespace editor::mcp
                             last = &property;
                         }
                     });
+                if (s->plugins != nullptr)
+                {
+                    engine::project::ForEachPluginSettingAsset(
+                        *s->plugins,
+                        [&](StringView plugin, const PropertyInfo& property, const Guid& named)
+                        {
+                            if (db.GetInstance(named) == nullptr && &property != last)
+                            {
+                                settingsDangling.Add(JsonValue::MakeString(Format(
+                                    u8"{}.{}", plugin, StringView(reinterpret_cast<const utf8char*>(property.name)))));
+                                last = &property;
+                            }
+                        });
+                }
 
                 // Cook state: plan only (no build), and the persisted records' failure flags.
                 const String sourcesRoot = s->project->SourcesRoot();

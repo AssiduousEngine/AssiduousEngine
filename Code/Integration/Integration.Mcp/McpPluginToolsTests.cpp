@@ -19,6 +19,7 @@ import foundation.settings; // the settings attributes (label, assetType, ...)
 import foundation.json;
 import foundation.mcp;
 import foundation.content;
+import foundation.scene.resource; // SceneDocument: an asset a plugin's setting names
 import foundation.runtime;
 import pipeline.core;
 import pipeline.importer;
@@ -63,6 +64,30 @@ namespace plugintools
         builder.Property<&MeterSettings::greeting>("greeting")
             .PropAttribute(foundation::settings::kSettingLabelAttribute, String(u8"Greeting"));
     }
+
+    // A second fixture plugin, whose settings name assets as the dialogue's name its cast.
+    class BellSettings final : public ISerializable
+    {
+        RTTI_OBJECT(BellSettings, ISerializable)
+    public:
+        Guid toneId;
+        Guid echoId;
+
+        void Serialize(ISerializer& ar) override
+        {
+            foundation::core::Serialize(ar, "toneId", toneId);
+            foundation::core::Serialize(ar, "echoId", echoId);
+        }
+    };
+
+    REFLECT_MEMBERS(BellSettings, "rtti::plugintools")
+    {
+        builder.DataVersion(1);
+        builder.Property<&BellSettings::toneId>("toneId")
+            .PropAttribute(foundation::settings::kSettingAssetTypeAttribute, String(u8"SceneDocument"));
+        builder.Property<&BellSettings::echoId>("echoId")
+            .PropAttribute(foundation::settings::kSettingAssetTypeAttribute, String(u8"SceneDocument"));
+    }
 }
 
 namespace
@@ -85,6 +110,37 @@ namespace
         manifest.id = String(kMeter);
         manifest.name = String(u8"Meter");
         manifest.version = String(u8"1.2.0");
+        manifest.engineVersion = String(engine::project::kEngineVersionString);
+        manifest.parts.PushBack(runtime::PluginManifestPart{String(u8"Engine")});
+        manifest.platforms.PushBack(runtime::PluginPlatform{String(GetHostPlatformName())});
+        MemoryStream buffer;
+        REQUIRE(runtime::WritePluginManifest(manifest, buffer).IsOk());
+        Array<byte> bytes;
+        for (byte b : buffer.Bytes())
+        {
+            bytes.PushBack(b);
+        }
+        bytes.PushBack(byte{0});
+        return bytes;
+    }
+
+    constexpr char8_t kBell[] = u8"bell";
+    plugintools::BellSettings* g_bellSettings = nullptr;
+
+    void LoadBell(runtime::PluginContext& context) { g_bellSettings = context.Settings<plugintools::BellSettings>(); }
+    void UnloadBell(runtime::PluginContext&) { g_bellSettings = nullptr; }
+    const runtime::PluginPart* BellEngine()
+    {
+        static constexpr runtime::PluginPart part{kBell, runtime::PluginPartKind::Engine, &LoadBell, &UnloadBell};
+        return &part;
+    }
+
+    [[nodiscard]] Array<byte> BellManifest()
+    {
+        runtime::PluginManifest manifest;
+        manifest.id = String(kBell);
+        manifest.name = String(u8"Bell");
+        manifest.version = String(u8"1.0.0");
         manifest.engineVersion = String(engine::project::kEngineVersionString);
         manifest.parts.PushBack(runtime::PluginManifestPart{String(u8"Engine")});
         manifest.platforms.PushBack(runtime::PluginPlatform{String(GetHostPlatformName())});
@@ -825,5 +881,87 @@ TEST_CASE("integration.mcp: an agent scaffolds the game's native code and adds a
     owner.plugins.Reset();
     session.project = nullptr;
     owner.project.Reset();
+    (void)RemoveDirectoryRecursive(dir);
+}
+
+// An asset a loaded plugin's settings name is in use: asset_uses names the setting as
+// `<plugin>.<setting>`, asset_delete refuses over it, and project_health reports the setting when
+// what it names is gone.
+TEST_CASE("integration.mcp: an asset a loaded plugin's settings name is a use, and a dangling one a health finding")
+{
+    pipeline::BuilderRegistry builders{DefaultAllocator()};
+    pipeline::ImporterRegistry importers{DefaultAllocator()};
+    pipeline::AssetCreatorRegistry creators{DefaultAllocator()};
+    editor::EditorLogBuffer logBuffer{DefaultAllocator()};
+    editor::mcp::ProjectSession session;
+    editor::mcp::ProjectOwner owner;
+    McpServer server;
+    server.Paths().AddFolder(GetCurrentDirectory().AsView()); // the test's scratch folder
+    editor::mcp::InlineProjectOperations operations(session, builders, String(), String());
+    editor::mcp::RegisterEngineTools(server, session, builders, importers, creators, logBuffer,
+                                     editor::mcp::EngineToolPaths{}, operations);
+    editor::mcp::RegisterProjectOpenTools(server, session, owner);
+
+    const StringView dir = u8"mcp_plugins_uses";
+    (void)RemoveDirectoryRecursive(dir);
+    {
+        JsonValue create = JsonValue::MakeObject();
+        create.Set(u8"directory", JsonValue::MakeString(String(dir)));
+        create.Set(u8"name", JsonValue::MakeString(String(u8"Uses")));
+        create.Set(u8"languages", JsonValue::MakeArray());
+        REQUIRE_FALSE(Call(server, u8"project_create", Move(create)).error);
+        JsonValue open = JsonValue::MakeObject();
+        open.Set(u8"directory", JsonValue::MakeString(String(dir)));
+        REQUIRE_FALSE(Call(server, u8"project_open", Move(open)).error);
+    }
+    const Guid tone =
+        session.project->SourceDb().RootGroup()->CreateInstance(u8"Tone", foundation::scene::SceneDocument::StaticType())->Id();
+    const Guid ghost{0x41, 0x42}; // names no asset
+
+    engine::project::ProjectSettings& settings = session.project->Settings();
+    runtime::EnabledPlugin bell;
+    bell.id = String(kBell);
+    bell.platforms.PushBack(String(GetHostPlatformName()));
+    settings.plugins.PushBack(Move(bell));
+
+    runtime::SubsystemManager subsystems(DefaultAllocator());
+    runtime::PluginHost host(DefaultAllocator(), subsystems, runtime::HostRole::Mcp,
+                             engine::project::kEngineVersionString);
+    const Array<byte> manifest = BellManifest();
+    const runtime::PluginPartEntryFn parts[] = {&BellEngine};
+    const runtime::LinkedPlugin linked[] = {{reinterpret_cast<const char8_t*>(manifest.Data()), parts, 1}};
+    REQUIRE(host.AddLinked(Span<const runtime::LinkedPlugin>(linked, 1)).IsOk());
+    (void)host.Load(Span<const runtime::EnabledPlugin>(settings.plugins.Data(), settings.plugins.Size()));
+    REQUIRE(g_bellSettings != nullptr);
+    g_bellSettings->toneId = tone;
+    g_bellSettings->echoId = ghost;
+    session.plugins = &host;
+
+    const auto asset = [&tone]()
+    {
+        JsonValue args = JsonValue::MakeObject();
+        args.Set(u8"guid", JsonValue::MakeString(Format(u8"{}", tone)));
+        return args;
+    };
+    const Called uses = Call(server, u8"asset_uses", asset());
+    REQUIRE_FALSE(uses.error);
+    REQUIRE(uses.value.Get(u8"projectSettingsUses").Count() == 1);
+    CHECK(uses.value.Get(u8"projectSettingsUses").At(0).AsString() == String(u8"bell.toneId"));
+
+    const Called refused = Call(server, u8"asset_delete", asset());
+    CHECK(refused.error);
+    CHECK(refused.text.AsView().Contains(u8"by the project settings: bell.toneId"));
+    CHECK(session.project->SourceDb().GetInstance(tone) != nullptr);
+
+    const Called health = Call(server, u8"project_health", JsonValue::MakeObject());
+    REQUIRE_FALSE(health.error);
+    const JsonValue dangling = health.value.Get(u8"projectSettingsDangling");
+    REQUIRE(dangling.Count() == 1);
+    CHECK(dangling.At(0).AsString() == String(u8"bell.echoId"));
+
+    host.Unload();
+    session.plugins = nullptr;
+    owner.project.Reset();
+    session.project = nullptr;
     (void)RemoveDirectoryRecursive(dir);
 }
