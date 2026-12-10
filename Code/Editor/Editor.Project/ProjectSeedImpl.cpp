@@ -63,7 +63,7 @@ namespace editor
             const String group = instance.OwningGroup().Path();
             if (!asset.IsCode())
                 return group;
-            return group.IsEmpty() ? String(foundation::vfs::kSourcesCodeFolder) : PathJoin(foundation::vfs::kSourcesCodeFolder, group.AsView());
+            return group.IsEmpty() ? String(pipeline::kCodeGroup) : PathJoin(pipeline::kCodeGroup, group.AsView());
         }
 
         // `file` in `folder` ("" is the sources' root).
@@ -75,7 +75,7 @@ namespace editor
         void RemoveEmptyFolders(StringView folder, DiskOf&& diskOf)
         {
             String at(folder);
-            while (!at.IsEmpty() && at.AsView() != foundation::vfs::kSourcesCodeFolder)
+            while (!at.IsEmpty() && at.AsView() != pipeline::kCodeGroup)
             {
                 const String full = diskOf(at.AsView());
                 bool empty = true;
@@ -253,7 +253,7 @@ namespace editor
 
     u32 EditorProject::AdoptNewCode(Span<const String> changed, const pipeline::ImporterRegistry& importers)
     {
-        const StringView code = foundation::vfs::kSourcesCodeFolder;
+        const StringView code = pipeline::kCodeGroup;
         u32 adopted = 0;
         Array<foundation::content::Instance*> all(*m_allocator); // read once, when a candidate needs it
         bool collected = false;
@@ -301,8 +301,7 @@ namespace editor
             }
             if (group == nullptr)
                 continue;
-            pipeline::ImportContext context{*m_allocator, SourcesRoot()};
-            context.codeRoot = CodeRoot();
+            pipeline::ImportContext context{*m_allocator, SourcesMount()};
             context.ledgerPath = pipeline::ImportLedgerPath(CacheRoot().AsView());
             // Its copy is itself (the import's target in its group's folder is where it lies), so
             // nothing is written but its asset.
@@ -372,7 +371,7 @@ namespace editor
 
     void EditorProject::PlaceFilesAtOpen(EditorProject& project)
     {
-        const StringView code = foundation::vfs::kSourcesCodeFolder;
+        const StringView code = pipeline::kCodeGroup;
         const String sourcesRoot = project.SourcesRoot();
         Array<foundation::content::Instance*> instances;
         CollectInstances(*project.SourceDb().RootGroup(), instances);
@@ -444,8 +443,7 @@ namespace editor
                             const pipeline::AssetCreatorRegistry& creators, StringView dataRoot)
     {
         foundation::content::Group* root = project.SourceDb().RootGroup();
-        pipeline::ImportContext import{allocator, project.SourcesRoot()};
-        import.codeRoot = project.CodeRoot();
+        pipeline::ImportContext import{allocator, project.SourcesMount()};
 
         // 1. The UI font: Roboto as a font asset, set as the manifest's default (the font a
         //    shipped game binds; the built-in one is not in a dist). A distance-field font, so a
@@ -499,15 +497,13 @@ namespace editor
         }
 
         // 3. Primitive meshes: every creator File > New > Primitives runs.
-        const String sourcesRoot(project.SourcesRoot().AsView());
-        const String codeRoot(project.CodeRoot().AsView());
         for (const pipeline::AssetCreator& creator : creators.All())
         {
             if (creator.category.AsView() != StringView(u8"Primitives"))
             {
                 continue;
             }
-            (void)creator.Create(nullptr, root, sourcesRoot.AsView(), {}, codeRoot.AsView());
+            (void)creator.Create(nullptr, root, &project.SourcesMount());
         }
 
         LOG_INFO(u8"Editor", u8"starter content seeded (font/sky/primitives)");

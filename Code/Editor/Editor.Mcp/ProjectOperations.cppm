@@ -185,10 +185,8 @@ export namespace editor::mcp
                                   request.name.AsView(), target->Path().AsView()));
             }
         }
-        const String sourcesRoot = project.SourcesRoot();
-        const String codeRoot = project.CodeRoot();
-        foundation::content::Instance* instance = request.creator->Create(
-            picked, root, sourcesRoot.AsView(), request.name.AsView(), codeRoot.AsView());
+        foundation::content::Instance* instance =
+            request.creator->Create(picked, root, &project.SourcesMount(), request.name.AsView());
         if (instance == nullptr)
         {
             return Err(Format(u8"the {} creator made nothing (a write was refused)",

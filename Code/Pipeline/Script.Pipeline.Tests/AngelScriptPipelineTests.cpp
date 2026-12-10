@@ -267,7 +267,7 @@ TEST_CASE("script.pipeline: ScriptSourceDocument is the ScriptPage save->recook 
 
     // Load: the document reads the bound source file into its edit buffer.
     ScriptSourceDocument doc;
-    doc.Bind(bed.srcDir.AsView(), u8"mover.as", u8"angelscript");
+    doc.Bind(bed.sources.Get(), u8"mover.as", u8"angelscript");
     REQUIRE(doc.Load().IsOk());
     CHECK(doc.Source() == kMoverSource);
     CHECK_FALSE(doc.IsModified());
@@ -298,7 +298,7 @@ TEST_CASE("script.pipeline: ScriptSourceDocument is the ScriptPage save->recook 
 
     // The bytes persisted (a fresh document reads them back).
     ScriptSourceDocument reopened;
-    reopened.Bind(bed.srcDir.AsView(), u8"mover.as", u8"angelscript");
+    reopened.Bind(bed.sources.Get(), u8"mover.as", u8"angelscript");
     REQUIRE(reopened.Load().IsOk());
     CHECK(reopened.Source() == kBroken);
 
@@ -344,7 +344,7 @@ TEST_CASE("script.pipeline: ScriptSourceDocument::Validate compiles without runn
                                      u8"}\n";
     bed.WriteSource(u8"mover.as", kFaulting);
     ScriptSourceDocument doc;
-    doc.Bind(bed.srcDir.AsView(), u8"mover.as", u8"angelscript");
+    doc.Bind(bed.sources.Get(), u8"mover.as", u8"angelscript");
     REQUIRE(doc.Load().IsOk());
     CHECK(doc.Validate());
     CHECK(doc.ClassName() == u8"Mover");
@@ -389,8 +389,9 @@ TEST_CASE("script.pipeline: an imported script plays its class deriving from a k
     foundation::vfs::NativeFileSystem mount(db.AsView(), DefaultAllocator());
     content::ContentDatabase sourceDb(DefaultAllocator(), mount, BinarySerializerFactory(), u8".asset");
     content::Group& group = *sourceDb.RootGroup();
-    ImportContext context{DefaultAllocator(), sources.AsView()};
-    context.codeRoot = code;
+    foundation::vfs::NativeFileSystem sourcesMount(sources.AsView(), DefaultAllocator());
+    sourcesMount.MapFolder(kCodeGroup, code.AsView());
+    ImportContext context{DefaultAllocator(), sourcesMount};
     context.ledgerPath = ImportLedgerPath(PathJoin(root.AsView(), u8".cache").AsView());
     ScriptFileImporter importer;
     // A copy of an instance's asset (the asset type is not copyable: field by field).
@@ -406,8 +407,6 @@ TEST_CASE("script.pipeline: an imported script plays its class deriving from a k
         REQUIRE(asset != nullptr);
         copyOf(*asset, to);
     };
-    foundation::vfs::NativeFileSystem sourcesMount(sources.AsView(), DefaultAllocator());
-    sourcesMount.MapFolder(foundation::vfs::kSourcesCodeFolder, code.AsView());
     auto cookClass = [&](const ScriptClassAsset& asset, String& className)
     {
         content::Instance* out = bed.outputDb->RootGroup()->GetInstance(u8"cooked");
@@ -557,7 +556,7 @@ TEST_CASE("script.pipeline: an include that leaves the sources or names no file 
     bed.WriteSource(u8"Gone.as", u8"class Gone {}\n\n#include \"Missing.as\"\n");
     IScriptLanguageCook* cook = ScriptLanguageCookRegistry::Get().FindByLanguage(u8"angelscript");
     REQUIRE(cook != nullptr);
-    FolderIncludeReader reader(bed.srcDir.AsView());
+    SourcesIncludeReader reader(bed.sources.Get());
     String className;
 
     CookScriptErrorSink outside;
@@ -582,7 +581,7 @@ TEST_CASE("script.pipeline: an error inside an included file names that file and
     bed.WriteSource(u8"Lib.as", u8"int ok() { return 1; }\nint broken() { return nope; }\n");
     IScriptLanguageCook* cook = ScriptLanguageCookRegistry::Get().FindByLanguage(u8"angelscript");
     REQUIRE(cook != nullptr);
-    FolderIncludeReader reader(bed.srcDir.AsView());
+    SourcesIncludeReader reader(bed.sources.Get());
     String className;
     CookScriptErrorSink sink;
     CHECK_FALSE(cook->Check(u8"#include \"Lib.as\"\nclass User : EntityBehavior { int f() { return ok(); } }\n", u8"User.as",
@@ -603,7 +602,7 @@ TEST_CASE("script.pipeline: a class's handlers come from the compiled class, a b
     bed.WriteSource(u8"Base.as", u8"class Base { void onHeal(double amount) {} }\n");
     IScriptLanguageCook* cook = ScriptLanguageCookRegistry::Get().FindByLanguage(u8"angelscript");
     REQUIRE(cook != nullptr);
-    FolderIncludeReader reader(bed.srcDir.AsView());
+    SourcesIncludeReader reader(bed.sources.Get());
     CookScriptErrorSink sink;
     BehaviorClassSource out;
     REQUIRE(cook->Cook(u8"#include \"Base.as\"\n"

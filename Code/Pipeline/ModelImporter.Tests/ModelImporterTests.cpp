@@ -240,7 +240,7 @@ TEST_CASE("model-import: GLB fans out into source assets and cooks through the d
     CHECK(importer.Accepts(u8"glb"));
     Result<foundation::content::Instance*> imported =
         importer.Import(MiGlb().AsView(),
-                        pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()}, *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
+                        pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()}, *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
     REQUIRE(imported.HasValue());
     foundation::content::Instance* manifestInst = imported.Value();
     REQUIRE(manifestInst != nullptr);
@@ -345,7 +345,7 @@ TEST_CASE("model-import: external-sidecar .gltf imports and its sidecars land in
     pipeline::ModelFileImporter importer;
     Result<foundation::content::Instance*> imported =
         importer.Import(MiFox().AsView(),
-                        pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()}, *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
+                        pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()}, *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
     REQUIRE(imported.HasValue());
     REQUIRE(imported.Value() != nullptr);
 
@@ -422,7 +422,7 @@ TEST_CASE("model-import: a bound material carries its albedo texture")
     pipeline::ModelFileImporter importer;
     Result<foundation::content::Instance*> imported =
         importer.Import(MiDuck().AsView(),
-                        pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()}, *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
+                        pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()}, *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
     REQUIRE(imported.HasValue());
 
     RefPtr<ISerializable> object = imported.Value()->ReadObject();
@@ -622,7 +622,7 @@ TEST_CASE("model-import: a base colour shared by materials with different alpha 
 
     pipeline::ModelFileImporter importer;
     Result<foundation::content::Instance*> imported =
-        importer.Import(source.AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()},
+        importer.Import(source.AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()},
                         *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
     REQUIRE(imported.HasValue());
     RefPtr<ISerializable> object = imported.Value()->ReadObject();
@@ -849,7 +849,7 @@ TEST_CASE("cook: delete group -> reimport -> recook keeps product identities cle
     pipeline::ModelFileImporter importer;
     Result<foundation::content::Instance*> firstImport =
         importer.Import(MiDuck().AsView(),
-                        pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()}, *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
+                        pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()}, *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
     REQUIRE(firstImport.HasValue());
 
     foundation::content::Group* duckGroup = project->SourceDb().RootGroup()->GetGroup(u8"Duck");
@@ -876,7 +876,7 @@ TEST_CASE("cook: delete group -> reimport -> recook keeps product identities cle
     // === step 2: reimport the same file ===
     Result<foundation::content::Instance*> secondImport =
         importer.Import(MiDuck().AsView(),
-                        pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()}, *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
+                        pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()}, *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
     REQUIRE(secondImport.HasValue());
     foundation::content::Group* duckGroup2 = project->SourceDb().RootGroup()->GetGroup(u8"Duck");
     REQUIRE(duckGroup2 != nullptr);
@@ -1139,7 +1139,7 @@ TEST_CASE("model-import: options gate textures/materials/animations")
     options->importAnimations = false;
     Result<foundation::content::Instance*> imported =
         importer.Import(MiGlb().AsView(),
-                        pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()}, *project->SourceDb().RootGroup(), options, nullptr, nullptr);
+                        pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()}, *project->SourceDb().RootGroup(), options, nullptr, nullptr);
     REQUIRE(imported.HasValue());
 
     RefPtr<ISerializable> object = imported.Value()->ReadObject();
@@ -1239,7 +1239,7 @@ TEST_CASE("model-import: physics' collision is a contributor's: its settings, it
 
         // The import makes a shape per static mesh, recorded under the contributor's id.
         Result<foundation::content::Instance*> imported =
-            importer.Import(MiDuck().AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()}, *project->SourceDb().RootGroup(),
+            importer.Import(MiDuck().AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()}, *project->SourceDb().RootGroup(),
                             options.Get(), nullptr, nullptr);
         REQUIRE(imported.HasValue());
         RefPtr<ISerializable> object = imported.Value()->ReadObject();
@@ -1271,7 +1271,7 @@ TEST_CASE("model-import: physics' collision is a contributor's: its settings, it
         for (const ImportPlanEntry& entry : plan.entries)
             CHECK(entry.kind < ImportResourceKind::kFirstRegistered);
         Result<foundation::content::Instance*> imported =
-            importer.Import(MiDuck().AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()}, *project->SourceDb().RootGroup(),
+            importer.Import(MiDuck().AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()}, *project->SourceDb().RootGroup(),
                             options.Get(), nullptr, nullptr);
         REQUIRE(imported.HasValue());
         RefPtr<ISerializable> object = imported.Value()->ReadObject();
@@ -1372,7 +1372,7 @@ TEST_CASE("model-import: re-import WITHOUT delete reuses instances (same guids, 
     pipeline::ModelFileImporter importer;
     Result<foundation::content::Instance*> first =
         importer.Import(MiDuck().AsView(),
-                        pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()}, *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
+                        pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()}, *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
     REQUIRE(first.HasValue());
 
     foundation::content::Group* duck = project->SourceDb().RootGroup()->GetGroup(u8"Duck");
@@ -1389,7 +1389,7 @@ TEST_CASE("model-import: re-import WITHOUT delete reuses instances (same guids, 
     // guids survive (placed refs and the prefab keep working) and nothing duplicates as ".2".
     Result<foundation::content::Instance*> second =
         importer.Import(MiDuck().AsView(),
-                        pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()}, *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
+                        pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()}, *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
     REQUIRE(second.HasValue());
     CHECK(second.Value()->Id() == first.Value()->Id());
 
@@ -1747,7 +1747,7 @@ TEST_CASE("model-import: DescribeImport lists the fan-out; the selection filters
     // Parity: an unfiltered import creates an instance for every plan entry, by name.
     {
         Result<foundation::content::Instance*> imported = importer.Import(
-            glb, pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()},
+            glb, pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()},
             *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
         REQUIRE(imported.HasValue());
         foundation::content::Group& modelGroup = imported.Value()->OwningGroup();
@@ -1779,7 +1779,7 @@ TEST_CASE("model-import: DescribeImport lists the fan-out; the selection filters
         foundation::content::Group* target =
             project->SourceDb().RootGroup()->CreateGroup(u8"filtered");
         Result<foundation::content::Instance*> imported = importer.Import(
-            glb, pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()}, *target, options.Get(),
+            glb, pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()}, *target, options.Get(),
             nullptr, nullptr);
         REQUIRE(imported.HasValue());
         foundation::content::Group& modelGroup = imported.Value()->OwningGroup();
@@ -1898,7 +1898,7 @@ TEST_CASE("model-import: LOD folding holds the manifest slot so node mesh indice
 
     pipeline::ModelFileImporter importer;
     Result<foundation::content::Instance*> imported = importer.Import(
-        fakeSource.AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()},
+        fakeSource.AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()},
         *project->SourceDb().RootGroup(), nullptr, prepared.Get(), nullptr);
     REQUIRE(imported.HasValue());
 
@@ -1988,7 +1988,7 @@ TEST_CASE("model-import: nested-subfolder sidecars survive the DEFERRED write pa
         DefaultAllocator());
     Result<foundation::content::Instance*> imported = importer.Import(
         MiFoxNested().AsView(),
-        pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()},
+        pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()},
         *project->SourceDb().RootGroup(), nullptr, prepared.Get(), &deferred);
     REQUIRE(imported.HasValue());
     REQUIRE(imported.Value() != nullptr);
@@ -2170,7 +2170,7 @@ TEST_CASE("model-import: a file-backed base colour tested at two cutoffs is an a
     REQUIRE(static_cast<bool>(project));
     pipeline::ModelFileImporter importer;
     Result<foundation::content::Instance*> imported =
-        importer.Import(PathJoin(src, u8"tri.gltf").AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()},
+        importer.Import(PathJoin(src, u8"tri.gltf").AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()},
                         *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
     REQUIRE(imported.HasValue());
     RefPtr<ISerializable> object = imported.Value()->ReadObject();
@@ -2244,7 +2244,7 @@ TEST_CASE("model-import: DDS textures stay on disk as file-backed assets and pas
     pipeline::ModelFileImporter importer;
     Result<foundation::content::Instance*> imported = importer.Import(
         PathJoin(src, u8"tri.gltf").AsView(),
-        pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()},
+        pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()},
         *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
     REQUIRE(imported.HasValue());
     REQUIRE(imported.Value() != nullptr);
@@ -2321,7 +2321,7 @@ TEST_CASE("model-import: DDS textures stay on disk as file-backed assets and pas
     REQUIRE(static_cast<bool>(project));
     Array<pipeline::DeferredImportWrite> deferred;
     imported = importer.Import(PathJoin(src, u8"tri.gltf").AsView(),
-                               pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()},
+                               pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()},
                                *project->SourceDb().RootGroup(), nullptr, nullptr, &deferred);
     REQUIRE(imported.HasValue());
     CHECK_FALSE(deferred.IsEmpty());
@@ -2376,7 +2376,7 @@ TEST_CASE("model-import: with a prepared model the geometry writes are LAZY - pr
     UniquePtr<EditorProject> inlineProject = freshProject(inlineDir);
     Result<foundation::content::Instance*> inlineImport = importer.Import(
         MiFoxNested().AsView(),
-        pipeline::ImportContext{DefaultAllocator(), inlineProject->SourcesRoot()},
+        pipeline::ImportContext{DefaultAllocator(), inlineProject->SourcesMount()},
         *inlineProject->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
     REQUIRE(inlineImport.HasValue());
     foundation::content::Instance* inlineMesh = nullptr;
@@ -2400,7 +2400,7 @@ TEST_CASE("model-import: with a prepared model the geometry writes are LAZY - pr
     REQUIRE(prepared.Get() != nullptr);
     Result<foundation::content::Instance*> lazyImport = importer.Import(
         MiFoxNested().AsView(),
-        pipeline::ImportContext{DefaultAllocator(), lazyProject->SourcesRoot()},
+        pipeline::ImportContext{DefaultAllocator(), lazyProject->SourcesMount()},
         *lazyProject->SourceDb().RootGroup(), nullptr, prepared.Get(), &deferred);
     REQUIRE(lazyImport.HasValue());
     usize lazyGeometryWrites = 0;
@@ -2468,7 +2468,7 @@ TEST_CASE("model-import: a material named like the model leaves the manifest its
 
     pipeline::ModelFileImporter importer;
     Result<foundation::content::Instance*> imported =
-        importer.Import(source.AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()},
+        importer.Import(source.AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()},
                         *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
     REQUIRE(imported.HasValue());
     REQUIRE(imported.Value() != nullptr);
@@ -2518,7 +2518,7 @@ TEST_CASE("model-import: a part named like the model in another case leaves the 
     const auto import = [&](StringView source) -> foundation::content::Instance*
     {
         Result<foundation::content::Instance*> imported =
-            importer.Import(source, pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()},
+            importer.Import(source, pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()},
                             *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
         REQUIRE(imported.HasValue());
         return imported.Value();
@@ -2894,7 +2894,7 @@ TEST_CASE("model-import: a clip keeps the armature's channels, its skeleton and 
     pipeline::ModelFileImporter importer;
     auto prepared = prepare(false);
     Result<foundation::content::Instance*> imported = importer.Import(
-        fakeSource.AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()},
+        fakeSource.AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()},
         *project->SourceDb().RootGroup(), nullptr, prepared.Get(), nullptr);
     REQUIRE(imported.HasValue());
     foundation::content::Group& group = imported.Value()->OwningGroup();
@@ -2936,7 +2936,7 @@ TEST_CASE("model-import: a clip keeps the armature's channels, its skeleton and 
     options.rootMotion = true;
     auto again = prepare(true);
     Result<foundation::content::Instance*> reimported = importer.Import(
-        fakeSource.AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()},
+        fakeSource.AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()},
         *project->SourceDb().RootGroup(), &options, again.Get(), nullptr);
     REQUIRE(reimported.HasValue());
     RefPtr<ISerializable> walkAgain = readClip(u8"Walk");
@@ -2973,7 +2973,7 @@ TEST_CASE("model-import: a clip keeps the armature's channels, its skeleton and 
     own->vertical = true;
     reviewed.selection.entries.PushBack(walkEntry);
     auto third = prepare(true);
-    REQUIRE(importer.Import(fakeSource.AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()},
+    REQUIRE(importer.Import(fakeSource.AsView(), pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()},
                             *project->SourceDb().RootGroup(), &reviewed, third.Get(), nullptr)
                 .HasValue());
     RefPtr<ISerializable> walkSet = readClip(u8"Walk");
@@ -3158,7 +3158,7 @@ TEST_CASE("model import: the same file re-imports in place; another file of its 
 
     pipeline::ModelFileImporter modelImporter;
     pipeline::IFileImporter& importer = modelImporter;
-    pipeline::ImportContext context{DefaultAllocator(), project->SourcesRoot()};
+    pipeline::ImportContext context{DefaultAllocator(), project->SourcesMount()};
     context.ledgerPath = pipeline::ImportLedgerPath(project->CacheRoot().AsView());
     foundation::content::Group& root = *project->SourceDb().RootGroup();
 

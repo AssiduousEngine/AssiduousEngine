@@ -10,6 +10,7 @@ import foundation.core;
 import foundation.json;
 import foundation.mcp;
 import foundation.vfs;
+import pipeline.core; // kCodeGroup
 import editor.core;
 
 using namespace foundation::core;
@@ -268,7 +269,7 @@ namespace editor::app
                 if (byGuid || byPath)
                 {
                     StringView rest;
-                    if (!foundation::vfs::AfterFolder(source.AsView(), foundation::vfs::kSourcesCodeFolder, rest) || rest.IsEmpty() ||
+                    if (!foundation::vfs::AfterFolder(source.AsView(), pipeline::kCodeGroup, rest) || rest.IsEmpty() ||
                         source.AsView().Contains(u8".."))
                     {
                         return Err(Format(u8"'{}' is not in the project's Code folder", source.AsView()));
@@ -285,7 +286,7 @@ namespace editor::app
                 }
                 JsonValue out = JsonValue::MakeObject();
                 out.Set(u8"opened", JsonValue::MakeBool(true));
-                out.Set(u8"file", JsonValue::MakeString(byGuid || byPath ? Move(source) : String(foundation::vfs::kSourcesCodeFolder)));
+                out.Set(u8"file", JsonValue::MakeString(byGuid || byPath ? Move(source) : String(pipeline::kCodeGroup)));
                 return out;
             });
     }

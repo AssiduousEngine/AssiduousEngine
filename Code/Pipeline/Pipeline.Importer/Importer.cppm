@@ -45,13 +45,12 @@ export namespace pipeline
         // project object: the pipeline is headless-drivable (CLI, MCP, tests), so the caller
         // supplies the facts imports consume and keeps its project model to itself. The
         // allocator is required; the editor page or cook tool decides.
-        ImportContext(IAllocator& alloc, StringView root) : allocator(&alloc), sourcesRoot(root) {}
+        ImportContext(IAllocator& alloc, foundation::vfs::NativeFileSystem& sourcesMount) : allocator(&alloc), sources(&sourcesMount) {}
 
         IAllocator* allocator;
-        String sourcesRoot; // absolute OS path to the project's Sources/ tree
-        // Absolute OS path to the project's Code/ folder, which a source name starting Code/ names
-        // (foundation::vfs::kSourcesCodeFolder). Empty: such a name is a folder under Sources/.
-        String codeRoot;
+        // The project's sources, its code folder laid in as Code/ (kCodeGroup): what the import's
+        // copies are written through and its names resolve against.
+        foundation::vfs::NativeFileSystem* sources;
         // The folder under the sources this import's copies go in: its asset group's folder (a
         // model's own group, Models/Crate), under Code/ for code. Empty: the sources' root.
         String folder;
@@ -64,7 +63,7 @@ export namespace pipeline
         /// The file on disk a name under the sources (an asset's fileName) is.
         [[nodiscard]] String FileOf(StringView sourcesName) const
         {
-            return foundation::vfs::SourceFileOnDisk(sourcesRoot.AsView(), codeRoot.AsView(), sourcesName);
+            return sources->FullPath(sourcesName);
         }
 
         /// `file` (a name relative to the import, a .gltf's sidecar uri) as a name under the

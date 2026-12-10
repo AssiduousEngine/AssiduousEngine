@@ -236,8 +236,7 @@ namespace
         pipeline::RegisterSceneCreators(creators);
         const pipeline::AssetCreator* creator = creators.FindByLabel(u8"Scene");
         REQUIRE(creator != nullptr);
-        const String sources = project.SourcesRoot();
-        return creator->Create(nullptr, project.SourceDb().RootGroup(), sources.AsView());
+        return creator->Create(nullptr, project.SourceDb().RootGroup(), &project.SourcesMount());
     }
 }
 

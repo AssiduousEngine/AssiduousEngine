@@ -46,7 +46,7 @@ namespace pipeline
         const String className = ClassNameFor(name.AsView(), baseName);
         const String starter = cook->NewAssetTemplate(kind, className.AsView());
         return CreateLinkedTextAsset(named, baseName, dottedExtension.AsView(), starter.AsView(),
-                                     ScriptClassAsset::StaticType(), asset, foundation::vfs::kSourcesCodeFolder);
+                                     ScriptClassAsset::StaticType(), asset, kCodeGroup);
     }
 
     foundation::content::Instance* CreateScriptProjectInstance(const AssetCreationContext& context, StringView languageId,
@@ -66,7 +66,7 @@ namespace pipeline
         const String project = cook->NewProjectTemplate(ClassNameFor(name.AsView(), u8"Game").AsView());
         foundation::content::Instance* created =
             CreateLinkedTextAsset(named, u8"Game", dottedExtension, project.AsView(), ScriptAssemblyAsset::StaticType(), asset,
-                                  foundation::vfs::kSourcesCodeFolder);
+                                  kCodeGroup);
         // The project file lands in the code folder; its local files go beside it, so the project
         // opens in an IDE at once rather than after its first cook.
         if (created != nullptr)

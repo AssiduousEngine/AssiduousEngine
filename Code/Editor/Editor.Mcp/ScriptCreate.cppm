@@ -116,14 +116,11 @@ export namespace editor::mcp
                 // The same creation File > New and asset_create run: the starter written to
                 // Code/, the behavior's class named after the asset, the asset pointing at the
                 // file.
-                const String sourcesRoot = s->project->SourcesRoot();
                 pipeline::AssetCreationContext creation;
                 creation.root = s->project->SourceDb().RootGroup();
                 creation.picked = detail::ResolveGroupPath(creation.root,
                                                            args.Get(u8"group").AsString().AsView());
-                const String codeRoot = s->project->CodeRoot();
-                creation.sourcesRoot = sourcesRoot.AsView();
-                creation.codeRoot = codeRoot.AsView();
+                creation.sources = &s->project->SourcesMount();
                 creation.name = requestedName.AsView();
                 content::Instance* instance = pipeline::CreateScriptInstance(
                     creation, language.AsView(), backend->fileExtensions[0].AsView(), kind,
@@ -132,7 +129,7 @@ export namespace editor::mcp
                 {
                     return Err(Format(u8"could not create '{}': the source file under '{}' or the "
                                       u8"asset did not write (log_read says which)",
-                                      requestedName.AsView(), codeRoot.AsView()));
+                                      requestedName.AsView(), s->project->CodeRoot().AsView()));
                 }
                 const String name(instance->Name());
                 // The file it wrote, as its asset names it (Code/<name>.<ext>, or .2 on a clash).

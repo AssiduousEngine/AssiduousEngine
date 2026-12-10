@@ -152,12 +152,13 @@ TEST_CASE("pipeline.registration: every creator makes its asset with no editor")
                                                 foundation::core::BinarySerializerFactory(),
                                                 u8".xasset");
         const String sourcesRoot = PathJoin(GetCurrentDirectory().AsView(), kSources);
+        foundation::vfs::NativeFileSystem sourcesMount(sourcesRoot.AsView(), DefaultAllocator());
         for (const pipeline::AssetCreator& creator : creators.All())
         {
             CAPTURE(creator.label);
             REQUIRE(creator.type != nullptr);
             foundation::content::Instance* instance =
-                creator.Create(nullptr, db.RootGroup(), sourcesRoot.AsView());
+                creator.Create(nullptr, db.RootGroup(), &sourcesMount);
             REQUIRE(instance != nullptr);
             CHECK(instance->TypeName() == creator.TypeName());
             // A creator with a default group lands there unless one was picked.
@@ -174,7 +175,7 @@ TEST_CASE("pipeline.registration: every creator makes its asset with no editor")
         REQUIRE(scene != nullptr);
         CHECK(scene->setsDefaultScene);
         foundation::content::Instance* named =
-            scene->Create(nullptr, db.RootGroup(), sourcesRoot.AsView(), u8"Level1");
+            scene->Create(nullptr, db.RootGroup(), &sourcesMount, u8"Level1");
         REQUIRE(named != nullptr);
         CHECK(named->Name() == u8"Level1");
         CHECK(creators.FindByType(scene->TypeName()) == scene);
@@ -246,24 +247,25 @@ TEST_CASE("pipeline.registration: a file-backed creation never writes over anoth
         foundation::content::ContentDatabase db(DefaultAllocator(), mount, foundation::core::BinarySerializerFactory(),
                                                 u8".xasset");
         const String sourcesRoot = PathJoin(GetCurrentDirectory().AsView(), kSources);
+        foundation::vfs::NativeFileSystem sourcesMount(sourcesRoot.AsView(), DefaultAllocator());
         foundation::content::Group* a = db.RootGroup()->CreateGroup(u8"A");
         foundation::content::Group* b = db.RootGroup()->CreateGroup(u8"B");
         // Each in its group's folder; a file already in B's (edited, of no asset) is kept, the
         // creation taking the next free name.
-        REQUIRE(document->Create(a, db.RootGroup(), sourcesRoot.AsView(), u8"Menu") != nullptr);
+        REQUIRE(document->Create(a, db.RootGroup(), &sourcesMount, u8"Menu") != nullptr);
         CHECK(FileExists(PathJoin(sourcesRoot.AsView(), u8"A/Menu.xml").AsView()));
         const String first = PathJoin(sourcesRoot.AsView(), u8"B/Menu.xml");
         const StringView edited = u8"<edited/>";
         REQUIRE(CreateDirectories(PathParent(first.AsView())));
         REQUIRE(WriteFile(first.AsView(), Span<const byte>(reinterpret_cast<const byte*>(edited.Data()), edited.Size())).IsOk());
 
-        REQUIRE(document->Create(b, db.RootGroup(), sourcesRoot.AsView(), u8"Menu") != nullptr);
+        REQUIRE(document->Create(b, db.RootGroup(), &sourcesMount, u8"Menu") != nullptr);
         Result<Array<byte>> kept = ReadFile(first.AsView());
         REQUIRE(kept.HasValue());
         CHECK(kept.Value().Size() == edited.Size());
         CHECK(FileExists(PathJoin(sourcesRoot.AsView(), u8"B/Menu.2.xml").AsView()));
 
-        CHECK(document->Create(b, db.RootGroup(), sourcesRoot.AsView(), u8"../Escape") == nullptr);
+        CHECK(document->Create(b, db.RootGroup(), &sourcesMount, u8"../Escape") == nullptr);
         CHECK_FALSE(FileExists(PathJoin(GetCurrentDirectory().AsView(), u8"Escape.xml").AsView()));
     }
     (void)RemoveDirectoryRecursive(kRoot);

@@ -180,7 +180,7 @@ TEST_CASE("texture-import: drag-dropped file becomes a Sources copy + TextureAss
     CHECK_FALSE(importer.Accepts(u8"gltf"));
 
     Result<foundation::content::Instance*> imported = importer.Import(
-        u8"brick.png", pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()}, *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
+        u8"brick.png", pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()}, *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
     REQUIRE(imported.HasValue());
     foundation::content::Instance* instance = imported.Value();
     REQUIRE(instance != nullptr);
@@ -225,7 +225,7 @@ TEST_CASE("texture-import: a normal-map suffix imports as Normal usage + linear 
 
     TextureFileImporter importer;
     Result<foundation::content::Instance*> imported = importer.Import(
-        u8"wall_normal.png", pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()},
+        u8"wall_normal.png", pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()},
         *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
     REQUIRE(imported.HasValue());
     RefPtr<ISerializable> object = imported.Value()->ReadObject();
@@ -703,7 +703,7 @@ TEST_CASE("texture-import: DescribeImport lists one asset; a selection rename re
     plan.entries[0].targetName = String(u8"wall_albedo");
     options->selection = Move(plan);
     Result<foundation::content::Instance*> imported = importer.Import(
-        u8"wall.png", pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()},
+        u8"wall.png", pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()},
         *project->SourceDb().RootGroup(), options.Get(), nullptr, nullptr);
     REQUIRE(imported.HasValue());
     CHECK(imported.Value()->Name() == StringView(u8"wall_albedo"));
@@ -724,7 +724,7 @@ TEST_CASE("texture-import: DescribeImport lists one asset; a selection rename re
     auto reOptions = MakeRef<pipeline::ImportOptions>(DefaultAllocator());
     reOptions->selection = Move(fresh);
     Result<foundation::content::Instance*> reimported = importer.Import(
-        u8"wall.png", pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()},
+        u8"wall.png", pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()},
         *project->SourceDb().RootGroup(), reOptions.Get(), nullptr, nullptr);
     REQUIRE(reimported.HasValue());
     CHECK(reimported.Value() == imported.Value()); // same instance, updated
@@ -1078,7 +1078,7 @@ TEST_CASE("texture-import: a DDS imports with the facts its header names")
     auto importOne = [&](StringView file) -> RefPtr<ISerializable>
     {
         Result<foundation::content::Instance*> imported = importer.Import(
-            file, pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()},
+            file, pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()},
             *project->SourceDb().RootGroup(), nullptr, nullptr, nullptr);
         REQUIRE(imported.HasValue());
         return imported.Value()->ReadObject();
@@ -1238,7 +1238,7 @@ TEST_CASE("texture-import: the settings start as the file's preset, its usage gu
     options->generateMipmaps = false;
     options->wrap = TextureWrap::ClampToEdge;
     Result<foundation::content::Instance*> imported = importer.Import(
-        u8"brick.png", pipeline::ImportContext{DefaultAllocator(), project->SourcesRoot()}, *project->SourceDb().RootGroup(), options, nullptr, nullptr);
+        u8"brick.png", pipeline::ImportContext{DefaultAllocator(), project->SourcesMount()}, *project->SourceDb().RootGroup(), options, nullptr, nullptr);
     REQUIRE(imported.HasValue());
     RefPtr<ISerializable> object = imported.Value()->ReadObject();
     auto* asset = Cast<TextureAsset>(object.Get());

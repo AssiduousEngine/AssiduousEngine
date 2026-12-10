@@ -741,7 +741,7 @@ TEST_CASE("material creator: PBR/Unlit presets land in Materials/ with the right
     {
         const pipeline::AssetCreator* creator = creators.FindByLabel(label);
         REQUIRE(creator != nullptr);
-        return creator->Create(nullptr, project->SourceDb().RootGroup(), project->SourcesRoot());
+        return creator->Create(nullptr, project->SourceDb().RootGroup(), &project->SourcesMount());
     };
 
     // PBR: the lit property set on the "forward" shader; lands in Materials/ (unique names).
