@@ -22,6 +22,13 @@ using namespace foundation::core;
 
 export namespace editor::app
 {
+    /// A group's icon: a folder, and a linked folder for a link's group (a plugin's content,
+    /// Plugins/<id>), so it is told from the project's own at a glance.
+    [[nodiscard]] inline StringView GroupIcon(const foundation::content::Group& group)
+    {
+        return group.Database().IsLinked(group) ? StringView(u8"Editor/Icons/folder-link.svg") : StringView(u8"Editor/Icons/folder.svg");
+    }
+
     // A struct of static functions rather than functions: gcc 15 cannot read back a module whose
     // partition has an inline function at namespace scope that instantiates a template.
     struct GroupPicker
@@ -77,7 +84,7 @@ export namespace editor::app
             PickerItem item;
             item.Key = KeyOf(group);
             item.Name = group.Parent() == nullptr ? String(kTop) : String(group.Name());
-            item.Glyph = String(u8"Editor/Icons/folder.svg");
+            item.Glyph = String(GroupIcon(group));
             item.Depth = depth;
             out.PushBack(Move(item));
             for (foundation::content::Group* child : group.Groups())

@@ -168,7 +168,7 @@ export namespace editor::app
         static void AddGroups(gui::TreeModel& model, Array<foundation::content::Group*>& groups, foundation::content::Group& group, i32 parent)
         {
             const i32 node = model.AddNode(parent, group.Parent() == nullptr ? GroupPicker::kTop : group.Name());
-            model.SetIcon(node, u8"Editor/Icons/folder.svg");
+            model.SetIcon(node, GroupIcon(group));
             if (static_cast<usize>(node) >= groups.Size())
                 groups.Resize(static_cast<usize>(node) + 1);
             groups[static_cast<usize>(node)] = &group;

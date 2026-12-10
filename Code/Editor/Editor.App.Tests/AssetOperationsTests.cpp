@@ -13,6 +13,8 @@
 
 import foundation.core;
 import foundation.content;
+import foundation.vfs;                 // a plugin package's folder, linked in
+import foundation.xml.serialization;   // its records, written as the project's are
 import editor.core;
 import editor.app;
 
@@ -190,4 +192,49 @@ TEST_CASE("asset operations: a move takes assets and their files into another gr
     CHECK(why == String(u8"Bell is already in Town"));
     bed.ops->MoveTo(bell, *bed.town);
     CHECK(&other->OwningGroup() == bed.top); // stayed
+}
+
+// A plugin's content: its group shows a linked folder and keeps its place; a read-only one's
+// records stay as they are, each refusal saying why, and nothing new is made beside the plugins'
+// groups.
+TEST_CASE("asset operations: a plugin's content group keeps its place, and read-only content refuses change, saying why")
+{
+    Bed bed;
+    REQUIRE(CreateDirectories(u8"asset_ops_project/Torch"));
+    {
+        foundation::vfs::NativeFileSystem package(u8"asset_ops_project/Torch", DefaultAllocator());
+        content::ContentDatabase db(DefaultAllocator(), package, foundation::xml::XmlSerializerFactory(), u8".xasset");
+        content::Instance* flame = db.RootGroup()->CreateInstance(u8"Flame", OpsAsset::StaticType());
+        OpsAsset object;
+        REQUIRE(flame->WriteObject(object).IsOk());
+    }
+    bed.project->ContentMount().Link(u8"Plugins/torch", u8"asset_ops_project/Torch", /*readOnly=*/true);
+    const String envelope(u8"Plugins/torch/Flame.xasset");
+    content::ContentChanges changes;
+    bed.project->SourceDb().Refresh(Span<const String>(&envelope, 1), changes);
+    REQUIRE(changes.added.Size() == 1u);
+    const Guid flame = changes.added[0];
+    content::Group* plugins = bed.top->GetGroup(u8"Plugins");
+    REQUIRE(plugins != nullptr);
+    content::Group* torch = plugins->GetGroup(u8"torch");
+    REQUIRE(torch != nullptr);
+
+    CHECK(editor::app::GroupIcon(*torch) == StringView(u8"Editor/Icons/folder-link.svg"));
+    CHECK(editor::app::GroupIcon(*plugins) == StringView(u8"Editor/Icons/folder.svg"));
+    CHECK(editor::app::GroupIcon(*bed.town) == StringView(u8"Editor/Icons/folder.svg"));
+
+    CHECK(bed.ops->RenameGroup(*torch, u8"Candle").AsView().Contains(u8"plugins"));
+    CHECK(bed.ops->RenameGroup(*plugins, u8"Mods").AsView().Contains(u8"plugins"));
+    CHECK(bed.ops->Rename(flame, u8"Ember").AsView().Contains(u8"read-only"));
+    CHECK(bed.ops->CreateGroup(*plugins) == nullptr);
+    CHECK(bed.ops->CreateGroup(*torch) == nullptr);
+    CHECK(bed.ops->Duplicate(flame) == nullptr);
+    String why;
+    const Guid crate = bed.crate->Id();
+    CHECK_FALSE(bed.ops->CanMove(Span<const Guid>(&crate, 1), *torch, why));
+    CHECK(why.AsView().Contains(u8"read-only"));
+    CHECK_FALSE(bed.ops->DeleteOne(flame));
+    CHECK(bed.project->SourceDb().GetInstance(flame) != nullptr);
+    CHECK(bed.project->SourceDb().GetInstance(flame)->Name() == StringView(u8"Flame"));
+    CHECK(FileExists(u8"asset_ops_project/Torch/Flame.xasset"));
 }

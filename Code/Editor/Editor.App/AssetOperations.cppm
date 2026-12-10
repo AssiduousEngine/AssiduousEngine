@@ -43,6 +43,25 @@ export namespace editor::app
 
         explicit AssetOperations(Services services) : m_services(Move(services)) {}
 
+        // === A plugin's content ===
+        /// Why nothing in `group` may change, or empty: it is a plugin's content, read-only here
+        /// (an official plugin's in an editor distribution).
+        [[nodiscard]] static String ReadOnlyRefusal(const content::Group& group)
+        {
+            if (!group.Database().IsReadOnly(group))
+                return String{};
+            return Format(u8"{} is a plugin's content, read-only in this editor.", GroupPicker::ShownName(group));
+        }
+        /// Why `group` may not be renamed, moved or deleted, or empty: it is a plugin's content
+        /// group (Plugins/<id>) or the one that holds them, which follow the plugins the project
+        /// enables.
+        [[nodiscard]] static String FixedRefusal(const content::Group& group)
+        {
+            if (!group.Database().IsFixed(group))
+                return String{};
+            return Format(u8"{} holds the plugins' content: it follows the plugins Project Settings enables.", GroupPicker::ShownName(group));
+        }
+
         // === Renaming ===
         /// Renames an asset; returns empty when it was renamed (or will be, after a cook), else
         /// the reason it was not.
@@ -53,6 +72,8 @@ export namespace editor::app
                 return String(u8"That asset is gone.");
             if (instance->Name() == name)
                 return String{};
+            if (String refused = ReadOnlyRefusal(instance->OwningGroup()); !refused.IsEmpty())
+                return refused;
             if (String refused = AssetNames::Refusal(instance->OwningGroup(), name); !refused.IsEmpty())
                 return refused;
             if (Waits([this, id, renamed = String(name)]() { (void)Rename(id, renamed.AsView()); }, u8"Rename"))
@@ -72,6 +93,10 @@ export namespace editor::app
                 return String(u8"Content cannot be renamed.");
             if (group.Name() == name)
                 return String{};
+            if (String refused = FixedRefusal(group); !refused.IsEmpty())
+                return refused;
+            if (String refused = ReadOnlyRefusal(group); !refused.IsEmpty())
+                return refused;
             if (String refused = GroupNameRefusal(*group.Parent(), name); !refused.IsEmpty())
                 return refused;
             content::Group* target = &group;
@@ -100,6 +125,11 @@ export namespace editor::app
             content::Instance* source = Find(id);
             if (source == nullptr || Waits([this, id]() { (void)Duplicate(id); }, u8"Duplicate"))
                 return nullptr;
+            if (const String refused = ReadOnlyRefusal(source->OwningGroup()); !refused.IsEmpty())
+            {
+                Notify(editor::NoticeKind::Warning, refused.AsView());
+                return nullptr;
+            }
             const String name = source->OwningGroup().UniqueInstanceName(source->Name());
             content::Instance* copy = Project()->SourceDb().CloneInstance(id, name.AsView());
             if (copy == nullptr)
@@ -122,6 +152,13 @@ export namespace editor::app
             const String wanted(base);
             if (Project() == nullptr || Waits([this, in, wanted]() { (void)CreateGroup(*in, wanted.AsView()); }, u8"New group"))
                 return nullptr;
+            // Nothing new beside the plugins' groups, nor in a read-only one.
+            const bool aboveLinks = parent.Database().IsFixed(parent) && !parent.Database().IsLinked(parent);
+            if (const String refused = aboveLinks ? FixedRefusal(parent) : ReadOnlyRefusal(parent); !refused.IsEmpty())
+            {
+                Notify(editor::NoticeKind::Warning, refused.AsView());
+                return nullptr;
+            }
             const String name = parent.UniqueGroupName(base.IsEmpty() ? StringView(u8"Group") : base);
             content::Group* created = parent.CreateGroup(name.AsView());
             if (created == nullptr)
@@ -138,6 +175,16 @@ export namespace editor::app
         /// taken).
         [[nodiscard]] bool CanMove(Span<const Guid> ids, const content::Group& to, String& why) const
         {
+            if (String refused = ReadOnlyRefusal(to); !refused.IsEmpty())
+            {
+                why = Move(refused);
+                return false;
+            }
+            if (to.Database().IsFixed(to) && !to.Database().IsLinked(to))
+            {
+                why = FixedRefusal(to);
+                return false;
+            }
             usize moving = 0;
             for (const Guid& id : ids)
             {
@@ -174,6 +221,12 @@ export namespace editor::app
                 if (to.GetInstance(instance->Name()) != nullptr)
                 {
                     Notify(editor::NoticeKind::Warning, Format(u8"{} stays: {} has one of that name.", instance->Name(), GroupPicker::ShownName(to)).AsView());
+                    continue;
+                }
+                if (const String refused = ReadOnlyRefusal(instance->OwningGroup()).IsEmpty() ? ReadOnlyRefusal(to) : ReadOnlyRefusal(instance->OwningGroup());
+                    !refused.IsEmpty())
+                {
+                    Notify(editor::NoticeKind::Warning, Format(u8"{} stays: {}", instance->Name(), refused).AsView());
                     continue;
                 }
                 const String from = instance->Path();
@@ -238,6 +291,11 @@ export namespace editor::app
         {
             if (group.Parent() == nullptr)
                 return;
+            if (const String refused = FixedRefusal(group).IsEmpty() ? ReadOnlyRefusal(group) : FixedRefusal(group); !refused.IsEmpty())
+            {
+                Notify(editor::NoticeKind::Warning, refused.AsView());
+                return;
+            }
             AssetOperations* self = this;
             content::Group* target = &group;
             Later([self, target, pendingWhereNext = Move(whereNext)]() mutable { self->DeleteGroupNow(*target, Move(pendingWhereNext)); });
@@ -413,6 +471,11 @@ export namespace editor::app
             if (instance == nullptr)
                 return false;
             const String path = instance->Path();
+            if (const String refused = ReadOnlyRefusal(instance->OwningGroup()); !refused.IsEmpty())
+            {
+                Notify(editor::NoticeKind::Warning, Format(u8"{} stays: {}", instance->Name(), refused).AsView());
+                return false;
+            }
             if (m_services.closePages)
                 m_services.closePages(id);
             if (!Project()->SourceDb().DeleteInstance(id).IsOk())

@@ -770,7 +770,7 @@ export namespace editor::app
         void AddTreeGroup(content::Group& group, i32 parent)
         {
             const i32 node = m_groupModel.AddNode(parent, group.Parent() == nullptr ? kTopGroup : group.Name());
-            m_groupModel.SetIcon(node, u8"Editor/Icons/folder.svg");
+            m_groupModel.SetIcon(node, GroupIcon(group));
             while (m_treeGroups.Size() <= static_cast<usize>(node))
                 m_treeGroups.PushBack(nullptr);
             m_treeGroups[static_cast<usize>(node)] = &group;
@@ -911,7 +911,7 @@ export namespace editor::app
             if (row.group != nullptr)
             {
                 shown.Group = true;
-                shown.Glyph = String(u8"Editor/Icons/folder.svg");
+                shown.Glyph = String(GroupIcon(*row.group));
                 shown.Name = String(row.group->Name()); // its folder icon says what it is
                 shown.AlwaysExported = m_services.operations != nullptr && m_services.operations->IsAlwaysExported(*row.group);
             }

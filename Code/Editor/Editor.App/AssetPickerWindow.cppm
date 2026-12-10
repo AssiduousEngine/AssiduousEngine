@@ -25,6 +25,7 @@ import foundation.gui.toolkit;
 import editor.core;
 import :layout;      // EditorAssetBrowserSettings
 import :assets_view; // AssetCell
+import :group_picker_dialog; // GroupIcon
 import :asset_filter;
 
 using namespace foundation::core;
@@ -466,7 +467,7 @@ export namespace editor::app
         {
             const StringView name = group.Parent() == nullptr ? AssetsView::kTopGroup : group.Name();
             const i32 node = m_groups.AddNode(parent, name);
-            AddSource(node, u8"Editor/Icons/folder.svg", String(name), &group);
+            AddSource(node, GroupIcon(group), String(name), &group);
             for (content::Group* child : group.Groups())
                 AddGroup(*child, node);
         }
