@@ -1020,6 +1020,30 @@ export namespace engine::project
         return links;
     }
 
+    /// Of two records with one guid, the one that keeps it (ContentScanOptions::keepsIdentity, by
+    /// their paths): the project's own over a plugin's (Plugins/<id>), and of two plugins' the one
+    /// `settings` lists first; two of one rank, the later one takes it, as with no rule.
+    [[nodiscard]] inline Function<bool(StringView, StringView)> KeepsContentIdentity(const ProjectSettings& settings)
+    {
+        Array<String> order;
+        for (const foundation::runtime::EnabledPlugin& entry : settings.plugins)
+            order.PushBack(String(entry.id.AsView()));
+        return [order = Move(order)](StringView held, StringView claiming)
+        {
+            const auto rank = [&order](StringView path) -> usize // the project's own first, then the plugins in order
+            {
+                StringView rest;
+                if (!foundation::vfs::AfterFolder(path, kPluginContentGroup, rest))
+                    return 0;
+                for (usize i = 0; i < order.Size(); ++i)
+                    if (StringView inPlugin; foundation::vfs::AfterFolder(rest, order[i].AsView(), inPlugin))
+                        return i + 1;
+                return order.Size() + 1;
+            };
+            return rank(held) < rank(claiming);
+        };
+    }
+
     /// Loads the plugins `settings` enables into `host`, the process's plugin host for its role,
     /// after adding the plugins this binary links. What loaded is logged, and what did not, each
     /// with why; the report says the same. A plugin that does not load leaves its entry as it is.

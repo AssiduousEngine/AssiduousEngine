@@ -524,23 +524,7 @@ export namespace editor
             foundation::content::ContentScanOptions options;
             options.headerFactory = foundation::xml::XmlLeadingSerializerFactory(foundation::content::ContentDatabase::kHeaderKeyCount);
             options.onScanned = static_cast<Function<void(usize)>&&>(onScanned);
-            Array<String> order;
-            for (const foundation::runtime::EnabledPlugin& entry : settings.plugins)
-                order.PushBack(String(entry.id.AsView()));
-            options.keepsIdentity = [order = Move(order)](StringView held, StringView claiming)
-            {
-                const auto rank = [&order](StringView path) -> usize // the project's own first, then the plugins in order
-                {
-                    StringView rest;
-                    if (!foundation::vfs::AfterFolder(path, engine::project::kPluginContentGroup, rest))
-                        return 0;
-                    for (usize i = 0; i < order.Size(); ++i)
-                        if (StringView inPlugin; foundation::vfs::AfterFolder(rest, order[i].AsView(), inPlugin))
-                            return i + 1;
-                    return order.Size() + 1;
-                };
-                return rank(held) < rank(claiming); // two of one rank: the later one takes it, as with none
-            };
+            options.keepsIdentity = engine::project::KeepsContentIdentity(settings);
             return options;
         }
 
