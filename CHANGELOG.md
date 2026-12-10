@@ -22,6 +22,12 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Changed
 
+- The official plugins' data files are in their packages: the particle, terrain and Imgui shaders,
+  the dialogue, particle and audio pages, the icons of the plugins' types, and the AngelScript,
+  Luau, C# and dialogue code definitions moved from `Data/` to `Code/Plugins/<Name>/Data/`, at the
+  same paths under it. An editor distribution carries them under `Data/Plugins/<id>/`, and the
+  shader packs it, an export and the web samples cook take the plugins' shaders.
+
 - MCP: `project_health` reports `warnings`, each an asset and a message, in place of `emptyCues`.
   An asset's cook builder says what in it is likely a mistake though it cooks (a sound cue with no
   clip is one), so a plugin's asset types can warn too.

@@ -10,12 +10,12 @@
 /// reflection, its asset slots offering only assets of their kind. Every edit is one undo step;
 /// Save writes the asset and requests a cook. The asset's own rows are not shown: the items are
 /// the asset.
-///   * DialogueCastPage (Data/Editor/Dialogue/CastPage.xml): a cast's speakers, by id.
-///   * DialogueAssetsPage (Data/Editor/Dialogue/AssetsPage.xml): a dialogue assets list's entries,
+///   * DialogueCastPage (the package's Data/Editor/Dialogue/CastPage.xml): a cast's speakers, by id.
+///   * DialogueAssetsPage (Data/Editor/Dialogue/AssetsPage.xml, in the package): a dialogue assets list's entries,
 ///     by name.
 ///
-/// DialogueTextPage (Data/Editor/Dialogue/DialoguePage.xml): a dialogue file's text in the code
-/// editor, coloured as dialogue (Data/Editor/Code/dialogue.xml) and checked as the cook checks it a
+/// DialogueTextPage (Data/Editor/Dialogue/DialoguePage.xml, in the package): a dialogue file's text in the code
+/// editor, coloured as dialogue (the package's Data/Editor/Code/dialogue.xml) and checked as the cook checks it a
 /// moment after each edit (CheckDialogueText, its project gathered with the other files read from
 /// the sources), the problems in the list and on their lines; an outline of its conversations,
 /// which moves the cursor to the one chosen; and the file's own slots, its cast and its dialogue

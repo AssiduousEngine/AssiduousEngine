@@ -388,7 +388,7 @@ endfunction()
 # <arguments> gets a `--plugin <folder>` pair for each package under Code/Plugins with a
 # Data/Engine/Shaders folder, and <sources> their shader files, for the command's DEPENDS.
 function(util_plugin_shader_cook out_arguments out_sources)
-    file(GLOB _plugin_shader_folders LIST_DIRECTORIES true "${CMAKE_SOURCE_DIR}/Code/Plugins/*/Data/Engine/Shaders")
+    file(GLOB _plugin_shader_folders LIST_DIRECTORIES true CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Code/Plugins/*/Data/Engine/Shaders")
     set(_arguments "")
     set(_sources "")
     foreach(_folder IN LISTS _plugin_shader_folders)

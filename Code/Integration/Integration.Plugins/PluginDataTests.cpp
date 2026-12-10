@@ -71,6 +71,9 @@ TEST_CASE("plugin data: a host lays the Data/ of each plugin the build lists bes
     foundation::vfs::LayeredFileSystem data(MakeUnique<foundation::vfs::NativeFileSystem>(DefaultAllocator(), dataRoot.AsView(), DefaultAllocator()),
                                             u8"the data root", DefaultAllocator());
     engine::runtime::LayOwnPluginData(data, dataRoot.AsView());
+    // The dialogue plugin's page markup is in its package, read at the path it had under the data root.
+    CHECK_FALSE(FileExists(PathJoin(dataRoot.AsView(), u8"Editor/Dialogue/CastPage.xml").AsView()));
+    CHECK(data.Exists(u8"Editor/Dialogue/CastPage.xml"));
     for (const foundation::runtime::LinkedPluginFolder& plugin : foundation::runtime::ReadOwnPluginFolders())
     {
         INFO(Text(plugin.id.AsView()));

@@ -2,7 +2,7 @@
 # shared handler scan, the [metadata] property harvest and the new-file starters, which compile with
 # the VM. The editor and the tools load it. The SDK is private (the implementation unit includes
 # angelscript.h and scriptbuilder for the harvest, which keeps them out of GCC's module interface).
-# The editor colours AngelScript from its definition in Data/Editor/Code.
+# The editor colours AngelScript from its definition in the package, Data/Editor/Code/angelscript.xml.
 util_add_plugin_part()
 target_link_libraries(${PLUGIN_PART}
     PUBLIC Foundation::Core Pipeline::Core Foundation::Content
