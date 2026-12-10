@@ -236,7 +236,7 @@ export namespace editor
         // When `reachablePaths` is non-null, packs only files whose owning instance path is in the
         // set (closure pruning); null packs the whole tree (the default, export everything).
         // `excludedPaths` names instances whose files are left out (a stripped copy is staged
-        // instead).
+        // instead, or the source is gone).
         bool PackTree(foundation::vfs::IFileSystem& mount,
                       foundation::vfs::IEnumerableFileSystem& enumerable, StringView folder,
                       foundation::vfs::PakBuilder& pak, usize& fileCount,
@@ -267,7 +267,7 @@ export namespace editor
                 }
                 if (excludedPaths != nullptr && FileOwnerReachable(path.AsView(), *excludedPaths))
                 {
-                    continue; // replaced by a staged copy
+                    continue; // left out: replaced by a staged copy, or its source is gone
                 }
                 UniquePtr<IStream> stream = mount.Open(path.AsView(), FileMode::Read);
                 if (!stream)

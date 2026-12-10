@@ -703,7 +703,10 @@ namespace editor
         } stagingCleanup{stagingDir.AsView()};
         foundation::vfs::NativeFileSystem stagingMount(stagingDir.AsView(), editor::EditorRootAllocator());
         Array<String> droppedScenes; // for the pruning report
-        HashMap<String, u8> strippedShaders; // cooked products replaced by a staged, stripped copy
+        // Cooked products whose files are not packed: a shader replaced by a staged, stripped copy, and
+        // a product whose source is gone (a plugin turned off, before a cook swept it), which does not
+        // ship though a reference to it is kept as written.
+        HashMap<String, u8> leftOut;
         {
             foundation::content::ContentDatabase staging(editor::EditorRootAllocator(), stagingMount, BinarySerializerFactory(),
                                                        engine::project::kCookedAssetExtension);
@@ -735,6 +738,11 @@ namespace editor
             detail::CollectAllInstances(*project.CookedDb().RootGroup(), products);
             for (foundation::content::Instance* product : products)
             {
+                if (project.SourceDb().GetInstance(product->Id()) == nullptr)
+                {
+                    leftOut.InsertOrAssign(product->Path(), u8(1));
+                    continue;
+                }
                 if (product->TypeName() != shaderType ||
                     (reachable != nullptr && reachable->Find(product->Id()) == nullptr))
                 {
@@ -750,7 +758,7 @@ namespace editor
                     LOG_ERROR(u8"Export", u8"failed to stage shader '{}'", product->Path());
                     return Status{ErrorCode::Internal};
                 }
-                strippedShaders.InsertOrAssign(product->Path(), u8(1));
+                leftOut.InsertOrAssign(product->Path(), u8(1));
             }
         }
 
@@ -767,8 +775,6 @@ namespace editor
             detail::CollectAllInstances(*project.CookedDb().RootGroup(), cooked);
             for (foundation::content::Instance* product : cooked)
             {
-                // A product whose source is gone (a plugin turned off, before a cook swept it) does
-                // not ship, though a reference to it is kept as written.
                 if (reachable->Find(product->Id()) != nullptr && project.SourceDb().GetInstance(product->Id()) != nullptr)
                 {
                     reachablePaths->InsertOrAssign(product->Path(), u8(1));
@@ -827,7 +833,7 @@ namespace editor
             foundation::vfs::PakBuilder pak;
             foundation::vfs::NativeFileSystem cookedMount(v.cookedDir.AsView(), editor::EditorRootAllocator());
             if (!detail::PackTree(cookedMount, *cookedMount.AsEnumerable(), u8"", pak,
-                                  stats.filesPacked, reachablePaths.Get(), &strippedShaders) ||
+                                  stats.filesPacked, reachablePaths.Get(), &leftOut) ||
                 !detail::PackTree(stagingMount, *stagingMount.AsEnumerable(), u8"", pak,
                                   stats.filesPacked))
             {

@@ -4234,10 +4234,10 @@ TEST_CASE("export: a plugin's content ships where the project's reaches it or it
     builders.Register(UniquePtr<pipeline::IAssetBuilder>(DefaultAllocator().New<plugincontent::LinkedBuilder>(), DefaultAllocator()));
     const editor::SceneReferenceScanner noScenes = [](foundation::content::Instance&, foundation::content::ContentDatabase&, editor::SceneReferences&) {};
 
-    const auto shipped = [&](StringView path)
+    const auto shipped = [&](StringView path, bool cook = true)
     {
         editor::ExportResult result;
-        REQUIRE(editor::ExportOne(*project, preset, registry, builders, outRoot.AsView(), TestDataRoot(), false, &result, {}, true,
+        REQUIRE(editor::ExportOne(*project, preset, registry, builders, outRoot.AsView(), TestDataRoot(), false, &result, {}, cook,
                                   nullptr, &noScenes, nullptr, {}, /*contentOnly*/ true)
                     .IsOk());
         foundation::vfs::PakFileSystem pak(PathJoin(result.outputDir.AsView(), project::kDistContentPak).AsView());
@@ -4258,6 +4258,10 @@ TEST_CASE("export: a plugin's content ships where the project's reaches it or it
     REQUIRE(project->Settings().DisablePlugin(u8"lamp"));
     (void)project->RelinkPluginContent();
     CHECK(project->SourceDb().GetInstance(glass) == nullptr);
+    // An export that does not cook (the editor's, after its cook service) packs what is cooked, the
+    // plugin's products still among it, and leaves them out all the same.
+    CHECK(shipped(u8"post", /*cook*/ false));
+    CHECK_FALSE(shipped(u8"Plugins/lamp/glass", /*cook*/ false));
     CHECK(shipped(u8"post"));
     CHECK_FALSE(shipped(u8"Plugins/lamp/glass"));
 
