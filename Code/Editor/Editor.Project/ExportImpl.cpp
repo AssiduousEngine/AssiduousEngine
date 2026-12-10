@@ -1095,7 +1095,7 @@ namespace editor
                            .IsOk() &&
                        out.id == entry.id;
             }
-            for (const PlayerPlugin& linked : ReadPlayerPlugins(tmpl.directory.AsView(), kPlayerBaseName))
+            for (const foundation::runtime::LinkedPluginFolder& linked : foundation::runtime::ReadLinkedPluginFolders(tmpl.directory.AsView(), kPlayerBaseName))
             {
                 if (linked.id == entry.id &&
                     foundation::runtime::LoadPluginManifest(linked.packageDir.AsView(), out, editor::EditorRootAllocator()).IsOk())
@@ -1388,7 +1388,7 @@ namespace editor
         [[nodiscard]] bool StageDeployFiles(StringView playerDir, StringView playerBase, Span<const String> enabled,
                                             StringView platform, StringView outDir, usize& staged)
         {
-            for (const PlayerPlugin& linked : ReadPlayerPlugins(playerDir, playerBase))
+            for (const foundation::runtime::LinkedPluginFolder& linked : foundation::runtime::ReadLinkedPluginFolders(playerDir, playerBase))
             {
                 bool wanted = false;
                 for (const String& id : enabled)

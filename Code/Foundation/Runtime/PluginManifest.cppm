@@ -412,6 +412,60 @@ export namespace foundation::runtime
         return ReadPluginManifest(file, out);
     }
 
+    // A plugin a binary links, as the build lists it beside the binary ("<binary>.plugins", one
+    // `id|package folder` line each; util_link_plugins): its id and its package folder, absolute (a
+    // relative one, a template bundle's copy, resolves against the binary's directory).
+    struct LinkedPluginFolder
+    {
+        String id;
+        String packageDir;
+    };
+
+    // The plugins listed beside the binary `binaryBase` in `binaryDir`; none when it lists none.
+    [[nodiscard]] inline Array<LinkedPluginFolder> ReadLinkedPluginFolders(StringView binaryDir, StringView binaryBase)
+    {
+        Array<LinkedPluginFolder> plugins;
+        Result<Array<byte>> bytes = ReadFile(PathJoin(binaryDir, Format(u8"{}.plugins", binaryBase).AsView()).AsView());
+        if (!bytes.HasValue())
+        {
+            return plugins;
+        }
+        const StringView text(reinterpret_cast<const utf8char*>(bytes.Value().Data()), bytes.Value().Size());
+        usize start = 0;
+        for (usize i = 0; i <= text.Size(); ++i)
+        {
+            if (i < text.Size() && text[i] != u8'\n')
+            {
+                continue;
+            }
+            const StringView line = Trim(text.SubStr(start, i - start));
+            start = i + 1;
+            const usize bar = line.Find(u8'|');
+            if (bar == StringView::kNotFound)
+            {
+                continue;
+            }
+            const StringView dir = line.SubStr(bar + 1, line.Size() - bar - 1);
+            const bool absolute = !dir.IsEmpty() && (dir[0] == u8'/' || (dir.Size() > 1 && dir[1] == u8':'));
+            plugins.PushBack(LinkedPluginFolder{String(line.SubStr(0, bar)), absolute ? String(dir) : PathJoin(binaryDir, dir)});
+        }
+        return plugins;
+    }
+
+    // The plugins the running binary links, from the list beside it (its file name without a
+    // Windows ".exe"); none when there is no list, as in a distribution or the web.
+    [[nodiscard]] inline Array<LinkedPluginFolder> ReadOwnPluginFolders()
+    {
+        const String executable = GetExecutablePath();
+        StringView name = PathFilename(executable.AsView());
+        constexpr StringView kExe = u8".exe";
+        if (name.Size() > kExe.Size() && name.SubStr(name.Size() - kExe.Size(), kExe.Size()) == kExe)
+        {
+            name = name.SubStr(0, name.Size() - kExe.Size());
+        }
+        return ReadLinkedPluginFolders(GetExecutableDirectory().AsView(), name);
+    }
+
     // Writes `manifest` as XML into `out` (the scaffold and the tests write manifests this way).
     [[nodiscard]] inline Status WritePluginManifest(PluginManifest& manifest, MemoryStream& out)
     {

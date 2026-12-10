@@ -3488,7 +3488,7 @@ TEST_CASE("export: a created template records the plugins its player links and c
     foundation::vfs::NativeFileSystem bundleFs(createdDir.AsView(), foundation::core::DefaultAllocator());
     CHECK(bundleFs.Exists(u8"plugins/steamish/Plugin.xml"));
     CHECK(bundleFs.Exists(u8"plugins/steamish/Deploy/steamish-runtime.bin"));
-    const Array<editor::PlayerPlugin> listed = editor::ReadPlayerPlugins(createdDir.AsView(), u8"Engine.Player");
+    const Array<foundation::runtime::LinkedPluginFolder> listed = foundation::runtime::ReadLinkedPluginFolders(createdDir.AsView(), u8"Engine.Player");
     REQUIRE(listed.Size() == 1u);
     CHECK(listed[0].packageDir == PathJoin(createdDir.AsView(), u8"plugins/steamish")); // the bundle's copy
 

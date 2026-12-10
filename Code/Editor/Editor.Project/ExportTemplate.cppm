@@ -282,52 +282,12 @@ export namespace editor
         }
     }
 
-    // A plugin a player links, as the build lists it beside the player ("<player>.plugins", one
-    // `id|package folder` line each; util_link_plugins): its id and its package folder, absolute
-    // (a relative one, a template bundle's copy, resolves against the player's directory).
-    struct PlayerPlugin
-    {
-        String id;
-        String packageDir;
-    };
-
-    // The plugins listed beside the player `playerBase` in `playerDir`; none when it lists none.
-    [[nodiscard]] inline Array<PlayerPlugin> ReadPlayerPlugins(StringView playerDir, StringView playerBase)
-    {
-        Array<PlayerPlugin> plugins;
-        Result<Array<byte>> bytes = ReadFile(PathJoin(playerDir, Format(u8"{}.plugins", playerBase).AsView()).AsView());
-        if (!bytes.HasValue())
-        {
-            return plugins;
-        }
-        const StringView text(reinterpret_cast<const utf8char*>(bytes.Value().Data()), bytes.Value().Size());
-        usize start = 0;
-        for (usize i = 0; i <= text.Size(); ++i)
-        {
-            if (i < text.Size() && text[i] != u8'\n')
-            {
-                continue;
-            }
-            const StringView line = Trim(text.SubStr(start, i - start));
-            start = i + 1;
-            const usize bar = line.Find(u8'|');
-            if (bar == StringView::kNotFound)
-            {
-                continue;
-            }
-            const StringView dir = line.SubStr(bar + 1, line.Size() - bar - 1);
-            const bool absolute = !dir.IsEmpty() && (dir[0] == u8'/' || (dir.Size() > 1 && dir[1] == u8':'));
-            plugins.PushBack(PlayerPlugin{String(line.SubStr(0, bar)), absolute ? String(dir) : PathJoin(playerDir, dir)});
-        }
-        return plugins;
-    }
-
     // The template's record of `plugins`: each one's id and its manifest's version (a plugin whose
     // manifest does not read is left out, and logged).
-    inline void RecordTemplatePlugins(Span<const PlayerPlugin> plugins, Array<TemplatePlugin>& out)
+    inline void RecordTemplatePlugins(Span<const foundation::runtime::LinkedPluginFolder> plugins, Array<TemplatePlugin>& out)
     {
         out.Clear();
-        for (const PlayerPlugin& plugin : plugins)
+        for (const foundation::runtime::LinkedPluginFolder& plugin : plugins)
         {
             foundation::runtime::PluginManifest manifest;
             if (!foundation::runtime::LoadPluginManifest(plugin.packageDir.AsView(), manifest, DefaultAllocator()).IsOk())
@@ -375,8 +335,8 @@ export namespace editor
             manifest += u8".runtime-libs";
             ReadRuntimeLibs(*hostToolFs, manifest.AsView(), out.sidecars);
         }
-        const Array<PlayerPlugin> plugins = ReadPlayerPlugins(hostToolDir, kPlayerBaseName);
-        RecordTemplatePlugins(Span<const PlayerPlugin>(plugins.Data(), plugins.Size()), out.plugins);
+        const Array<foundation::runtime::LinkedPluginFolder> plugins = foundation::runtime::ReadLinkedPluginFolders(hostToolDir, kPlayerBaseName);
+        RecordTemplatePlugins(Span<const foundation::runtime::LinkedPluginFolder>(plugins.Data(), plugins.Size()), out.plugins);
     }
 
     // The built-in default templates root: <user-data-dir>/templates.
@@ -605,9 +565,9 @@ export namespace editor
         // platform, copied to plugins/<id>/ in the bundle, and the bundle's own list pointing at them,
         // so an export stages what a plugin it enables deploys with no engine checkout at hand.
         {
-            const Array<PlayerPlugin> linked = ReadPlayerPlugins(configDir, kPlayerBaseName);
+            const Array<foundation::runtime::LinkedPluginFolder> linked = foundation::runtime::ReadLinkedPluginFolders(configDir, kPlayerBaseName);
             String list;
-            for (const PlayerPlugin& plugin : linked)
+            for (const foundation::runtime::LinkedPluginFolder& plugin : linked)
             {
                 foundation::runtime::PluginManifest manifest;
                 if (!foundation::runtime::LoadPluginManifest(plugin.packageDir.AsView(), manifest, DefaultAllocator()).IsOk())
@@ -636,7 +596,7 @@ export namespace editor
                 }
                 list += Format(u8"{}|{}\n", plugin.id, copyDir).AsView();
             }
-            RecordTemplatePlugins(Span<const PlayerPlugin>(linked.Data(), linked.Size()), tmpl.plugins);
+            RecordTemplatePlugins(Span<const foundation::runtime::LinkedPluginFolder>(linked.Data(), linked.Size()), tmpl.plugins);
             if (!linked.IsEmpty())
             {
                 if (Status s = bundleFs.AsWritable()->Save(
