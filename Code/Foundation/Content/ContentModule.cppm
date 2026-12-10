@@ -203,6 +203,7 @@ export namespace foundation::content
 
         [[nodiscard]] StringView Name() const noexcept { return m_name.AsView(); }
         [[nodiscard]] Group* Parent() const noexcept { return m_parent; }
+        [[nodiscard]] ContentDatabase& Database() const noexcept { return *m_db; }
 
         // Mount-relative folder path ("" at the root, "materials/metal" deeper).
         [[nodiscard]] String Path() const;
@@ -432,6 +433,30 @@ export namespace foundation::content
         //    record and is reported, for a later refresh of the path to try again. Waiting for a
         //    file to settle is the watcher's: a half-written envelope can read its header.
         void Refresh(Span<const String> paths, ContentChanges& out);
+
+        /// Whether `group` is a link: its folder is another folder on disk (a plugin's content,
+        /// Plugins/<id>), which stays where it is.
+        [[nodiscard]] bool IsLinked(const Group& group) const
+        {
+            const IWritableFileSystem* writable = m_mount->AsWritable();
+            return writable != nullptr && group.Parent() != nullptr && writable->IsLink(group.Path().AsView());
+        }
+
+        /// Whether `group` keeps its place: a link's group, or the one above links (Plugins), which
+        /// no rename, move or delete through the database touches.
+        [[nodiscard]] bool IsFixed(const Group& group) const
+        {
+            const IWritableFileSystem* writable = m_mount->AsWritable();
+            return writable != nullptr && group.Parent() != nullptr && writable->IsFixed(group.Path().AsView());
+        }
+
+        /// Whether nothing under `group` may change (a read-only link's content: an official
+        /// plugin's in an editor distribution).
+        [[nodiscard]] bool IsReadOnly(const Group& group) const
+        {
+            const IWritableFileSystem* writable = m_mount->AsWritable();
+            return writable == nullptr || writable->IsReadOnly(group.Path().AsView());
+        }
 
         // Delete a group and everything under it: every instance (envelope and sidecars, via
         // DeleteInstance) and every child group, bottom-up, then the now-empty directories, so

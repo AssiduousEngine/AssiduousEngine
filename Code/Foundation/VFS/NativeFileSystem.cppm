@@ -370,6 +370,15 @@ export namespace foundation::vfs
             return false;
         }
 
+        /// Whether `path` is a link's own folder.
+        [[nodiscard]] bool IsLink(StringView path) const override
+        {
+            for (const LinkedFolder& link : m_links)
+                if (link.path.AsView() == path)
+                    return true;
+            return false;
+        }
+
         /// Takes every link away (what follows a changed set links it again).
         void UnlinkAll() { m_links.Clear(); }
 
@@ -460,14 +469,7 @@ export namespace foundation::vfs
             return found;
         }
 
-        // Whether `path` is a link's own folder.
-        [[nodiscard]] bool IsLink(StringView path) const
-        {
-            for (const LinkedFolder& link : m_links)
-                if (link.path.AsView() == path)
-                    return true;
-            return false;
-        }
+
 
         // Whether `path` is a folder on the way to a link ("Plugins" for "Plugins/dialogue"), which
         // the mount shows whether or not it is on disk.

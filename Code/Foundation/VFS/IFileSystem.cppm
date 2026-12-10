@@ -96,6 +96,13 @@ export namespace foundation::vfs
             (void)path;
             return false;
         }
+        /// Whether the folder `path` is a link: another folder on disk shown at that path (a
+        /// plugin's content). Default: none is.
+        [[nodiscard]] virtual bool IsLink(StringView path) const
+        {
+            (void)path;
+            return false;
+        }
         /// Whether the folder `path` is one the mount keeps where it is (a link's own folder, or one
         /// on the way to a link): it cannot be moved or deleted, so nothing under it may be emptied
         /// out for a delete either. Default: none is.

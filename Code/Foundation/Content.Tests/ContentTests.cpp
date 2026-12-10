@@ -1678,6 +1678,21 @@ TEST_CASE("content: a record under a read-only link reads, and a write, rename, 
     REQUIRE(record != nullptr);
     CHECK(record->ReadObject().Get() != nullptr);
 
+    // What the editor asks of a group: the link's is linked, fixed and read-only; the one above it
+    // is fixed only; the project's own is none of them.
+    const foundation::content::Group& torch = record->OwningGroup();
+    const foundation::content::Group& plugins = *torch.Parent();
+    CHECK(db.IsLinked(torch));
+    CHECK(db.IsFixed(torch));
+    CHECK(db.IsReadOnly(torch));
+    CHECK_FALSE(db.IsLinked(plugins));
+    CHECK(db.IsFixed(plugins));
+    CHECK_FALSE(db.IsReadOnly(plugins));
+    const foundation::content::Group& own = *db.RootGroup()->GetGroup(u8"Mine");
+    CHECK_FALSE(db.IsLinked(own));
+    CHECK_FALSE(db.IsFixed(own));
+    CHECK_FALSE(db.IsReadOnly(own));
+
     MaterialResource material;
     CHECK(record->WriteObject(material).Code() == ErrorCode::ReadOnly);
     CHECK(db.RenameInstance(id, u8"ember").Code() == ErrorCode::ReadOnly);
