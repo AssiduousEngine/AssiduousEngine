@@ -22,9 +22,10 @@ export namespace csharp
     /// obj folders are passed over.
     [[nodiscard]] bool FindProjectFolder(const editor::EditorProject& project, String& folder, String& refusal);
 
-    /// What a web player's C# is built with: the bindings this editor's build generated (a web build
-    /// cannot run the generator) and the emsdk NativeAOT-LLVM's bitcode is built with.
-    struct WebBuild
+    /// What a player built for another platform (the web, Android) compiles its C# with: the
+    /// bindings this editor's build generated (a cross build cannot run the generator), and for the
+    /// web the emsdk NativeAOT-LLVM's bitcode is built with.
+    struct CrossBuild
     {
         String bindings;
         String emsdk;
@@ -32,9 +33,10 @@ export namespace csharp
 
     /// Where this editor finds them: the bindings beside it (DotNet/Engine.g.cs), the emsdk where
     /// DOTNET_EMSDK says, else ~/emsdk-3.1.56.
-    [[nodiscard]] WebBuild FindWebBuild();
+    [[nodiscard]] CrossBuild FindCrossBuild();
 
     /// The export's player hook: with csharp enabled on the platform and a C# project, a player of the
-    /// project's own with its C# compiled in. On the web, `web` must name what that build needs.
-    [[nodiscard]] editor::PlayerNeed PlayerNeedFor(const editor::PlayerHookContext& context, const WebBuild& web);
+    /// project's own with its C# compiled in. On the web and Android, `cross` must name what that
+    /// build needs.
+    [[nodiscard]] editor::PlayerNeed PlayerNeedFor(const editor::PlayerHookContext& context, const CrossBuild& cross);
 }

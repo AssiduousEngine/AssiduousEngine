@@ -1149,6 +1149,22 @@ TEST_CASE("export: an Android preset is checked before anything cooks")
     CHECK(result.refusal.AsView().Contains(u8"application id"));
     CHECK_FALSE(DirectoryExists(PathJoin(projectDir.AsView(), u8"Cooked-android").AsView()));
 
+    // A native export whose template does not carry the project's plugins (this one carries none): the
+    // player is built for the app, which needs the NDK, refused before anything cooks when there is none.
+    {
+        ScopedVariable noNdk(u8"ANDROID_NDK_HOME", u8"");
+        preset.androidApplicationId = String(u8"com.studio.game");
+        preset.kind = editor::ExportKind::Native;
+        (void)project->Settings().EnablePlugin(u8"dialogue");
+        result = editor::ExportResult{};
+        CHECK_FALSE(editor::ExportOne(*project, preset, registry, builders, TempDir(u8"scratch_android_check_out").AsView(),
+                                      TestDataRoot(), false, &result)
+                        .IsOk());
+        CHECK(result.refusal.AsView().Contains(u8"Android NDK"));
+        CHECK(result.refusal.AsView().Contains(u8"does not carry plugin 'dialogue'"));
+        CHECK_FALSE(DirectoryExists(PathJoin(projectDir.AsView(), u8"Cooked-android").AsView()));
+    }
+
     NukeTree(projectDir.AsView());
     NukeTree(sdk.AsView());
     NukeTree(templates.AsView());
@@ -1256,10 +1272,51 @@ TEST_CASE("export: an Android app is staged for Gradle and given the preset's va
     REQUIRE(editor::StageAndroidApp(*project, preset, tmpl, contentDir.AsView(), dataRoot.AsView(), work.AsView()).IsOk());
     CHECK_FALSE(workFs.Exists(u8"staged/res/mipmap-xxxhdpi/ic_launcher.png"));
 
+    // A player the export built: it is the app's libmain.so, and the libraries built beside it (the C#
+    // runtime it links) go with it under their own names; nothing else of its folder does.
+    const String builtDir = TempDir(u8"scratch_android_stage_built");
+    NukeTree(builtDir.AsView());
+    foundation::vfs::NativeFileSystem builtFs(builtDir.AsView(), DefaultAllocator());
+    SaveText(builtFs, u8"libEngine.GamePlayer.so", u8"built player");
+    SaveText(builtFs, u8"libEngine.Runtime.so", u8"csharp runtime");
+    SaveText(builtFs, u8"Engine.GamePlayer.plugins", u8"list");
+    REQUIRE(editor::StageAndroidApp(*project, preset, tmpl, contentDir.AsView(), dataRoot.AsView(), work.AsView(),
+                                    PathJoin(builtDir.AsView(), u8"libEngine.GamePlayer.so").AsView())
+                .IsOk());
+    const Result<Array<byte>> staged = ReadFile(PathJoin(work.AsView(), u8"staged/jniLibs/arm64-v8a/libmain.so").AsView());
+    REQUIRE(staged.HasValue());
+    CHECK(StringView(reinterpret_cast<const utf8char*>(staged.Value().Data()), staged.Value().Size()) == StringView(u8"built player"));
+    CHECK(workFs.Exists(u8"staged/jniLibs/arm64-v8a/libEngine.Runtime.so"));
+    CHECK_FALSE(workFs.Exists(u8"staged/jniLibs/arm64-v8a/libEngine.GamePlayer.so"));
+    CHECK_FALSE(workFs.Exists(u8"staged/jniLibs/arm64-v8a/Engine.GamePlayer.plugins"));
+    NukeTree(builtDir.AsView());
+
     NukeTree(projectDir.AsView());
     NukeTree(templateDir.AsView());
     NukeTree(contentDir.AsView());
     NukeTree(dataRoot.AsView());
+}
+
+// The NDK a player is built with: ANDROID_NDK_HOME when it holds one, else the newest version under the
+// SDK's ndk/ folder by its numbers (27.10 after 27.9), else none.
+TEST_CASE("export: an Android player is built with the NDK the environment names, else the SDK's newest")
+{
+    const String sdk = TempDir(u8"scratch_android_ndk_sdk");
+    NukeTree(sdk.AsView());
+    foundation::vfs::NativeFileSystem sdkFs(sdk.AsView(), DefaultAllocator());
+    CHECK(editor::FindAndroidNdk({}, sdk.AsView()).IsEmpty());
+    CHECK(editor::FindAndroidNdk({}, {}).IsEmpty());
+    for (const StringView version : {StringView(u8"27.9.1"), StringView(u8"27.10.0"), StringView(u8"26.3.11579264")})
+    {
+        SaveText(sdkFs, Format(u8"ndk/{}/build/cmake/android.toolchain.cmake", version).AsView(), u8"# toolchain");
+    }
+    REQUIRE(CreateDirectories(PathJoin(sdk.AsView(), u8"ndk/99.0.0").AsView())); // no toolchain: not an NDK
+    CHECK(editor::FindAndroidNdk({}, sdk.AsView()) == PathJoin(sdk.AsView(), u8"ndk/27.10.0"));
+    const String named = PathJoin(sdk.AsView(), u8"ndk/26.3.11579264");
+    CHECK(editor::FindAndroidNdk(named.AsView(), sdk.AsView()) == named);
+    // A name that holds no NDK is passed over for the SDK's.
+    CHECK(editor::FindAndroidNdk(PathJoin(sdk.AsView(), u8"ndk/99.0.0").AsView(), sdk.AsView()) == PathJoin(sdk.AsView(), u8"ndk/27.10.0"));
+    NukeTree(sdk.AsView());
 }
 
 TEST_CASE("export: an Android app's paths reach Gradle absolute, from a project opened by a relative path")

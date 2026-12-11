@@ -62,7 +62,7 @@ TEST_CASE("csharp tooling: the project's C# project is found, an IDE's output pa
     (void)RemoveDirectoryRecursive(dir);
 }
 
-TEST_CASE("csharp tooling: the player hook builds a player with the C# folder, and the web's with the bindings and the emsdk")
+TEST_CASE("csharp tooling: the player hook builds a player with the C# folder, the web's and Android's with the bindings")
 {
     const StringView dir = u8"scratch_csharp_tooling_hook";
     const StringView languages[] = {u8"csharp"};
@@ -73,7 +73,7 @@ TEST_CASE("csharp tooling: the player hook builds a player with the C# folder, a
     const Span<const String> enabled(enabledIds, 1);
 
     // Not enabled there: the hook asks for nothing.
-    csharp::WebBuild web;
+    csharp::CrossBuild web;
     CHECK_FALSE(csharp::PlayerNeedFor(editor::PlayerHookContext{project.Get(), u8"Linux64", {}}, web).build);
 
     editor::PlayerNeed need = csharp::PlayerNeedFor(editor::PlayerHookContext{project.Get(), u8"Linux64", enabled}, web);
@@ -98,15 +98,23 @@ TEST_CASE("csharp tooling: the player hook builds a player with the C# folder, a
     CHECK(need.definitions[1] == Format(u8"-DDOTNET_BINDINGS={}", web.bindings));
     CHECK(need.definitions[2] == Format(u8"-DDOTNET_EMSDK={}", web.emsdk));
 
+    // Android: the bindings alone (NativeAOT builds it with the NDK), refused without them.
+    need = csharp::PlayerNeedFor(editor::PlayerHookContext{project.Get(), u8"Android64", enabled}, web);
+    CHECK(need.refusal.IsEmpty());
+    REQUIRE(need.definitions.Size() == 2u);
+    CHECK(need.definitions[1] == Format(u8"-DDOTNET_BINDINGS={}", web.bindings));
+    (void)FileDelete(web.bindings.AsView());
+    CHECK(csharp::PlayerNeedFor(editor::PlayerHookContext{project.Get(), u8"Android64", enabled}, web).refusal.AsView().Contains(u8"bindings"));
+
     project.Reset();
     (void)RemoveDirectoryRecursive(dir);
     (void)RemoveDirectoryRecursive(tools.AsView());
 }
 
 // As an exporting host loads it: the plugin's Tooling part adds the hook to the export's services, the
-// export's choice is a player of the project's own, Android is refused by the manifest, and the
-// unload takes the hook back.
-TEST_CASE("csharp tooling: loaded by an exporting host, the plugin makes the export build the project's player, never on Android")
+// export's choice is a player of the project's own (on Android too, with the bindings beside this
+// build), and the unload takes the hook back.
+TEST_CASE("csharp tooling: loaded by an exporting host, the plugin makes the export build the project's player, on Android too")
 {
     const StringView dir = u8"scratch_csharp_tooling_export";
     const StringView languages[] = {u8"csharp"};
@@ -145,9 +153,12 @@ TEST_CASE("csharp tooling: loaded by an exporting host, the plugin makes the exp
         CHECK(choice.reason.AsView().Contains(u8"C#"));
         REQUIRE_FALSE(choice.definitions.IsEmpty());
         CHECK(choice.definitions[0].AsView().StartsWith(u8"-DENGINE_PROJECT_CSHARP="));
-        // Android: the manifest leaves it out, so csharp is not enabled there, and the C# class cannot run.
-        CHECK(editor::detail::ChoosePlayer(*project, tmpl, u8"Android64", &services).refusal ==
-              StringView(u8"script 'Mover' is written in csharp, and the project does not enable plugin 'csharp' on Android64"));
+        // Android: the manifest has it, so the player is built there too, against this build's bindings.
+        const editor::detail::PlayerChoice android = editor::detail::ChoosePlayer(*project, tmpl, u8"Android64", &services);
+        CHECK(android.refusal.IsEmpty());
+        CHECK(android.build);
+        REQUIRE(android.definitions.Size() == 2u);
+        CHECK(android.definitions[1] == Format(u8"-DDOTNET_BINDINGS={}", csharp::FindCrossBuild().bindings));
     }
     CHECK(services.PlayerHookCount() == 0u); // the host's unload took it back
     project.Reset();

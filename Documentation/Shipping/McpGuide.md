@@ -611,7 +611,10 @@ name, icon, package (APK, App Bundle or both) and release keystore, and the dist
 `.aab` with the game inside. The export runs the template's Gradle project, so this machine needs the
 Android SDK (`ANDROID_HOME`), a JDK 17 and, the first time, the network; a keystore's password comes
 from `ANDROID_KEYSTORE_PASSWORD` (and `ANDROID_KEY_PASSWORD` when the key's own differs), never a
-preset. A project with its own native packages does not export to Android yet.
+preset. A game the template's player cannot run (its own native packages, its C#, a plugin the
+template does not carry) is a native export there too: the player is built for the app with the
+Android NDK (`ANDROID_NDK_HOME`, else the newest under the SDK's `ndk/` folder), its C# compiled in
+with NativeAOT as a library the app carries beside it.
 
 ## Per-tool gotchas
 

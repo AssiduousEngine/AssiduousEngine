@@ -128,13 +128,14 @@ ${compile_items}
             DEPENDS ${project} ${application_sources} ${DOTNET_RUNTIME_SOURCE}/Behaviors.cs ${DOTNET_RUNTIME_SOURCE}/Bridge.cs ${DOTNET_RUNTIME_SOURCE}/Runtime.cs ${DOTNET_RUNTIME_SOURCE}/ValueMath.cs
                     ${DOTNET_RUNTIME_BINDINGS}
             COMMENT "Compiling the managed runtime and ${name} ahead of time for Android")
-        add_custom_target(${name}.CompiledRuntime DEPENDS ${library})
+        # Copied beside the target, where an app's packaging takes it and a test run on the phone finds
+        # it (scripts/android-tests.sh runs a suite with its own folder on the library path). A step of
+        # this target rather than the target's own post-build, which only its folder may add.
+        add_custom_target(${name}.CompiledRuntime
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${library} $<TARGET_FILE_DIR:${target}>/libEngine.Runtime.so
+            DEPENDS ${library})
         add_dependencies(${target} ${name}.CompiledRuntime)
         target_link_libraries(${target} PRIVATE ${library})
-        # Beside the target, where an app's packaging takes it and a test run on the phone finds it
-        # (scripts/android-tests.sh runs a suite with its own folder on the library path).
-        add_custom_command(TARGET ${target} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${library} $<TARGET_FILE_DIR:${target}>/libEngine.Runtime.so)
         return()
     else()
         file(WRITE ${project} "<Project Sdk=\"Microsoft.NET.Sdk\">
