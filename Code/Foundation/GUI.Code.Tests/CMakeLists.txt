@@ -8,12 +8,14 @@ add_executable(GUI.Code.Tests
     SharedLanguage.cpp
     TestsMain.cpp)
 
-# The shared language definitions: the engine's, and each plugin package's (a script language's).
+# The shared language definitions: the engine's, and each plugin package's (a script language's),
+# separated by '*': no path holds one, and neither cmd nor a shell reads it in a quoted argument
+# ('|' was a pipe to cmd, which Windows clang's dependency scan runs the compile line through).
 set(_code_language_folders "${BUILDSYSTEM_TEST_SOURCE_DIR}/Data/Editor/Code")
 file(GLOB _plugin_language_folders LIST_DIRECTORIES true CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Code/Plugins/*/Data/Editor/Code")
 foreach(_folder IN LISTS _plugin_language_folders)
     file(RELATIVE_PATH _relative "${CMAKE_SOURCE_DIR}" "${_folder}")
-    string(APPEND _code_language_folders "|${BUILDSYSTEM_TEST_SOURCE_DIR}/${_relative}")
+    string(APPEND _code_language_folders "*${BUILDSYSTEM_TEST_SOURCE_DIR}/${_relative}")
 endforeach()
 
 target_link_libraries(GUI.Code.Tests PRIVATE Foundation::GUI.Code Foundation::GUI Foundation::Xml.Serialization doctest::doctest)

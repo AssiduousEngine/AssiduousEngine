@@ -3,7 +3,7 @@
 
 // The shared code language definitions the editor reads (Editor/Code/<id>.xml): the engine's under
 // the data root, a script language's in its plugin's package. GUI_CODE_LANGUAGES lists those
-// folders, separated by '|', and a definition is read from the first that has it.
+// folders, separated by '*', and a definition is read from the first that has it.
 
 #include "Core/Prelude.h"
 
@@ -23,7 +23,7 @@ bool LoadSharedLanguage(const char* id, foundation::gui::CodeLanguage& out)
     core::usize start = 0;
     for (core::usize i = 0; i <= folders.Size(); ++i)
     {
-        if (i < folders.Size() && folders[i] != u8'|')
+        if (i < folders.Size() && folders[i] != u8'*')
             continue;
         const core::String path = core::Format(u8"{}/{}.xml", folders.SubStr(start, i - start), name);
         start = i + 1;
