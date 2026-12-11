@@ -23,7 +23,7 @@ namespace
             return;
         }
         (void)services->AddPlayerHook(u8"csharp", [](const editor::PlayerHookContext& hook)
-                                      { return csharp::PlayerNeedFor(hook, csharp::FindWebBuild()); });
+                                      { return csharp::PlayerNeedFor(hook, csharp::FindCrossBuild()); });
     }
 }
 

@@ -63,8 +63,8 @@ if [[ "${DATA:-1}" != "0" ]]; then
     done
 fi
 
-# The libraries a suite loads at runtime (Core.Tests' TestPlugin) go beside it: it loads them from
-# its own folder there.
+# The libraries a suite loads at runtime (Core.Tests' TestPlugin) or links (the C# runtime,
+# libEngine.Runtime.so) go beside it, and it runs with that folder on the library path.
 while IFS= read -r library; do
     "${ADB[@]}" push --sync "$library" "$REMOTE/" > /dev/null
 done < <(find "$BIN" -maxdepth 1 -type f -name '*.so')
@@ -78,7 +78,7 @@ for suite in "${suites[@]}"; do
     fi
     "${ADB[@]}" push --sync "$BIN/$suite" "$REMOTE/" > /dev/null
     echo "== $suite"
-    if "${ADB[@]}" shell "cd $REMOTE && ./$suite ${ARGS:-}"; then
+    if "${ADB[@]}" shell "cd $REMOTE && LD_LIBRARY_PATH=$REMOTE ./$suite ${ARGS:-}"; then
         :
     else
         failed+=("$suite")

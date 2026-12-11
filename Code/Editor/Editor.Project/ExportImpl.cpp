@@ -1400,8 +1400,7 @@ namespace editor
             }
         }
         // A script runs only where its language's plugin is enabled: one in a language the project
-        // does not enable on this platform (C# on Android, which the csharp manifest leaves out) could
-        // not run in the game the export makes.
+        // does not enable on this platform could not run in the game the export makes.
         {
             Array<foundation::content::Instance*> instances;
             CollectAllInstances(*project.SourceDb().RootGroup(), instances);
@@ -1503,16 +1502,44 @@ namespace editor
         // mechanism through the Emscripten toolchain ($EMSDK must be in the environment, so launch
         // the editor or CLI from a shell with emsdk_env.sh sourced), with a lower -j (wasm-ld with
         // ASYNCIFY uses a lot of memory); the output is the html, js and wasm trio under the
-        // template basename.
-        [[nodiscard]] Status BuildShipPlayer(EditorProject& project, StringView config, bool web, Span<const String> enabled,
+        // template basename. `Android` builds the library the app loads through the NDK's toolchain
+        // (FindAndroidNdk), for arm64 at the Android presets' API level.
+        enum class ShipTarget
+        {
+            Desktop,
+            Web,
+            Android,
+        };
+        [[nodiscard]] Status BuildShipPlayer(EditorProject& project, StringView config, ShipTarget target, Span<const String> enabled,
                                              Span<const String> definitions, const ExportProgress& onProgress,
                                              String& outPlayer)
         {
+            const bool web = target == ShipTarget::Web;
+            const bool android = target == ShipTarget::Android;
             const StringView engineRoot =
                 StringView(reinterpret_cast<const char8_t*>(BUILDSYSTEM_ENGINE_ROOT));
             const StringView cmakePath =
                 StringView(reinterpret_cast<const char8_t*>(BUILDSYSTEM_CMAKE_PATH));
             String toolchainDef;
+            Array<String> targetDefs;
+            if (android)
+            {
+                const Optional<String> ndkHome = GetEnvironmentVariable(u8"ANDROID_NDK_HOME");
+                const Optional<String> sdk = GetEnvironmentVariable(kAndroidHomeVariable);
+                const String ndk = FindAndroidNdk(ndkHome.HasValue() ? ndkHome.Value().AsView() : StringView{},
+                                                  sdk.HasValue() ? sdk.Value().AsView() : StringView{});
+                if (ndk.IsEmpty())
+                {
+                    LOG_ERROR(u8"Export", u8"an Android player is built with the Android NDK: none is in ANDROID_NDK_HOME or "
+                                          u8"under the Android SDK's ndk/ folder");
+                    return Status{ErrorCode::NotFound};
+                }
+                toolchainDef = Format(u8"-DCMAKE_TOOLCHAIN_FILE={}/build/cmake/android.toolchain.cmake", ndk);
+                // As the android-arm64 preset builds the template's player.
+                targetDefs.PushBack(String(u8"-DANDROID_ABI=arm64-v8a"));
+                targetDefs.PushBack(String(u8"-DANDROID_PLATFORM=android-33"));
+                targetDefs.PushBack(String(u8"-DANDROID_STL=c++_static"));
+            }
             if (web)
             {
                 const Optional<String> emsdk = GetEnvironmentVariable(u8"EMSDK");
@@ -1555,7 +1582,7 @@ namespace editor
             const String shipDir = PathJoin(
                 project.Directory(),
                 Format(u8"{}/ship-{}{}", engine::project::kProjectCacheDir,
-                       web ? StringView(u8"web-") : StringView(u8""), buildType)
+                       web ? StringView(u8"web-") : android ? StringView(u8"android-") : StringView(u8""), buildType)
                     .AsView());
 
             if (onProgress)
@@ -1571,15 +1598,19 @@ namespace editor
             const String defPackages = packages.IsEmpty() ? String(u8"-DENGINE_GAME_PLAYER=ON")
                                                           : Format(u8"-DENGINE_PROJECT_PLUGINS={}", packages);
             const String defSuffix = Format(u8"-DBUILDSYSTEM_OUTPUT_SUFFIX={}", suffix);
-            // Web: the toolchain file selects the compiler (never pin clang++ under it).
+            // Web and Android: the toolchain file selects the compiler (never pin clang++ under it).
             const StringView compilerOrToolchain =
-                web ? toolchainDef.AsView() : defCompiler.AsView();
+                web || android ? toolchainDef.AsView() : defCompiler.AsView();
             const StringView fixedArgs[] = {u8"-S", engineRoot, u8"-B", shipDir.AsView(), u8"-G", u8"Ninja", compilerOrToolchain,
                                             defBuildType.AsView(), defPackages.AsView(), defSuffix.AsView()};
             Array<StringView> cfgArgs;
             for (const StringView arg : fixedArgs)
             {
                 cfgArgs.PushBack(arg);
+            }
+            for (const String& arg : targetDefs)
+            {
+                cfgArgs.PushBack(arg.AsView());
             }
             // The languages the project enables here and the plugins' player definitions, and what an
             // earlier configure of this tree was given that this one is not, dropped from its cache.
@@ -1634,11 +1665,13 @@ namespace editor
                     {
                         if (entry.isDirectory && entry.name.AsView().EndsWith(suffix.AsView()))
                         {
-                            // Web: the page of the html, js and wasm trio; desktop: the executable.
+                            // Web: the page of the html, js and wasm trio; Android: the library the app
+                            // loads; desktop: the executable.
                             const String candidate =
                                 Format(u8"{}/{}/{}", binRoot, entry.name,
-                                       web ? StringView(u8"Engine.GamePlayer.html")
-                                           : StringView(u8"Engine.GamePlayer"));
+                                       web       ? StringView(u8"Engine.GamePlayer.html")
+                                       : android ? StringView(u8"libEngine.GamePlayer.so")
+                                                 : StringView(u8"Engine.GamePlayer"));
                             if (FileExists(candidate.AsView()))
                             {
                                 outPlayer = candidate;
@@ -1885,8 +1918,70 @@ namespace editor
         return {};
     }
 
+    String FindAndroidNdk(StringView ndkHome, StringView sdk)
+    {
+        if (!ndkHome.IsEmpty() && FileExists(PathJoin(ndkHome, u8"build/cmake/android.toolchain.cmake").AsView()))
+        {
+            return String(ndkHome);
+        }
+        if (sdk.IsEmpty())
+        {
+            return {};
+        }
+        // ndk/<major>.<minor>.<build>: the newest by its numbers, not its spelling.
+        const String folder = PathJoin(sdk, u8"ndk");
+        vfs::NativeFileSystem fs(folder.AsView(), editor::EditorRootAllocator());
+        Array<vfs::DirEntry> entries;
+        if (!fs.AsEnumerable()->Enumerate(u8"", entries).IsOk())
+        {
+            return {};
+        }
+        const auto numbers = [](StringView version)
+        {
+            Array<u64> parts;
+            u64 value = 0;
+            for (usize i = 0; i <= version.Size(); ++i)
+            {
+                if (i == version.Size() || version[i] == utf8char('.'))
+                {
+                    parts.PushBack(value);
+                    value = 0;
+                }
+                else if (version[i] >= utf8char('0') && version[i] <= utf8char('9'))
+                {
+                    value = value * 10 + u64(version[i] - utf8char('0'));
+                }
+            }
+            return parts;
+        };
+        const auto newer = [&numbers](StringView a, StringView b)
+        {
+            const Array<u64> left = numbers(a);
+            const Array<u64> right = numbers(b);
+            for (usize i = 0; i < left.Size() && i < right.Size(); ++i)
+            {
+                if (left[i] != right[i])
+                {
+                    return left[i] > right[i];
+                }
+            }
+            return left.Size() > right.Size();
+        };
+        String best;
+        for (const vfs::DirEntry& entry : entries)
+        {
+            const String candidate = PathJoin(folder.AsView(), entry.name.AsView());
+            if (entry.isDirectory && FileExists(PathJoin(candidate.AsView(), u8"build/cmake/android.toolchain.cmake").AsView()) &&
+                (best.IsEmpty() || newer(entry.name.AsView(), PathFilename(best.AsView()))))
+            {
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
     Status StageAndroidApp(const EditorProject& project, const ExportPreset& preset, const ExportTemplate& tmpl,
-                           StringView contentDir, StringView dataRoot, StringView workDir)
+                           StringView contentDir, StringView dataRoot, StringView workDir, StringView builtPlayer)
     {
         const String gradleProject = PathJoin(workDir, u8"project");
         const String staged = PathJoin(workDir, u8"staged");
@@ -1920,13 +2015,34 @@ namespace editor
             }
         }
 
-        // The player, as the library the app's activity loads.
+        // The player, as the library the app's activity loads: the template's, or the one the export
+        // built, with the libraries built beside it (the C# runtime it links), which the app carries
+        // under their own names.
         const String libraries = PathJoin(staged.AsView(), u8"jniLibs/arm64-v8a");
+        const String player = builtPlayer.IsEmpty() ? PathJoin(tmpl.directory.AsView(), tmpl.playerBinary.AsView()) : String(builtPlayer);
         if (!CreateDirectories(libraries.AsView()) ||
-            !FileCopyPreserving(PathJoin(tmpl.directory.AsView(), tmpl.playerBinary.AsView()).AsView(),
-                                PathJoin(libraries.AsView(), u8"libmain.so").AsView()))
+            !FileCopyPreserving(player.AsView(), PathJoin(libraries.AsView(), u8"libmain.so").AsView()))
         {
             return Status{ErrorCode::NotFound};
+        }
+        if (!builtPlayer.IsEmpty())
+        {
+            const String playerDir = PathParent(builtPlayer);
+            vfs::NativeFileSystem beside(playerDir.AsView(), editor::EditorRootAllocator());
+            Array<vfs::DirEntry> entries;
+            (void)beside.AsEnumerable()->Enumerate(u8"", entries);
+            for (const vfs::DirEntry& entry : entries)
+            {
+                const StringView name = entry.name.AsView();
+                if (entry.isDirectory || !name.StartsWith(u8"lib") || !name.EndsWith(u8".so") || name == PathFilename(builtPlayer))
+                {
+                    continue;
+                }
+                if (!FileCopyPreserving(PathJoin(playerDir.AsView(), name).AsView(), PathJoin(libraries.AsView(), name).AsView()))
+                {
+                    return Status{ErrorCode::NotFound};
+                }
+            }
         }
 
         // The game (its packs and player.xml) in assets/Game; the shader pack the content export
@@ -2197,10 +2313,17 @@ namespace editor
             String why = CheckAndroidExport(project, preset, tmpl);
             if (why.IsEmpty() && choice.build)
             {
-                // TODO(export): build the project's player for Android (the NDK toolchain over the
-                // ship build) as the desktop and the web build theirs.
-                why = String(u8"a game with its own native packages does not export to Android yet: the "
-                             u8"project's player is not built for it");
+                // The project's player is built for the app (its packages, its C#), with the NDK.
+                const Optional<String> ndkHome = GetEnvironmentVariable(u8"ANDROID_NDK_HOME");
+                const Optional<String> sdk = GetEnvironmentVariable(kAndroidHomeVariable);
+                if (FindAndroidNdk(ndkHome.HasValue() ? ndkHome.Value().AsView() : StringView{},
+                                   sdk.HasValue() ? sdk.Value().AsView() : StringView{})
+                        .IsEmpty())
+                {
+                    why = Format(u8"this game's player is built for the app ({}), which needs the Android NDK: install it "
+                                 u8"with the SDK Manager (under the Android SDK's ndk/ folder) or set ANDROID_NDK_HOME",
+                                 choice.reason);
+                }
             }
             if (!why.IsEmpty())
             {
@@ -2440,13 +2563,21 @@ namespace editor
             Status built = StageShaderPack(contentDir.AsView(), dataRoot, preset.platform.AsView(), project,
                                            Span<const Guid>(result.content.shaders.Data(), result.content.shaders.Size()),
                                            shaderVariants);
+            String builtPlayer;
+            if (built.IsOk() && choice.build)
+            {
+                built = BuildShipPlayer(project, preset.config.AsView(), ShipTarget::Android,
+                                        Span<const String>(choice.enabled.Data(), choice.enabled.Size()),
+                                        Span<const String>(choice.definitions.Data(), choice.definitions.Size()), onProgress,
+                                        builtPlayer);
+            }
             if (built.IsOk())
             {
                 if (onProgress)
                 {
                     onProgress(u8"Staging the Android app...", 0.9f);
                 }
-                built = StageAndroidApp(project, preset, *tmpl, contentDir.AsView(), dataRoot, workDir.AsView());
+                built = StageAndroidApp(project, preset, *tmpl, contentDir.AsView(), dataRoot, workDir.AsView(), builtPlayer.AsView());
             }
             if (built.IsOk())
             {
@@ -2491,7 +2622,7 @@ namespace editor
         String shipPlayerPath;
         if (nativeShip)
         {
-            const Status shipStatus = BuildShipPlayer(project, preset.config.AsView(), nativeWeb,
+            const Status shipStatus = BuildShipPlayer(project, preset.config.AsView(), nativeWeb ? ShipTarget::Web : ShipTarget::Desktop,
                                                       Span<const String>(choice.enabled.Data(), choice.enabled.Size()),
                                                       Span<const String>(choice.definitions.Data(), choice.definitions.Size()),
                                                       onProgress, shipPlayerPath);

@@ -36,19 +36,19 @@ namespace csharp
         return true;
     }
 
-    WebBuild FindWebBuild()
+    CrossBuild FindCrossBuild()
     {
-        WebBuild web;
-        web.bindings = PathJoin(PathParent(ExecutablePath().AsView()), u8"DotNet/Engine.g.cs");
+        CrossBuild cross;
+        cross.bindings = PathJoin(PathParent(ExecutablePath().AsView()), u8"DotNet/Engine.g.cs");
         const Optional<String> fromEnvironment = GetEnvironmentVariable(u8"DOTNET_EMSDK");
         const Optional<String> home = GetEnvironmentVariable(u8"HOME");
-        web.emsdk = fromEnvironment.HasValue() ? fromEnvironment.Value()
-                    : home.HasValue()          ? PathJoin(home.Value().AsView(), u8"emsdk-3.1.56")
-                                               : String{};
-        return web;
+        cross.emsdk = fromEnvironment.HasValue() ? fromEnvironment.Value()
+                      : home.HasValue()          ? PathJoin(home.Value().AsView(), u8"emsdk-3.1.56")
+                                                 : String{};
+        return cross;
     }
 
-    editor::PlayerNeed PlayerNeedFor(const editor::PlayerHookContext& context, const WebBuild& web)
+    editor::PlayerNeed PlayerNeedFor(const editor::PlayerHookContext& context, const CrossBuild& cross)
     {
         editor::PlayerNeed need;
         bool enabled = false;
@@ -65,25 +65,31 @@ namespace csharp
         need.build = true;
         need.reason = String(u8"the project's C# is compiled into its player");
         need.definitions.PushBack(Format(u8"-DENGINE_PROJECT_CSHARP={}", folder));
-        if (context.platform.StartsWith(u8"Web") || context.platform.StartsWith(u8"Wasm"))
+        const bool web = context.platform.StartsWith(u8"Web") || context.platform.StartsWith(u8"Wasm");
+        const bool android = context.platform.StartsWith(u8"Android");
+        if (!web && !android)
         {
-            // The web compiles the C# with NativeAOT-LLVM: under the emsdk its bitcode is built with,
-            // against the bindings this editor's build generated.
-            if (!FileExists(web.bindings.AsView()))
-            {
-                need.refusal = Format(u8"C# for the web needs the C# bindings this editor's build generates, at '{}' - not found",
-                                      web.bindings);
-                return need;
-            }
-            if (web.emsdk.IsEmpty() || !FileExists(PathJoin(web.emsdk.AsView(), u8"emsdk_env.sh").AsView()))
+            return need;
+        }
+        // A cross build compiles the C# against the bindings this editor's build generated.
+        if (!FileExists(cross.bindings.AsView()))
+        {
+            need.refusal = Format(u8"C# for {} needs the C# bindings this editor's build generates, at '{}' - not found",
+                                  context.platform, cross.bindings);
+            return need;
+        }
+        need.definitions.PushBack(Format(u8"-DDOTNET_BINDINGS={}", cross.bindings));
+        if (web)
+        {
+            // The web compiles with NativeAOT-LLVM, under the emsdk its bitcode is built with.
+            if (cross.emsdk.IsEmpty() || !FileExists(PathJoin(cross.emsdk.AsView(), u8"emsdk_env.sh").AsView()))
             {
                 need.refusal = Format(u8"C# for the web needs emsdk 3.1.56 (the one NativeAOT-LLVM builds with), at '{}' or "
                                       u8"where DOTNET_EMSDK says - not found",
-                                      web.emsdk);
+                                      cross.emsdk);
                 return need;
             }
-            need.definitions.PushBack(Format(u8"-DDOTNET_BINDINGS={}", web.bindings));
-            need.definitions.PushBack(Format(u8"-DDOTNET_EMSDK={}", web.emsdk));
+            need.definitions.PushBack(Format(u8"-DDOTNET_EMSDK={}", cross.emsdk));
         }
         return need;
     }

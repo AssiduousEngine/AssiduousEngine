@@ -74,7 +74,7 @@ option(ENGINE_GAME_PLAYER "Build Engine.GamePlayer, the project's player, withou
 set(ENGINE_PLAYER_PLUGINS "all" CACHE STRING "The engine plugin ids Engine.GamePlayer links, ;-separated, or all")
 # A project's C#: the folder holding its .csproj, compiled ahead of time (with the engine's managed
 # runtime) into Engine.GamePlayer. The exporter sets it, with OPTION_PLUGIN_CSHARP, for a native
-# export of a project with C#. Desktop.
+# export of a project with C#.
 set(ENGINE_PROJECT_CSHARP "" CACHE PATH "A project's C# folder (its .csproj's), compiled into Engine.GamePlayer")
 # The GitHub repository (owner/name) whose releases carry what an editor downloads for its own
 # version, such as the sample games: release v<project VERSION> of it. Stamped into engine.project.
@@ -190,17 +190,14 @@ option(OPTION_PLUGIN_IMGUI  "Build the Dear ImGui debug-UI plugin (imgui.engine)
 option(OPTION_PLUGIN_ANGELSCRIPT "Build the AngelScript language plugin (angelscript)" ON)
 option(OPTION_PLUGIN_LUAU        "Build the Luau language plugin (luau)" ON)
 # C#: the engine hosts .NET through hostfxr on the desktop. Needs the .NET SDK, so it is on by default
-# for a desktop build and off for the web, where a C# game is compiled into its program (the exporter
-# turns it on for one). Android has no C#.
+# for a desktop build and off for the web and Android, where a C# game is compiled into its program
+# (the exporter turns it on for one).
 if(EMSCRIPTEN OR ANDROID)
     set(CSHARP_BY_DEFAULT OFF)
 else()
     set(CSHARP_BY_DEFAULT ON)
 endif()
 option(OPTION_PLUGIN_CSHARP      "Build the C# language plugin (csharp; needs the .NET SDK)" ${CSHARP_BY_DEFAULT})
-if(ANDROID)
-    set(OPTION_PLUGIN_CSHARP OFF)
-endif()
 # The switches' earlier names: a build tree that still has one is told what took its place, and it is
 # dropped from the cache (its value is not carried over).
 foreach(_renamed IN ITEMS "OPTION_ENABLE_ANGELSCRIPT|OPTION_PLUGIN_ANGELSCRIPT" "OPTION_ENABLE_LUAU|OPTION_PLUGIN_LUAU"
@@ -558,8 +555,12 @@ endif()
 # The csharp plugin's build tools, here at the root: the bindings generator (its custom commands build
 # the managed runtime every C# host needs) and dotnet_link_compiled_runtime, which the root calls
 # for a project's player. The plugin itself is added with the other official plugins below.
+# CSHARP_HOSTED: this build hosts .NET (the desktop) and builds the bindings and the managed runtime
+# itself; the web and Android compile C# into the program instead, with a desktop build's bindings.
+set(CSHARP_HOSTED OFF)
 if(OPTION_PLUGIN_CSHARP)
-    if(NOT EMSCRIPTEN)
+    if(NOT EMSCRIPTEN AND NOT ANDROID)
+        set(CSHARP_HOSTED ON)
         add_subdirectory(Code/Plugins/CSharp/CSharp.Bindings) # writes the C# bindings from reflection, builds the runtime
     endif()
     include(${CMAKE_CURRENT_SOURCE_DIR}/Code/Plugins/CSharp/DotNet.cmake) # dotnet_link_compiled_runtime
@@ -1059,7 +1060,10 @@ endif()
 # A project's C#, compiled ahead of time into its player.
 if(ENGINE_PROJECT_CSHARP AND TARGET Engine.GamePlayer)
     if(NOT OPTION_PLUGIN_CSHARP)
-        message(FATAL_ERROR "ENGINE_PROJECT_CSHARP needs OPTION_PLUGIN_CSHARP (and a desktop build)")
+        message(FATAL_ERROR "ENGINE_PROJECT_CSHARP needs OPTION_PLUGIN_CSHARP")
+    endif()
+    if(ANDROID AND NOT DOTNET_BINDINGS)
+        message(FATAL_ERROR "ENGINE_PROJECT_CSHARP on Android needs DOTNET_BINDINGS")
     endif()
     dotnet_link_compiled_runtime(Engine.GamePlayer Game "${ENGINE_PROJECT_CSHARP}")
 endif()

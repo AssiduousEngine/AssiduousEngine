@@ -684,14 +684,21 @@ export namespace editor
     /// absolute (Gradle reads a relative path against its own project). Defined in ExportImpl.cpp.
     [[nodiscard]] String AndroidWorkDir(const EditorProject& project, const ExportPreset& preset);
 
+    /// The Android NDK an export builds a player with: `ndkHome` (ANDROID_NDK_HOME) when it holds one,
+    /// else the newest version under `sdk`'s ndk/ folder; empty when there is none. Defined in
+    /// ExportImpl.cpp.
+    [[nodiscard]] String FindAndroidNdk(StringView ndkHome, StringView sdk);
+
     /// Readies the app's build in `workDir`: the template's Gradle project in project/, and in
     /// staged/ what the app carries: the player as jniLibs/arm64-v8a/libmain.so, the exported game
     /// (`contentDir`: its packs and player.xml) in assets/Game, its shader pack and the engine's other
     /// data (from `dataRoot`) in assets/Data, the template's notices in assets, and the preset's icon
-    /// as res/mipmap-xxxhdpi/ic_launcher.png. Defined in ExportImpl.cpp.
+    /// as res/mipmap-xxxhdpi/ic_launcher.png. The player is the template's, or `builtPlayer` when the
+    /// export built one, with the libraries built beside it (the C# runtime) in jniLibs too. Defined
+    /// in ExportImpl.cpp.
     [[nodiscard]] Status StageAndroidApp(const EditorProject& project, const ExportPreset& preset,
                                          const ExportTemplate& tmpl, StringView contentDir, StringView dataRoot,
-                                         StringView workDir);
+                                         StringView workDir, StringView builtPlayer = {});
 
     /// The Gradle wrapper's arguments for the app staged in `workDir`: its project, the preset's
     /// values as properties (id, version, name, orientation, keystore and alias) and the tasks its

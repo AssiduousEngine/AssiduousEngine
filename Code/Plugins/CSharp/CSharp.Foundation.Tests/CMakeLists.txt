@@ -15,6 +15,17 @@ if(EMSCRIPTEN)
     return()
 endif()
 
+# Android: the same, compiled with NativeAOT for linux-bionic-arm64 and run on a phone
+# (scripts/android-tests.sh). The hosted suites need .NET itself, which Android does not have.
+if(ANDROID)
+    add_executable(CSharp.Foundation.CompiledIn.Tests TestsMain.cpp DotNetCompiledInTests.cpp)
+    target_link_libraries(CSharp.Foundation.CompiledIn.Tests PRIVATE Plugins::CSharp.Foundation Foundation::Script.Facades doctest::doctest)
+    target_compile_definitions(CSharp.Foundation.CompiledIn.Tests PRIVATE DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS)
+    target_compile_options(CSharp.Foundation.CompiledIn.Tests PRIVATE "-Wno-error=#warnings;-Wno-error=c2y-extensions")
+    dotnet_link_compiled_runtime(CSharp.Foundation.CompiledIn.Tests TestGameCompiled ${CMAKE_CURRENT_SOURCE_DIR}/TestGame)
+    return()
+endif()
+
 set(PROBE_OUT ${CMAKE_CURRENT_BINARY_DIR}/Probe)
 set(PROBE_BINDINGS ${CMAKE_CURRENT_BINARY_DIR}/Engine.g.cs)
 # The bindings, generated from the engine's reflection, then the probe built with them.

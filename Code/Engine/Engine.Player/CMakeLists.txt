@@ -141,11 +141,18 @@ else()
     # The project's player, when a project's packages are added to this build (ENGINE_PROJECT_PLUGINS,
     # which the exporter sets and which works by hand too): the same launcher, with the packages
     # linked through the generated registry, which the root CMakeLists adds once they are added.
+    # On Android it is the library the app loads, as Engine.Player is there; the export stages it with
+    # the template's app.
     if(ENGINE_PROJECT_PLUGINS OR ENGINE_GAME_PLAYER)
-        add_executable(Engine.GamePlayer Main.cpp)
-        target_link_libraries(Engine.GamePlayer PRIVATE Engine.Player.Main Foundation::Policy)
-        util_copy_runtime_deps(Engine.GamePlayer EXTRA ${BUILDSYSTEM_WGPU_LIB} ${BUILDSYSTEM_NOTICES_FILE})
-        if(UNIX AND NOT APPLE)
+        if(ANDROID)
+            add_library(Engine.GamePlayer SHARED AndroidMain.cpp)
+            target_link_libraries(Engine.GamePlayer PRIVATE Engine.Player.Main Foundation::VFS.Zip Foundation::Policy)
+        else()
+            add_executable(Engine.GamePlayer Main.cpp)
+            target_link_libraries(Engine.GamePlayer PRIVATE Engine.Player.Main Foundation::Policy)
+            util_copy_runtime_deps(Engine.GamePlayer EXTRA ${BUILDSYSTEM_WGPU_LIB} ${BUILDSYSTEM_NOTICES_FILE})
+        endif()
+        if(UNIX AND NOT APPLE AND NOT ANDROID)
             set_property(TARGET Engine.GamePlayer APPEND PROPERTY BUILD_RPATH "$ORIGIN")
             set_property(TARGET Engine.GamePlayer PROPERTY INSTALL_RPATH "$ORIGIN")
         endif()

@@ -17,8 +17,8 @@ AngelScript, Luau and C# are official plugins, `angelscript`, `luau` and `csharp
 enables the languages it writes in its plugins list (New Project's Languages, Project Settings, or
 `plugin_enable`), and carries no VM for a language it does not. A new project enables AngelScript
 unless told otherwise. A project written before a language became a plugin enables it as it opens
-when its scripts use it (for C#, also when it has a `.csproj`). C# does not run on Android, so the
-`csharp` plugin is not offered there.
+when its scripts use it (for C#, also when it has a `.csproj`). On the web and on Android an export
+compiles a game's C# into the player it builds; for Android that build needs the Android NDK.
 
 ## The three kinds of behavior
 

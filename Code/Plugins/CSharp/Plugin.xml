@@ -20,7 +20,7 @@
 			<string name="kind">Tooling</string>
 		</object>
 	</array>
-	<array name="platforms" count="3">
+	<array name="platforms" count="4">
 		<object>
 			<string name="platform">Linux64</string>
 			<array name="deploy" count="0"/>
@@ -31,6 +31,10 @@
 		</object>
 		<object>
 			<string name="platform">Web</string>
+			<array name="deploy" count="0"/>
+		</object>
+		<object>
+			<string name="platform">Android64</string>
 			<array name="deploy" count="0"/>
 		</object>
 	</array>

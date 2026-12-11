@@ -109,8 +109,11 @@ the dist's `player.xml`; a preset whose level is not one of the project's is ref
   keystore: the developer's debug key). Passwords are never in a preset. The player in the app reads
   its game and packs in place from the APK: `assets/Game` and `assets/Data` through a zip mount, and
   `Content.pak` (stored uncompressed) through a `PakFileSystem` over its region of the APK; user data
-  and temporary files go in the app's own storage (`AndroidMain.cpp`). A project with its own native
-  packages does not export to Android yet.
+  and temporary files go in the app's own storage (`AndroidMain.cpp`). A native export builds the
+  app's player (`BuildShipPlayer` through the NDK's toolchain, `FindAndroidNdk`: `ANDROID_NDK_HOME`,
+  else the newest under `$ANDROID_HOME/ndk`), `Engine.GamePlayer` as a library from `AndroidMain.cpp`,
+  which `StageAndroidApp` stages as `libmain.so` with the libraries built beside it: a game's C#,
+  compiled with NativeAOT for `linux-bionic-arm64`, is `libEngine.Runtime.so`, which the player links.
 - **Editor**: `Project > Export...` (`ExportDialog`) lists the project's presets beside the selected
   one's settings in sections (General, Content, Display, and Android for an Android preset) under a
   card naming the template it resolves to here; edits save as they go. An export runs NON-BLOCKING (cook

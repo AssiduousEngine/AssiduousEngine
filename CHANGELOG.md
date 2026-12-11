@@ -37,6 +37,11 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   is refused saying why, and `asset_list` and `asset_info` give a plugin's asset its `plugin` and
   `readOnly`.
 
+- C# on Android: an Android export of a C# game builds the app's player with the game's C#
+  compiled in (NativeAOT), which needs the Android NDK (`ANDROID_NDK_HOME`, or one installed under
+  the Android SDK). A game with its own native packages, or with a plugin the template does not
+  carry, exports to Android the same way.
+
 - Plugins: a dependency in `Plugin.xml` may name a slot instead of a plugin (`slot`, such as
   `physics.backend`): whichever enabled plugin provides the slot loads first, and with none enabled
   the dependent is refused, saying a provider is needed. Manifests are written at data version 2;
