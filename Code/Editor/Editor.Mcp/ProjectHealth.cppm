@@ -345,8 +345,11 @@ export namespace editor::mcp
                     content::Instance* target = db.GetInstance(edge.to);
                     if (target == nullptr)
                         continue; // dangling, said above
-                    const StringView from = detail::ContentPluginOf(edge.from->Path().AsView());
-                    const StringView to = detail::ContentPluginOf(target->Path().AsView());
+                    // The paths outlive the plugin ids, which are views into them.
+                    const String fromPath = edge.from->Path();
+                    const String toPath = target->Path();
+                    const StringView from = detail::ContentPluginOf(fromPath.AsView());
+                    const StringView to = detail::ContentPluginOf(toPath.AsView());
                     if (detail::PluginMayReach(s->plugins, from, to))
                         continue;
                     JsonValue e = JsonValue::MakeObject();
