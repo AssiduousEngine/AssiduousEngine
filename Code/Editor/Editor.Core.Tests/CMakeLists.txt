@@ -22,5 +22,9 @@ target_compile_definitions(Editor.Core.Tests PRIVATE DOCTEST_CONFIG_NO_EXCEPTION
 target_compile_options(Editor.Core.Tests PRIVATE
     "$<$<CXX_COMPILER_ID:Clang>:-Wno-error=#warnings>" "$<$<CXX_COMPILER_ID:GNU>:-Wno-error=cpp>")
 add_test(NAME Editor.Core.Tests COMMAND Editor.Core.Tests)
+# The editor's largest suite (projects, cooks, exports): 2 to 3 minutes on Linux, 4 to 5 on CI's
+# Windows Debug jobs, past the 300 seconds ctest's --timeout gives each suite there. 900 as its
+# own, which a genuine hang still trips.
+set_tests_properties(Editor.Core.Tests PROPERTIES TIMEOUT 900)
 
 target_compile_definitions(Editor.Core.Tests PRIVATE TEST_SOURCE_DIR="${BUILDSYSTEM_TEST_SOURCE_DIR}")
