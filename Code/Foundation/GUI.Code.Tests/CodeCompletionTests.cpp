@@ -19,6 +19,9 @@ import foundation.gui;
 import foundation.gui.code;
 
 using namespace foundation::gui;
+// One of the shared code language definitions, read as the editor reads it (SharedLanguage.cpp).
+bool LoadSharedLanguage(const char* id, foundation::gui::CodeLanguage& out);
+
 namespace core = foundation::core;
 namespace fonts = foundation::fonts;
 namespace xml = foundation::xml;
@@ -68,20 +71,6 @@ namespace
         core::f32 MeasureString(core::StringView text, core::Array<fonts::GlyphPosition>&) const override { return MeasureString(text); }
     };
 
-    bool LoadSharedLanguage(const char* id, CodeLanguage& out)
-    {
-        const core::String path = core::Format(u8"{}/{}.xml", core::StringView(reinterpret_cast<const char8_t*>(GUI_CODE_LANGUAGES)),
-                                               core::StringView(reinterpret_cast<const char8_t*>(id)));
-        const core::Result<core::Array<core::byte>> bytes = core::ReadFile(path.AsView());
-        if (!bytes.HasValue())
-            return false;
-        xml::XmlDocument doc(core::DefaultAllocator());
-        if (doc.Parse(core::StringView(reinterpret_cast<const char8_t*>(bytes.Value().Data()), bytes.Value().Size())) != xml::XmlResult::Ok)
-            return false;
-        xml::XmlSerializer reader(doc);
-        Serialize(reader, out);
-        return reader.IsOk() && !out.Contexts.IsEmpty();
-    }
 
     // A focused 400 by 240 editor in `language`, in a GUI whose keymap has the code editor's keys.
     struct Bed

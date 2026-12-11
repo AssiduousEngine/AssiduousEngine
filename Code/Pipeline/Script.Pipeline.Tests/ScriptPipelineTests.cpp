@@ -341,7 +341,7 @@ TEST_CASE("script pipeline: a script document reads and saves its file through t
     REQUIRE(WriteFile(PathJoin(code.AsView(), u8"Hero.as").AsView(), Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size())).IsOk());
 
     foundation::vfs::NativeFileSystem mount(sources.AsView(), DefaultAllocator());
-    mount.MapFolder(kCodeGroup, code.AsView());
+    mount.Link(kCodeGroup, code.AsView());
     ScriptSourceDocument doc;
     doc.Bind(&mount, u8"Code/Hero.as", u8"angelscript");
     REQUIRE(doc.Load().IsOk());

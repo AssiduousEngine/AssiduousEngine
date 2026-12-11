@@ -9,6 +9,7 @@
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
 import foundation.core;
+import foundation.runtime; // FindSourceDataFile: a data file in Data/ or in a plugin's package
 import foundation.vfs;
 import foundation.content;
 import foundation.script;
@@ -32,7 +33,7 @@ namespace
 {
     String DataPath(StringView relative)
     {
-        return PathJoin(PathJoin(StringView(reinterpret_cast<const char8_t*>(TEST_SOURCE_DIR)), u8"Data").AsView(), relative);
+        return foundation::runtime::FindSourceDataFile(StringView(reinterpret_cast<const char8_t*>(TEST_SOURCE_DIR)), relative, DefaultAllocator());
     }
     bool ReadData(StringView relative, String& out)
     {

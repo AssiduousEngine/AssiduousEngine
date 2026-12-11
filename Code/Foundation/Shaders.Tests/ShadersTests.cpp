@@ -1462,3 +1462,58 @@ TEST_CASE("entry shaders: every RHI sample's shader cooks to SPIR-V under its fi
     CHECK(pack.Find(u8"Sample004_Compute/Compute.hlsl:CSMain", ShaderStage::Compute, ShaderFlags::None, CookedShaderFormat::SpirV) != nullptr);
     compiler->Destroy();
 }
+
+// A plugin package carries its shaders in its own folder; they cook into the pack beside the
+// engine's, under their own names, and include the engine's library as well as their own files.
+TEST_CASE("cook: a plugin's shader folder cooks beside the engine's, including from both")
+{
+    Compiler* compiler = MakeCompiler();
+    if (compiler == nullptr)
+    {
+        MESSAGE("DXC runtime unavailable; skipping cook test");
+        return;
+    }
+    const StringView root = u8".test-scratch/plugin-shaders";
+    (void)RemoveDirectoryRecursive(root);
+    const String engine = PathJoin(root, u8"Engine");
+    const String plugin = PathJoin(root, u8"Lamp");
+    REQUIRE(CreateDirectories(engine.AsView()));
+    REQUIRE(CreateDirectories(plugin.AsView()));
+    const auto write = [](StringView folder, StringView name, const char* text)
+    {
+        const StringView body(reinterpret_cast<const char8_t*>(text), std::strlen(text));
+        REQUIRE(WriteFile(PathJoin(folder, name).AsView(), Span<const byte>(reinterpret_cast<const byte*>(body.Data()), body.Size())).IsOk());
+    };
+    write(engine.AsView(), u8"shade.hlsli", "float4 Shade(float4 c) { return c * 0.5; }\n");
+    write(engine.AsView(), u8"plain.ps.hlsl", "#include \"shade.hlsli\"\nfloat4 main() : SV_Target0 { return Shade(float4(1,1,1,1)); }\n");
+    write(plugin.AsView(), u8"glow.hlsli", "float4 Glow(float4 c) { return c + 0.25; }\n");
+    write(plugin.AsView(), u8"lamp.ps.hlsl",
+          "#include \"shade.hlsli\"\n#include \"glow.hlsli\"\nfloat4 main() : SV_Target0 { return Glow(Shade(float4(1,0,0,1))); }\n");
+
+    const CookedShaderFormat formats[] = {CookedShaderFormat::SpirV};
+    const StringView plugins[] = {plugin.AsView()};
+    ShaderCookOptions opts;
+    opts.shaderDir = engine.AsView();
+    opts.pluginShaderDirs = Span<const StringView>(plugins, 1);
+    opts.scratchDir = u8".test-scratch";
+    opts.formats = Span<const CookedShaderFormat>(formats, 1);
+    CookedShaderPack pack;
+    const ShaderCookReport report = CookEngineShaders(*compiler, opts, pack);
+    for (usize i = 0; i < report.errors.Size(); ++i)
+    {
+        MESSAGE("cook error: ", reinterpret_cast<const char*>(report.errors[i].CStr()));
+    }
+    CHECK(report.success);
+    CHECK(report.filesCooked == 2u);
+    CHECK(pack.Find(u8"plain", ShaderStage::Fragment, ShaderFlags::None, CookedShaderFormat::SpirV) != nullptr);
+    CHECK(pack.Find(u8"lamp", ShaderStage::Fragment, ShaderFlags::None, CookedShaderFormat::SpirV) != nullptr);
+
+    // Without the plugin's folder its shader is not in the pack.
+    opts.pluginShaderDirs = {};
+    CookedShaderPack engineOnly;
+    CHECK(CookEngineShaders(*compiler, opts, engineOnly).success);
+    CHECK(engineOnly.Find(u8"lamp", ShaderStage::Fragment, ShaderFlags::None, CookedShaderFormat::SpirV) == nullptr);
+
+    compiler->Destroy();
+    (void)RemoveDirectoryRecursive(root);
+}

@@ -412,6 +412,213 @@ export namespace foundation::runtime
         return ReadPluginManifest(file, out);
     }
 
+    // A plugin a binary links, as the build lists it beside the binary ("<binary>.plugins", one
+    // `id|package folder` line each; util_link_plugins): its id and its package folder, absolute (a
+    // relative one, a template bundle's copy, resolves against the binary's directory).
+    struct LinkedPluginFolder
+    {
+        String id;
+        String packageDir;
+    };
+
+    // The plugins listed beside the binary `binaryBase` in `binaryDir`; none when it lists none.
+    [[nodiscard]] inline Array<LinkedPluginFolder> ReadLinkedPluginFolders(StringView binaryDir, StringView binaryBase)
+    {
+        Array<LinkedPluginFolder> plugins;
+        Result<Array<byte>> bytes = ReadFile(PathJoin(binaryDir, Format(u8"{}.plugins", binaryBase).AsView()).AsView());
+        if (!bytes.HasValue())
+        {
+            return plugins;
+        }
+        const StringView text(reinterpret_cast<const utf8char*>(bytes.Value().Data()), bytes.Value().Size());
+        usize start = 0;
+        for (usize i = 0; i <= text.Size(); ++i)
+        {
+            if (i < text.Size() && text[i] != u8'\n')
+            {
+                continue;
+            }
+            const StringView line = Trim(text.SubStr(start, i - start));
+            start = i + 1;
+            const usize bar = line.Find(u8'|');
+            if (bar == StringView::kNotFound)
+            {
+                continue;
+            }
+            const StringView dir = line.SubStr(bar + 1, line.Size() - bar - 1);
+            const bool absolute = !dir.IsEmpty() && (dir[0] == u8'/' || (dir.Size() > 1 && dir[1] == u8':'));
+            plugins.PushBack(LinkedPluginFolder{String(line.SubStr(0, bar)), absolute ? String(dir) : PathJoin(binaryDir, dir)});
+        }
+        return plugins;
+    }
+
+    // The plugins the running binary links, from the list beside it (its file name without a
+    // Windows ".exe"); none when there is no list, as in a distribution or the web.
+    [[nodiscard]] inline Array<LinkedPluginFolder> ReadOwnPluginFolders()
+    {
+        const String executable = GetExecutablePath();
+        StringView name = PathFilename(executable.AsView());
+        constexpr StringView kExe = u8".exe";
+        if (name.Size() > kExe.Size() && name.SubStr(name.Size() - kExe.Size(), kExe.Size()) == kExe)
+        {
+            name = name.SubStr(0, name.Size() - kExe.Size());
+        }
+        return ReadLinkedPluginFolders(GetExecutableDirectory().AsView(), name);
+    }
+
+    // Where an editor distribution keeps the official plugins' files, under its data root: each
+    // plugin's under `Plugins/<id>/` (its data files in `Plugins/<id>/Data`), since no package
+    // folder is there.
+    inline constexpr StringView kDistributionPluginsFolder = u8"Plugins";
+
+    // A plugin's data folder: the files it reads at the paths they would have under the data root.
+    struct PluginDataFolder
+    {
+        String id;
+        String folder;
+    };
+
+    // The marker an editor distribution writes beside its data root's .dataroot: in one, the
+    // official plugins' files are copies under Plugins/<id>/ and their content is read-only.
+    inline constexpr StringView kDistributionMarker = u8".distribution";
+
+    // Whether the data root `dataRoot` is an editor distribution's (it holds the marker).
+    [[nodiscard]] inline bool IsDistribution(StringView dataRoot)
+    {
+        return !dataRoot.IsEmpty() && FileExists(PathJoin(dataRoot, kDistributionMarker).AsView());
+    }
+
+    // The folder holding plugin `id`'s files (Data/, Content/, Sources/): its package as `listed`
+    // names it (a source checkout's), else the copy an editor distribution keeps under `dataRoot`
+    // (`Plugins/<id>`); empty when neither is there.
+    [[nodiscard]] inline String FindPluginPackageFolder(StringView dataRoot, StringView id, Span<const LinkedPluginFolder> listed)
+    {
+        for (const LinkedPluginFolder& plugin : listed)
+        {
+            if (plugin.id.AsView() == id && DirectoryExists(plugin.packageDir.AsView()))
+            {
+                return String(plugin.packageDir.AsView());
+            }
+        }
+        if (!dataRoot.IsEmpty())
+        {
+            String copied = PathJoin(PathJoin(dataRoot, kDistributionPluginsFolder).AsView(), id);
+            if (DirectoryExists(copied.AsView()))
+            {
+                return copied;
+            }
+        }
+        return String();
+    }
+
+    // Where plugin `id`'s data files are: the Data/ of the folder FindPluginPackageFolder finds;
+    // empty when it has none.
+    [[nodiscard]] inline String FindPluginDataFolder(StringView dataRoot, StringView id, Span<const LinkedPluginFolder> listed)
+    {
+        const String package = FindPluginPackageFolder(dataRoot, id, listed);
+        String folder = package.IsEmpty() ? String() : PathJoin(package.AsView(), u8"Data");
+        return DirectoryExists(folder.AsView()) ? folder : String();
+    }
+
+    // Every plugin data folder the running binary has: each listed package's Data/ (a source
+    // checkout's), and each copy an editor distribution keeps under `dataRoot`.
+    [[nodiscard]] inline Array<PluginDataFolder> FindOwnPluginDataFolders(StringView dataRoot)
+    {
+        Array<PluginDataFolder> found;
+        const Array<LinkedPluginFolder> listed = ReadOwnPluginFolders();
+        for (const LinkedPluginFolder& plugin : listed)
+        {
+            String folder = PathJoin(plugin.packageDir.AsView(), u8"Data");
+            if (DirectoryExists(folder.AsView()))
+            {
+                found.PushBack(PluginDataFolder{String(plugin.id.AsView()), Move(folder)});
+            }
+        }
+        if (dataRoot.IsEmpty())
+        {
+            return found;
+        }
+        const String copies = PathJoin(dataRoot, kDistributionPluginsFolder);
+        Array<String> ids;
+        (void)ListDirectory(
+            copies.AsView(),
+            [](void* context, StringView name, bool isDirectory)
+            {
+                if (isDirectory)
+                {
+                    static_cast<Array<String>*>(context)->PushBack(String(name));
+                }
+            },
+            &ids);
+        for (const String& id : ids)
+        {
+            bool known = false;
+            for (const PluginDataFolder& plugin : found)
+            {
+                known = known || plugin.id == id;
+            }
+            String folder = PathJoin(PathJoin(copies.AsView(), id.AsView()).AsView(), u8"Data");
+            if (!known && DirectoryExists(folder.AsView()))
+            {
+                found.PushBack(PluginDataFolder{String(id.AsView()), Move(folder)});
+            }
+        }
+        return found;
+    }
+
+    // The official plugins' data folders in the source checkout at `checkout`
+    // (Code/Plugins/<Name>/Data), each under its manifest's id. For what reads a checkout's files by
+    // path rather than through a host's data mount: the suites, a sample.
+    [[nodiscard]] inline Array<PluginDataFolder> FindSourcePluginDataFolders(StringView checkout, IAllocator& allocator)
+    {
+        const String plugins = PathJoin(checkout, u8"Code/Plugins");
+        Array<String> names;
+        (void)ListDirectory(
+            plugins.AsView(),
+            [](void* context, StringView name, bool isDirectory)
+            {
+                if (isDirectory)
+                {
+                    static_cast<Array<String>*>(context)->PushBack(String(name));
+                }
+            },
+            &names);
+        Array<PluginDataFolder> found;
+        for (const String& name : names)
+        {
+            const String package = PathJoin(plugins.AsView(), name.AsView());
+            String folder = PathJoin(package.AsView(), u8"Data");
+            PluginManifest manifest;
+            if (DirectoryExists(folder.AsView()) && LoadPluginManifest(package.AsView(), manifest, allocator).IsOk())
+            {
+                found.PushBack(PluginDataFolder{String(manifest.id.AsView()), Move(folder)});
+            }
+        }
+        return found;
+    }
+
+    // The file a data-relative path names in the source checkout at `checkout`, as a host's data
+    // mount would read it: `<checkout>/Data/<relative>`, else the official plugin package that holds
+    // it (Code/Plugins/<Name>/Data/<relative>); empty when neither does. For the suites, which read
+    // a checkout's files by path.
+    [[nodiscard]] inline String FindSourceDataFile(StringView checkout, StringView relative, IAllocator& allocator)
+    {
+        String engine = PathJoin(PathJoin(checkout, u8"Data").AsView(), relative);
+        if (FileExists(engine.AsView()))
+        {
+            return engine;
+        }
+        for (const PluginDataFolder& plugin : FindSourcePluginDataFolders(checkout, allocator))
+        {
+            String file = PathJoin(plugin.folder.AsView(), relative);
+            if (FileExists(file.AsView()))
+            {
+                return file;
+            }
+        }
+        return String();
+    }
+
     // Writes `manifest` as XML into `out` (the scaffold and the tests write manifests this way).
     [[nodiscard]] inline Status WritePluginManifest(PluginManifest& manifest, MemoryStream& out)
     {

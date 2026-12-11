@@ -121,13 +121,20 @@ namespace engine::player
                     AppRoot(),
                     PathJoin(m_options.projectDir.AsView(), project::kProjectContentDir).AsView(),
                     AppRoot());
+                // The enabled plugins' content, linked in as the editor links it (Plugins/<id>), so
+                // what the game refers to of it is there; the player writes none of it.
+                for (const project::PluginContentLink& link :
+                     project::FindPluginContentLinks(m_options.projectDir.AsView(), m_settings, foundation::vfs::FindDataRoot(), AppRoot()))
+                    m_contentMount->Link(link.path.AsView(), link.content.AsView(), /*readOnly=*/true);
                 m_cookedMount = MakeUnique<foundation::vfs::NativeFileSystem>(
                     AppRoot(),
                     PathJoin(m_options.projectDir.AsView(), project::kProjectCookedDir).AsView(),
                     AppRoot());
+                foundation::content::ContentScanOptions scan;
+                scan.keepsIdentity = project::KeepsContentIdentity(m_settings); // the project's own record answers
                 m_sourceDb = MakeUnique<foundation::content::ContentDatabase>(
                     AppRoot(), AppRoot(), *m_contentMount,
-                    foundation::xml::XmlSerializerFactory(), project::kSourceAssetExtension);
+                    foundation::xml::XmlSerializerFactory(), project::kSourceAssetExtension, Move(scan));
                 m_contentDb = MakeUnique<foundation::content::ContentDatabase>(
                     AppRoot(), AppRoot(), *m_cookedMount,
                     BinarySerializerFactory(), project::kCookedAssetExtension);
@@ -175,6 +182,8 @@ namespace engine::player
             {
                 project::AddProjectPackages(*plugins, m_options.projectDir.AsView(), m_settings, AppRoot());
                 (void)project::LoadProjectPlugins(*plugins, runtime::LinkedPluginList(), m_settings);
+                LayProjectPluginData(m_options.projectDir.AsView(),
+                                     Span<const runtime::EnabledPlugin>(m_settings.plugins.Data(), m_settings.plugins.Size()));
             }
         }
 

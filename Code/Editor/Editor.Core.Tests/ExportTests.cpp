@@ -2874,6 +2874,46 @@ TEST_CASE("export: CollectExportRoots seeds the assets a loaded plugin's setting
     NukeTree(projectDir.AsView());
 }
 
+// A plugin carries its shaders in its package; the export's shader pack takes those of the plugins
+// the project enables on the preset's platform, and none of a plugin it leaves off there.
+TEST_CASE("export: the shader pack takes the shaders of the plugins the project enables on the platform")
+{
+    const String projectDir = TempDir(u8"scratch_export_plugin_shaders");
+    NukeTree(projectDir.AsView());
+    REQUIRE(editor::EditorProject::Create(DefaultAllocator(), projectDir.AsView(), u8"Lamps", {}).IsOk());
+    UniquePtr<editor::EditorProject> project = editor::EditorProject::Open(DefaultAllocator(), projectDir.AsView());
+    REQUIRE(static_cast<bool>(project));
+
+    // A project package, Plugins/Lamp, with a shader folder, made for the host platform alone.
+    const String package = PathJoin(projectDir.AsView(), u8"Plugins/Lamp");
+    REQUIRE(CreateDirectories(PathJoin(package.AsView(), u8"Data/Engine/Shaders").AsView()));
+    foundation::runtime::PluginManifest manifest;
+    manifest.id = String(u8"lamp");
+    manifest.version = String(u8"1.0.0");
+    manifest.engineVersion = String(engine::project::kEngineVersionString);
+    manifest.parts.PushBack(foundation::runtime::PluginManifestPart{String(u8"Engine")});
+    manifest.platforms.PushBack(foundation::runtime::PluginPlatform{String(GetHostPlatformName())});
+    MemoryStream xml;
+    REQUIRE(foundation::runtime::WritePluginManifest(manifest, xml).IsOk());
+    REQUIRE(WriteFile(PathJoin(package.AsView(), u8"Plugin.xml").AsView(), xml.Bytes()).IsOk());
+
+    foundation::runtime::EnabledPlugin entry;
+    entry.id = String(u8"lamp");
+    entry.path = String(u8"Plugins/Lamp");
+    project->Settings().plugins.PushBack(Move(entry));
+
+    const Array<String> host = editor::detail::PluginShaderFolders(*project, u8"", GetHostPlatformName());
+    REQUIRE(host.Size() == 1u);
+    CHECK(host[0] == PathJoin(package.AsView(), u8"Data/Engine/Shaders"));
+    CHECK(editor::detail::PluginShaderFolders(*project, u8"", u8"Web").IsEmpty()); // the plugin is not made for it
+
+    project->Settings().plugins.Clear();
+    CHECK(editor::detail::PluginShaderFolders(*project, u8"", GetHostPlatformName()).IsEmpty()); // not enabled
+
+    project.Reset();
+    NukeTree(projectDir.AsView());
+}
+
 TEST_CASE("export: template create recognizes a WEB build dir (player page + web sidecars)")
 {
     // A wasm build dir holds the browser player page (html) and js/wasm sidecars, not a host
@@ -3488,7 +3528,7 @@ TEST_CASE("export: a created template records the plugins its player links and c
     foundation::vfs::NativeFileSystem bundleFs(createdDir.AsView(), foundation::core::DefaultAllocator());
     CHECK(bundleFs.Exists(u8"plugins/steamish/Plugin.xml"));
     CHECK(bundleFs.Exists(u8"plugins/steamish/Deploy/steamish-runtime.bin"));
-    const Array<editor::PlayerPlugin> listed = editor::ReadPlayerPlugins(createdDir.AsView(), u8"Engine.Player");
+    const Array<foundation::runtime::LinkedPluginFolder> listed = foundation::runtime::ReadLinkedPluginFolders(createdDir.AsView(), u8"Engine.Player");
     REQUIRE(listed.Size() == 1u);
     CHECK(listed[0].packageDir == PathJoin(createdDir.AsView(), u8"plugins/steamish")); // the bundle's copy
 
@@ -4102,4 +4142,130 @@ TEST_CASE("export: a plugin's player hook chooses a player of the project's own,
 
     project.Reset();
     NukeTree(projectDir.AsView());
+}
+
+namespace plugincontent
+{
+    // An asset that may refer to one other (its product needs that one at runtime).
+    class LinkedAsset final : public pipeline::Asset
+    {
+        RTTI_OBJECT(LinkedAsset, pipeline::Asset)
+    public:
+        Guid refers;
+        void Serialize(ISerializer& ar) override
+        {
+            pipeline::Asset::Serialize(ar);
+            foundation::core::Serialize(ar, "refers", refers);
+        }
+    };
+
+    class LinkedProduct final : public ISerializable
+    {
+        RTTI_OBJECT(LinkedProduct, ISerializable)
+    public:
+        i32 value = 0;
+        void Serialize(ISerializer& ar) override { foundation::core::Serialize(ar, "value", value); }
+    };
+
+    class LinkedBuilder final : public pipeline::DefaultAssetBuilder
+    {
+    public:
+        [[nodiscard]] const TypeInfo* AssetType() const override { return &LinkedAsset::StaticType(); }
+        [[nodiscard]] const TypeInfo* ProductType() const override { return &LinkedProduct::StaticType(); }
+        void ScanDependencies(const pipeline::Asset& asset, pipeline::AssetBuildContext&, pipeline::AssetDependencies& out) override
+        {
+            const auto& linked = static_cast<const LinkedAsset&>(asset);
+            if (!linked.refers.IsNil())
+                out.references.PushBack(linked.refers);
+        }
+        [[nodiscard]] Status Build(const pipeline::Asset&, pipeline::AssetBuildContext& ctx) override
+        {
+            LinkedProduct product;
+            product.value = 1;
+            return ctx.output->WriteObject(product);
+        }
+    };
+}
+RTTI_DEFINE_OBJECT(plugincontent::LinkedAsset, "rtti::tests::export::plugincontent")
+RTTI_DEFINE_OBJECT(plugincontent::LinkedProduct, "rtti::tests::export::plugincontent")
+
+// A plugin's content ships only where the game reaches it, whether or not the preset prunes: the
+// project's own asset refers to the plugin's glass, so it ships and the plugin's spare does not, until
+// it is flagged Always Export; with the plugin off nothing of it ships, the reference kept as written.
+TEST_CASE("export: a plugin's content ships where the project's reaches it or it is flagged, and not when the plugin is off")
+{
+    GlobalTypeRegistry().Register(plugincontent::LinkedAsset::StaticType());
+    GlobalTypeRegistry().Register(plugincontent::LinkedProduct::StaticType());
+    RegisterSerializable<plugincontent::LinkedAsset>();
+    RegisterSerializable<plugincontent::LinkedProduct>();
+    const String projectDir = TempDir(u8"scratch_export_plugin_content");
+    const String outRoot = TempDir(u8"scratch_export_plugin_content_out");
+    NukeTree(projectDir.AsView());
+    NukeTree(outRoot.AsView());
+    REQUIRE(editor::EditorProject::Create(DefaultAllocator(), projectDir.AsView(), u8"Lamps", {}, {}).IsOk());
+    UniquePtr<editor::EditorProject> project = editor::EditorProject::Open(DefaultAllocator(), projectDir.AsView());
+    REQUIRE(static_cast<bool>(project));
+    REQUIRE(CreateDirectories(PathJoin(projectDir.AsView(), u8"Plugins/Lamp/Content").AsView()));
+    project->Settings().EnablePlugin(u8"lamp").path = String(u8"Plugins/Lamp");
+    REQUIRE(project->SaveSettings().IsOk());
+    (void)project->RelinkPluginContent();
+
+    foundation::content::Group* root = project->SourceDb().RootGroup();
+    foundation::content::Group* lamp = root->CreateGroup(u8"Plugins")->CreateGroup(u8"lamp");
+    const auto make = [](foundation::content::Group& group, StringView name, const Guid& refers)
+    {
+        foundation::content::Instance* record = group.CreateInstance(name, plugincontent::LinkedAsset::StaticType());
+        REQUIRE(record != nullptr);
+        plugincontent::LinkedAsset asset;
+        asset.refers = refers;
+        REQUIRE(record->WriteObject(asset).IsOk());
+        return record->Id();
+    };
+    const Guid glass = make(*lamp, u8"glass", Guid{});
+    const Guid spare = make(*lamp, u8"spare", Guid{});
+    (void)make(*root, u8"post", glass);
+
+    editor::TemplateRegistry registry;
+    editor::ExportPreset preset;
+    preset.name = String(u8"Host");
+    preset.platform = String(GetHostPlatformName());
+    preset.outputSubdir = String(u8"host");
+    pipeline::BuilderRegistry builders{DefaultAllocator()};
+    builders.Register(UniquePtr<pipeline::IAssetBuilder>(DefaultAllocator().New<plugincontent::LinkedBuilder>(), DefaultAllocator()));
+    const editor::SceneReferenceScanner noScenes = [](foundation::content::Instance&, foundation::content::ContentDatabase&, editor::SceneReferences&) {};
+
+    const auto shipped = [&](StringView path, bool cook = true)
+    {
+        editor::ExportResult result;
+        REQUIRE(editor::ExportOne(*project, preset, registry, builders, outRoot.AsView(), TestDataRoot(), false, &result, {}, cook,
+                                  nullptr, &noScenes, nullptr, {}, /*contentOnly*/ true)
+                    .IsOk());
+        foundation::vfs::PakFileSystem pak(PathJoin(result.outputDir.AsView(), project::kDistContentPak).AsView());
+        REQUIRE(pak.IsValid());
+        foundation::content::ContentDatabase db(DefaultAllocator(), pak, BinarySerializerFactory(), project::kCookedAssetExtension);
+        return db.GetInstance(path) != nullptr;
+    };
+    CHECK(shipped(u8"post"));
+    CHECK(shipped(u8"Plugins/lamp/glass"));
+    CHECK_FALSE(shipped(u8"Plugins/lamp/spare"));
+
+    // Flagged Always Export, it ships though nothing reaches it.
+    project->ExportRoots().instances.PushBack(spare);
+    CHECK(shipped(u8"Plugins/lamp/spare"));
+    project->ExportRoots().instances.Clear();
+
+    // The plugin off: its content is gone, the project's asset still ships, its reference kept.
+    REQUIRE(project->Settings().DisablePlugin(u8"lamp"));
+    (void)project->RelinkPluginContent();
+    CHECK(project->SourceDb().GetInstance(glass) == nullptr);
+    // An export that does not cook (the editor's, after its cook service) packs what is cooked, the
+    // plugin's products still among it, and leaves them out all the same.
+    CHECK(shipped(u8"post", /*cook*/ false));
+    CHECK_FALSE(shipped(u8"Plugins/lamp/glass", /*cook*/ false));
+    CHECK(shipped(u8"post"));
+    CHECK_FALSE(shipped(u8"Plugins/lamp/glass"));
+
+    project.Reset();
+    NukeTree(projectDir.AsView());
+    NukeTree(outRoot.AsView());
 }

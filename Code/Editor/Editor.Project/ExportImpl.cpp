@@ -234,8 +234,15 @@ namespace editor
             }
 
             const Array<shaders::CookedShaderFormat> formats = FormatsForPlatform(platform);
+            const Array<String> pluginShaders = detail::PluginShaderFolders(project, dataRoot, platform);
+            Array<StringView> pluginShaderViews;
+            for (const String& folder : pluginShaders)
+            {
+                pluginShaderViews.PushBack(folder.AsView());
+            }
             shaders::ShaderCookOptions opts;
             opts.shaderDir = shaderDir.AsView();
+            opts.pluginShaderDirs = Span<const StringView>(pluginShaderViews.Data(), pluginShaderViews.Size());
             opts.scratchDir = outputDir; // WGSL intermediates (deleted); unused for SPIR-V/DXIL
             opts.formats = Span<const shaders::CookedShaderFormat>(formats.Data(), formats.Size());
 
@@ -331,6 +338,8 @@ namespace editor
             return u8"always-export-group";
         case ExportRootReason::ManifestDefault:
             return u8"manifest-default";
+        case ExportRootReason::Own:
+            return u8"own";
         }
         return u8"?";
     }
@@ -411,6 +420,33 @@ namespace editor
         return roots;
     }
 
+    Array<ExportRoot> ContentRoots(EditorProject& project, const foundation::runtime::PluginHost* plugins, StringView platform)
+    {
+        Array<ExportRoot> roots;
+        Array<foundation::content::Instance*> records;
+        detail::CollectAllInstances(*project.SourceDb().RootGroup(), records);
+        HashMap<Guid, u8> seen;
+        for (foundation::content::Instance* record : records)
+        {
+            StringView rest;
+            if (foundation::vfs::AfterFolder(record->Path().AsView(), engine::project::kPluginContentGroup, rest))
+            {
+                continue; // a plugin's: only when reached
+            }
+            seen.InsertOrAssign(record->Id(), u8(1));
+            roots.PushBack(ExportRoot{record->Id(), record->Path(), ExportRootReason::Own});
+        }
+        for (ExportRoot& root : CollectExportRoots(project, plugins, platform))
+        {
+            if (seen.Find(root.id) == nullptr)
+            {
+                seen.InsertOrAssign(root.id, u8(1));
+                roots.PushBack(Move(root));
+            }
+        }
+        return roots;
+    }
+
     Array<Guid> ExpandReachableRoots(EditorProject& project, const Array<ExportRoot>& seeds,
                                      const SceneReferenceScanner& scanner)
     {
@@ -467,7 +503,7 @@ namespace editor
                          Array<Guid>& outReachable, const ExportProgress& onProgress)
     {
         foundation::vfs::NativeFileSystem sourcesMount(project.SourcesRoot().AsView(), editor::EditorRootAllocator());
-        project.AddCodeFolder(sourcesMount);
+        project.LinkSourceFolders(sourcesMount);
         foundation::vfs::NativeFileSystem cacheMount(project.CacheRoot().AsView(), editor::EditorRootAllocator());
         JobSystem jobs(editor::EditorRootAllocator()); // export tool root
         CookDriver driver(editor::EditorRootAllocator(), project.SourceDb(), project.CookedDb(),
@@ -595,7 +631,7 @@ namespace editor
         hostRecords.Load(cacheMount);
 
         foundation::vfs::NativeFileSystem sourcesMount(project.SourcesRoot().AsView(), editor::EditorRootAllocator());
-        project.AddCodeFolder(sourcesMount);
+        project.LinkSourceFolders(sourcesMount);
         JobSystem jobs(editor::EditorRootAllocator()); // export tool root
         usize failed = 0;
         for (const ContentVariant& v : variants)
@@ -667,7 +703,10 @@ namespace editor
         } stagingCleanup{stagingDir.AsView()};
         foundation::vfs::NativeFileSystem stagingMount(stagingDir.AsView(), editor::EditorRootAllocator());
         Array<String> droppedScenes; // for the pruning report
-        HashMap<String, u8> strippedShaders; // cooked products replaced by a staged, stripped copy
+        // Cooked products whose files are not packed: a shader replaced by a staged, stripped copy, and
+        // a product whose source is gone (a plugin turned off, before a cook swept it), which does not
+        // ship though a reference to it is kept as written.
+        HashMap<String, u8> leftOut;
         {
             foundation::content::ContentDatabase staging(editor::EditorRootAllocator(), stagingMount, BinarySerializerFactory(),
                                                        engine::project::kCookedAssetExtension);
@@ -699,6 +738,11 @@ namespace editor
             detail::CollectAllInstances(*project.CookedDb().RootGroup(), products);
             for (foundation::content::Instance* product : products)
             {
+                if (project.SourceDb().GetInstance(product->Id()) == nullptr)
+                {
+                    leftOut.InsertOrAssign(product->Path(), u8(1));
+                    continue;
+                }
                 if (product->TypeName() != shaderType ||
                     (reachable != nullptr && reachable->Find(product->Id()) == nullptr))
                 {
@@ -714,7 +758,7 @@ namespace editor
                     LOG_ERROR(u8"Export", u8"failed to stage shader '{}'", product->Path());
                     return Status{ErrorCode::Internal};
                 }
-                strippedShaders.InsertOrAssign(product->Path(), u8(1));
+                leftOut.InsertOrAssign(product->Path(), u8(1));
             }
         }
 
@@ -731,7 +775,7 @@ namespace editor
             detail::CollectAllInstances(*project.CookedDb().RootGroup(), cooked);
             for (foundation::content::Instance* product : cooked)
             {
-                if (reachable->Find(product->Id()) != nullptr)
+                if (reachable->Find(product->Id()) != nullptr && project.SourceDb().GetInstance(product->Id()) != nullptr)
                 {
                     reachablePaths->InsertOrAssign(product->Path(), u8(1));
                     ++keptProducts;
@@ -789,7 +833,7 @@ namespace editor
             foundation::vfs::PakBuilder pak;
             foundation::vfs::NativeFileSystem cookedMount(v.cookedDir.AsView(), editor::EditorRootAllocator());
             if (!detail::PackTree(cookedMount, *cookedMount.AsEnumerable(), u8"", pak,
-                                  stats.filesPacked, reachablePaths.Get(), &strippedShaders) ||
+                                  stats.filesPacked, reachablePaths.Get(), &leftOut) ||
                 !detail::PackTree(stagingMount, *stagingMount.AsEnumerable(), u8"", pak,
                                   stats.filesPacked))
             {
@@ -879,7 +923,7 @@ namespace editor
             onProgress(u8"Cooking content...", 0.05f);
         }
         foundation::vfs::NativeFileSystem sourcesMount(project.SourcesRoot().AsView(), editor::EditorRootAllocator());
-        project.AddCodeFolder(sourcesMount);
+        project.LinkSourceFolders(sourcesMount);
         foundation::vfs::NativeFileSystem cacheMount(project.CacheRoot().AsView(), editor::EditorRootAllocator());
         JobSystem jobs(editor::EditorRootAllocator()); // export tool root
         CookDriver driver(editor::EditorRootAllocator(), project.SourceDb(), project.CookedDb(),
@@ -1095,7 +1139,7 @@ namespace editor
                            .IsOk() &&
                        out.id == entry.id;
             }
-            for (const PlayerPlugin& linked : ReadPlayerPlugins(tmpl.directory.AsView(), kPlayerBaseName))
+            for (const foundation::runtime::LinkedPluginFolder& linked : foundation::runtime::ReadLinkedPluginFolders(tmpl.directory.AsView(), kPlayerBaseName))
             {
                 if (linked.id == entry.id &&
                     foundation::runtime::LoadPluginManifest(linked.packageDir.AsView(), out, editor::EditorRootAllocator()).IsOk())
@@ -1154,6 +1198,37 @@ namespace editor
             names.Append(id.AsView());
             names.Append(u8"'");
         }
+    }
+
+    Array<String> detail::PluginShaderFolders(const EditorProject& project, StringView dataRoot, StringView platform)
+    {
+        Array<foundation::runtime::LinkedPluginFolder> listed = foundation::runtime::ReadOwnPluginFolders();
+        for (foundation::runtime::LinkedPluginFolder& player :
+             foundation::runtime::ReadLinkedPluginFolders(GetExecutableDirectory().AsView(), kPlayerBaseName))
+        {
+            listed.PushBack(Move(player));
+        }
+        const Span<const foundation::runtime::LinkedPluginFolder> list(listed.Data(), listed.Size());
+        Array<String> folders;
+        for (const foundation::runtime::EnabledPlugin& entry : project.Settings().plugins)
+        {
+            const String package = entry.path.IsEmpty() ? String() : PathJoin(project.Directory(), entry.path.AsView());
+            const String data = entry.path.IsEmpty() ? foundation::runtime::FindPluginDataFolder(dataRoot, entry.id.AsView(), list)
+                                                     : PathJoin(package.AsView(), u8"Data");
+            const String shaderFolder = PathJoin(data.AsView(), shaders::kShaderFolder);
+            if (data.IsEmpty() || !DirectoryExists(shaderFolder.AsView()))
+            {
+                continue;
+            }
+            foundation::runtime::PluginManifest manifest;
+            if (foundation::runtime::LoadPluginManifest(PathParent(data.AsView()), manifest, editor::EditorRootAllocator()).IsOk() &&
+                foundation::runtime::EnablementOn(entry, manifest, platform) != foundation::runtime::PluginEnablement::Enabled)
+            {
+                continue;
+            }
+            folders.PushBack(shaderFolder);
+        }
+        return folders;
     }
 
     String detail::CheckScriptsOn(EditorProject& project, const foundation::runtime::PluginHost* plugins,
@@ -1388,7 +1463,7 @@ namespace editor
         [[nodiscard]] bool StageDeployFiles(StringView playerDir, StringView playerBase, Span<const String> enabled,
                                             StringView platform, StringView outDir, usize& staged)
         {
-            for (const PlayerPlugin& linked : ReadPlayerPlugins(playerDir, playerBase))
+            for (const foundation::runtime::LinkedPluginFolder& linked : foundation::runtime::ReadLinkedPluginFolders(playerDir, playerBase))
             {
                 bool wanted = false;
                 for (const String& id : enabled)
@@ -2208,18 +2283,32 @@ namespace editor
             VariantsForPlatform(project, preset.platform.AsView());
         const Span<const ContentVariant> variantSpan(variants.Data(), variants.Size());
 
+        // A project with plugin content ships, when it does not prune, all of its own content and a
+        // plugin's only where something reaches it (or it is flagged): the same reach, from every
+        // record of its own. Without the scenes' references (no scanner, nothing found for it)
+        // nothing is dropped, and that is said.
+        bool reachPlugins = !prune && !project.PluginContentLinks().IsEmpty();
+        if (reachPlugins && !haveScanner && plugins.contentReach == nullptr)
+        {
+            LOG_WARNING(u8"Export",
+                        u8"preset '{}': the plugins' content ships whole - no scene-reference scanner or reach was supplied to "
+                        u8"leave out what the game does not use",
+                        preset.name);
+            reachPlugins = false;
+        }
+
         Status contentStatus;
-        if (prune)
+        if (prune || reachPlugins)
         {
             // Seed the roots, expand the scene-graph edges, take the PlanFor closure, then cook,
             // stage and pack only that. The scene-edge expansion is either precomputed (the editor's
             // main-thread pre-scan) or run inline through the scanner (CLI). `seeds` is still
             // recomputed here for the report (metadata only, safe in the background); it drives the
             // display, while planRoots drives the cook and the pack.
-            const Array<ExportRoot> seeds = CollectExportRoots(project, plugins.host, preset.platform.AsView());
-            const Array<Guid> planRoots = havePrecomputed
-                                              ? *precomputedReachableRoots
-                                              : ExpandReachableRoots(project, seeds, *scanner);
+            const Array<ExportRoot> seeds = prune ? CollectExportRoots(project, plugins.host, preset.platform.AsView())
+                                                  : ContentRoots(project, plugins.host, preset.platform.AsView());
+            const Array<Guid>* precomputed = prune ? precomputedReachableRoots : plugins.contentReach;
+            const Array<Guid> planRoots = precomputed != nullptr ? *precomputed : ExpandReachableRoots(project, seeds, *scanner);
             Array<Guid> reachableList;
             contentStatus = CookReachable(project, builders,
                                           Span<const Guid>(planRoots.Data(), planRoots.Size()),
@@ -2239,8 +2328,8 @@ namespace editor
                 }
                 contentStatus =
                     ExportContent(project, contentDir.AsView(), result.content, onProgress,
-                                  sceneStreams, &reachable, &seeds, &result.pruning, variantSpan,
-                                  preset.includeShaderSource);
+                                  sceneStreams, &reachable, prune ? &seeds : nullptr, prune ? &result.pruning : nullptr,
+                                  variantSpan, preset.includeShaderSource);
             }
         }
         else if (cook)

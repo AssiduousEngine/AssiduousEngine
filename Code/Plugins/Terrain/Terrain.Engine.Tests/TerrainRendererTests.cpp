@@ -12,7 +12,8 @@
 #include "Core/Prelude.h"
 
 import foundation.core;
-import foundation.vfs; // the engine data root (FindDataRoot / DataPath)
+import foundation.vfs;
+import foundation.rhi.testsupport; // DataFileSystem: the data root with the plugins' data laid over it
 import foundation.rhi;
 import foundation.rhi.null;
 import foundation.shaders;
@@ -38,11 +39,9 @@ namespace
         if (!initialized)
         {
             initialized = true;
-            // The engine corpus, found the way every executable finds it: the data root's
-            // Shaders/ through a mount over it (includes resolve through the same mount).
-            static foundation::vfs::NativeFileSystem dataFs(foundation::vfs::FindDataRoot(),
-                                                            DefaultAllocator());
-            REQUIRE(provider.Initialize(dataFs, shaders::kShaderFolder).IsOk());
+            // The engine corpus and the plugins' shaders (terrain's in its package), through the
+            // mount the tests share over the data root (includes resolve through the same mount).
+            REQUIRE(provider.Initialize(foundation::rhi::testsupport::DataFileSystem(), shaders::kShaderFolder).IsOk());
         }
         return provider;
     }

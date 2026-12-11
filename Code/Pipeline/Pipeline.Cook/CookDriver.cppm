@@ -203,6 +203,8 @@ export namespace pipeline
         Array<Guid> reachable; // PlanFor only: the roots and their whole dependency closure (every
                                // visited guid, clean or dirty, buildable or not), the reachable
                                // set export pruning ships. Empty for a whole-project Plan().
+        usize heldBack = 0;    // Plan with a held-back set (SetHeldBack): records left unplanned,
+                               // being neither reached nor cooked before
     };
 
     /// What one item's build came to.
@@ -263,6 +265,19 @@ export namespace pipeline
             m_hostCookedDb = &hostCookedDb;
             m_hostRecords = &hostRecords;
         }
+
+        /// Records a whole-project Plan() holds back (a plugin's content in the editor): one is
+        /// planned only when the dependencies of what is planned reach it, or when it has a cook
+        /// record (it cooked before, reached or shown), which keeps it fresh. PlanFor plans what it
+        /// is asked for whatever this says. Empty (the default), nothing is held back.
+        void SetHeldBack(Function<bool(const content::Instance&)> heldBack) { m_heldBack = Move(heldBack); }
+        /// Records a held-back Plan() treats as reached though nothing it plans refers to them (what
+        /// the project's or a plugin's settings name), with what they reach in turn.
+        void SetHeldBackRoots(Array<Guid> roots) { m_heldBackRoots = Move(roots); }
+
+        /// A value folded into each record's recipe (a plugin's version, for its content), so a
+        /// change to it cooks the record again. Empty (the default) folds nothing.
+        void SetRecipeSalt(Function<u64(const content::Instance&)> salt) { m_recipeSalt = Move(salt); }
 
         /// Scoped plan: the requested roots plus their dependency closure (reads and
         /// references, transitively, so a material's textures cook with it). `force` re-cooks
@@ -362,6 +377,9 @@ export namespace pipeline
         vfs::IFileSystem* m_cache;   // nullable: no persistence (tests / one-shot cooks)
         JobSystem* m_jobs;           // nullable: serial execution
 
+        Function<bool(const content::Instance&)> m_heldBack; // SetHeldBack; empty: nothing held back
+        Array<Guid> m_heldBackRoots;                         // SetHeldBackRoots
+        Function<u64(const content::Instance&)> m_recipeSalt; // SetRecipeSalt; empty: nothing folded
         CookTarget m_target = HostTarget(); // the export target this driver cooks for
         content::ContentDatabase* m_hostCookedDb = nullptr; // copy-forward source; null = off
         CookDb* m_hostRecords = nullptr;                    // host cook.db; gates the copy by recipe

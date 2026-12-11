@@ -964,6 +964,86 @@ export namespace engine::project
         return found;
     }
 
+    /// The group a project's source database shows the enabled plugins' content in, one linked
+    /// group per plugin (Plugins/<id>), and the folder of the sources mount their Sources/ are at.
+    inline constexpr StringView kPluginContentGroup = u8"Plugins";
+
+    /// An enabled plugin's content, linked into a project: its Content/ at Plugins/<id> in the
+    /// source database's mount, and its Sources/ (when it has any) at the same path in the sources
+    /// mount. Read-only for an official plugin in an editor distribution, whose copy is the
+    /// install's; editable in a source checkout, where an edit writes into the package, and always
+    /// for a project's own package.
+    struct PluginContentLink
+    {
+        String id;
+        String path;    // Plugins/<id>, in both mounts
+        String content; // the package's Content/, on disk
+        String sources; // the package's Sources/, on disk; empty when it has none
+        String version; // the plugin's, from its manifest (empty when that does not read)
+        bool official = false; // the engine's, not a project package: its content cooks per engine version too
+        bool readOnly = false;
+    };
+
+    /// The content links of the plugins `settings` enables, for the project at `projectDir`: a
+    /// project package's from its folder, an official plugin's from its package as this binary's
+    /// plugins list names it (a source checkout's), else from the copy the editor distribution at
+    /// `dataRoot` keeps. A plugin with no Content/ has none. Each carries its plugin's version, read
+    /// from the package's manifest.
+    [[nodiscard]] inline Array<PluginContentLink> FindPluginContentLinks(StringView projectDir, const ProjectSettings& settings,
+                                                                        StringView dataRoot, IAllocator& allocator)
+    {
+        Array<PluginContentLink> links;
+        const Array<foundation::runtime::LinkedPluginFolder> listed = foundation::runtime::ReadOwnPluginFolders();
+        const Span<const foundation::runtime::LinkedPluginFolder> list(listed.Data(), listed.Size());
+        const bool distribution = foundation::runtime::IsDistribution(dataRoot);
+        for (const foundation::runtime::EnabledPlugin& entry : settings.plugins)
+        {
+            const bool official = entry.path.IsEmpty();
+            const String package = official ? foundation::runtime::FindPluginPackageFolder(dataRoot, entry.id.AsView(), list)
+                                            : PathJoin(projectDir, entry.path.AsView());
+            String content = package.IsEmpty() ? String() : PathJoin(package.AsView(), kProjectContentDir);
+            if (content.IsEmpty() || !DirectoryExists(content.AsView()))
+                continue;
+            PluginContentLink link;
+            link.id = String(entry.id.AsView());
+            link.path = Format(u8"{}/{}", kPluginContentGroup, entry.id);
+            link.content = Move(content);
+            if (String sources = PathJoin(package.AsView(), kProjectSourcesDir); DirectoryExists(sources.AsView()))
+                link.sources = Move(sources);
+            foundation::runtime::PluginManifest manifest;
+            if (foundation::runtime::LoadPluginManifest(package.AsView(), manifest, allocator).IsOk())
+                link.version = String(manifest.version.AsView());
+            link.official = official;
+            link.readOnly = official && distribution;
+            links.PushBack(Move(link));
+        }
+        return links;
+    }
+
+    /// Of two records with one guid, the one that keeps it (ContentScanOptions::keepsIdentity, by
+    /// their paths): the project's own over a plugin's (Plugins/<id>), and of two plugins' the one
+    /// `settings` lists first; two of one rank, the later one takes it, as with no rule.
+    [[nodiscard]] inline Function<bool(StringView, StringView)> KeepsContentIdentity(const ProjectSettings& settings)
+    {
+        Array<String> order;
+        for (const foundation::runtime::EnabledPlugin& entry : settings.plugins)
+            order.PushBack(String(entry.id.AsView()));
+        return [order = Move(order)](StringView held, StringView claiming)
+        {
+            const auto rank = [&order](StringView path) -> usize // the project's own first, then the plugins in order
+            {
+                StringView rest;
+                if (!foundation::vfs::AfterFolder(path, kPluginContentGroup, rest))
+                    return 0;
+                for (usize i = 0; i < order.Size(); ++i)
+                    if (StringView inPlugin; foundation::vfs::AfterFolder(rest, order[i].AsView(), inPlugin))
+                        return i + 1;
+                return order.Size() + 1;
+            };
+            return rank(held) < rank(claiming);
+        };
+    }
+
     /// Loads the plugins `settings` enables into `host`, the process's plugin host for its role,
     /// after adding the plugins this binary links. What loaded is logged, and what did not, each
     /// with why; the report says the same. A plugin that does not load leaves its entry as it is.

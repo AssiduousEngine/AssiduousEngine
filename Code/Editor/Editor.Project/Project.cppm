@@ -15,7 +15,9 @@
 //   <root>/.cache/       thumbnails and the incremental-cook hash DB: gitignored
 //
 // EditorProject::Open mounts Content/ and Cooked/ and opens both ContentDatabases, keeping source
-// and output in separate databases. The project's own native code is a plugin package under
+// and output in separate databases. Each enabled plugin with content has its Content/ linked into
+// the source database's mount as the group Plugins/<id>, and its Sources/ into every sources mount
+// at the same path, so its records are read, cooked and referred to as the project's own. The project's own native code is a plugin package under
 // Plugins/<Name>, one entry of the manifest's plugins list.
 
 module;
@@ -307,8 +309,8 @@ export namespace editor
             if (instance->OwningGroup().GetInstance(name) != nullptr)
                 return Format(u8"an asset named '{}' already exists in '{}'", name, instance->OwningGroup().Path());
             const String oldPath = instance->Path();
-            if (!m_sourceDb->RenameInstance(id, name).IsOk())
-                return String(u8"the rename failed (the log says why)");
+            if (const Status renamed = m_sourceDb->RenameInstance(id, name); !renamed.IsOk())
+                return renamed.Code() == ErrorCode::ReadOnly ? ReadOnlyContent(*instance) : String(u8"the rename failed (the log says why)");
             (void)m_cookedDb->RenameInstance(id, name); // its product keeps step; a product not cooked yet has none
             if (m_settings.defaultSceneId == id || m_settings.defaultScene == oldPath)
             {
@@ -317,6 +319,13 @@ export namespace editor
                 (void)SaveSettings();
             }
             return String{};
+        }
+
+        /// What a write refused as read-only says: the record is a plugin's content, read-only in
+        /// this editor (an official plugin's in an editor distribution).
+        [[nodiscard]] static String ReadOnlyContent(const foundation::content::Instance& instance)
+        {
+            return Format(u8"'{}' is a plugin's content, read-only in this editor: nothing was changed", instance.Path());
         }
 
         /// The quality levels the manifest lists, in its order, each named by its asset's path
@@ -380,22 +389,97 @@ export namespace editor
         {
             return PathJoin(m_directory.AsView(), kProjectSourcesDir);
         }
-        /// The project's code folder, read through the sources mount as its code group (AddCodeFolder).
+        /// The project's code folder, read through the sources mount as its code group (LinkSourceFolders).
         [[nodiscard]] String CodeRoot() const
         {
             return PathJoin(m_directory.AsView(), engine::project::kProjectCodeDir);
         }
         /// The file on disk a source path names (an asset's fileName): under Code/ when it starts
-        /// with Code/, else under Sources/.
+        /// with Code/, in a linked plugin's Sources/ under Plugins/<id>, else under Sources/.
         [[nodiscard]] String SourceFile(StringView sourceName) const { return m_sourcesMount->FullPath(sourceName); }
-        /// The project's sources, its code folder laid in as their code group (AddCodeFolder): what
+        /// The project's sources, its code folder laid in as their code group (LinkSourceFolders): what
         /// an import, a creator or a script page writes and reads a source file through.
         [[nodiscard]] vfs::NativeFileSystem& SourcesMount() const { return *m_sourcesMount; }
-        /// Makes a mount of SourcesRoot read the code folder as its code group: every mount the
-        /// sources are read through (the cook, an export, the tools) is given it.
-        void AddCodeFolder(foundation::vfs::NativeFileSystem& sources) const
+        /// Makes a mount of SourcesRoot read the code folder as its code group and each linked plugin's
+        /// Sources/ at Plugins/<id>: every mount the sources are read through (the cook, an export,
+        /// the tools) is given them.
+        void LinkSourceFolders(foundation::vfs::NativeFileSystem& sources) const
         {
-            sources.MapFolder(pipeline::kCodeGroup, CodeRoot().AsView());
+            sources.Link(pipeline::kCodeGroup, CodeRoot().AsView());
+            for (const engine::project::PluginContentLink& link : m_pluginLinks)
+                if (!link.sources.IsEmpty())
+                    sources.Link(link.path.AsView(), link.sources.AsView(), link.readOnly);
+        }
+
+        /// The enabled plugins' content, linked into the source database as Plugins/<id>.
+        [[nodiscard]] Span<const engine::project::PluginContentLink> PluginContentLinks() const noexcept
+        {
+            return Span<const engine::project::PluginContentLink>(m_pluginLinks.Data(), m_pluginLinks.Size());
+        }
+
+        /// Counts the changes to the plugin content links: what keeps a copy of them (a sources
+        /// mount, the cook's keys) takes them again when it moves.
+        [[nodiscard]] u64 PluginLinksRevision() const noexcept { return m_pluginLinksRevision; }
+
+        /// Brings the plugin content links in line with the plugins the manifest enables now (one
+        /// turned on links its content, one turned off unlinks it), and the source database with
+        /// them: the changes are the records that came and went.
+        foundation::content::ContentChanges RelinkPluginContent()
+        {
+            Array<engine::project::PluginContentLink> now = PluginLinksFor(m_directory.AsView(), m_settings, *m_allocator);
+            const auto same = [](const engine::project::PluginContentLink& a, const engine::project::PluginContentLink& b)
+            { return a.path == b.path && a.content == b.content && a.sources == b.sources && a.readOnly == b.readOnly; };
+            const auto holds = [&same](const Array<engine::project::PluginContentLink>& links, const engine::project::PluginContentLink& link)
+            {
+                for (const engine::project::PluginContentLink& other : links)
+                    if (same(other, link))
+                        return true;
+                return false;
+            };
+            Array<String> paths(*m_allocator);
+            for (const engine::project::PluginContentLink& old : m_pluginLinks)
+            {
+                if (holds(now, old))
+                    continue;
+                CollectEnvelopes(old.path.AsView(), paths); // the records it showed, gone once it is unlinked
+                (void)m_contentMount->Unlink(old.path.AsView());
+            }
+            for (const engine::project::PluginContentLink& link : now)
+            {
+                if (holds(m_pluginLinks, link))
+                    continue;
+                m_contentMount->Link(link.path.AsView(), link.content.AsView(), link.readOnly);
+                CollectEnvelopeFiles(link.path.AsView(), paths);
+            }
+            if (!paths.IsEmpty() || now.Size() != m_pluginLinks.Size())
+                ++m_pluginLinksRevision;
+            m_pluginLinks = Move(now);
+            m_sourcesMount->UnlinkAll();
+            LinkSourceFolders(*m_sourcesMount);
+            foundation::content::ContentChanges changes;
+            if (!paths.IsEmpty())
+                m_sourceDb->Refresh(Span<const String>(paths.Data(), paths.Size()), changes);
+            return changes;
+        }
+
+        /// Why plugin `id` may not be enabled in this project, or empty: its content would be linked
+        /// as Plugins/<id>, and the project has a content group of its own named Plugins, which must
+        /// be renamed first (nothing is moved for the user). `packagePath` is a project package's
+        /// folder, empty for an official plugin.
+        [[nodiscard]] String PluginEnableRefusal(StringView id, StringView packagePath) const
+        {
+            if (!HasOwnPluginContentGroup(m_directory.AsView()))
+                return String();
+            engine::project::ProjectSettings probe;
+            foundation::runtime::EnabledPlugin entry;
+            entry.id = String(id);
+            entry.path = String(packagePath);
+            probe.plugins.PushBack(Move(entry));
+            if (engine::project::FindPluginContentLinks(m_directory.AsView(), probe, foundation::vfs::FindDataRoot(), *m_allocator).IsEmpty())
+                return String();
+            return Format(u8"plugin '{}' has content, which is shown in the group '{}', and the project has a group of its "
+                          u8"own named '{}': rename it first",
+                          id, engine::project::kPluginContentGroup, engine::project::kPluginContentGroup);
         }
         /// Per-user editor state directory (dock layout, open pages).
         [[nodiscard]] String EditorStateRoot() const
@@ -433,12 +517,16 @@ export namespace editor
             return editor::SaveExportRoots(*writable, m_exportRoots);
         }
 
-        // The sources' scan reads each envelope's header alone, not the payload after it.
-        [[nodiscard]] static foundation::content::ContentScanOptions SourceScanOptions(Function<void(usize)> onScanned)
+        // The sources' scan reads each envelope's header alone, not the payload after it. Of two
+        // records with one guid, the project's own answers over a plugin's, and of two plugins'
+        // the one the manifest lists first.
+        [[nodiscard]] static foundation::content::ContentScanOptions SourceScanOptions(Function<void(usize)> onScanned,
+                                                                                       const ProjectSettings& settings)
         {
             foundation::content::ContentScanOptions options;
             options.headerFactory = foundation::xml::XmlLeadingSerializerFactory(foundation::content::ContentDatabase::kHeaderKeyCount);
             options.onScanned = static_cast<Function<void(usize)>&&>(onScanned);
+            options.keepsIdentity = engine::project::KeepsContentIdentity(settings);
             return options;
         }
 
@@ -446,23 +534,21 @@ export namespace editor
         // `settings` one by one (ISerializable's deleted copy suppresses the implicit move).
         EditorProject(IAllocator& allocator, StringView directory, ProjectSettings& settings, Function<void(usize)> onScanned = {})
             : m_allocator(&allocator), m_directory(directory),
-              m_contentMount(MakeUnique<vfs::NativeFileSystem>(
-                  (*m_allocator), PathJoin(directory, kProjectContentDir).AsView(),
-                  (*m_allocator))),
+              m_pluginLinks(PluginLinksFor(directory, settings, allocator)),
+              m_contentMount(ContentMountFor(*m_allocator, directory,
+                                             Span<const engine::project::PluginContentLink>(m_pluginLinks.Data(), m_pluginLinks.Size()))),
               m_cookedMount(MakeUnique<vfs::NativeFileSystem>(
                   (*m_allocator), PathJoin(directory, kProjectCookedDir).AsView(),
                   (*m_allocator))),
               m_sourceDb(MakeUnique<foundation::content::ContentDatabase>(
                   (*m_allocator), (*m_allocator), *m_contentMount,
                   foundation::xml::XmlSerializerFactory(), kSourceAssetExtension,
-                  SourceScanOptions(static_cast<Function<void(usize)>&&>(onScanned)))),
+                  SourceScanOptions(static_cast<Function<void(usize)>&&>(onScanned), settings))),
               m_cookedDb(MakeUnique<foundation::content::ContentDatabase>(
                   (*m_allocator), (*m_allocator), *m_cookedMount,
                   BinarySerializerFactory(), kCookedAssetExtension)),
-              m_resourceDb(MakeUnique<foundation::content::LayeredContentDatabase>((*m_allocator), *m_cookedDb, m_sourceDb.Get())),
-              m_sourcesMount(MakeUnique<vfs::NativeFileSystem>((*m_allocator), PathJoin(directory, kProjectSourcesDir).AsView(), (*m_allocator)))
+              m_resourceDb(MakeUnique<foundation::content::LayeredContentDatabase>((*m_allocator), *m_cookedDb, m_sourceDb.Get()))
         {
-            AddCodeFolder(*m_sourcesMount);
             // The manifest's one copy (ISerializable deletes copy and move) goes through its
             // Serialize body, so no field can be left behind.
             (void)engine::project::CopyProjectSettings(settings, m_settings);
@@ -477,6 +563,9 @@ export namespace editor
                 (void)LoadExportRoots(root, m_exportRoots);
             }
 
+            m_sourcesMount = MakeUnique<vfs::NativeFileSystem>(*m_allocator, SourcesRoot().AsView(), *m_allocator);
+            LinkSourceFolders(*m_sourcesMount);
+
             // Every write into Content/ goes through this mount (the source database's records,
             // data streams, renames, moves and deletes, a group's folder); it names each path, and
             // the project keeps them while a watcher listens. The project holds the list, not the
@@ -487,6 +576,80 @@ export namespace editor
         }
 
     private:
+        // Whether the project's Content/ has a folder of its own named Plugins, where the plugins'
+        // content would be shown.
+        [[nodiscard]] static bool HasOwnPluginContentGroup(StringView directory)
+        {
+            return DirectoryExists(PathJoin(PathJoin(directory, kProjectContentDir).AsView(), engine::project::kPluginContentGroup).AsView());
+        }
+
+        // The content links of the plugins `settings` enables; none while the project has its own
+        // Plugins group (an older project), which is said once.
+        [[nodiscard]] static Array<engine::project::PluginContentLink> PluginLinksFor(StringView directory, const ProjectSettings& settings,
+                                                                                     IAllocator& allocator)
+        {
+            Array<engine::project::PluginContentLink> links =
+                engine::project::FindPluginContentLinks(directory, settings, foundation::vfs::FindDataRoot(), allocator);
+            if (!links.IsEmpty() && HasOwnPluginContentGroup(directory))
+            {
+                LOG_WARNING(u8"Project", u8"the plugins' content is not linked: the project has a content group of its own named '{}' "
+                                         u8"(rename it to see the plugins' content there)",
+                            engine::project::kPluginContentGroup);
+                links.Clear();
+            }
+            return links;
+        }
+
+        // The Content/ mount, with the plugins' content linked into it before the database scans it.
+        [[nodiscard]] static UniquePtr<vfs::NativeFileSystem> ContentMountFor(IAllocator& allocator, StringView directory,
+                                                                             Span<const engine::project::PluginContentLink> links)
+        {
+            UniquePtr<vfs::NativeFileSystem> mount =
+                MakeUnique<vfs::NativeFileSystem>(allocator, PathJoin(directory, kProjectContentDir).AsView(), allocator);
+            for (const engine::project::PluginContentLink& link : links)
+                mount->Link(link.path.AsView(), link.content.AsView(), link.readOnly);
+            return mount;
+        }
+
+        // The envelope paths of the records the database holds under the group at `path`.
+        void CollectEnvelopes(StringView path, Array<String>& out) const
+        {
+            foundation::content::Group* group = m_sourceDb->RootGroup();
+            usize start = 0;
+            for (usize i = 0; i <= path.Size() && group != nullptr; ++i)
+            {
+                if (i < path.Size() && path[i] != utf8char('/'))
+                    continue;
+                group = group->GetGroup(path.SubStr(start, i - start));
+                start = i + 1;
+            }
+            if (group != nullptr)
+                CollectGroupEnvelopes(*group, out);
+        }
+        static void CollectGroupEnvelopes(const foundation::content::Group& group, Array<String>& out)
+        {
+            for (const foundation::content::Instance* instance : group.Instances())
+                out.PushBack(Format(u8"{}{}", instance->Path(), kSourceAssetExtension));
+            for (const foundation::content::Group* child : group.Groups())
+                CollectGroupEnvelopes(*child, out);
+        }
+
+        // The envelope files on disk under `folder` of the Content/ mount.
+        void CollectEnvelopeFiles(StringView folder, Array<String>& out) const
+        {
+            Array<vfs::DirEntry> entries(*m_allocator);
+            if (!m_contentMount->Enumerate(folder, entries).IsOk())
+                return;
+            for (const vfs::DirEntry& entry : entries)
+            {
+                const String path = Format(u8"{}/{}", folder, entry.name);
+                if (entry.isDirectory)
+                    CollectEnvelopeFiles(path.AsView(), out);
+                else if (path.AsView().EndsWith(kSourceAssetExtension))
+                    out.PushBack(path);
+            }
+        }
+
         void NoteContentWrite(StringView path)
         {
             ScopedLock lock(m_contentWritesMutex);
@@ -513,12 +676,14 @@ export namespace editor
         String m_directory;
         ProjectSettings m_settings;
         ExportRootsSet m_exportRoots; // "Always Export" set (export_roots.xml); empty when absent
+        Array<engine::project::PluginContentLink> m_pluginLinks; // the plugins' content, linked into the mounts
+        u64 m_pluginLinksRevision = 0;                              // PluginLinksRevision
         UniquePtr<vfs::NativeFileSystem> m_contentMount;
         UniquePtr<vfs::NativeFileSystem> m_cookedMount;
+        UniquePtr<vfs::NativeFileSystem> m_sourcesMount; // Sources/ with Code/ and the plugins' Sources/ linked (SourcesMount)
         UniquePtr<foundation::content::ContentDatabase> m_sourceDb;
         UniquePtr<foundation::content::ContentDatabase> m_cookedDb;
         UniquePtr<foundation::content::LayeredContentDatabase> m_resourceDb; // the cooked over the sources (ResourceDb)
-        UniquePtr<vfs::NativeFileSystem> m_sourcesMount; // Sources/ with Code/ laid in (SourcesMount)
         // The paths written through the Content/ mount while a watcher listens
         // (RecordContentWrites), from whichever thread wrote, until it takes them.
         Mutex m_contentWritesMutex;

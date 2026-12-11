@@ -40,6 +40,19 @@ the Assets panel's context menus toggle "Always Export" (an asset) and "Always E
 group), saved immediately with a notice; a flagged asset shows a mark in its tile's corner, or a
 highlighted icon in its own column of the list.
 
+## A plugin's content (shipped)
+
+A plugin's assets (its `Content/`, linked into the project as `Plugins/<id>`) ship only where the
+game reaches them or they are flagged, whether or not the preset prunes. A preset that does not
+prune, in a project with plugin content, takes the same closure from different roots
+(`ContentRoots`): every record of the project's own (`Own`) and the roots above, so all of the
+project's content ships and a plugin's only when something reaches it. Its scene edges are found
+where scenes load: the editor's main thread passes them to the job (`ExportPlugins::contentReach`),
+the CLI scans them inline. With neither, nothing is dropped: the plugins' content ships whole, and
+the log says so. A product whose source is gone (the plugin turned off, before a cook swept it)
+never ships; a reference to it is kept as written and resolves to nothing, as a component of an
+absent plugin does.
+
 ## Deferred
 
 - **Phase 3 - typed `AssetRef<T>`** (literal reference edges the scanner reads directly instead of a

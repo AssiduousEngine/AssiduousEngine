@@ -27,6 +27,7 @@ import foundation.resource;
 import foundation.settings;
 import pipeline.core;
 import engine.defaultapp; // the embedded game application
+import foundation.vfs;    // the data mount (LayeredFileSystem)
 import editor.core;
 import foundation.net.tls;        // the Samples tab's https
 import foundation.http;        // the --release-files folder's server
@@ -264,6 +265,9 @@ export namespace editor::app
         runtime::IApplicationHost* m_host = nullptr; // borrowed
         foundation::render::ISceneRenderer* m_sceneRenderer = nullptr;
         runtime::SubsystemManager m_runtimeContext{editor::EditorRootAllocator()}; // the editor process's root
+        // The data mount: the data root with the plugins' Data/ laid over it, which the editor's own
+        // files and the embedded application both read (made in OnStartup).
+        UniquePtr<foundation::vfs::LayeredFileSystem> m_dataMount;
         UniquePtr<runtime::EmbeddedApplicationHost> m_embeddedHost;
         UniquePtr<engine::runtime::DefaultApplication> m_embeddedApp;
 

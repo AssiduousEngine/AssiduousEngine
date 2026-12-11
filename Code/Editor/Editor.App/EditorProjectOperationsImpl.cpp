@@ -292,7 +292,8 @@ namespace editor::app
         // The project's plugins as the editor loaded them: the export checks the scripts against them
         // and runs their hooks.
         const editor::ExportPlugins plugins{m_seams.context != nullptr ? m_seams.context->Plugins() : nullptr,
-                                            m_seams.context != nullptr ? m_seams.context->ExportHooks() : nullptr};
+                                            m_seams.context != nullptr ? m_seams.context->ExportHooks() : nullptr,
+                                            shared->contentReachValid ? &shared->contentReach : nullptr};
         (void)m_seams.tasks->Submit(
             Format(u8"Export {}", shared->preset.name.AsView()).AsView(),
             Function<Status(TaskContext&)>{
@@ -380,6 +381,18 @@ namespace editor::app
                     editor::CollectExportRoots(project, context->Plugins(), shared.preset.platform.AsView());
                 shared.reachableRoots = editor::ExpandReachableRoots(project, seeds, adapter);
                 shared.reachableValid = true;
+            }
+            // Not pruning, with plugin content: the reach a plugin's content ships by.
+            if (!shared.preset.pruneToReachable && !project.PluginContentLinks().IsEmpty() && m_seams.context != nullptr &&
+                m_seams.context->SceneRefScanner)
+            {
+                editor::EditorContext* context = m_seams.context;
+                const editor::SceneReferenceScanner adapter =
+                    [context](content::Instance& instance, content::ContentDatabase& db, editor::SceneReferences& refs)
+                { context->SceneRefScanner(instance, db, refs.resources, refs.prefabs); };
+                const Array<editor::ExportRoot> seeds = editor::ContentRoots(project, context->Plugins(), shared.preset.platform.AsView());
+                shared.contentReach = editor::ExpandReachableRoots(project, seeds, adapter);
+                shared.contentReachValid = true;
             }
             job.phase = ExportJob::Phase::Running;
             SubmitExportJob(job);

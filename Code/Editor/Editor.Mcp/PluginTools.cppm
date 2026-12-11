@@ -140,6 +140,8 @@ export namespace editor::mcp::detail
         {
             return Err(String(u8"the plugins changed but the manifest did not save (log_read says why)"));
         }
+        // An enabled plugin's content comes into the project's database, and a disabled one's goes.
+        (void)session.project->RelinkPluginContent();
         if (session.onSettingsChanged)
         {
             session.onSettingsChanged();
@@ -284,6 +286,13 @@ export namespace editor::mcp
                         }
                         return Err(Format(u8"plugin '{}' does not support {} (it supports: {})", id, unsupported[0],
                                           names.IsEmpty() ? StringView(u8"none") : names.AsView()));
+                    }
+                }
+                if (project.Settings().FindPlugin(id.AsView()) == nullptr)
+                {
+                    if (const String refusal = project.PluginEnableRefusal(id.AsView(), entry.path.AsView()); !refusal.IsEmpty())
+                    {
+                        return Err(String(refusal));
                     }
                 }
                 // A plugin turned off before comes back with the settings it had.

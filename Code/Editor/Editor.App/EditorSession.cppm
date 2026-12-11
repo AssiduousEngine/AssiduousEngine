@@ -216,9 +216,16 @@ export namespace editor::app
             context.SetExportHooks(m_services.exportHooks);
             // One folder per load, so a package's parts land together and find each other there.
             ++m_stageGeneration;
+            // The enabled plugins' content, linked into the source database (a plugin turned on or
+            // off since the project opened comes or goes with its records).
+            (void)project.RelinkPluginContent();
             engine::project::AddProjectPackages(*plugins, project.Directory(), project.Settings(), m_allocator,
                                                 [this, &project](StringView library) { return StageLibrary(project, library); });
             (void)engine::project::LoadProjectPlugins(*plugins, m_services.linkedPlugins, project.Settings());
+            // The loaded packages' Data/ over the data mount, off again with the plugin host.
+            m_services.embeddedApp->LayProjectPluginData(project.Directory(),
+                                                         Span<const foundation::runtime::EnabledPlugin>(project.Settings().plugins.Data(),
+                                                                                                        project.Settings().plugins.Size()));
             context.SetPlugins(plugins);
             if (m_services.pluginsChanged)
                 m_services.pluginsChanged(plugins);
@@ -540,6 +547,15 @@ export namespace editor::app
                 return source != nullptr && cook->BadgeFor(*source) == editor::CookBadge::Missing;
             };
             context.OnCookRequestedFor = [cook](Array<Guid> roots) { cook->RequestCookFor(Move(roots), false); };
+            // What the settings name cooks though no record refers to it (a plugin's box sheet).
+            editor::EditorContext* settingsContext = &context;
+            cook->SettingsAssets = [settingsContext](Array<Guid>& out)
+            {
+                if (editor::EditorProject* project = settingsContext->Project())
+                    engine::project::ForEachSettingAsset(project->Settings(), [&out](const PropertyInfo&, const Guid& id) { out.PushBack(id); });
+                if (const foundation::runtime::PluginHost* plugins = settingsContext->Plugins())
+                    engine::project::ForEachPluginSettingAsset(*plugins, [&out](StringView, const PropertyInfo&, const Guid& id) { out.PushBack(id); });
+            };
             context.SourceAssetTypesOf = [builders](const TypeInfo& product) { return editor::mcp::SourceAssetTypesFor(*builders, product); };
             // The build lane's work (an export, an import's writes) reads the databases: mutations and new
             // cooks wait while it has any, as during a cook.

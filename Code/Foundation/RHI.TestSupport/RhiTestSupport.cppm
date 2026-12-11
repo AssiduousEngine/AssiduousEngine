@@ -20,6 +20,7 @@ export module foundation.rhi.testsupport;
 import foundation.core;
 import foundation.rhi;
 import foundation.vfs;
+import foundation.runtime; // the official plugins' data folders
 
 using namespace foundation::core;
 
@@ -35,12 +36,25 @@ export namespace foundation::rhi::testsupport
         return root.AsView();
     }
 
-    // A process-wide mount over the data root: what a ShaderSystemHost or a file provider reads
-    // engine shaders through in a test, exactly as the application's subsystems do.
+    // A process-wide mount over the data root with the official plugins' data laid over it (their
+    // packages beside it in the checkout): what a ShaderSystemHost or a file provider reads engine
+    // and plugin shaders through in a test, as the application's subsystems do.
     [[nodiscard]] inline foundation::vfs::IFileSystem& DataFileSystem()
     {
-        static foundation::vfs::NativeFileSystem fs(DataRoot(), DefaultAllocator());
-        return fs;
+        static foundation::vfs::LayeredFileSystem* fs = []()
+        {
+            IAllocator& allocator = DefaultAllocator();
+            auto* layered = allocator.New<foundation::vfs::LayeredFileSystem>(
+                MakeUnique<foundation::vfs::NativeFileSystem>(allocator, DataRoot(), allocator), u8"the data root", allocator);
+            for (const foundation::runtime::PluginDataFolder& plugin :
+                 foundation::runtime::FindSourcePluginDataFolders(PathParent(DataRoot()), allocator))
+            {
+                (void)layered->AddLayer(plugin.id.AsView(),
+                                        MakeUnique<foundation::vfs::NativeFileSystem>(allocator, plugin.folder.AsView(), allocator));
+            }
+            return layered;
+        }();
+        return *fs;
     }
 
     // A data-relative path resolved against the root ("Engine/Fonts/x.ttf" -> absolute).

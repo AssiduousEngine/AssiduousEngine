@@ -129,12 +129,34 @@ cp -r "Data/Branding" "$DIST/Data/Branding"
 cp -r "Data/Templates" "$DIST/Data/Templates"
 rm -rf "$DIST/Data/Editor/Mock"
 cp "Data/.dataroot" "$DIST/Data/.dataroot"
+echo "An editor distribution: official plugins' files are under Plugins/<id>." > "$DIST/Data/.distribution"
+
+#    The official plugins' files, which live in their packages (Code/Plugins/<Name>), no package
+#    folder being in a distribution: each one's Data/ (its data files), Content/ and Sources/ (its
+#    assets and what they import from) and manifest under Data/Plugins/<id>. The editor lays the
+#    data files over the data root and links the content into a project read-only, as a checkout's
+#    are laid and linked from the package.
+PLUGIN_SHADERS=()
+for package in Code/Plugins/*/; do
+    [ -d "$package/Data" ] || [ -d "$package/Content" ] || continue
+    id=$(sed -n 's|.*<string name="id">\(.*\)</string>.*|\1|p' "$package/Plugin.xml" | head -1)
+    [ -n "$id" ] || { echo "no id in $package/Plugin.xml" >&2; exit 1; }
+    mkdir -p "$DIST/Data/Plugins/$id"
+    for part in Data Content Sources; do
+        if [ -d "$package/$part" ]; then cp -r "$package/$part" "$DIST/Data/Plugins/$id/$part"; fi
+    done
+    cp "$package/Plugin.xml" "$DIST/Data/Plugins/$id/Plugin.xml"
+    if [ -d "$package/Data/Engine/Shaders" ]; then
+        PLUGIN_SHADERS+=(--plugin "$package/Data/Engine/Shaders")
+    fi
+done
 
 # 5. Data/Engine/Shaders: the pack into the dist's data root (Data/Engine/Shaders/shaders.dpak is the
-#    one path the runtime opens; a pack beside the exe is never found), and the marker that makes
-#    this editor start from the pack (the sources beside it came with Data/Engine).
+#    one path the runtime opens; a pack beside the exe is never found), the plugins' shaders in it
+#    with the engine's, and the marker that makes this editor start from the pack (the sources
+#    beside it came with Data/Engine and Data/Plugins).
 log "Cooking Data/Engine/Shaders/shaders.dpak ($FORMATS)"
-"$BIN/Tools.ShaderPack" "Data/Engine/Shaders" "$DIST/Data/Engine/Shaders/shaders.dpak" $FORMATS
+"$BIN/Tools.ShaderPack" "Data/Engine/Shaders" "$DIST/Data/Engine/Shaders/shaders.dpak" $FORMATS "${PLUGIN_SHADERS[@]}"
 echo "An editor distribution: start from shaders.dpak; the sources are for cooking." \
     > "$DIST/Data/Engine/Shaders/.pack-first"
 

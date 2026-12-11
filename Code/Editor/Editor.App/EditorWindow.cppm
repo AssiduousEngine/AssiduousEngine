@@ -172,7 +172,10 @@ export namespace editor::app
         /// frame and the sheet, with the user's theme overrides from `themeFolder` (made if it is
         /// not there; empty: none). False (logged) when the window, the device or the shaders are
         /// missing; the editor then runs with no interface.
-        bool Open(foundation::runtime::IApplicationHost& host, StringView dataRoot, const EditorLook& look, StringView themeFolder)
+        /// `data` is the data mount (the plugins' Data/ laid over the data root), kept by the caller;
+        /// `dataRoot` the folder, for the fonts the sheets name.
+        bool Open(foundation::runtime::IApplicationHost& host, foundation::vfs::IFileSystem& data, StringView dataRoot, const EditorLook& look,
+                  StringView themeFolder)
         {
             m_window = host.MainRenderWindow();
             if (m_window == nullptr || host.Graphics() == nullptr || host.Graphics()->Raw() == nullptr || host.Shell() == nullptr)
@@ -181,9 +184,8 @@ export namespace editor::app
                 return false;
             }
             m_dataRoot = String(dataRoot);
-            m_data = MakeUnique<foundation::vfs::NativeFileSystem>(m_allocator, dataRoot, m_allocator);
             m_shaders = MakeUnique<gui::VgShaderLibrary>(m_allocator, m_allocator);
-            if (!m_shaders->Load(*host.Graphics()->Raw(), *m_data))
+            if (!m_shaders->Load(*host.Graphics()->Raw(), data))
             {
                 LOG_ERROR(u8"Editor", u8"the GUI's shaders did not load from '{}'", dataRoot);
                 return false;
@@ -199,7 +201,7 @@ export namespace editor::app
             m_fonts = MakeUnique<fonts::TrueTypeFontService>(m_allocator, m_allocator);
             // Only Editor/ is swept for changes: the rest of the data root (the sample projects,
             // thousands of files) would make each sweep a spike.
-            m_resources = MakeUnique<editor::EditorResources>(m_allocator, m_allocator, dataRoot, StringView(u8"Editor"));
+            m_resources = MakeUnique<editor::EditorResources>(m_allocator, m_allocator, data, StringView(u8"Editor"));
             if (!themeFolder.IsEmpty())
             {
                 (void)CreateDirectories(themeFolder); // a place for the file the user writes
@@ -393,7 +395,6 @@ export namespace editor::app
             m_resources.Reset();
             m_fonts.Reset();
             m_shaders.Reset();
-            m_data.Reset();
             m_window = nullptr;
         }
 
@@ -480,7 +481,6 @@ export namespace editor::app
         String m_dataRoot;
         EditorLook m_look;
         foundation::graphics::RenderWindow* m_window = nullptr; // borrowed (the host's)
-        UniquePtr<foundation::vfs::NativeFileSystem> m_data;   // the shaders' mount
         UniquePtr<gui::VgShaderLibrary> m_shaders;
         UniquePtr<fonts::TrueTypeFontService> m_fonts;
         UniquePtr<editor::EditorResources> m_resources;

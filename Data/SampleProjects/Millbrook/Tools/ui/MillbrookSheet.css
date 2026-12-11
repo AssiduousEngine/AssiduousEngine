@@ -1,6 +1,6 @@
 /* Millbrook's look on the engine GUI, and the project's GUI sheet (guiStyleSheetIds): warm parchment
    on deep brown, as a village fair's signs are. Its screens are Title, Hud, Pause and Credits, which
-   Millbrook.as pushes. The dialogue box has a sheet of its own (box/MillbrookBox.css). */
+   Millbrook.as pushes. The dialogue box is the dialogue plugin's own, with a sheet of its own. */
 
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 screen.fades:entering { animation: fade-in 0.4s ease-out; }

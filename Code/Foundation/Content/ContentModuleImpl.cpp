@@ -21,13 +21,13 @@ using namespace foundation::vfs;
 
 namespace foundation::content
 {
-    void ContentDatabase::NoteDuplicate(const Guid& id, const Instance& kept, const Instance& replaced)
+    void ContentDatabase::NoteDuplicate(const Guid& id, const Instance& answering, const Instance& other)
     {
-        DuplicateId duplicate{id, kept.Path(), replaced.Path()};
+        DuplicateId duplicate{id, answering.Path(), other.Path()};
         LOG_ERROR(u8"Content",
                   u8"'{}' and '{}' have one guid: '{}' takes it, and a reference to it reaches that one only "
-                  u8"(give the copy a guid of its own)",
-                  duplicate.kept, duplicate.replaced, duplicate.replaced);
+                  u8"(give the other a guid of its own)",
+                  duplicate.answering, duplicate.other, duplicate.answering);
         m_duplicates.PushBack(Move(duplicate));
     }
 
@@ -162,7 +162,8 @@ namespace foundation::content
         : m_allocator(&allocator), m_mount(&mount),
           m_factory(static_cast<SerializerFactory&&>(factory)),
           m_headerFactory(static_cast<SerializerFactory&&>(options.headerFactory)),
-          m_onScanned(static_cast<Function<void(usize)>&&>(options.onScanned)), m_extension(fileExtension),
+          m_onScanned(static_cast<Function<void(usize)>&&>(options.onScanned)),
+          m_keepsIdentity(static_cast<Function<bool(StringView, StringView)>&&>(options.keepsIdentity)), m_extension(fileExtension),
           m_serializables(&serializables), m_types(&types), m_allGroups(allocator),
           m_allInstances(allocator)
     {
@@ -809,6 +810,10 @@ namespace foundation::content
         {
             return Status{ErrorCode::NotSupported};
         }
+        if (writable->IsReadOnly(instance->EnvelopePath().AsView()))
+        {
+            return Status{ErrorCode::ReadOnly}; // asked first: nothing is renamed, on disk or here
+        }
 
         const String folder = instance->OwningGroup().Path();
         const String oldEnvelope = instance->EnvelopePath();
@@ -859,6 +864,11 @@ namespace foundation::content
         if (writable == nullptr)
         {
             return Status{ErrorCode::NotSupported};
+        }
+        if (writable->IsReadOnly(instance->EnvelopePath().AsView()) ||
+            writable->IsReadOnly(JoinPath(to.Path().AsView(), instance->Name()).AsView()))
+        {
+            return Status{ErrorCode::ReadOnly}; // out of or into a read-only place: nothing moves
         }
 
         const String fromFolder = from.Path();
@@ -917,6 +927,14 @@ namespace foundation::content
             return Status{ErrorCode::AlreadyExists};
         }
         IWritableFileSystem* writable = m_mount->AsWritable();
+        if (writable != nullptr && writable->IsFixed(group.Path().AsView()))
+        {
+            return Status{ErrorCode::NotSupported}; // a link's group (a plugin's content) keeps its name
+        }
+        if (writable != nullptr && writable->IsReadOnly(group.Path().AsView()))
+        {
+            return Status{ErrorCode::ReadOnly};
+        }
         if (writable == nullptr)
         {
             return Status{ErrorCode::NotSupported};
@@ -948,6 +966,10 @@ namespace foundation::content
         if (writable == nullptr)
         {
             return Status{ErrorCode::NotSupported};
+        }
+        if (writable->IsReadOnly(instance->EnvelopePath().AsView()))
+        {
+            return Status{ErrorCode::ReadOnly}; // nothing deleted, and the record stays
         }
 
         // The envelope and every sidecar.
@@ -1166,9 +1188,13 @@ namespace foundation::content
             return Status{ErrorCode::NotSupported};
         } // the root
         IWritableFileSystem* writable = m_mount->AsWritable();
-        if (writable == nullptr)
+        if (writable == nullptr || writable->IsFixed(group.Path().AsView()))
         {
-            return Status{ErrorCode::NotSupported};
+            return Status{ErrorCode::NotSupported}; // nor a link's group (a plugin's content), nor one above it
+        }
+        if (writable->IsReadOnly(group.Path().AsView()))
+        {
+            return Status{ErrorCode::ReadOnly}; // nothing under it is deleted
         }
 
         // Instances first (copy the id list, since DeleteInstance unlinks from m_instances),

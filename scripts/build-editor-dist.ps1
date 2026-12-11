@@ -124,13 +124,37 @@ foreach ($folder in @("Engine", "Editor", "Branding", "Templates")) {
 }
 Remove-Item -Recurse -Force (Join-Path $Out "Data\Editor\Mock")
 Copy-Item "Data\.dataroot" (Join-Path $Out "Data\.dataroot")
+Set-Content (Join-Path $Out "Data\.distribution") "An editor distribution: official plugins' files are under Plugins/<id>."
+
+# The official plugins' files, which live in their packages (Code\Plugins\<Name>), no package folder
+# being in a distribution: each one's Data (its data files), Content and Sources (its assets and what
+# they import from) and manifest under Data\Plugins\<id>. The editor lays the data files over the data
+# root and links the content into a project read-only, as a checkout's are laid and linked from the package.
+$PluginShaders = @()
+foreach ($package in Get-ChildItem -Directory "Code\Plugins") {
+    $data = Join-Path $package.FullName "Data"
+    if (-not (Test-Path $data) -and -not (Test-Path (Join-Path $package.FullName "Content"))) { continue }
+    $manifest = Join-Path $package.FullName "Plugin.xml"
+    $match = Select-String -Path $manifest -Pattern '<string name="id">(.*)</string>' | Select-Object -First 1
+    if (-not $match) { throw "no id in $manifest" }
+    $id = $match.Matches[0].Groups[1].Value
+    $target = Join-Path $Out (Join-Path "Data\Plugins" $id)
+    New-Item -ItemType Directory -Force $target | Out-Null
+    foreach ($part in @("Data", "Content", "Sources")) {
+        $from = Join-Path $package.FullName $part
+        if (Test-Path $from) { Copy-Item -Recurse $from (Join-Path $target $part) }
+    }
+    Copy-Item $manifest (Join-Path $target "Plugin.xml")
+    $shaders = Join-Path $data "Engine\Shaders"
+    if (Test-Path $shaders) { $PluginShaders += @("--plugin", $shaders) }
+}
 
 # Data\Engine\Shaders: the pack goes INTO the dist's data root (Data\Engine\Shaders\shaders.dpak is the one
 # path the runtime opens), cooked for both Windows backends, and the marker that makes this editor start
 # from the pack (the sources beside it came with Data\Engine).
 Write-Host "== Cooking Data\Engine\Shaders\shaders.dpak ($Formats) =="
 $Shaders = Join-Path $Out "Data\Engine\Shaders"
-& (Join-Path $Bin "Tools.ShaderPack.exe") "Data\Engine\Shaders" (Join-Path $Shaders "shaders.dpak") $Formats.Split(" ")
+& (Join-Path $Bin "Tools.ShaderPack.exe") "Data\Engine\Shaders" (Join-Path $Shaders "shaders.dpak") $Formats.Split(" ") @PluginShaders
 if ($LASTEXITCODE -ne 0) { throw "cooking the shader pack failed" }
 Set-Content (Join-Path $Shaders ".pack-first") "An editor distribution: start from shaders.dpak; the sources are for cooking."
 

@@ -31,6 +31,10 @@ export namespace foundation::shaders
     struct ShaderCookOptions
     {
         StringView shaderDir;                    // source and #include root (e.g. Data/Engine/Shaders)
+        // Plugin packages' shader folders (<package>/Data/Engine/Shaders): their stage files cook as
+        // the engine's do, each with its own folder and then shaderDir on the include path. The
+        // pack holds them at the names they have under Engine/Shaders, as the data mount reads them.
+        Span<const StringView> pluginShaderDirs;
         StringView scratchDir;                   // WgslTranslator intermediates (must exist)
         Span<const CookedShaderFormat> formats;  // which backend blobs to emit
         bool validateWgsl = true;                // run tint over the WGSL
@@ -75,7 +79,7 @@ export namespace foundation::shaders
     // strips a used flag in dist. Quoted includes only (the corpus has no angle includes),
     // depth-limited and de-duplicated. Unreadable includes are skipped here; DXC reports them
     // during the actual compile.
-    inline void AppendExpandedSource(StringView shaderDir, StringView source, u32 depth,
+    inline void AppendExpandedSource(Span<const StringView> includeDirs, StringView source, u32 depth,
                                      Array<String>& visited, String& out)
     {
         constexpr u32 kMaxIncludeDepth = 8;
@@ -136,15 +140,19 @@ export namespace foundation::shaders
                     if (!seen)
                     {
                         visited.PushBack(String(includeName));
-                        String includePath(shaderDir);
-                        includePath += u8"/";
-                        includePath += includeName;
-                        const Result<Array<byte>> bytes = ReadFile(includePath.AsView());
+                        Result<Array<byte>> bytes = Err(ErrorCode::NotFound);
+                        for (usize dir = 0; dir < includeDirs.Size() && !bytes.HasValue(); ++dir)
+                        {
+                            String includePath(includeDirs[dir]);
+                            includePath += u8"/";
+                            includePath += includeName;
+                            bytes = ReadFile(includePath.AsView());
+                        }
                         if (bytes.HasValue())
                         {
                             const Array<byte>& b = bytes.Value();
                             AppendExpandedSource(
-                                shaderDir,
+                                includeDirs,
                                 StringView(reinterpret_cast<const char8_t*>(b.Data()), b.Size()),
                                 depth + 1, visited, out);
                             expanded = true;
@@ -330,20 +338,17 @@ export namespace foundation::shaders
         return ok;
     }
 
-    // Fill `pack` from every stage file under opts.shaderDir. On any error the pack is left partially
-    // filled and success is false; the caller decides whether to ship (a dist should not).
-    inline ShaderCookReport CookEngineShaders(Compiler& compiler, const ShaderCookOptions& opts,
-                                              CookedShaderPack& pack)
+    // Cooks every stage file in `folder` into `pack` (sorted for determinism), with `folder` and then
+    // the engine's shader folder on the include path. False when the folder cannot be listed.
+    inline bool CookShaderFolder(Compiler& compiler, WgslTranslator& translator, StringView folder,
+                                 const ShaderCookOptions& opts, CookedShaderPack& pack, ShaderCookReport& report)
     {
-        ShaderCookReport report;
-
-        // Enumerate the shader dir (stage files only, sorted for determinism).
         struct Collector
         {
             Array<String> files;
         } collector;
         const bool listed = ListDirectory(
-            opts.shaderDir,
+            folder,
             [](void* ctx, StringView name, bool isDir)
             {
                 if (!isDir)
@@ -354,18 +359,12 @@ export namespace foundation::shaders
             &collector);
         if (!listed)
         {
-            report.errors.PushBack(String(u8"could not list the shader directory"));
-            return report;
+            return false;
         }
         SortByBytes(collector.files);
 
-        // The effects' tables, from the includes that declare them.
-        (void)CookShaderEffects(opts.shaderDir, pack, report);
-
-        const StringView includePaths[] = {opts.shaderDir};
-
-        WgslTranslator translator(compiler, opts.scratchDir);
-        translator.SetValidateWithTint(opts.validateWgsl);
+        const StringView ownFolder[] = {folder, opts.shaderDir};
+        const Span<const StringView> includePaths(ownFolder, folder == opts.shaderDir ? 1u : 2u);
 
         for (const String& fileName : collector.files)
         {
@@ -376,7 +375,7 @@ export namespace foundation::shaders
                 continue; // .hlsli include or non-shader file
             }
 
-            String pathBuf(opts.shaderDir);
+            String pathBuf(folder);
             pathBuf += u8"/";
             pathBuf += fileName.AsView();
             const Result<Array<byte>> srcBytes = ReadFile(pathBuf.AsView());
@@ -396,7 +395,7 @@ export namespace foundation::shaders
             String expandedSource;
             {
                 Array<String> visitedIncludes;
-                AppendExpandedSource(opts.shaderDir, source, 0, visitedIncludes, expandedSource);
+                AppendExpandedSource(includePaths, source, 0, visitedIncludes, expandedSource);
             }
             FindUndeclaredFlagUses(expandedSource.AsView(), directive.mask, undeclared);
             if (!undeclared.IsEmpty())
@@ -414,8 +413,37 @@ export namespace foundation::shaders
 
             ++report.filesCooked;
             (void)CookShaderStage(compiler, translator, stem, stage, source, kCorpusEntryPoint,
-                                  directive.mask, fileName.AsView(), opts,
-                                  Span<const StringView>(includePaths, 1), pack, report);
+                                  directive.mask, fileName.AsView(), opts, includePaths, pack, report);
+        }
+        return true;
+    }
+
+    // Fill `pack` from every stage file under opts.shaderDir and each plugin shader folder. On any
+    // error the pack is left partially
+    // filled and success is false; the caller decides whether to ship (a dist should not).
+    inline ShaderCookReport CookEngineShaders(Compiler& compiler, const ShaderCookOptions& opts,
+                                              CookedShaderPack& pack)
+    {
+        ShaderCookReport report;
+
+        // The effects' tables, from the includes that declare them.
+        (void)CookShaderEffects(opts.shaderDir, pack, report);
+
+        WgslTranslator translator(compiler, opts.scratchDir);
+        translator.SetValidateWithTint(opts.validateWgsl);
+
+        // The engine's folder, then each plugin's, its own folder first on the include path.
+        if (!CookShaderFolder(compiler, translator, opts.shaderDir, opts, pack, report))
+        {
+            report.errors.PushBack(String(u8"could not list the shader directory"));
+            return report;
+        }
+        for (const StringView folder : opts.pluginShaderDirs)
+        {
+            if (!CookShaderFolder(compiler, translator, folder, opts, pack, report))
+            {
+                report.errors.PushBack(Format(u8"could not list the plugin shader directory '{}'", folder));
+            }
         }
 
         report.success = report.errors.IsEmpty();

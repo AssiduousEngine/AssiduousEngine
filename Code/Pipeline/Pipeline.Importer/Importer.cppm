@@ -48,8 +48,9 @@ export namespace pipeline
         ImportContext(IAllocator& alloc, foundation::vfs::NativeFileSystem& sourcesMount) : allocator(&alloc), sources(&sourcesMount) {}
 
         IAllocator* allocator;
-        // The project's sources, its code folder laid in as Code/ (kCodeGroup): what the import's
-        // copies are written through and its names resolve against.
+        // The project's sources, its code folder linked in as Code/ (kCodeGroup) and each enabled
+        // plugin's Sources/ as Plugins/<id>: what the import's copies are written through and its
+        // names resolve against, so an import into a plugin's group copies into its package.
         foundation::vfs::NativeFileSystem* sources;
         // The folder under the sources this import's copies go in: its asset group's folder (a
         // model's own group, Models/Crate), under Code/ for code. Empty: the sources' root.

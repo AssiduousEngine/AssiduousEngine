@@ -3,7 +3,7 @@ add_executable(Terrain.Engine.Tests TestsMain.cpp TerrainComponentTests.cpp Terr
 target_link_libraries(Terrain.Engine.Tests PRIVATE
     Plugins::Terrain.Engine Foundation::VFS Foundation::Scene Foundation::Scene.Resource Foundation::Resource
     Foundation::Heightfield Foundation::RHI Foundation::RHI.Null Foundation::Render Foundation::Shaders
-    Foundation::Shaders.System Foundation::Geometry Foundation::Materials
+    Foundation::Shaders.System Foundation::Geometry Foundation::Materials Foundation::RHI.TestSupport
     doctest::doctest)
 target_compile_definitions(Terrain.Engine.Tests PRIVATE DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS)
 target_compile_options(Terrain.Engine.Tests PRIVATE

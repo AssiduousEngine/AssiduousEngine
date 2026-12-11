@@ -381,3 +381,23 @@ extern \"C\" const foundation::runtime::LinkedPlugin* LinkedPlugins(foundation::
     # template records it carries, and where an export finds each one's deploy files.
     file(GENERATE OUTPUT "$<TARGET_FILE_DIR:${target}>/${target}.plugins" CONTENT "${_plugins_list}")
 endfunction()
+
+# util_plugin_shader_cook(<arguments> <sources>)
+#
+# What a Tools.ShaderPack command needs to cook the official plugins' shaders with the engine's:
+# <arguments> gets a `--plugin <folder>` pair for each package under Code/Plugins with a
+# Data/Engine/Shaders folder, and <sources> their shader files, for the command's DEPENDS.
+function(util_plugin_shader_cook out_arguments out_sources)
+    file(GLOB _plugin_shader_folders LIST_DIRECTORIES true CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Code/Plugins/*/Data/Engine/Shaders")
+    set(_arguments "")
+    set(_sources "")
+    foreach(_folder IN LISTS _plugin_shader_folders)
+        if(IS_DIRECTORY "${_folder}")
+            list(APPEND _arguments --plugin "${_folder}")
+            file(GLOB _files CONFIGURE_DEPENDS "${_folder}/*.hlsl" "${_folder}/*.hlsli")
+            list(APPEND _sources ${_files})
+        endif()
+    endforeach()
+    set(${out_arguments} ${_arguments} PARENT_SCOPE)
+    set(${out_sources} ${_sources} PARENT_SCOPE)
+endfunction()

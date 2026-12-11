@@ -7,7 +7,7 @@
 util_add_plugin(${CMAKE_SOURCE_DIR}/Data/SampleProjects/NativeSample/Plugins/NativeSample)
 
 add_executable(Integration.Plugins TestsMain.cpp NativeSampleTests.cpp DialoguePluginTests.cpp DialogueCookTests.cpp DialogueEditorTests.cpp
-    DialogueRunTests.cpp MillbrookSampleTests.cpp ScriptLanguagePluginTests.cpp)
+    DialogueRunTests.cpp MillbrookSampleTests.cpp ScriptLanguagePluginTests.cpp PluginDataTests.cpp)
 set(_integration_plugins nativesample audio_miniaudio audio dialogue physics_jolt physics) # Millbrook's sound and dialogue, and its and NativeSample's physics
 if(OPTION_PLUGIN_ANGELSCRIPT)
     list(APPEND _integration_plugins angelscript) # Millbrook's scripts

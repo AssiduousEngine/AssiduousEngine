@@ -226,9 +226,52 @@ namespace pipeline
         CollectInstances(m_sourceDb->RootGroup(), instances);
 
         HashMap<Guid, i32> levels; // read-dep depth per source (0 = no reads)
-        for (content::Instance* instance : instances)
+        if (!m_heldBack)
         {
-            PlanInstance(*instance, force, plan, levels, nullptr);
+            for (content::Instance* instance : instances)
+            {
+                PlanInstance(*instance, force, plan, levels, nullptr);
+            }
+        }
+        else
+        {
+            // What is not held back plans, and so does a held-back record that cooked before;
+            // the rest waits until the dependencies of what planned reach it.
+            HashMap<Guid, content::Instance*> waiting;
+            Array<Guid> queue;
+            for (content::Instance* instance : instances)
+            {
+                if (m_heldBack(*instance) && m_db.Find(instance->Id()) == nullptr)
+                {
+                    waiting.InsertOrAssign(instance->Id(), instance);
+                    continue;
+                }
+                AssetDependencies deps;
+                PlanInstance(*instance, force, plan, levels, &deps);
+                for (const Guid& id : deps.reads)
+                    queue.PushBack(id);
+                for (const Guid& id : deps.references)
+                    queue.PushBack(id);
+            }
+            for (const Guid& root : m_heldBackRoots)
+                queue.PushBack(root);
+            for (usize head = 0; head < queue.Size() && waiting.Size() > 0; ++head)
+            {
+                content::Instance** reached = waiting.Find(queue[head]);
+                if (reached == nullptr)
+                {
+                    continue;
+                }
+                content::Instance* instance = *reached;
+                waiting.Remove(queue[head]);
+                AssetDependencies deps;
+                PlanInstance(*instance, force, plan, levels, &deps);
+                for (const Guid& id : deps.reads)
+                    queue.PushBack(id);
+                for (const Guid& id : deps.references)
+                    queue.PushBack(id);
+            }
+            plan.heldBack = waiting.Size();
         }
 
         // Dependency order: stable sort by level (reads cook before their consumers).
@@ -661,6 +704,11 @@ namespace pipeline
 
         // 1. The source envelope (import settings, identity, embedded stream directory).
         h = detail::FoldHash(h, 'E', scan.envelopeHash);
+        // 1b. What the owner folds in for it (a plugin's version, for its content).
+        if (m_recipeSalt)
+        {
+            h = detail::FoldHash(h, 'P', m_recipeSalt(instance));
+        }
 
         // 2. Source files: the implicit fileName and declared extras, in declaration order.
         const CookRecord* previous = m_db.Find(instance.Id());

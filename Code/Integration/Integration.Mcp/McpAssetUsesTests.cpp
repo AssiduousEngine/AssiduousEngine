@@ -585,3 +585,93 @@ TEST_CASE("integration.mcp: asset_rename - keeps the guid, the default scene's p
     session.project = nullptr;
     RemoveDirectoryRecursive(u8"mcp_rename_project");
 }
+
+// A plugin's content in the project: an asset of it referring to one of the project's own is listed
+// under pluginReferences, one referring to the plugin's own is not, and a guid its record shares
+// with the project's is listed under pluginIdClashes, the project's answering.
+TEST_CASE("integration.mcp: project_health - a plugin's assets reach only their plugin, and share no guid")
+{
+    RemoveDirectoryRecursive(u8"mcp_health_plugin_project");
+
+    McpServer server;
+    server.Paths().AddFolder(GetCurrentDirectory().AsView());
+    editor::mcp::ProjectSession session;
+    pipeline::BuilderRegistry builders{DefaultAllocator()};
+    pipeline::RegisterPipelineTypes();
+    pipeline::RegisterAllBuilders(builders, foundation::vfs::FindDataRoot());
+    editor::mcp::ProjectOwner owner;
+    editor::mcp::RegisterProjectOpenTools(server, session, owner);
+    editor::mcp::RegisterProjectHealthTool(server, session, builders);
+    (void)UsesCallOk(server, u8"project_create",
+                     UsesWith(UsesWith(UsesObj(), u8"directory", u8"mcp_health_plugin_project"), u8"name", u8"Lamps"));
+    (void)UsesCallOk(server, u8"project_open", UsesWith(UsesObj(), u8"directory", u8"mcp_health_plugin_project"));
+
+    // A project package with content, enabled: its assets are the group Plugins/lamp.
+    REQUIRE(CreateDirectories(u8"mcp_health_plugin_project/Plugins/Lamp/Content"));
+    session.project->Settings().EnablePlugin(u8"lamp").path = String(u8"Plugins/Lamp");
+    REQUIRE(session.project->SaveSettings().IsOk());
+    (void)session.project->RelinkPluginContent();
+    foundation::content::Group* root = session.project->SourceDb().RootGroup();
+    foundation::content::Group* lamp = root->CreateGroup(u8"Plugins")->CreateGroup(u8"lamp");
+
+    auto* stone = root->CreateInstance(u8"stone", pipeline::TextureAsset::StaticType());
+    auto* glass = lamp->CreateInstance(u8"glass", pipeline::TextureAsset::StaticType());
+    {
+        pipeline::TextureAsset texture;
+        REQUIRE(stone->WriteObject(texture).IsOk());
+        REQUIRE(glass->WriteObject(texture).IsOk());
+    }
+    CHECK(FileExists(u8"mcp_health_plugin_project/Plugins/Lamp/Content/glass.xasset")); // written into the package
+    auto* own = lamp->CreateInstance(u8"own", pipeline::MaterialAsset::StaticType());
+    auto* reaching = lamp->CreateInstance(u8"reaching", pipeline::MaterialAsset::StaticType());
+    {
+        pipeline::MaterialAsset material;
+        material.source.textureSlots.PushBack(String(u8"albedo"));
+        material.source.textureIds.PushBack(glass->Id());
+        REQUIRE(own->WriteObject(material).IsOk());
+        material.source.textureIds[0] = stone->Id();
+        REQUIRE(reaching->WriteObject(material).IsOk());
+    }
+
+    // asset_list says which plugin's content a record is, and whether it may change.
+    editor::mcp::RegisterAssetTools(server, session);
+    const JsonValue listed = UsesCallOk(server, u8"asset_list", UsesObj());
+    usize plugins = 0;
+    for (i64 i = 0; i < listed.Get(u8"assets").Count(); ++i)
+    {
+        const JsonValue& asset = listed.Get(u8"assets").At(static_cast<usize>(i));
+        if (asset.Has(u8"plugin"))
+        {
+            ++plugins;
+            CHECK(asset.Get(u8"plugin").AsString() == StringView(u8"lamp"));
+            CHECK(asset.Get(u8"readOnly").AsBool() == false);
+        }
+    }
+    CHECK(plugins == 3u); // glass, own, reaching; the project's stone says none
+
+    JsonValue health = UsesCallOk(server, u8"project_health", UsesObj());
+    CHECK(health.Get(u8"sound").AsBool() == false);
+    const JsonValue& references = health.Get(u8"pluginReferences");
+    REQUIRE(references.Count() == 1);
+    CHECK(references.At(0).Get(u8"from").Get(u8"name").AsString() == StringView(u8"reaching"));
+    CHECK(references.At(0).Get(u8"to").Get(u8"name").AsString() == StringView(u8"stone"));
+    CHECK(references.At(0).Get(u8"reason").AsString().AsView().Contains(u8"the project's own asset"));
+    CHECK(health.Get(u8"pluginIdClashes").Count() == 0);
+
+    // A copy of the plugin's record in the project, same guid: listed, the project's answering.
+    const Guid glassId = glass->Id();
+    const Result<Array<byte>> bytes = ReadFile(u8"mcp_health_plugin_project/Plugins/Lamp/Content/glass.xasset");
+    REQUIRE(bytes.HasValue());
+    REQUIRE(WriteFile(u8"mcp_health_plugin_project/Content/glass.xasset", Span<const byte>(bytes.Value().Data(), bytes.Value().Size())).IsOk());
+    (void)UsesCallOk(server, u8"project_open", UsesWith(UsesObj(), u8"directory", u8"mcp_health_plugin_project"));
+    CHECK(session.project->SourceDb().GetInstance(glassId)->Path() == String(u8"glass"));
+    health = UsesCallOk(server, u8"project_health", UsesObj());
+    const JsonValue& clashes = health.Get(u8"pluginIdClashes");
+    REQUIRE(clashes.Count() == 1);
+    CHECK(clashes.At(0).Get(u8"answering").AsString() == StringView(u8"glass"));
+    CHECK(clashes.At(0).Get(u8"other").AsString() == StringView(u8"Plugins/lamp/glass"));
+
+    owner.project.Reset();
+    session.project = nullptr;
+    RemoveDirectoryRecursive(u8"mcp_health_plugin_project");
+}

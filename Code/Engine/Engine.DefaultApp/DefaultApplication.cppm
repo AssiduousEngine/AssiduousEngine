@@ -66,6 +66,16 @@ export namespace engine::runtime
     // Foundation aliases (sibling engine::* namespaces would otherwise shadow these).
     namespace net = foundation::net;
 
+    /// Lays the plugin's data folder `folder` (its package's Data/) over `data` under the plugin's
+    /// id, so a file it holds is read at the path it would have under the data root. True when laid
+    /// or when there is no such folder; false, logged naming both, when a file in it is already in
+    /// the mount.
+    bool LayPluginData(foundation::vfs::LayeredFileSystem& data, core::StringView id, core::StringView folder);
+    /// Lays the data folder of every plugin the running binary has: the packages the build listed
+    /// beside it (a source checkout's), and the copies an editor distribution keeps under
+    /// `dataRoot` (Plugins/<id>/Data).
+    void LayOwnPluginData(foundation::vfs::LayeredFileSystem& data, core::StringView dataRoot);
+
     class DefaultApplication : public IApplication,
                                public foundation::scene::ISceneObserver,
                                public engine::IPluginDomainObserver
@@ -155,8 +165,19 @@ export namespace engine::runtime
         /// engine data through it by data-relative path ("Engine/Fonts/...", "Engine/Shaders/...").
         [[nodiscard]] foundation::vfs::IFileSystem& DataFileSystem() noexcept
         {
-            return *m_dataFileSystem;
+            return *m_dataLayers;
         }
+        /// Preset before Configure: a layered data mount the host made and keeps (the editor reads
+        /// its own files through the same one), borrowed; plugin packages are laid on it. No data
+        /// root is resolved then.
+        void SetDataLayers(foundation::vfs::LayeredFileSystem& mount) { m_dataLayers = &mount; }
+        /// Lays the `Data/` folder of each project package `enabled` names that the plugin host
+        /// loaded over the data mount, under the plugin's id, so a file it holds is read at the path
+        /// it would have under the data root. Called after the project's plugins load; they come off
+        /// again with the plugin host (DestroyPluginHost). The packages the binary links are laid in
+        /// Configure, from the list the build writes beside it. A package whose Data/ holds a file
+        /// already in the mount is not laid, and that is logged naming both.
+        void LayProjectPluginData(core::StringView projectDir, core::Span<const foundation::runtime::EnabledPlugin> enabled);
 
         /// The process's plugin host, for `role`: over this app's subsystem manager, checking
         /// plugins against this engine's version, and given what this app offers its plugins (the
@@ -359,6 +380,8 @@ export namespace engine::runtime
         core::String m_dataRootOverride; // preset (SetDataRoot); empty = discover
         core::String m_dataRoot;         // resolved in Configure
         core::UniquePtr<foundation::vfs::IFileSystem> m_dataFileSystem; // the data mount (owned)
+        foundation::vfs::LayeredFileSystem* m_dataLayers = nullptr;    // the data mount every reader is given: owned through m_dataFileSystem, or the host's
+        core::Array<core::String> m_projectDataLayers;                  // the project packages' layers, off with the plugin host
         // What CreatePluginHost hands the process's plugin host, which goes before them.
         foundation::runtime::ClientServices m_clientServices;
         core::UniquePtr<engine::EnginePluginServices> m_enginePluginServices;

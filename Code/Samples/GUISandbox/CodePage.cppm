@@ -6,7 +6,7 @@
 // running it (IScriptManager::Check), and its errors become the editor's diagnostics. A click in
 // the gutter sets a breakpoint. Completion and hover come from the surface the script backend bound
 // (DescribeBoundApi) and the language's words. A shader editor sits beside it. The languages are
-// the editor's own (Data/Editor/Code), read through the XML serialization.
+// the editor's own (Editor/Code under the data root, a script language's in its plugin's package), read through the XML serialization.
 
 module;
 #include "Core/Prelude.h"
@@ -42,7 +42,7 @@ export namespace sandbox
                 m_api = m_scripts->DescribeBoundApi();
         }
 
-        /// Reads a language definition (the XML of one of Data/Editor/Code's files).
+        /// Reads a language definition (the XML of one of the Editor/Code files).
         [[nodiscard]] bool ReadLanguage(StringView text, gui::CodeLanguage& out)
         {
             xml::XmlDocument doc(m_allocator);

@@ -135,9 +135,10 @@ export namespace editor::mcp
                                       u8"was written.",
                                       instance.Name(), object.Error().AsView()));
                 }
-                if (!instance.WriteObject(*object.Value()).IsOk())
+                if (const Status written = instance.WriteObject(*object.Value()); !written.IsOk())
                 {
-                    return Err(Format(u8"could not write '{}'", instance.Name()));
+                    return Err(written.Code() == ErrorCode::ReadOnly ? editor::EditorProject::ReadOnlyContent(instance)
+                                                                     : Format(u8"could not write '{}'", instance.Name()));
                 }
                 if (s->onAssetWritten)
                 {

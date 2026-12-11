@@ -20,7 +20,7 @@ namespace dialogue
 {
     REFLECT_MEMBERS(DialogueSettings, "rtti::dialogue")
     {
-        builder.DataVersion(1);
+        builder.DataVersion(2).ReadsDataVersionsFrom(1); // 2: stockBoxDocument; a version 1 entry reads without it
         RegisterArrayType<String>(); // the two lists
         builder.Property<&DialogueSettings::cast>("cast")
             .PropAttribute(foundation::settings::kSettingLabelAttribute, String(u8"Default cast"))
@@ -44,6 +44,10 @@ namespace dialogue
             .PropAttribute("color", true);
         builder.Property<&DialogueSettings::stockBox>("stockBox").PropAttribute(foundation::settings::kSettingLabelAttribute,
                                                                                String(u8"Stock box"));
+        builder.Property<&DialogueSettings::stockBoxDocument>("stockBoxDocument")
+            .PropAttribute(foundation::settings::kSettingLabelAttribute, String(u8"Stock box document"))
+            .PropAttribute(foundation::settings::kSettingAssetTypeAttribute, String(u8"GuiDocumentAsset"))
+            .PropAttribute(foundation::settings::kSettingEmptyTextAttribute, String(u8"(the plugin's own)"));
         builder.Property<&DialogueSettings::stockBoxSheet>("stockBoxSheet")
             .PropAttribute(foundation::settings::kSettingLabelAttribute, String(u8"Stock box sheet"))
             .PropAttribute(foundation::settings::kSettingAssetTypeAttribute, String(u8"GuiStyleSheetAsset"))
@@ -67,6 +71,8 @@ namespace dialogue
         foundation::core::Serialize(ar, "fadeSeconds", fadeSeconds);
         foundation::core::Serialize(ar, "fadeColor", fadeColor);
         foundation::core::Serialize(ar, "stockBox", stockBox);
+        if (ar.Mode() == SerializeMode::Write || ar.Version() >= 2) // a version 1 entry has none
+            foundation::core::Serialize(ar, "stockBoxDocument", stockBoxDocument);
         foundation::core::Serialize(ar, "stockBoxSheet", stockBoxSheet);
         foundation::core::Serialize(ar, "typingSpeed", typingSpeed);
         foundation::core::Serialize(ar, "advanceAction", advanceAction);

@@ -432,6 +432,14 @@ export namespace editor::app
                 if (!plugin.problem.IsEmpty() || m_bag->FindInfo(path) == nullptr || !m_bag->GetValue(path, 0).AsBool() ||
                     settings.FindPlugin(plugin.id.AsView()) != nullptr)
                     continue;
+                if (const editor::EditorProject* project = m_context->Project())
+                {
+                    if (const String refusal = project->PluginEnableRefusal(plugin.id.AsView(), plugin.path.AsView()); !refusal.IsEmpty())
+                    {
+                        m_context->Notify(editor::NoticeKind::Error, refusal.AsView());
+                        continue;
+                    }
+                }
                 settings.EnablePlugin(plugin.id.AsView()).path = String(plugin.path.AsView(), m_allocator);
                 m_pluginsChanged = true;
             }

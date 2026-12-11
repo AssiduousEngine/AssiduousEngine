@@ -35,6 +35,13 @@ export namespace dialogue
     [[nodiscard]] StringView DialogueStockBoxMarkup() noexcept;
     [[nodiscard]] StringView DialogueStockBoxSheet() noexcept;
 
+    /// How the stock box looks: its markup (a GUI document's) and its sheet.
+    struct DialogueBoxLook
+    {
+        String markup;
+        String css;
+    };
+
     class DialogueStockBox
     {
     public:
@@ -50,12 +57,12 @@ export namespace dialogue
         DialogueStockBox(const DialogueStockBox&) = delete;
         DialogueStockBox& operator=(const DialogueStockBox&) = delete;
 
-        /// Shows `notice` in the box on `stack`, styled by `css` (`gui`'s style manager), typing
-        /// it out from the start.
-        void ShowLine(engine::gui::GuiSubsystem& gui, foundation::gui::ScreenStack& stack, StringView css,
+        /// Shows `notice` in the box on `stack`, built from `look`'s markup and styled by its sheet
+        /// (`gui`'s style manager), typing it out from the start.
+        void ShowLine(engine::gui::GuiSubsystem& gui, foundation::gui::ScreenStack& stack, const DialogueBoxLook& look,
                       const DialogueLineNotice& notice, const DialogueSpeaker* speaker);
         /// Shows the choice's answers under the line shown last, the first focused.
-        void ShowChoice(engine::gui::GuiSubsystem& gui, foundation::gui::ScreenStack& stack, StringView css,
+        void ShowChoice(engine::gui::GuiSubsystem& gui, foundation::gui::ScreenStack& stack, const DialogueBoxLook& look,
                         const DialogueChoiceNotice& notice);
         /// Takes the box off its stack.
         void Hide();
@@ -82,7 +89,7 @@ export namespace dialogue
 
     private:
         // Makes the box on `stack` when it is not there, styled by `css`.
-        bool Ensure(engine::gui::GuiSubsystem& gui, foundation::gui::ScreenStack& stack, StringView css);
+        bool Ensure(engine::gui::GuiSubsystem& gui, foundation::gui::ScreenStack& stack, const DialogueBoxLook& look);
         void ClearAnswers();
         void ShowTyped();
 

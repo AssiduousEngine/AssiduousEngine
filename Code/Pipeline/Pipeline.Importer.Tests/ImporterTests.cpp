@@ -240,7 +240,7 @@ TEST_CASE("importer: a copy into Code lands in the project's code folder")
         return path;
     };
     foundation::vfs::NativeFileSystem sourcesMount(sources.AsView(), DefaultAllocator());
-    sourcesMount.MapFolder(kCodeGroup, code.AsView());
+    sourcesMount.Link(kCodeGroup, code.AsView());
     ImportContext context{DefaultAllocator(), sourcesMount};
     context.ledgerPath = ImportLedgerPath(PathJoin(dir.AsView(), u8".cache").AsView());
     context.folder = String(u8"Code");

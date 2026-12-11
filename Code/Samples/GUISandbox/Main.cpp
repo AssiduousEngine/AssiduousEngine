@@ -374,6 +374,7 @@ private:
     f32 m_deltaTime = 0.0f;
     f32 m_totalTime = 0.0f;
     String m_dataRoot;
+    Array<foundation::runtime::PluginDataFolder> m_pluginData; // the official packages' Data/, beside the data root
     UniquePtr<vfs::NativeFileSystem> m_dataFileSystem;
     UniquePtr<gui::VgShaderLibrary> m_shaders;
     UniquePtr<gui::GuiHost> m_guiHost;      // the window's GUI: input, frames, the baker
@@ -383,7 +384,18 @@ private:
         if (m_host != nullptr)
             m_host->RequestExit(0);
     }
-    [[nodiscard]] String DataPath(StringView relative) const { return vfs::DataPath(m_dataRoot.AsView(), relative); }
+    // A data file: under the data root, else in the official plugin package that holds it (the
+    // plugins' icons and languages are in their packages, beside the data root in a checkout).
+    [[nodiscard]] String DataPath(StringView relative) const
+    {
+        String path = vfs::DataPath(m_dataRoot.AsView(), relative);
+        if (FileExists(path.AsView()))
+            return path;
+        for (const foundation::runtime::PluginDataFolder& plugin : m_pluginData)
+            if (String inPlugin = PathJoin(plugin.folder.AsView(), relative); FileExists(inPlugin.AsView()))
+                return inPlugin;
+        return path;
+    }
     // The image tests and the bench draw offscreen on a fixed clock: the window shows nothing.
     [[nodiscard]] bool DrawsOffscreen() const noexcept { return m_imageTests || !m_benchPage.IsEmpty(); }
     void Layout(); // the panes' regions: the root on show, the inspector's pane at its right
@@ -726,6 +738,7 @@ void GUISandbox::OnStartup(runtime::IApplicationHost& host)
         return;
     }
     m_dataFileSystem = MakeUnique<vfs::NativeFileSystem>(AppRoot(), m_dataRoot.AsView(), AppRoot());
+    m_pluginData = foundation::runtime::FindSourcePluginDataFolders(PathParent(m_dataRoot.AsView()), AppRoot());
     gui::RegisterGuiElements(); // the GUI's widgets, creatable by tag from markup
     gui::RegisterToolkitElements(); // and the toolkit's
     gui::RegisterCodeElements();    // and the code editor

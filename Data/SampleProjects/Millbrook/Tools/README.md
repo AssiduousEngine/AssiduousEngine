@@ -29,9 +29,9 @@ in `generated/` (gitignored); the imported copies live in the project's `Sources
    the commands, the pause menu, the ending, the credits, the three save slots) the startup script. The rest: the player
    (`Player`) and the quarter-turn camera (`CameraRig`).
 6. **The conversations**: `dialogue.py` imports `dialogue/*.dialogue` (Square, Bakery, Mill), writes
-   the cast and the dialogue assets, imports the stock box's sheet (`box/MillbrookBox.css`), sets
-   the plugin's settings (the game's commands and flags, the stock box) and checks every file with
-   `dialogue_validate`.
+   the cast and the dialogue assets, sets the plugin's settings (the game's commands and flags, the
+   stock box, which is the dialogue plugin's own conversation box from its content) and checks every
+   file with `dialogue_validate`.
 
 A change to a conversation is an edit to its file under `dialogue/` and a re-run of `dialogue.py`;
 a change to a script, of `importscripts.py <Name>`.

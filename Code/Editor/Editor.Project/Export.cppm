@@ -71,6 +71,8 @@ export namespace editor
         Group, // an instance under a group flagged "Always export contents" (ExportRoots::groups)
         ManifestDefault, // an asset the manifest's settings or a loaded plugin's settings name
                          // (input map, bus layout, UI font, the loading document, a dialogue cast)
+        Own,             // a record of the project's own: an export that does not prune ships them
+                         // all, and a plugin's content only when they reach it
     };
 
     [[nodiscard]] StringView ExportRootReasonName(ExportRootReason r);
@@ -117,6 +119,14 @@ export namespace editor
 
     namespace detail
     {
+        // The shader folders (<plugin data>/Engine/Shaders) of the plugins the project enables on
+        // `platform`, which the export's shader pack cooks with the engine's: a project package's in
+        // its folder, an official plugin's in its package as the build listed it beside this tool or
+        // the player (a source checkout's), else in the copy an editor distribution keeps under the
+        // data root. A plugin whose manifest is found and does not enable it there is left out.
+        // Defined in ExportImpl.cpp.
+        [[nodiscard]] Array<String> PluginShaderFolders(const EditorProject& project, StringView dataRoot, StringView platform);
+
         // Which player a preset's dist runs: the template's when it carries every plugin the project
         // enables on the preset's platform at a version at least the one known here and the project
         // enables none of its own packages there, else one built for the project (`reason` says why).
@@ -226,7 +236,7 @@ export namespace editor
         // When `reachablePaths` is non-null, packs only files whose owning instance path is in the
         // set (closure pruning); null packs the whole tree (the default, export everything).
         // `excludedPaths` names instances whose files are left out (a stripped copy is staged
-        // instead).
+        // instead, or the source is gone).
         bool PackTree(foundation::vfs::IFileSystem& mount,
                       foundation::vfs::IEnumerableFileSystem& enumerable, StringView folder,
                       foundation::vfs::PakBuilder& pak, usize& fileCount,
@@ -257,7 +267,7 @@ export namespace editor
                 }
                 if (excludedPaths != nullptr && FileOwnerReachable(path.AsView(), *excludedPaths))
                 {
-                    continue; // replaced by a staged copy
+                    continue; // left out: replaced by a staged copy, or its source is gone
                 }
                 UniquePtr<IStream> stream = mount.Open(path.AsView(), FileMode::Read);
                 if (!stream)
@@ -543,6 +553,12 @@ export namespace editor
     /// CookDriver::PlanFor with; PlanFor then closes the asset-to-asset edges. `scanner` supplies
     /// the scene-to-asset edges. Without it the scene contents cannot be discovered, so the caller
     /// must supply it when pruning.
+    /// The roots of an export that does not prune, in a project with plugin content: every record
+    /// of the project's own (Own), then the export roots, so all of the project's content ships and
+    /// a plugin's only where something reaches it.
+    [[nodiscard]] Array<ExportRoot> ContentRoots(EditorProject& project, const foundation::runtime::PluginHost* plugins,
+                                                 StringView platform);
+
     [[nodiscard]] Array<Guid> ExpandReachableRoots(EditorProject& project,
                                                    const Array<ExportRoot>& seeds,
                                                    const SceneReferenceScanner& scanner);
@@ -714,6 +730,12 @@ export namespace editor
     {
         const foundation::runtime::PluginHost* host = nullptr; // what the scripts are checked against
         const ExportPluginServices* hooks = nullptr;           // what runs over the staged dist
+        /// For a preset that does not prune, in a project with plugin content: the reachable roots
+        /// from every record of the project's own and the export roots (ContentRoots, expanded
+        /// across the scenes), found where scenes load (the editor's main thread). A plugin's
+        /// content ships only when they reach it. Null: found with the scanner when one is given,
+        /// else everything ships, with a warning.
+        const Array<Guid>* contentReach = nullptr;
     };
 
     /// Produces one preset's dist under `outRoot`: resolves its template, exports the content
