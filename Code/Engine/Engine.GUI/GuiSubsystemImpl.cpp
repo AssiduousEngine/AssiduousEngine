@@ -413,7 +413,8 @@ namespace engine::gui
         builder.Attribute("displayName", String(u8"GUI Billboard"))
             .Attribute("category", String(u8"GUI"))
             .Attribute("description", String(u8"Shows a GUI document over the entity, such as a nameplate or a health bar."))
-            .DataVersion(1);
+            .DataVersion(2)           // v2: scalerMode, referenceResolution
+            .ReadsDataVersionsFrom(1); // a v1 record reads as ConstantPixel
         builder.Apply(&foundation::script::ComponentMethods<GuiBillboardComponent>);
         builder.Method<&GuiBillboardComponent::rootNode, Node>("root"); // typed as Node: AngelScript binds a Variant return only typed
         builder.Property<&GuiBillboardComponent::document>("document");
@@ -424,6 +425,8 @@ namespace engine::gui
         builder.Property<&GuiBillboardComponent::referenceDistance>("referenceDistance");
         builder.Property<&GuiBillboardComponent::minScale>("minScale");
         builder.Property<&GuiBillboardComponent::maxScale>("maxScale");
+        builder.Property<&GuiBillboardComponent::scalerMode>("scalerMode");
+        builder.Property<&GuiBillboardComponent::referenceResolution>("referenceResolution");
         builder.Property<&GuiBillboardComponent::visible>("visible");
     }
 
@@ -449,6 +452,11 @@ namespace engine::gui
             const f32 distance = Max(Length(Float3{point.x - cameraPosition.x, point.y - cameraPosition.y, point.z - cameraPosition.z}), 0.001f);
             placement.Scale = Clamp(billboard.referenceDistance / distance, billboard.minScale, billboard.maxScale);
         }
+        // As a canvas fits its reference resolution into the view (the smaller of the two ratios).
+        const Float2 reference = billboard.referenceResolution;
+        if (billboard.scalerMode == GuiScalerMode::ReferenceResolution && reference.x > 0.0f && reference.y > 0.0f && viewport.x > 0.0f &&
+            viewport.y > 0.0f)
+            placement.Scale *= Min(viewport.x / reference.x, viewport.y / reference.y);
         return placement;
     }
 

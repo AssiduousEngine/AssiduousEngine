@@ -9,6 +9,11 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Added
 
+- GUI: a GUI Billboard has a Scaler Mode and a Reference Resolution, as a canvas has. With
+  `ReferenceResolution` a billboard keeps its share of the screen at any resolution, where it kept
+  its pixels and looked smaller on a larger display; `ConstantPixel`, the default, keeps the pixels
+  as before. A billboard is saved at data version 2; one saved before reads as `ConstantPixel`.
+
 - Plugins: a package may carry data files in a `Data/` folder beside its manifest (shaders under
   `Data/Engine/Shaders`, editor files under `Data/Editor`). They are read at the paths they would
   have under the engine's data root: in a source checkout every linked plugin's package is laid
