@@ -377,7 +377,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write # publishes release assets
-    timeout-minutes: 240 # two cold builds: the Linux player and the Android one
+    timeout-minutes: 240 # two cold builds, the Linux player and the Android one, then the C# suite
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: '4'
       ANDROID_NDK_VERSION: '30.0.16248370'
@@ -425,6 +425,17 @@ jobs:
           CXX_COMPILER=clang++-21 C_COMPILER=clang-21 OUT=dist/templates scripts/build-export-templates.sh android
           tar -czf "dist/DeploymentTemplate-${VERSION}-Android64.tar.gz" -C dist/templates android64-release
           tar -czf "dist/DeploymentTemplate-${VERSION}-Android64-symbols.tar.gz" -C dist/templates android64-release-symbols
+      # A game's C# compiles into the Android player an export builds (NativeAOT, its runtime a
+      # library beside the player). The C# suite is built that way here, so a release whose C#
+      # does not build for Android fails before it ships. A cross build cannot run the bindings
+      # generator: the Linux tree above makes them. No phone here: the suite runs on one with
+      # scripts/android-tests.sh.
+      - name: Build the C# suite for Android
+        run: |
+          cmake --build build/clang-reldbg --target DotNet.Runtime
+          cmake --preset android-arm64 -B build/android-csharp -DOPTION_PLUGIN_CSHARP=ON \
+            -DDOTNET_BINDINGS="$PWD/Bin/RelWithDebInfo/Linux64-Clang/DotNet/Engine.g.cs"
+          cmake --build build/android-csharp --target CSharp.Foundation.CompiledIn.Tests
       - name: Publish to the GitHub Release
         uses: softprops/action-gh-release@v2
         with:
