@@ -202,6 +202,11 @@ export namespace engine::gui
         f32 referenceDistance = 10.0f;
         f32 minScale = 0.3f;
         f32 maxScale = 2.0f;
+        /// ReferenceResolution: sized as at the reference resolution, scaled with the view as a canvas
+        /// is, so a label keeps its share of the screen at any resolution. ConstantPixel: the same
+        /// pixels at any resolution.
+        GuiScalerMode scalerMode = GuiScalerMode::ConstantPixel;
+        Float2 referenceResolution{1920.0f, 1080.0f};
         bool visible = true;
 
         // Runtime:
@@ -229,6 +234,13 @@ export namespace engine::gui
         foundation::core::Serialize(ar, "minScale", c.minScale);
         foundation::core::Serialize(ar, "maxScale", c.maxScale);
         foundation::core::Serialize(ar, "visible", c.visible);
+        if (ar.Mode() == SerializeMode::Write || ar.Version() >= 2) // v1 records read as ConstantPixel
+        {
+            u8 scaler = static_cast<u8>(c.scalerMode);
+            foundation::core::Serialize(ar, "scalerMode", scaler);
+            c.scalerMode = static_cast<GuiScalerMode>(scaler);
+            foundation::core::Serialize(ar, "referenceResolution", c.referenceResolution);
+        }
     }
 
     inline void ResolveResources(resource::ResourceManager& manager, GuiBillboardComponent& c)
@@ -311,8 +323,9 @@ export namespace engine::gui
     [[nodiscard]] GuiPanelHit RayHitGuiPanel(Float3 origin, Float3 direction, const Float4x4& panelWorld, Float2 sizeMeters) noexcept;
 
     /// Where a billboard shows in a view: the point it hangs from (its bottom centre), in the
-    /// view's pixels, and its scale. The billboard is not shown when that point is behind the
-    /// camera.
+    /// view's pixels, and its scale (its distance scale, times the view's fit to its reference
+    /// resolution when it scales with the view). The billboard is not shown when that point is
+    /// behind the camera.
     struct GuiBillboardPlacement
     {
         bool Shown = false;

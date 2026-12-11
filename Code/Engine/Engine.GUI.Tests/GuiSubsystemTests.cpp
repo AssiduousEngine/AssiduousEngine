@@ -958,6 +958,97 @@ TEST_CASE("engine.gui: a billboard hangs from its entity's projected point, lift
     CHECK(engine::gui::PlaceBillboard(billboard, At(Float3{0.0f, 0.0f, 100.0f}), projection, Float3{}, viewport).Scale == doctest::Approx(0.3f)); // at least minScale
 }
 
+TEST_CASE("engine.gui: a billboard at a reference resolution keeps its share of the view at any resolution, as a canvas does")
+{
+    engine::gui::GuiBillboardComponent billboard;
+    const Float4x4 projection = SimpleProjection();
+    const Float4x4 entity = At(Float3{0.0f, 0.0f, 1.0f});
+
+    // ConstantPixel, the default: the same pixels at any resolution.
+    CHECK(engine::gui::PlaceBillboard(billboard, entity, projection, Float3{}, Float2{3840.0f, 2160.0f}).Scale == doctest::Approx(1.0f));
+
+    billboard.scalerMode = engine::gui::GuiScalerMode::ReferenceResolution;
+    billboard.referenceResolution = Float2{1920.0f, 1080.0f};
+    CHECK(engine::gui::PlaceBillboard(billboard, entity, projection, Float3{}, Float2{1920.0f, 1080.0f}).Scale == doctest::Approx(1.0f));
+    CHECK(engine::gui::PlaceBillboard(billboard, entity, projection, Float3{}, Float2{3840.0f, 2160.0f}).Scale == doctest::Approx(2.0f));
+    // Fitted as a canvas is, by the smaller ratio: 1280 x 800 is 2/3 across and 0.74 down.
+    CHECK(engine::gui::PlaceBillboard(billboard, entity, projection, Float3{}, Float2{1280.0f, 800.0f}).Scale == doctest::Approx(1280.0f / 1920.0f));
+
+    // With distance scaling the two multiply: half the size at twice the reference distance, in a
+    // view twice the reference.
+    billboard.scaleMode = engine::gui::GuiBillboardScale::Distance;
+    billboard.referenceDistance = 10.0f;
+    CHECK(engine::gui::PlaceBillboard(billboard, At(Float3{0.0f, 0.0f, 20.0f}), projection, Float3{}, Float2{3840.0f, 2160.0f}).Scale ==
+          doctest::Approx(1.0f));
+}
+
+TEST_CASE("engine.gui: a billboard's scaler round-trips, and a version 1 record reads as ConstantPixel")
+{
+    engine::gui::RegisterGuiComponentReflection(); // versioned payloads read the type's data version
+    const TypeInfo& type = TypeOf<engine::gui::GuiBillboardComponent>();
+    CHECK(type.dataVersion == 2u);
+    CHECK(type.minReadDataVersion == 1u);
+
+    engine::gui::GuiBillboardComponent a;
+    a.maxScale = 3.0f;
+    a.visible = false;
+    a.scalerMode = engine::gui::GuiScalerMode::ReferenceResolution;
+    a.referenceResolution = Float2{1280.0f, 800.0f};
+    MemoryStream buffer;
+    {
+        BinarySerializer writer(buffer, SerializeMode::Write);
+        BeginVersionedPayload(writer, type);
+        Serialize(writer, a);
+        EndVersionedPayload(writer);
+    }
+    (void)buffer.Seek(0, SeekOrigin::Begin);
+    engine::gui::GuiBillboardComponent b;
+    {
+        BinarySerializer reader(buffer, SerializeMode::Read);
+        BeginVersionedPayload(reader, type);
+        Serialize(reader, b);
+        EndVersionedPayload(reader);
+    }
+    CHECK(b.maxScale == doctest::Approx(3.0f));
+    CHECK_FALSE(b.visible);
+    CHECK(b.scalerMode == engine::gui::GuiScalerMode::ReferenceResolution);
+    CHECK(b.referenceResolution.x == doctest::Approx(1280.0f));
+    CHECK(b.referenceResolution.y == doctest::Approx(800.0f));
+
+    // A record written before the scaler: its fields up to visible, and nothing after.
+    MemoryStream old;
+    {
+        BinarySerializer writer(old, SerializeMode::Write);
+        const SerializedDataVersion chain[] = {{type.id, 1}};
+        writer.PushVersionScope(chain, 1);
+        Serialize(writer, "document", a.document);
+        Serialize(writer, "sheet", a.sheet);
+        Serialize(writer, "offset", a.offset);
+        u8 orientation = static_cast<u8>(a.orientation);
+        u8 scale = static_cast<u8>(a.scaleMode);
+        Serialize(writer, "orientation", orientation);
+        Serialize(writer, "scaleMode", scale);
+        Serialize(writer, "referenceDistance", a.referenceDistance);
+        Serialize(writer, "minScale", a.minScale);
+        Serialize(writer, "maxScale", a.maxScale);
+        Serialize(writer, "visible", a.visible);
+        writer.PopVersionScope();
+    }
+    (void)old.Seek(0, SeekOrigin::Begin);
+    engine::gui::GuiBillboardComponent c;
+    {
+        BinarySerializer reader(old, SerializeMode::Read);
+        const SerializedDataVersion chain[] = {{type.id, 1}};
+        reader.PushVersionScope(chain, 1);
+        Serialize(reader, c);
+        reader.PopVersionScope();
+    }
+    CHECK(c.maxScale == doctest::Approx(3.0f));
+    CHECK_FALSE(c.visible);
+    CHECK(c.scalerMode == engine::gui::GuiScalerMode::ConstantPixel);
+    CHECK(old.Tell() == old.Size()); // read exactly what was written
+}
+
 TEST_CASE("engine.gui: billboards live in a layer under the canvases, placed as each view draws, and go when despawned")
 {
     rhi::null::NullDevice device{DefaultAllocator()}; // outlives the GUI that draws on it
