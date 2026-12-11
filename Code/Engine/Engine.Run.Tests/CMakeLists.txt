@@ -11,7 +11,7 @@ target_compile_definitions(Engine.Run.Tests PRIVATE DOCTEST_CONFIG_NO_EXCEPTIONS
 target_compile_options(Engine.Run.Tests PRIVATE
     "$<$<CXX_COMPILER_ID:Clang>:-Wno-error=#warnings>" "$<$<CXX_COMPILER_ID:GNU>:-Wno-error=cpp>")
 # C#: the test game assembly CSharp.Foundation.Tests builds (its Game class).
-if(OPTION_PLUGIN_CSHARP AND NOT EMSCRIPTEN) # the target may be added after this folder: dependencies resolve at generate
+if(CSHARP_HOSTED) # the target may be added after this folder: dependencies resolve at generate
     target_link_libraries(Engine.Run.Tests PRIVATE Plugins::CSharp.Foundation)
     add_dependencies(Engine.Run.Tests CSharp.TestGame)
     target_compile_definitions(Engine.Run.Tests PRIVATE

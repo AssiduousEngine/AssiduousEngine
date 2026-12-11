@@ -29,7 +29,7 @@ endif()
 
 # C#: its classes built into an assembly over the engine's runtime, which the suite loads. Built
 # twice: Debug, as the engine's cook builds a game's, and Release, to show what that costs.
-if(TARGET Plugins::CSharp.Foundation AND NOT EMSCRIPTEN)
+if(TARGET Plugins::CSharp.Foundation AND CSHARP_HOSTED)
     find_program(DOTNET_EXECUTABLE dotnet REQUIRED)
     set(BENCH_RUNTIME_DIR ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/DotNet)
     set(BENCH_OUTPUTS)

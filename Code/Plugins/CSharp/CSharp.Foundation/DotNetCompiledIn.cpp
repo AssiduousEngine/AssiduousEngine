@@ -8,6 +8,11 @@
 // keeps: Present() answers 0 and the runtime starts .NET through hostfxr as in the editor. A
 // program linked with the compiled runtime (its whole archive) takes the runtime's definitions
 // instead, and Present() answers 1.
+//
+// Android links the runtime as a shared library (libEngine.Runtime.so), and a program's own
+// definitions win over a library's when it is loaded, so there the names are weak references with
+// no stand-ins: each is the library's when it is linked, else null, and the runtime is present when
+// Present() is there and answers 1.
 
 module;
 #include "Core/Prelude.h"
@@ -21,26 +26,33 @@ import foundation.core;
 
 using namespace foundation::core;
 
+#if PLATFORM_ANDROID
+#define DOTNET_ENTRY __attribute__((weak))
+#else
+#define DOTNET_ENTRY
+#endif
+
 // The entry points by the names the runtime defines, which the code below calls: each resolves to
-// the runtime's definition when it is linked in, else to its stand-in.
+// the runtime's definition when it is linked in, else to its stand-in (null on Android).
 extern "C"
 {
-    i32 DotNetRuntime_Present();
-    i32 DotNetRuntime_Initialize(const void*);
-    i32 DotNetRuntime_LoadAssembly(isize, const byte*, i32, const byte*, i32);
-    i32 DotNetRuntime_CreateInstance(isize, const utf8char*, i32, void*, i32, isize*);
-    i32 DotNetRuntime_Invoke(isize, const utf8char*, i32, void*, i32, void*);
-    i32 DotNetRuntime_Bind(isize, const utf8char*, i32, i32, i32*);
-    i32 DotNetRuntime_InvokeBound(i32, void*, i32, void*);
-    i32 DotNetRuntime_GetField(isize, const utf8char*, i32, void*);
-    void DotNetRuntime_Release(isize);
-    void DotNetRuntime_ReleaseOwner(isize);
-    i32 DotNetRuntime_LoadedAssemblyCount();
-    i32 DotNetRuntime_DescribeClass(isize, const utf8char*, i32, void*, i32, const utf8char**, i32*);
-    i32 DotNetRuntime_DescribeAssembly(const byte*, i32, const utf8char**, i32*);
-    const utf8char* DotNetRuntime_LastError(i32* length);
+    DOTNET_ENTRY i32 DotNetRuntime_Present();
+    DOTNET_ENTRY i32 DotNetRuntime_Initialize(const void*);
+    DOTNET_ENTRY i32 DotNetRuntime_LoadAssembly(isize, const byte*, i32, const byte*, i32);
+    DOTNET_ENTRY i32 DotNetRuntime_CreateInstance(isize, const utf8char*, i32, void*, i32, isize*);
+    DOTNET_ENTRY i32 DotNetRuntime_Invoke(isize, const utf8char*, i32, void*, i32, void*);
+    DOTNET_ENTRY i32 DotNetRuntime_Bind(isize, const utf8char*, i32, i32, i32*);
+    DOTNET_ENTRY i32 DotNetRuntime_InvokeBound(i32, void*, i32, void*);
+    DOTNET_ENTRY i32 DotNetRuntime_GetField(isize, const utf8char*, i32, void*);
+    DOTNET_ENTRY void DotNetRuntime_Release(isize);
+    DOTNET_ENTRY void DotNetRuntime_ReleaseOwner(isize);
+    DOTNET_ENTRY i32 DotNetRuntime_LoadedAssemblyCount();
+    DOTNET_ENTRY i32 DotNetRuntime_DescribeClass(isize, const utf8char*, i32, void*, i32, const utf8char**, i32*);
+    DOTNET_ENTRY i32 DotNetRuntime_DescribeAssembly(const byte*, i32, const utf8char**, i32*);
+    DOTNET_ENTRY const utf8char* DotNetRuntime_LastError(i32* length);
 }
 
+#if !PLATFORM_ANDROID
 #if defined(_MSC_VER) && !defined(__clang__)
 // MSVC has no weak definitions: each name falls back to its stand-in only when nothing defines it.
 #define DOTNET_STAND_IN(name) __pragma(comment(linker, "/alternatename:" #name "=" #name "_standin"))
@@ -88,6 +100,7 @@ extern "C"
         return u8"";
     }
 }
+#endif
 
 #if defined(__EMSCRIPTEN__)
 // The runtime compiled for the web asks its JavaScript host for random bytes; the player gives them
@@ -108,6 +121,10 @@ namespace csharp
 {
     bool DotNetRuntime::StartCompiledIn(IAllocator& allocator)
     {
+#if PLATFORM_ANDROID
+        if (&DotNetRuntime_Present == nullptr) // the library is not linked
+            return false;
+#endif
         if (DotNetRuntime_Present() != 1)
             return false;
         m_loadAssembly = reinterpret_cast<decltype(m_loadAssembly)>(&DotNetRuntime_LoadAssembly);
