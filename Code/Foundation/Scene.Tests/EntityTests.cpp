@@ -434,3 +434,74 @@ TEST_CASE("scene: a weak scene reference is plain bytes, reads null once its sce
     CHECK(WeakSceneRef(nullptr).Get() == nullptr);
     CHECK(WeakSceneRef().Get() == nullptr);
 }
+
+// Prefab instance states are found by their root's guid through an index, not a scan; the index
+// follows every way a state leaves: removal, pruning of a destroyed root, and clearing.
+TEST_CASE("prefab instances: found by root through add, remove, prune and clear")
+{
+    Scene scene(DefaultAllocator(), u8"level");
+    constexpr u32 kCount = 64;
+    Array<EntityHandle> roots;
+    Array<Guid> rootIds;
+    for (u32 i = 0; i < kCount; ++i)
+    {
+        EntityHandle root = scene.CreateEntity(u8"instance-root");
+        auto state = MakeUnique<Scene::PrefabInstanceState>(DefaultAllocator());
+        state->prefabId = Guid{0xAA, i};
+        state->rootEntityId = scene.GetEntityId(root);
+        roots.PushBack(root);
+        rootIds.PushBack(state->rootEntityId);
+        scene.AddPrefabInstance(static_cast<UniquePtr<Scene::PrefabInstanceState>&&>(state));
+    }
+    REQUIRE(scene.PrefabInstanceCount() == kCount);
+    for (u32 i = 0; i < kCount; ++i)
+    {
+        Scene::PrefabInstanceState* found = scene.FindPrefabInstanceByRoot(rootIds[i]);
+        REQUIRE(found != nullptr);
+        CHECK(found->prefabId == Guid{0xAA, i});
+    }
+    CHECK(scene.FindPrefabInstanceByRoot(Guid{0xEE, 0xEE}) == nullptr);
+
+    // Removal: the removed root is gone, the others still found, the order kept.
+    scene.RemovePrefabInstance(rootIds[10]);
+    scene.RemovePrefabInstance(Guid{0xEE, 0xEE}); // not there: nothing happens
+    CHECK(scene.PrefabInstanceCount() == kCount - 1);
+    CHECK(scene.FindPrefabInstanceByRoot(rootIds[10]) == nullptr);
+    CHECK(scene.FindPrefabInstanceByRoot(rootIds[11])->prefabId == Guid{0xAA, 11});
+    u32 expected = 0;
+    scene.ForEachPrefabInstance(
+        [&](Scene::PrefabInstanceState& state)
+        {
+            if (expected == 10)
+            {
+                ++expected;
+            }
+            CHECK(state.prefabId == Guid{0xAA, expected});
+            ++expected;
+        });
+    CHECK(expected == kCount);
+
+    // Two states on one root: the first is found, and after its removal the second.
+    auto duplicate = MakeUnique<Scene::PrefabInstanceState>(DefaultAllocator());
+    duplicate->prefabId = Guid{0xBB, 0x01};
+    duplicate->rootEntityId = rootIds[20];
+    scene.AddPrefabInstance(static_cast<UniquePtr<Scene::PrefabInstanceState>&&>(duplicate));
+    CHECK(scene.FindPrefabInstanceByRoot(rootIds[20])->prefabId == Guid{0xAA, 20});
+    scene.RemovePrefabInstance(rootIds[20]);
+    REQUIRE(scene.FindPrefabInstanceByRoot(rootIds[20]) != nullptr);
+    CHECK(scene.FindPrefabInstanceByRoot(rootIds[20])->prefabId == Guid{0xBB, 0x01});
+    scene.RemovePrefabInstance(rootIds[20]);
+    CHECK(scene.FindPrefabInstanceByRoot(rootIds[20]) == nullptr);
+
+    // Pruning: a state whose root entity was destroyed leaves the index when the next visit
+    // prunes it.
+    scene.DestroyEntity(roots[30]);
+    scene.ForEachPrefabInstance([](Scene::PrefabInstanceState&) {});
+    CHECK(scene.FindPrefabInstanceByRoot(rootIds[30]) == nullptr);
+    CHECK(scene.FindPrefabInstanceByRoot(rootIds[31])->prefabId == Guid{0xAA, 31});
+    CHECK(scene.PrefabInstanceCount() == kCount - 3);
+
+    scene.ClearPrefabInstances();
+    CHECK(scene.PrefabInstanceCount() == 0u);
+    CHECK(scene.FindPrefabInstanceByRoot(rootIds[0]) == nullptr);
+}

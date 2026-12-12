@@ -253,32 +253,56 @@ namespace foundation::scene
     {
         if (state)
         {
+            if (!m_prefabInstanceByRoot.Contains(state->rootEntityId))
+            {
+                m_prefabInstanceByRoot.InsertOrAssign(state->rootEntityId, state.Get());
+            }
             m_prefabInstances.PushBack(static_cast<UniquePtr<PrefabInstanceState>&&>(state));
         }
     }
 
     Scene::PrefabInstanceState* Scene::FindPrefabInstanceByRoot(const Guid& rootEntityId)
     {
-        for (auto& s : m_prefabInstances)
-        {
-            if (s->rootEntityId == rootEntityId)
-            {
-                return s.Get();
-            }
-        }
-        return nullptr;
+        PrefabInstanceState** found = m_prefabInstanceByRoot.Find(rootEntityId);
+        return found != nullptr ? *found : nullptr;
     }
 
     void Scene::RemovePrefabInstance(const Guid& rootEntityId)
     {
+        PrefabInstanceState** found = m_prefabInstanceByRoot.Find(rootEntityId);
+        if (found == nullptr)
+        {
+            return;
+        }
+        // The list keeps its order (the scene saves in it), so the removal is a scan.
+        const PrefabInstanceState* state = *found;
         for (usize i = 0; i < m_prefabInstances.Size(); ++i)
         {
-            if (m_prefabInstances[i]->rootEntityId == rootEntityId)
+            if (m_prefabInstances[i].Get() == state)
             {
+                UnindexPrefabInstance(*state);
                 m_prefabInstances.RemoveAt(i);
                 return;
             }
         }
+    }
+
+    void Scene::UnindexPrefabInstance(const PrefabInstanceState& state)
+    {
+        PrefabInstanceState** found = m_prefabInstanceByRoot.Find(state.rootEntityId);
+        if (found == nullptr || *found != &state)
+        {
+            return;
+        }
+        for (const UniquePtr<PrefabInstanceState>& other : m_prefabInstances)
+        {
+            if (other.Get() != &state && other->rootEntityId == state.rootEntityId)
+            {
+                *found = other.Get();
+                return;
+            }
+        }
+        m_prefabInstanceByRoot.Remove(state.rootEntityId);
     }
 
     usize Scene::PrefabInstanceCount() const noexcept { return m_prefabInstances.Size(); }

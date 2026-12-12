@@ -276,6 +276,8 @@ export namespace foundation::scene
             {
                 if (!FindEntity(m_prefabInstances[i]->rootEntityId).IsAssigned())
                 {
+                    // Every state on this root is pruned too, so the root leaves the index.
+                    m_prefabInstanceByRoot.Remove(m_prefabInstances[i]->rootEntityId);
                     continue;
                 } // prune
                 if (w != i)
@@ -291,8 +293,19 @@ export namespace foundation::scene
 
         [[nodiscard]] usize PrefabInstanceCount() const noexcept;
 
+    private:
+        // Drops `state` from the root index, pointing the root at the next state that shares
+        // it, if any. `state` is still in m_prefabInstances when this is called.
+        void UnindexPrefabInstance(const PrefabInstanceState& state);
+
+    public:
+
         /// Drops all prefab-instance bookkeeping (snapshot restore repopulates from the stream).
-        void ClearPrefabInstances() { m_prefabInstances.Clear(); }
+        void ClearPrefabInstances()
+        {
+            m_prefabInstances.Clear();
+            m_prefabInstanceByRoot.Clear();
+        }
 
         // A prefab instance read from a scene stream, awaiting its payload: the scene serializer
         // can't resolve prefab assets itself (no DB access), so it parks descriptors here and
@@ -852,7 +865,11 @@ export namespace foundation::scene
         // two people) never mint the same id for entities they each add, and a merge never puts
         // one id on two entities; SeedIds pins the sequence where it must repeat.
         Random m_rng = Random::FromSystemEntropy();
+        // In the order instances were added, which is the order a scene saves them in.
         Array<UniquePtr<PrefabInstanceState>> m_prefabInstances;
+        // Root guid -> its state, so a lookup per instance while a scene loads is not a scan
+        // per instance. When two states share a root, it names the first, as a scan would.
+        HashMap<Guid, PrefabInstanceState*> m_prefabInstanceByRoot;
         Array<UniquePtr<PendingPrefabInstance>> m_pendingPrefabs;
         u32 m_aliveCount = 0;
         u64 m_revision = 0;
