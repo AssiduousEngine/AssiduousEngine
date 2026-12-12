@@ -334,6 +334,69 @@ TEST_CASE("containers: Array manages non-trivial element lifetimes")
     CHECK(Item::Live() == 0); // everything destroyed
 }
 
+TEST_CASE("containers: Array copies trivially copyable and non-trivial elements alike")
+{
+    // A trivially copyable element is copied as one block; the copy must hold the same values
+    // and own its own storage, by construction and by assignment, growing or shrinking.
+    struct Pod
+    {
+        int a;
+        float b;
+    };
+    Array<Pod> pods;
+    for (int i = 0; i < 100; ++i)
+    {
+        pods.PushBack(Pod{i, static_cast<float>(i) * 0.5f});
+    }
+    Array<Pod> copied = pods;
+    REQUIRE(copied.Size() == 100u);
+    CHECK(copied.Data() != pods.Data());
+    for (usize i = 0; i < copied.Size(); ++i)
+    {
+        CHECK(copied[i].a == static_cast<int>(i));
+        CHECK(copied[i].b == static_cast<float>(i) * 0.5f);
+    }
+    copied[0].a = -1;
+    CHECK(pods[0].a == 0); // its own storage
+
+    Array<u8> small;
+    small.PushBack(7);
+    Array<u8> bytes(300);
+    for (usize i = 0; i < bytes.Size(); ++i)
+    {
+        bytes[i] = static_cast<u8>(i);
+    }
+    small = bytes; // grows
+    REQUIRE(small.Size() == 300u);
+    CHECK(small[0] == 0);
+    CHECK(small[299] == static_cast<u8>(299));
+    Array<u8> one;
+    one.PushBack(9);
+    small = one; // shrinks
+    REQUIRE(small.Size() == 1u);
+    CHECK(small[0] == 9);
+    const Array<u8>& self = small;
+    small = self; // self-assignment keeps the contents
+    REQUIRE(small.Size() == 1u);
+    CHECK(small[0] == 9);
+    Array<u8> empty;
+    small = empty;
+    CHECK(small.IsEmpty());
+    Array<u8> fromEmpty = empty;
+    CHECK(fromEmpty.IsEmpty());
+
+    // A non-trivial element is still copied element by element.
+    Array<String> names;
+    names.PushBack(String(u8"first"));
+    names.PushBack(String(u8"a name long enough to live on the heap, not inline"));
+    Array<String> namesCopy;
+    namesCopy = names;
+    REQUIRE(namesCopy.Size() == 2u);
+    CHECK(namesCopy[0].AsView() == u8"first");
+    CHECK(namesCopy[1].AsView() == names[1].AsView());
+    CHECK(namesCopy[1].Data() != names[1].Data());
+}
+
 TEST_CASE("containers: Array honours a custom allocator")
 {
     alignas(64) byte buffer[4096];

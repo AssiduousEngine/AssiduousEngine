@@ -48,10 +48,7 @@ export namespace foundation::core
         Array(const Array& other) : m_allocator(other.m_allocator)
         {
             Reserve(other.m_size);
-            for (usize i = 0; i < other.m_size; ++i)
-            {
-                Construct<T>(m_data + i, other.m_data[i]);
-            }
+            CopyConstructFrom(other);
             m_size = other.m_size;
         }
 
@@ -70,10 +67,7 @@ export namespace foundation::core
             {
                 Clear();
                 Reserve(other.m_size);
-                for (usize i = 0; i < other.m_size; ++i)
-                {
-                    Construct<T>(m_data + i, other.m_data[i]);
-                }
+                CopyConstructFrom(other);
                 m_size = other.m_size;
             }
             return *this;
@@ -437,6 +431,28 @@ export namespace foundation::core
                 m_data[j] = Move(key);
             }
         }
+        // Constructs copies of `other`'s elements into this array's reserved, empty storage. A
+        // trivially copyable T copies as one block: a call per element is slow at -O0, and
+        // byte buffers are copied whole (a cooked payload, a mip chain).
+        void CopyConstructFrom(const Array& other)
+        {
+            if constexpr (std::is_trivially_copyable_v<T>)
+            {
+                if (other.m_size > 0)
+                {
+                    std::memcpy(static_cast<void*>(m_data), static_cast<const void*>(other.m_data),
+                                other.m_size * sizeof(T));
+                }
+            }
+            else
+            {
+                for (usize i = 0; i < other.m_size; ++i)
+                {
+                    Construct<T>(m_data + i, other.m_data[i]);
+                }
+            }
+        }
+
         // Whether `p` points at one of this array's elements.
         [[nodiscard]] bool Holds(const T* p) const noexcept
         {
