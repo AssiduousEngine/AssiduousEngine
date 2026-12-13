@@ -1,7 +1,7 @@
 # GUI Sandbox - foundation.gui's widgets, styles, motion and input, an application on the runtime host
 # through the GUI's GuiHost (GUI.Hosting).
-add_executable(GUISandbox Main.cpp ReflectedCameraImpl.cpp MockTypesImpl.cpp)
-target_sources(GUISandbox PRIVATE FILE_SET sandbox_modules TYPE CXX_MODULES FILES StressPage.cppm LampSource.cppm ReflectedCamera.cppm CodePage.cppm MockTypes.cppm EditorMock.cppm) # the Stress page, the Toolkit page's lamps and camera, the Code page, the editor mock
+add_executable(GUISandbox Main.cpp ReflectedCameraImpl.cpp)
+target_sources(GUISandbox PRIVATE FILE_SET sandbox_modules TYPE CXX_MODULES FILES StressPage.cppm LampSource.cppm ReflectedCamera.cppm CodePage.cppm) # the Stress page, the Toolkit page's lamps and camera, the Code page
 target_link_libraries(GUISandbox PRIVATE
     Foundation::Core Foundation::RHI Foundation::VFS
     Foundation::Runtime Foundation::Runtime.Client Foundation::Runtime.Desktop Foundation::Shell.SDL3

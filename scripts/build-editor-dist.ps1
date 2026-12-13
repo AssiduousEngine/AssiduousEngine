@@ -117,12 +117,10 @@ if (-not (Test-Path (Join-Path $Symbols "Tools.Editor.pdb"))) {
 # The data the editor reads, whole folders (Archive/data-layout-history.md): Engine (what the runtime reads: the
 # shader sources an export cooks a game's pack from, the GUI's font), Editor (its sheets, page markup,
 # icons, fonts and code languages), Branding (the splash, the logo and the window icons) and Templates
-# (what a new project starts with), and the marker. Not Samples, Tests, SampleProjects or Output, and
-# not the GUISandbox's design mock under Editor.
+# (what a new project starts with), and the marker. Not Samples, Tests, SampleProjects or Output.
 foreach ($folder in @("Engine", "Editor", "Branding", "Templates")) {
     Copy-Item -Recurse (Join-Path "Data" $folder) (Join-Path $Out (Join-Path "Data" $folder))
 }
-Remove-Item -Recurse -Force (Join-Path $Out "Data\Editor\Mock")
 Copy-Item "Data\.dataroot" (Join-Path $Out "Data\.dataroot")
 Set-Content (Join-Path $Out "Data\.distribution") "An editor distribution: official plugins' files are under Plugins/<id>."
 

@@ -121,13 +121,11 @@ done
 #    reads: the shader sources an export cooks a game's pack from, the GUI's font), Editor (its
 #    sheets, page markup, icons, fonts and code languages; without its frame the editor runs with no
 #    interface), Branding (the splash, the logo and the window icons) and Templates (what a new
-#    project starts with), and the marker. Not Samples, Tests, SampleProjects or Output, and not
-#    the GUISandbox's design mock under Editor.
+#    project starts with), and the marker. Not Samples, Tests, SampleProjects or Output.
 cp -r "Data/Engine" "$DIST/Data/Engine"
 cp -r "Data/Editor" "$DIST/Data/Editor"
 cp -r "Data/Branding" "$DIST/Data/Branding"
 cp -r "Data/Templates" "$DIST/Data/Templates"
-rm -rf "$DIST/Data/Editor/Mock"
 cp "Data/.dataroot" "$DIST/Data/.dataroot"
 echo "An editor distribution: official plugins' files are under Plugins/<id>." > "$DIST/Data/.distribution"
 

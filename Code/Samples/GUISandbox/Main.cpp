@@ -57,7 +57,6 @@ import gui.sandbox.stress; // the Stress page
 import gui.sandbox.lamps;  // the Toolkit page's property source
 import gui.sandbox.camera; // the Toolkit page's reflected object
 import gui.sandbox.code;   // the Code page
-import gui.sandbox.editor_mock; // --editor-mock: the editor's design
 import foundation.script; // the pages' and the game menu's scripts
 #ifdef HAS_PLUGIN_ANGELSCRIPT
 import angelscript.foundation;
@@ -291,16 +290,6 @@ public:
     }
     void SetOpenMenu(bool open) { m_openMenuAtStart = open; }
     void SetLightAtStart(bool light) { m_lightAtStart = light; }
-    void SetEditorMock(bool on) { m_editorMockMode = on; }
-    [[nodiscard]] bool IsEditorMock() const noexcept { return m_editorMockMode; }
-    void SetMockSideBySide(bool on) { m_mockSideBySide = on; }
-    void SetMockKit(bool on) { m_mockKit = on; }
-    // --mock-page <id>: that page of the mock in front (the input map's designs: input-outline, input-split).
-    void SetMockPage(StringView id) { m_mockPage = String(id); }
-    // --mock-size <w>x<h>: the mock's window at another size (a large monitor, a laptop).
-    void SetMockSize(u32 width, u32 height) { m_mockWidth = width; m_mockHeight = height; }
-    [[nodiscard]] u32 MockWidth() const noexcept { return m_mockWidth; }
-    [[nodiscard]] u32 MockHeight() const noexcept { return m_mockHeight; }
     void SetMenuCall(StringView function) { m_menuCall = String(function); }
     void SetKeys(StringView keys) { m_keys = String(keys); }
     void SetAlwaysRedraw(bool always) { m_alwaysRedraw = always; }
@@ -451,14 +440,6 @@ private:
     bool m_narrate = false;
     bool m_openMenuAtStart = false;
     bool m_lightAtStart = false; // --light: the light colour scheme from the start
-    bool m_editorMockMode = false; // --editor-mock: the editor's mock instead of the sandbox
-    bool m_mockSideBySide = false; // --mock-side-by-side: its two scene pages side by side
-    bool m_mockKit = false;        // --mock-kit: the kit page in front
-    String m_mockPage;             // --mock-page: a page in front by its id
-    u32 m_mockWidth = 1920;        // a full HD display
-    u32 m_mockHeight = 1080;
-    UniquePtr<sandbox::EditorMock> m_editorMock;
-    void BuildEditorMock();
     String m_menuCall; // a game-menu script function to call once it is up (a screenshot of a panel)
     String m_keys;     // keystrokes to type into the root on show, one every 15 frames
     bool m_layoutOverlay = false; // F9: the debug overlay's layout half
@@ -761,8 +742,7 @@ void GUISandbox::OnStartup(runtime::IApplicationHost& host)
     // The window's GUI: its input, its frames, its renderer and the picture baker. The sandbox blends
     // in linear light, as its references were drawn.
     m_guiHost = MakeUnique<gui::GuiHost>(AppRoot(), AppRoot(), *host.Graphics(), *m_shell, m_fontService.Get(), m_shaders->Set());
-    if (!m_editorMockMode) // the mock blends as the editor does: in sRGB, the host's default, as CSS does
-        m_guiHost->SetBlendSpace(vg::VGBlendSpace::Linear);
+    m_guiHost->SetBlendSpace(vg::VGBlendSpace::Linear);
     m_styles = &m_guiHost->Styles();
     // The windows the host opens for a root (the Docking page's floats in OS windows) are the
     // runtime host's.
@@ -975,12 +955,6 @@ void GUISandbox::BuildSandbox()
     m_root->SetDisplayScale(m_window != nullptr ? m_window->ContentScale() : 1.0f);
     m_root->SetViewportSize(Float2{static_cast<f32>(m_width), static_cast<f32>(m_height)});
     m_sandboxBinding.root = m_root.Get();
-    if (m_editorMockMode)
-    {
-        BuildEditorMock();
-        return;
-    }
-
     String path(kSandboxDir);
     path += StringView(u8"shell.xml");
     m_shellNode = LoadMarkup(ReadText(path.AsView()).AsView());
@@ -1055,42 +1029,6 @@ void GUISandbox::BuildSandbox()
     if (m_openInspector)
         ToggleInspector();
     m_root->GetEventDispatcher()->SetTooltipDelay(0.4f); // tooltips are the GUI's own
-}
-
-// The editor's mock in place of the sandbox: the GUI's theme and its satellites' sheets as the
-// user agent's, the editor's sheet the mock sets over them, the inspector on Ctrl+Shift+I.
-void GUISandbox::BuildEditorMock()
-{
-    GUISandbox* app = this;
-    m_styles->SetFontService(m_fontService.Get());
-    m_styles->SetFontFaceLoader([app](StringView face, StringView source) { return app->LoadFontFace(face, source); });
-    m_gui->SetFontService(m_fontService.Get());
-    m_resources = MakeUnique<SandboxResources>(AppRoot(), [app](StringView path) { return app->DataPath(path); });
-    m_styles->SetResourceProvider(m_resources.Get());
-    m_gui->SetResourceProvider(m_resources.Get());
-    const String theme = Format(u8"{}\n{}\n{}\n{}", gui::DefaultThemeCSS(), gui::DockingSheetCSS(), gui::ToolkitSheetCSS(),
-                                gui::CodeSheetCSS());
-    m_styles->SetUserAgentSheet(gui::CSSParser::Parse(theme.AsView(), StringView(u8"theme")));
-    sandbox::EditorMock::Host host;
-    host.Load = [app](StringView path) { return app->LoadMarkup(app->ReadText(path).AsView()); };
-    host.Read = [app](StringView path) { return app->ReadText(path); };
-    m_editorMock = MakeUnique<sandbox::EditorMock>(AppRoot(), AppRoot(), *m_gui, *m_root, *m_styles, Move(host));
-    if (!m_editorMock->Build())
-        std::fprintf(stderr, "GUISandbox: the editor mock did not load\n");
-    if (m_lightAtStart)
-        m_editorMock->SetDark(false);
-    if (m_mockSideBySide)
-        m_editorMock->SetSideBySide(true);
-    if (m_mockKit)
-        m_editorMock->ShowKit();
-    if (!m_mockPage.IsEmpty())
-        m_editorMock->ShowPage(m_mockPage.AsView());
-    (void)m_root->OnCommand(u8"inspector.toggle", [app](gui::CommandEvent&) { app->ToggleInspector(); });
-    (void)m_gui->GetKeymap().Bind(u8"ctrl-shift-i", u8"inspector.toggle");
-    m_root->SetDebugFont(m_font);
-    if (m_openInspector)
-        ToggleInspector();
-    m_root->GetEventDispatcher()->SetTooltipDelay(0.4f);
 }
 
 void GUISandbox::LoadPages()
@@ -2155,9 +2093,7 @@ void GUISandbox::OnUpdate(runtime::IApplicationHost&, f32 deltaTime)
     RouteInput();
     TypeKeys(*m_root);
     // --scroll: once the GUI is up (held a few frames while the page settles).
-    if (m_scroll > 0.0f && m_frames >= 10 && m_frames <= 20 && m_editorMock)
-        m_editorMock->ScrollKit(m_scroll);
-    else if (m_scroll > 0.0f && m_frames >= 10 && m_frames <= 20 && m_content != nullptr)
+    if (m_scroll > 0.0f && m_frames >= 10 && m_frames <= 20 && m_content != nullptr)
         m_content->SetScrollOffset(Float2{0.0f, m_scroll});
     if (m_sweep)
     {
@@ -3538,26 +3474,6 @@ int main(int argc, char** argv)
             app.SetStartPage(next());
         else if (arg == StringView(u8"--showcase"))
             app.SetOpenMenu(true);
-        else if (arg == StringView(u8"--editor-mock"))
-            app.SetEditorMock(true);
-        else if (arg == StringView(u8"--mock-side-by-side"))
-            app.SetMockSideBySide(true);
-        else if (arg == StringView(u8"--mock-kit"))
-            app.SetMockKit(true);
-        else if (arg == StringView(u8"--mock-page") && i + 1 < argc)
-            app.SetMockPage(StringView(reinterpret_cast<const utf8char*>(argv[++i])));
-        else if (arg == StringView(u8"--mock-size") && i + 1 < argc)
-        {
-            // <width>x<height>
-            const StringView size(reinterpret_cast<const utf8char*>(argv[++i]));
-            usize cross = 0;
-            while (cross < size.Size() && size[cross] != u8'x')
-                ++cross;
-            const Optional<i64> width = ParseInt(size.SubStr(0, cross));
-            const Optional<i64> height = cross < size.Size() ? ParseInt(size.SubStr(cross + 1, size.Size() - cross - 1)) : Optional<i64>{};
-            if (width.HasValue() && height.HasValue() && width.Value() > 0 && height.Value() > 0)
-                app.SetMockSize(static_cast<unsigned>(width.Value()), static_cast<unsigned>(height.Value()));
-        }
         else if (arg == StringView(u8"--light"))
             app.SetLightAtStart(true);
         else if (arg == StringView(u8"--menu-call") && i + 1 < argc)
@@ -3618,9 +3534,9 @@ int main(int argc, char** argv)
     app.SetScreenshots(rhi::ScreenshotOptionsFromArguments(argc, argv));
 
     shell::WindowSettings settings;
-    settings.title = app.IsEditorMock() ? u8"Editor mock" : u8"GUI Sandbox";
-    settings.width = app.IsEditorMock() ? app.MockWidth() : 960; // the mock at a full HD display's size
-    settings.height = app.IsEditorMock() ? app.MockHeight() : 820;
+    settings.title = u8"GUI Sandbox";
+    settings.width = 960;
+    settings.height = 820;
     settings.drawsTextComposition = true; // its fields show an IME's composition in place
     UniquePtr<shell::IShell> shellPtr = shell::CreateShell(AppRoot(), settings);
     if (shellPtr.Get() == nullptr || shellPtr->MainWindow() == nullptr)

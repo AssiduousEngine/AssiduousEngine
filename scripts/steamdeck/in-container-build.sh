@@ -73,13 +73,12 @@ log "Stage $DIST/Editor"
 cp "$BIN/Tools.Editor" "$DIST/Editor/"
 cp "$WGPU" "$DIST/Editor/"
 cp "$DXC1" "$DXC2" "$DIST/Editor/"           # editor cooks shaders (see glibc note below)
-# The data the editor reads, as the desktop distribution stages it: Engine, Editor (less the
-# sandbox's mock), Branding and Templates; the pack into Data/Engine/Shaders, the one
+# The data the editor reads, as the desktop distribution stages it: Engine, Editor,
+# Branding and Templates; the pack into Data/Engine/Shaders, the one
 # path the runtime opens, with the marker that makes the editor start from it.
 for folder in Engine Editor Branding Templates; do
     cp -r "Data/$folder" "$DIST/Editor/Data/$folder"
 done
-rm -rf "$DIST/Editor/Data/Editor/Mock"
 cp "/tmp/shaders.dpak" "$DIST/Editor/Data/Engine/Shaders/shaders.dpak"
 echo "An editor distribution: start from shaders.dpak; the sources are for cooking." \
     > "$DIST/Editor/Data/Engine/Shaders/.pack-first"

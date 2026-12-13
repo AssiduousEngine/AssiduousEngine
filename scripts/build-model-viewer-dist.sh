@@ -77,10 +77,9 @@ strip --strip-debug "$DIST/Tools.ModelViewer"
 objcopy --add-gnu-debuglink="$SYMBOLS/Tools.ModelViewer.debug" "$DIST/Tools.ModelViewer"
 
 # 4. The data it reads, whole folders: Engine, Editor (its sheets, fonts with their licences, and
-#    icons; not the GUI sandbox's mock) and ModelViewer, and the marker.
+#    icons) and ModelViewer, and the marker.
 cp -r "Data/Engine" "$DIST/Data/Engine"
 cp -r "Data/Editor" "$DIST/Data/Editor"
-rm -rf "$DIST/Data/Editor/Mock"
 cp -r "Data/ModelViewer" "$DIST/Data/ModelViewer"
 cp "Data/.dataroot" "$DIST/Data/.dataroot"
 # The agent's guide beside the exe, where --mcp and --headless look first (docs://ModelViewerGuide.md).
