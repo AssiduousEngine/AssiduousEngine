@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026-Present Robert Campbell
 
-// Engine.Player on Android: the SDL_main the app's activity calls (SDL's Java glue). The game and the
+// Player on Android: the SDL_main the app's activity calls (SDL's Java glue). The game and the
 // engine's data are read in place from the app's APK (assets/Game: player.xml and Content.pak,
 // stored uncompressed; assets/Data: the engine's data), and the user data and temporary files go in
 // the app's own storage. The activity passes where those are:
@@ -16,7 +16,7 @@ import foundation.core;
 import foundation.vfs;
 import foundation.vfs.pak;
 import foundation.vfs.zip;
-import engine.player.main;
+import player.main;
 
 using namespace foundation::core;
 

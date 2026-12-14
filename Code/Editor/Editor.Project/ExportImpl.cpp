@@ -1494,7 +1494,7 @@ namespace editor
             return true;
         }
 
-        // Builds Engine.GamePlayer for a project with packages of its own: re-invokes cmake over the
+        // Builds GamePlayer for a project with packages of its own: re-invokes cmake over the
         // engine checkout with the project's packages added (ENGINE_PROJECT_PLUGINS), a
         // persistent per-project build directory under the project's .cache (for incremental
         // relinks), and a per-project Bin suffix so ship outputs never collide with development
@@ -1641,7 +1641,7 @@ namespace editor
                 onProgress(u8"Building native ship player (this can take a while)...", 0.88f);
             }
             const StringView buildArgs[] = {u8"--build", shipDir.AsView(), u8"--target",
-                                            u8"Engine.GamePlayer", u8"-j",
+                                            u8"GamePlayer", u8"-j",
                                             web ? StringView(u8"2") : StringView(u8"4")};
             const ProcessResult built =
                 RunProcess(cmakePath, Span<const StringView>(buildArgs, 6));
@@ -1669,9 +1669,9 @@ namespace editor
                             // loads; desktop: the executable.
                             const String candidate =
                                 Format(u8"{}/{}/{}", binRoot, entry.name,
-                                       web       ? StringView(u8"Engine.GamePlayer.html")
-                                       : android ? StringView(u8"libEngine.GamePlayer.so")
-                                                 : StringView(u8"Engine.GamePlayer"));
+                                       web       ? StringView(u8"GamePlayer.html")
+                                       : android ? StringView(u8"libGamePlayer.so")
+                                                 : StringView(u8"GamePlayer"));
                             if (FileExists(candidate.AsView()))
                             {
                                 outPlayer = candidate;
@@ -1681,7 +1681,7 @@ namespace editor
                     }
                 }
             }
-            LOG_ERROR(u8"Export", u8"native ship build succeeded but Engine.GamePlayer was not "
+            LOG_ERROR(u8"Export", u8"native ship build succeeded but GamePlayer was not "
                                   u8"found under '{}/*{}'",
                       binRoot, suffix);
             return Status{ErrorCode::NotFound};
@@ -2612,7 +2612,7 @@ namespace editor
         // preset's playerName (else the template binary), with the target platform's executable
         // extension ensured, since Windows needs .exe or the OS will not launch it.
         //
-        // For native projects the player is not the template's: it is Engine.GamePlayer, freshly
+        // For native projects the player is not the template's: it is GamePlayer, freshly
         // built with the game's native module statically linked (for Web presets too, as the wasm
         // build). Ship players ignore the manifest's dlopen module, since the static plugin takes
         // precedence.
@@ -2635,16 +2635,16 @@ namespace editor
                 return shipStatus;
             }
         }
-        // Web native ships as Engine.GamePlayer.{html,js,wasm}: the trio cross-references by
+        // Web native ships as GamePlayer.{html,js,wasm}: the trio cross-references by
         // basename, so a preset playerName cannot rename it (desktop renames freely).
         const String outName =
-            nativeWeb ? String(u8"Engine.GamePlayer.html")
+            nativeWeb ? String(u8"GamePlayer.html")
                       : detail::PlayerOutputName(preset.platform.AsView(),
                                                  preset.playerName.AsView(),
-                                                 nativeShip ? StringView(u8"Engine.GamePlayer")
+                                                 nativeShip ? StringView(u8"GamePlayer")
                                                             : tmpl->playerBinary.AsView());
         const StringView shipPlayerName =
-            nativeWeb ? StringView(u8"Engine.GamePlayer.html") : StringView(u8"Engine.GamePlayer");
+            nativeWeb ? StringView(u8"GamePlayer.html") : StringView(u8"GamePlayer");
         String shipPlayerDir;
         if (nativeShip)
         {
@@ -2668,7 +2668,7 @@ namespace editor
         if (!playerStaged)
         {
             LOG_ERROR(u8"Export", u8"failed to stage player '{}' from {}",
-                               nativeShip ? StringView(u8"Engine.GamePlayer")
+                               nativeShip ? StringView(u8"GamePlayer")
                                           : tmpl->playerBinary.AsView(),
                                nativeShip ? shipPlayerPath.AsView() : tmpl->id.AsView());
             if (outResult != nullptr)
@@ -2680,7 +2680,7 @@ namespace editor
         ++result.filesStaged;
         // The deploy files of the plugins the project enables on this platform, beside the player.
         if (!StageDeployFiles(nativeShip ? shipPlayerDir.AsView() : tmpl->directory.AsView(),
-                              nativeShip ? StringView(u8"Engine.GamePlayer") : kPlayerBaseName,
+                              nativeShip ? StringView(u8"GamePlayer") : kPlayerBaseName,
                               Span<const String>(choice.enabled.Data(), choice.enabled.Size()), preset.platform.AsView(),
                               result.outputDir.AsView(), result.filesStaged))
         {
@@ -2693,8 +2693,8 @@ namespace editor
         if (nativeWeb)
         {
             // The rest of the ship trio (the js glue and the wasm), with the same basenames.
-            const StringView trio[] = {StringView(u8"Engine.GamePlayer.js"),
-                                       StringView(u8"Engine.GamePlayer.wasm")};
+            const StringView trio[] = {StringView(u8"GamePlayer.js"),
+                                       StringView(u8"GamePlayer.wasm")};
             for (StringView part : trio)
             {
                 if (!detail::CopyFilePreserving(shipPlayerDir.AsView(), part,

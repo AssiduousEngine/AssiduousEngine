@@ -44,7 +44,7 @@ preview, waveform thumbnails). About 10,500 lines. miniaudio (with stb_vorbis) i
   (`AudioSubsystemImpl.cpp:356`).
 - `Engine.DefaultApp`: adds `AudioSubsystem` (`DefaultApplicationImpl.cpp:240`), with `Audio()`
   and an uncalled `SetAudioEngineSettings` (`DefaultApplication.cppm:119`, `:133`).
-- `Engine.Player/PlayerApplication.h`: applies the project's bus layout (`:322-332`), applies and
+- `Player/PlayerApplication.h`: applies the project's bus layout (`:322-332`), applies and
   saves the user's volumes (`AudioUserSettings`, `:344-349`, `:511-514`), registers their type
   (`:441`). Both already null-check the subsystem. `PlayerMain.cpp` and `WebMain.cpp` import the
   audio modules and use nothing.

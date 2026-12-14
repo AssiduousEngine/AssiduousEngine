@@ -79,7 +79,7 @@ namespace
             tmpl.platform = String(u8"Linux64");
             tmpl.config = String(u8"Release");
             tmpl.engineVersion = String(kEngineVersionString);
-            tmpl.playerBinary = String(u8"Engine.Player");
+            tmpl.playerBinary = String(u8"Player");
             REQUIRE(SaveTemplateManifest(*fs.AsWritable(), tmpl).IsOk());
 
             ExportPreset linuxPreset;

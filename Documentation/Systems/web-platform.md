@@ -32,7 +32,7 @@ subset, WebGPU texture-format conventions, no bind group past set 3 = WebGPU's 4
 ## Modules
 
 `foundation.rhi.webgpu` (the backend), `foundation.runtime.web` (the web runner), `foundation.shell.web`
-(the web shell), and the Web player entry (`Engine.Player/WebMain.cpp`). Web export ships the wasm + js +
+(the web shell), and the Web player entry (`Player/WebMain.cpp`). Web export ships the wasm + js +
 html shell + `serve.py` + two content paks + `player.xml` + the WGSL `Data/Engine/Shaders/shaders.dpak`
 (+ `Data/.dataroot`) through the standard export path (the "Web" export template - see
 `Documentation/Systems/export.md`); the web player fetches the `Data/` tree into MEMFS so the one

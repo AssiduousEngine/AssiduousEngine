@@ -200,7 +200,7 @@ endfunction()
 #   - the target ProjectPlugins, which builds every part of them (the development build);
 #   - <build>/plugin-libraries.txt, each part's library as `id|Kind|path` (the editor, the player
 #     and the tools load a development build's parts from it);
-#   - their link into Engine.GamePlayer, the project's player, with the engine's plugins it links
+#   - their link into GamePlayer, the project's player, with the engine's plugins it links
 #     (UTIL_GAME_PLAYER_PLUGINS, from ENGINE_PLAYER_PLUGINS).
 function(util_add_project_plugins)
     set(_ids "")
@@ -222,8 +222,8 @@ function(util_add_project_plugins)
         add_dependencies(ProjectPlugins ${_parts})
     endif()
     file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/plugin-libraries.txt" CONTENT "${_lines}")
-    if(TARGET Engine.GamePlayer)
-        util_link_plugins(Engine.GamePlayer ROLE player PLUGINS ${UTIL_GAME_PLAYER_PLUGINS} ${_ids})
+    if(TARGET GamePlayer)
+        util_link_plugins(GamePlayer ROLE player PLUGINS ${UTIL_GAME_PLAYER_PLUGINS} ${_ids})
     endif()
 endfunction()
 

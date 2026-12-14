@@ -34,7 +34,7 @@ Separate the portable prebuilt bundle from the project-local config:
 
 The platforms a game exports to are one list, `kExportPlatforms`: `Linux64`, `Win64`, `Web` and
 `Android64`, each with the built-in icon its templates get and how its build names the player (an
-executable, a page, or `libEngine.Player.so` on Android; `ExportPlayerFile`).
+executable, a page, or `libPlayer.so` on Android; `ExportPlayerFile`).
 
 ## Template creation + the config axis
 
@@ -111,7 +111,7 @@ the dist's `player.xml`; a preset whose level is not one of the project's is ref
   `Content.pak` (stored uncompressed) through a `PakFileSystem` over its region of the APK; user data
   and temporary files go in the app's own storage (`AndroidMain.cpp`). A native export builds the
   app's player (`BuildShipPlayer` through the NDK's toolchain, `FindAndroidNdk`: `ANDROID_NDK_HOME`,
-  else the newest under `$ANDROID_HOME/ndk`), `Engine.GamePlayer` as a library from `AndroidMain.cpp`,
+  else the newest under `$ANDROID_HOME/ndk`), `GamePlayer` as a library from `AndroidMain.cpp`,
   which `StageAndroidApp` stages as `libmain.so` with the libraries built beside it: a game's C#,
   compiled with NativeAOT for `linux-bionic-arm64`, is `libEngine.Runtime.so`, which the player links.
 - **Editor**: `Project > Export...` (`ExportDialog`) lists the project's presets beside the selected

@@ -93,7 +93,7 @@ namespace
     // The builder and type registrations live in Pipeline::Registration (the composition root);
     // main() calls RegisterPipelineTypes and RegisterAllBuilders directly.
 
-    // The directory holding this executable (under Bin/, where Engine.Player and its .runtime-libs
+    // The directory holding this executable (under Bin/, where Player and its .runtime-libs
     // live, which makes it the host template's source). Asked of the OS, not taken from argv[0],
     // which can be bare or relative.
     [[nodiscard]] String ToolDir() { return GetExecutableDirectory(); }

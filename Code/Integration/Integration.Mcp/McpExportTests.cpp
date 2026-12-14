@@ -3,7 +3,7 @@
 
 // Integration.Mcp: project_export builds a real dist through the tool (cook, scene staging,
 // pack and player staging) for a scratch project with one authored scene. The host template
-// resolves from the directory of this test executable, which sits next to Engine.Player in Bin,
+// resolves from the directory of this test executable, which sits next to Player in Bin,
 // the same layout the MCP host and the export CLI run from.
 #include <doctest/doctest.h>
 #include <cstdlib> // setenv, to point at the scratch templates root
@@ -55,7 +55,7 @@ namespace
         return o;
     }
 
-    // The directory of this executable, next to Engine.Player in Bin, where the host template
+    // The directory of this executable, next to Player in Bin, where the host template
     // comes from.
     String TestExeDir() { return String(PathParent(ExecutablePath().AsView())); }
 }

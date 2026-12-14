@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026-Present Robert Campbell
 
-// WebMain.cpp: the browser entry point for Engine.Player. Shares PlayerApplication.h with the
+// WebMain.cpp: the browser entry point for Player. Shares PlayerApplication.h with the
 // desktop boot and runs the same generic game runner. It differs only in the platform trio (web
 // shell, WebGPU and the requestAnimationFrame runner, through APP_MAIN's web body) and in how
 // the game reaches it: the browser has no argv, so at startup the player fetches the dist from

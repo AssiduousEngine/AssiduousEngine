@@ -5,7 +5,7 @@
 //
 // The runtime-side project definition: the manifest payload (ProjectSettings), the fixed
 // directory layout, and manifest load and save over a VFS root. Kept apart from the editor so
-// shipping binaries (Engine.Player, dist builds) carry no editor code; the editor's
+// shipping binaries (Player, dist builds) carry no editor code; the editor's
 // EditorProject builds on top of this (mounts, DBs and per-user state stay editor-side).
 
 module;

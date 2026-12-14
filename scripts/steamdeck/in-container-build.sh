@@ -86,16 +86,16 @@ cp "Data/.dataroot" "$DIST/Editor/Data/.dataroot"
 strip "$DIST/Editor/Tools.Editor" 2>/dev/null || true
 
 log "Stage $DIST/Player"
-cp "$BIN/Engine.Player" "$DIST/Player/"
+cp "$BIN/Player" "$DIST/Player/"
 cp "$WGPU" "$DIST/Player/"
 cp "/tmp/shaders.dpak" "$DIST/Player/shaders.dpak"
-strip "$DIST/Player/Engine.Player" 2>/dev/null || true
+strip "$DIST/Player/Player" 2>/dev/null || true
 
 cat > "$DIST/README.txt" <<EOF
 Steam Deck bundles (built for glibc <= $MAX_GLIBC, libstdc++ linked statically).
 
 Editor/   ./Tools.Editor    - the authoring tool (runs in shader-pack mode).
-Player/   ./Engine.Player   - the game runtime; point it at a project or a cooked dist.
+Player/   ./Player   - the game runtime; point it at a project or a cooked dist.
 
 SDL3 is linked statically (inside the binary). libwgpu_native.so ships beside each binary and is
 found via the executable's \$ORIGIN rpath. Requires GPU drivers with Vulkan (the Deck has them).

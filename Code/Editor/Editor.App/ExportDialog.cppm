@@ -634,7 +634,7 @@ export namespace editor::app
             (void)Row(u8"config", gui::PropertyKind::Enum, gui::Variant(i64{0}), u8"Config", kGeneral);
             ShowChoices(preset, chosen != 0);
             Row(u8"playerName", gui::PropertyKind::String, gui::Variant(preset.playerName.AsView()), u8"Player name", kGeneral,
-                u8"Empty: the template's (Engine.Player).");
+                u8"Empty: the template's (Player).");
             Row(u8"outputSubdir", gui::PropertyKind::String, gui::Variant(preset.outputSubdir.AsView()), u8"Output folder", kGeneral,
                 u8"Empty: the preset's name.");
 

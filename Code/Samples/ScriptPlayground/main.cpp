@@ -15,7 +15,7 @@
 // BehaviorClass; here the BehaviorClass products are built in code (the pipeline tests cover the cook
 // path).
 //
-// The same behaviors run in Engine.Player: point a project's scene at a BehaviorComponent with these
+// The same behaviors run in Player: point a project's scene at a BehaviorComponent with these
 // classes and it ticks identically (the player and this sample share the DefaultApplication
 // BehaviorSubsystem).
 //

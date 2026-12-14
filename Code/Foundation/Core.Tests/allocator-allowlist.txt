@@ -14,10 +14,10 @@ Code/Engine/Engine.Run/NetworkControllerImpl.cpp
 Code/Plugins/Particles/Particles.Engine/ParticleComponents.cppm
 Code/Plugins/Particles/Particles.Engine/ParticleSubsystem.cppm
 Code/Plugins/Physics/Physics.Engine/PhysicsSubsystem.cppm
-Code/Engine/Engine.Player/AndroidMain.cpp
-Code/Engine/Engine.Player/PlayerApplication.h
-Code/Engine/Engine.Player/PlayerMain.cpp
-Code/Engine/Engine.Player/WebMain.cpp
+Code/Player/Player/AndroidMain.cpp
+Code/Player/Player/PlayerApplication.h
+Code/Player/Player/PlayerMain.cpp
+Code/Player/Player/WebMain.cpp
 Code/Engine/Engine.Behavior/BehaviorSubsystem.cppm
 Code/Plugins/Terrain/Terrain.Engine/TerrainSubsystem.cppm
 Code/Plugins/Imgui/Imgui.Engine/ImguiSubsystem.cppm

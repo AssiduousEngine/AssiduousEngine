@@ -29,7 +29,7 @@ work with the final release of the same version.
 - **A Shipping build.** CI builds no Shipping configuration, and the web template is one: a
   helper only profiling reads is an unused function there, an error under `-Werror` (0.1.0-beta.6's
   first web template stopped on one). Build the player in `wasm-shipping` (or `clang-shipping`)
-  before cutting: `cmake --build build/wasm-shipping --target Engine.Player -j4`.
+  before cutting: `cmake --build build/wasm-shipping --target Player -j4`.
 - **The changelog.** Every commit since the last tag (`git log --oneline vLAST..master`) is
   either covered by a line under `## Unreleased`, internal (a refactor, a test, CI, a document),
   or a fix to something that came in after the last release and so never reached a user. Add what

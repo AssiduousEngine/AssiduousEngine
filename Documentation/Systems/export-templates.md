@@ -60,7 +60,7 @@ for its platform under `plugins/<id>/`, and its own `<player>.plugins` pointing 
 runtime-resolved, non-serialized `directory` / `isHost`. An export uses the template's player when it
 carries every plugin the project enables on the preset's platform at a version at least the one known
 there and the project enables none of its own packages there; otherwise it builds the project's
-player from the engine checkout (`Engine.GamePlayer`, with `ENGINE_PROJECT_PLUGINS` or, without
+player from the engine checkout (`GamePlayer`, with `ENGINE_PROJECT_PLUGINS` or, without
 packages, `ENGINE_GAME_PLAYER`), linking only the plugins the project enables on the platform
 (`ENGINE_PLAYER_PLUGINS`; a template's player links every official plugin), and it stages each
 enabled plugin's deploy files beside the player
@@ -82,7 +82,7 @@ player build lists none, and an export leaves out any DXC library a template sti
   installing an id replaces its bundle whole. A missing sidecar refuses the template, and each plugin
   the player links is copied with its Plugin.xml and deploy files. The platform is the build directory's (`Bin/<Config>/<Platform>-<Compiler>`), so a
   host packages another platform's build: an Android build gives an "Android64" template whose player
-  is the library the app loads (`libEngine.Player.so`) and whose sidecars are the app's Gradle project
+  is the library the app loads (`libPlayer.so`) and whose sidecars are the app's Gradle project
   (`android/`, with SDL's Java glue in `android/sdl-java/`), which the Android build stages beside
   the library; `scripts/build-export-templates.sh android` makes it (through the NDK at
   `ANDROID_NDK_HOME`; exporting with it needs the Android SDK and a JDK, making it does not).

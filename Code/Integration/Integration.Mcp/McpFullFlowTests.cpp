@@ -1072,13 +1072,13 @@ TEST_CASE("integration.mcp: export_presets and export_preset_set")
         const String binDir =
             PathJoin(PathJoin(PathJoin(binBase.AsView(), u8"Bin").AsView(), u8"Release").AsView(), leaf.AsView());
         REQUIRE(CreateDirectories(binDir.AsView()));
-        WriteText(PathJoin(binDir.AsView(), GetExecutableName(u8"Engine.Player").AsView()).AsView(),
+        WriteText(PathJoin(binDir.AsView(), GetExecutableName(u8"Player").AsView()).AsView(),
                   u8"#!player\n");
         REQUIRE(editor::CreateTemplate(binDir.AsView(), templatesRoot.AsView(), editor::TemplateOutput::Install).IsOk());
         // And an Android one, its player the library the app loads.
         const String androidDir = PathJoin(binBase.AsView(), u8"Bin/Release/Android64-Clang");
         REQUIRE(CreateDirectories(androidDir.AsView()));
-        WriteText(PathJoin(androidDir.AsView(), u8"libEngine.Player.so").AsView(), u8"ELF\n");
+        WriteText(PathJoin(androidDir.AsView(), u8"libPlayer.so").AsView(), u8"ELF\n");
         REQUIRE(editor::CreateTemplate(androidDir.AsView(), templatesRoot.AsView(), editor::TemplateOutput::Install).IsOk());
     }
 #ifdef _WIN32

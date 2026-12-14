@@ -62,20 +62,20 @@ option(ENGINE_SHARED_LIBS "Build engine libraries as shared libraries" OFF)
 # A project's own plugin packages (its game code and project-local plugins: each a folder with its
 # Plugin.xml), added to this build after every engine target. Their parts build like any engine
 # library, so a shared-engine tree makes the development libraries the editor loads and a static
-# one the archives Engine.GamePlayer, the project's player, links. The editor's development build
+# one the archives GamePlayer, the project's player, links. The editor's development build
 # and the exporter set it; setting it by hand works too.
-set(ENGINE_PROJECT_PLUGINS "" CACHE STRING "A project's plugin package folders, ;-separated (adds them and Engine.GamePlayer)")
-# Engine.GamePlayer with no packages of the project's: the engine's plugins alone, for an export whose
+set(ENGINE_PROJECT_PLUGINS "" CACHE STRING "A project's plugin package folders, ;-separated (adds them and GamePlayer)")
+# GamePlayer with no packages of the project's: the engine's plugins alone, for an export whose
 # template does not carry a plugin the project enables. The exporter sets it.
-option(ENGINE_GAME_PLAYER "Build Engine.GamePlayer, the project's player, without packages of its own" OFF)
-# The engine's plugins Engine.GamePlayer links: `all` of them, or the ids given (the plugins the project
+option(ENGINE_GAME_PLAYER "Build GamePlayer, the project's player, without packages of its own" OFF)
+# The engine's plugins GamePlayer links: `all` of them, or the ids given (the plugins the project
 # enables on the export's platform, which the exporter sets; empty is none), so a game's player carries
 # no code of a plugin the game leaves off. The project's own packages are linked either way.
-set(ENGINE_PLAYER_PLUGINS "all" CACHE STRING "The engine plugin ids Engine.GamePlayer links, ;-separated, or all")
+set(ENGINE_PLAYER_PLUGINS "all" CACHE STRING "The engine plugin ids GamePlayer links, ;-separated, or all")
 # A project's C#: the folder holding its .csproj, compiled ahead of time (with the engine's managed
-# runtime) into Engine.GamePlayer. The exporter sets it, with OPTION_PLUGIN_CSHARP, for a native
+# runtime) into GamePlayer. The exporter sets it, with OPTION_PLUGIN_CSHARP, for a native
 # export of a project with C#.
-set(ENGINE_PROJECT_CSHARP "" CACHE PATH "A project's C# folder (its .csproj's), compiled into Engine.GamePlayer")
+set(ENGINE_PROJECT_CSHARP "" CACHE PATH "A project's C# folder (its .csproj's), compiled into GamePlayer")
 # The GitHub repository (owner/name) whose releases carry what an editor downloads for its own
 # version, such as the sample games: release v<project VERSION> of it. Stamped into engine.project.
 set(ENGINE_RELEASE_REPOSITORY "AssiduousEngine/AssiduousEngine" CACHE STRING "GitHub owner/name whose releases carry the editor's downloads (the sample games)")
@@ -241,7 +241,7 @@ endif()
 #     desktop Bin dir, so it cannot use $<TARGET_FILE:>); WebScene and TerrainPlayground read this name
 # Change a name here and every reference (OUTPUT_NAME, the C++ constant, the sidecar, the cook path)
 # follows. Dotted, matching the target names.
-set(BUILTIN_PLAYER_BASENAME         "Engine.Player")
+set(BUILTIN_PLAYER_BASENAME         "Player")
 set(BUILDSYSTEM_SHADERPACKCOOK_BASENAME "Tools.ShaderPack")
 set(USER_DATA_DIR_NAME_VALUE        "${ENGINE_ID}")  # OS user-data folder (settings/projects/templates)
 set(TEMPLATE_ID_PREFIX_VALUE        "${ENGINE_ID}")  # export-template id prefix (<prefix>-<platform>-<config>-<ver>)
@@ -670,7 +670,10 @@ if(ENGINE_PLAYER_PLUGINS STREQUAL "all")
 else()
     set(UTIL_GAME_PLAYER_PLUGINS ${ENGINE_PLAYER_PLUGINS})
 endif()
-add_subdirectory(Code/Engine/Engine.Player)        # Generic game runner
+
+# --- The player: the application that runs a game on each platform (desktop, web, Android), a host
+# of the engine as the editor and the tools are. ---
+add_subdirectory(Code/Player/Player)
 
 
 # --- Authoring tooling: the editor libraries and the CLI executables that assemble them.
@@ -1033,15 +1036,15 @@ if(EMSCRIPTEN)
     # non-Emscripten block at the end of the file, which this branch return()s before reaching.
     if(ENGINE_PROJECT_PLUGINS)
         util_add_project_plugins(${ENGINE_PROJECT_PLUGINS})
-    elseif(TARGET Engine.GamePlayer)
-        util_link_plugins(Engine.GamePlayer ROLE player PLUGINS ${UTIL_GAME_PLAYER_PLUGINS})
+    elseif(TARGET GamePlayer)
+        util_link_plugins(GamePlayer ROLE player PLUGINS ${UTIL_GAME_PLAYER_PLUGINS})
     endif()
     # A project's C#, compiled to bitcode and linked into its web player.
-    if(ENGINE_PROJECT_CSHARP AND TARGET Engine.GamePlayer)
+    if(ENGINE_PROJECT_CSHARP AND TARGET GamePlayer)
         if(NOT OPTION_PLUGIN_CSHARP OR NOT DOTNET_BINDINGS)
             message(FATAL_ERROR "ENGINE_PROJECT_CSHARP on the web needs OPTION_PLUGIN_CSHARP and DOTNET_BINDINGS")
         endif()
-        dotnet_link_compiled_runtime(Engine.GamePlayer Game "${ENGINE_PROJECT_CSHARP}")
+        dotnet_link_compiled_runtime(GamePlayer Game "${ENGINE_PROJECT_CSHARP}")
     endif()
     return()
 endif()
@@ -1054,16 +1057,16 @@ endif()
 # them.
 if(ENGINE_PROJECT_PLUGINS)
     util_add_project_plugins(${ENGINE_PROJECT_PLUGINS})
-elseif(TARGET Engine.GamePlayer)
-    util_link_plugins(Engine.GamePlayer ROLE player PLUGINS ${UTIL_GAME_PLAYER_PLUGINS})
+elseif(TARGET GamePlayer)
+    util_link_plugins(GamePlayer ROLE player PLUGINS ${UTIL_GAME_PLAYER_PLUGINS})
 endif()
 # A project's C#, compiled ahead of time into its player.
-if(ENGINE_PROJECT_CSHARP AND TARGET Engine.GamePlayer)
+if(ENGINE_PROJECT_CSHARP AND TARGET GamePlayer)
     if(NOT OPTION_PLUGIN_CSHARP)
         message(FATAL_ERROR "ENGINE_PROJECT_CSHARP needs OPTION_PLUGIN_CSHARP")
     endif()
     if(ANDROID AND NOT DOTNET_BINDINGS)
         message(FATAL_ERROR "ENGINE_PROJECT_CSHARP on Android needs DOTNET_BINDINGS")
     endif()
-    dotnet_link_compiled_runtime(Engine.GamePlayer Game "${ENGINE_PROJECT_CSHARP}")
+    dotnet_link_compiled_runtime(GamePlayer Game "${ENGINE_PROJECT_CSHARP}")
 endif()

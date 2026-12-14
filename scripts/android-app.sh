@@ -6,20 +6,20 @@
 # android-app.sh - build an Android app (APK) around one of the engine's programs and, with
 # --install, put it on the attached phone.
 #
-# The app is Code/Engine/Engine.Player/Android: SDL's activity running the program from
+# The app is Code/Player/Player/Android: SDL's activity running the program from
 # libmain.so, which reads its data in place from the APK. This stages what it carries under
 # build/android-app/<Target>/ (the program as libmain.so, its data as assets/) and runs the
 # project's Gradle wrapper there. The program is the player, with a game, or an RHI sample:
-#   - Engine.Player --game <project>: the game's content exported for Android (the host's
+#   - Player --game <project>: the game's content exported for Android (the host's
 #     Tools.Export --content-only --platform Android64: Content.pak with ASTC textures and
 #     player.xml as assets/Game, the SPIR-V shader pack as assets/Data).
 #   - an RHI sample: their shaders cooked from Data/Samples/RHI (the host's Tools.ShaderPack
 #     --entries), since Android has no shader compiler.
 #
 #   Usage:  scripts/android-app.sh <Target> [--game <project>] [--install] [--run] [--args "<flags>"]
-#           e.g. scripts/android-app.sh Engine.Player --game Data/SampleProjects/SkyHopper --run
+#           e.g. scripts/android-app.sh Player --game Data/SampleProjects/SkyHopper --run
 #                scripts/android-app.sh Sample001_Triangle --install --run
-#                CONFIG=RelWithDebInfo scripts/android-app.sh Engine.Player --game <project> \
+#                CONFIG=RelWithDebInfo scripts/android-app.sh Player --game <project> \
 #                    --run --args "--profile-capture 20"
 #   --args passes flags to the program at launch (the development app is debuggable, so it takes
 #   them; an exported game does not); it implies --run.
@@ -72,7 +72,7 @@ case "$CONFIG" in
 esac
 HOST_BIN="${HOST_BIN:-Bin/Debug/Linux64-Clang}"
 STAGED="$ROOT/build/android-app/$TARGET"
-PROJECT="$ROOT/Code/Engine/Engine.Player/Android"
+PROJECT="$ROOT/Code/Player/Player/Android"
 ADB=(adb)
 if [[ -n "${SERIAL:-}" ]]; then ADB+=(-s "$SERIAL"); fi
 : "${ANDROID_HOME:?set ANDROID_HOME to the Android SDK}"

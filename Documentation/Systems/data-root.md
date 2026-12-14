@@ -99,7 +99,7 @@ Consumers take `vfs::IFileSystem&` (the data mount), never a path:
 
 ## Shipped layouts
 
-- Desktop dist (`StageShaderPack` in `Editor.Project`'s export): `<out>/Engine.Player`, sidecars,
+- Desktop dist (`StageShaderPack` in `Editor.Project`'s export): `<out>/Player`, sidecars,
   `Content.pak`, `player.xml`, `Data/.dataroot`, `Data/Engine/Shaders/shaders.dpak` (cooked from
   `<dataRoot>/Engine/Shaders` for the preset's platform). `FindDataRoot()` from the player's directory
   finds `<out>/Data`.

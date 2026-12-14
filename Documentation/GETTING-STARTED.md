@@ -73,7 +73,7 @@ The roles, in dependency order (lower layers never know about higher ones):
   `Engine.GUI`, `Engine.Animation`, ...), `Engine.Scene`, `Engine.Run`
   (a running game as a first-class object), `Engine.DefaultApp` (the standard
   application that both the player and the editor's embedded runtime use), and
-  `Engine.Player` (the shipped game executable).
+  `Player` (the shipped game executable).
 - **Pipeline/**: importers, asset builders, and the cook. Its composition root
   is `Pipeline.Registration`: all builder, importer and type registration goes
   through it. Pipeline targets never depend on the GUI.
@@ -148,7 +148,7 @@ Bin/Debug/Linux64-Clang/Tools.Editor
 Bin/Debug/Linux64-Clang/Tools.Editor <dir>             # open a project directly
 
 # The player runs a project directly.
-Bin/Debug/Linux64-Clang/Engine.Player <projectDir> [--scene <source-db-path>] [--quality <label>]
+Bin/Debug/Linux64-Clang/Player <projectDir> [--scene <source-db-path>] [--quality <label>]
 
 # The renderer comparison scene, desktop Vulkan vs WebGPU:
 Bin/Debug/Linux64-Clang/WebScene --vulkan

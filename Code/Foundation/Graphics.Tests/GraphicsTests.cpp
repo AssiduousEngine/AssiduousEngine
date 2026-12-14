@@ -202,12 +202,12 @@ TEST_CASE("graphics: an executable's device desc takes both its backend and its 
 {
     // The one call every entry (the editor, the player, the samples) makes, so each honours
     // --no-gpu-validation alike and their frame times compare.
-    const char* player[] = {"Engine.Player", "--webgpu", "--no-gpu-validation"};
+    const char* player[] = {"Player", "--webgpu", "--no-gpu-validation"};
     const GraphicsDeviceDesc desc = DeviceDescFromArguments(3, const_cast<char**>(player));
     CHECK(desc.backend == BackendType::WebGPU);
     CHECK_FALSE(desc.enableValidation);
 
-    const char* plain[] = {"Engine.Player"};
+    const char* plain[] = {"Player"};
     const GraphicsDeviceDesc defaults = DeviceDescFromArguments(1, const_cast<char**>(plain));
     CHECK(defaults.backend == BackendType::Vulkan);
     CHECK(defaults.enableValidation == GraphicsDeviceDesc{}.enableValidation); // the config's

@@ -81,7 +81,7 @@ ctest --preset clang                  # the unit and integration tests
 - The web build (`--preset wasm`) needs the emsdk environment sourced first and the project's
   emsdk patch applied. New shaders must translate to WGSL (through naga) to run on the web.
 - **Android** builds on a Linux host, with no tools (the editor and the cookers run on the
-  desktop). `scripts/android-app.sh Engine.Player --game Data/SampleProjects/SkyHopper --install`
+  desktop). `scripts/android-app.sh Player --game Data/SampleProjects/SkyHopper --install`
   builds the player, packs a game into a development app and installs it on a phone attached
   over adb (`--run` starts it; `CONFIG=RelWithDebInfo` builds from `android-arm64-reldbg`). The
   suites run on the phone with `scripts/android-tests.sh`, which pushes them and their data over

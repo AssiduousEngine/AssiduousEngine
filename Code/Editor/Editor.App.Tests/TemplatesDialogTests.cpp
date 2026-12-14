@@ -33,13 +33,13 @@ namespace
         tmpl.platform = String(u8"Linux64");
         tmpl.config = String(u8"Release");
         tmpl.engineVersion = String(engineVersion);
-        tmpl.playerBinary = String(u8"Engine.Player");
+        tmpl.playerBinary = String(u8"Player");
         tmpl.sidecars.PushBack(String(u8"libwgpu_native.so"));
         tmpl.notes = String(u8"for the test");
         REQUIRE(SaveTemplateManifest(*fs.AsWritable(), tmpl).IsOk());
         const StringView player = u8"#!player\n";
         REQUIRE(fs.AsWritable()
-                    ->Save(u8"Engine.Player", Span<const byte>(reinterpret_cast<const byte*>(player.Data()),
+                    ->Save(u8"Player", Span<const byte>(reinterpret_cast<const byte*>(player.Data()),
                                                                player.Size()))
                     .IsOk());
     }
@@ -89,7 +89,7 @@ namespace
             foundation::vfs::NativeFileSystem hostFs(hostDir.AsView(), DefaultAllocator());
             const StringView player = u8"#!player\n";
             REQUIRE(hostFs.AsWritable()
-                        ->Save(GetExecutableName(u8"Engine.Player").AsView(),
+                        ->Save(GetExecutableName(u8"Player").AsView(),
                                Span<const byte>(reinterpret_cast<const byte*>(player.Data()), player.Size()))
                         .IsOk());
         }

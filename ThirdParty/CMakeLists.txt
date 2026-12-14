@@ -62,7 +62,7 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/DXC/include/dxc/dxcapi.h)
         SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/DXC/include)
 
     # BUILDSYSTEM_DXC_LIB (cache): the absolute path to the DXC runtime library, so apps that ship
-    # (Engine.Player) can STAGE it beside the executable as a sidecar - DXC is loaded at runtime
+    # (Player) can STAGE it beside the executable as a sidecar - DXC is loaded at runtime
     # (renderer compiles HLSL on demand), so a dist that lacks it renders nothing on any machine
     # but this one (where the compiled-in BUILDSYSTEM_DXC_PATH rpath still resolves into the tree).
     if(WIN32)

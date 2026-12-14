@@ -7,6 +7,13 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ## Unreleased
 
+### Changed
+
+- Player: the player is its own part of the engine's source, `Code/Player/Player`, and its
+  build is named `Player` (`Player.exe`, `libPlayer.so`, `Player.html` on the web), with
+  `GamePlayer` for a project's own player. Export templates built before this name
+  `Engine.Player` and need building again.
+
 ### Fixed
 
 - Editor: the Game tab's quality dropdown lists the project's quality levels. It was empty in

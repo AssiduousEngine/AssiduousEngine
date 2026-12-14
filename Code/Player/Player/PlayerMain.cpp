@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026-Present Robert Campbell
 
-// Engine.Player: the generic game runner.
+// Player: the generic game runner.
 //
 // Runs a project with no native game code: engine subsystems, the project's content and the
 // default scene, simulating, and, when the manifest names one, the project's game script (the
@@ -10,11 +10,11 @@
 // language). With scripting, the player, scripts and cooked content are the game; projects that
 // outgrow scripts move to a native IApplication at the same point.
 //
-// This is the desktop boot, built as the Engine.Player.Main library: Main.cpp is the stub both
+// This is the desktop boot, built as the Player.Main library: Main.cpp is the stub both
 // players run, the project's player linking the project's packages besides. The browser sibling is
 // WebMain.cpp; both share PlayerApplication.h.
 //
-// Usage: Engine.Player <projectDir> [--scene <source-db-path>] [--exit-after <seconds>]
+// Usage: Player <projectDir> [--scene <source-db-path>] [--exit-after <seconds>]
 //                      [--quality <label>]  (start at that quality level; the choice is not kept)
 //                      [--present-mode <vsync|mailbox|immediate>]  (present so; the choice is not kept)
 //                      [--profile-capture <seconds>] [--profile-overlay]
@@ -44,7 +44,7 @@ module;
 #include "Core/Reflection/Reflect.h"
 #include "EmbeddedEngineLogo.h" // the default loading screen's logo
 
-module engine.player.main;
+module player.main;
 
 import foundation.core;
 import foundation.vfs;
@@ -230,7 +230,7 @@ int engine::player::PlayerMain(int argc, char** argv, PlayerMounts mounts)
     auto shellPtr = shell::CreateShell(DefaultAllocator(), ws);
     if (shellPtr.Get() == nullptr || shellPtr->MainWindow() == nullptr)
     {
-        std::fprintf(stderr, "Engine.Player: failed to create the OS shell/window\n");
+        std::fprintf(stderr, "Player: failed to create the OS shell/window\n");
         return 1;
     }
 
@@ -244,7 +244,7 @@ int engine::player::PlayerMain(int argc, char** argv, PlayerMounts mounts)
     auto gpu = graphics::CreateGraphicsDevice(gdd);
     if (!gpu.HasValue())
     {
-        std::fprintf(stderr, "Engine.Player: failed to create the graphics device\n");
+        std::fprintf(stderr, "Player: failed to create the graphics device\n");
         return 1;
     }
 

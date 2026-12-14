@@ -32,7 +32,7 @@ export namespace editor
 
     // A platform a game exports to: its tag (the Bin/<Config>/<Platform> name a template, a preset
     // and a plugin package's platforms use), the built-in icon its templates get unless their maker
-    // names another, and how its build names the player made from a base name ("Engine.Player"):
+    // names another, and how its build names the player made from a base name ("Player"):
     // an executable, a page, or the library an Android app loads.
     struct ExportPlatform
     {
@@ -70,7 +70,7 @@ export namespace editor
         return platform == u8"Android64";
     }
 
-    /// The file `platform`'s build makes of a player called `base` ("libEngine.Player.so" on
+    /// The file `platform`'s build makes of a player called `base` ("libPlayer.so" on
     /// Android); `base` itself on a platform not among the export platforms.
     [[nodiscard]] inline String ExportPlayerFile(StringView platform, StringView base)
     {

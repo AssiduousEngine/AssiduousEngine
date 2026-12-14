@@ -78,7 +78,7 @@ purchases and stores, the platform's overlay UI, platforms other than Linux, Win
   in the folder the host names (the player in the user data directory, play in editor in the
   project's `Editor/` folder), written whole and atomically when the run ends or at a store's
   `flush()`. The web player mounts IndexedDB over the
-  user data directory (`Engine.Player/WebMain.cpp:93`), so a file there persists in the browser.
+  user data directory (`Player/WebMain.cpp:93`), so a file there persists in the browser.
 - **The run's services** (`foundation.run`): per-run state a facade finds by type, app-wide state
   on the subsystem manager (`SubsystemManager::RegisterService`).
 

@@ -73,7 +73,7 @@ Two different things, with different machinery.
   are staged under `plugins/<id>/` (`ExportTemplate.cppm:41-42`). The export cooks its own shader
   pack from the data root (`ExportImpl.cpp:211-242`).
 - The web player fetches `Data/.dataroot` and `Data/Engine/Shaders/shaders.dpak`, and no shader
-  file one by one (`Engine.Player/WebMain.cpp:278-279`).
+  file one by one (`Player/WebMain.cpp:278-279`).
 - The archived systems-as-plugins spec left this open as G7, "plugin shaders", optional
   (`Archive/systems-as-plugins-history.md:152-154`; `Plans/backlog-next.md:616`).
 
@@ -203,7 +203,7 @@ the manifest gains no field.
   plugin asset ships only when something reaches it or it is flagged (Always Export names a guid,
   which a plugin's asset has as any other). The dist needs no second pak.
 - A player run from a project folder links the enabled plugins' content into its sources mount as
-  the editor does, beside `Content/` and `Cooked/` (`Engine.Player/PlayerApplication.h:112-137`).
+  the editor does, beside `Content/` and `Cooked/` (`Player/PlayerApplication.h:112-137`).
 - A reference to an asset of a plugin that is off or absent stays as written and resolves to
   nothing, as a component of an absent plugin does. The health check lists such references.
 

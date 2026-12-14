@@ -288,7 +288,7 @@ export namespace editor::app
                                    }
                                    else
                                        self->m_context->Notify(editor::NoticeKind::Error,
-                                                               u8"No player build there: pick a Bin/<Config>/<Platform>-<Compiler> folder holding Engine.Player.");
+                                                               u8"No player build there: pick a Bin/<Config>/<Platform>-<Compiler> folder holding Player.");
                                });
         }
         /// Removes the selected template once the user confirms (`confirmed` skips the question);

@@ -4,7 +4,7 @@
 // Editor::Play - :game_page partition.
 //
 // GameEditorPage is a "Game" dock tab that runs the project as the player does: a fresh run of
-// the project's default scene, in-process, exactly as Engine.Player runs it. This differs from the
+// the project's default scene, in-process, exactly as Player runs it. This differs from the
 // scene page's Simulate, which snapshots the scene in place, runs it and restores it. Nothing here
 // is edited, so Play builds everything from scratch (a new Scene, resolved and started) and Stop
 // tears it all down; that teardown is the restore. It renders through the scene's own primary
@@ -408,7 +408,7 @@ namespace editor
             return;
         }
 
-        // The scene resolves as in Engine.Player: by the manifest's guid first (authoritative, and
+        // The scene resolves as in Player: by the manifest's guid first (authoritative, and
         // stable across renames), then by its path.
         editor::EditorProject& project = *m_context->Project();
         foundation::content::Instance* instance = nullptr;
@@ -432,7 +432,7 @@ namespace editor
         // The cook was requested at Play() and has finished by the time OnUpdate gets here (the
         // m_pendingPlay gate), so the products bound below are fresh. The play bracket and game
         // script run on this tab's ApplicationRun, with its own scene pairing, run host and error
-        // sink, so several tabs stay isolated. The game script launches first, as in Engine.Player:
+        // sink, so several tabs stay isolated. The game script launches first, as in Player:
         // onStart() and onUpdate(dt) run before any scene, so a script tested here boots exactly as in
         // the player. The page only resolves the script's source (editor project layout) and
         // surfaces notices.

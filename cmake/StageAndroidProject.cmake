@@ -5,7 +5,7 @@
 # Gradle project beside the player library, so the Bin directory holds everything an Android
 # export template carries, and lists it in the player's runtime-libs for the template to copy.
 #
-#   -DPROJECT_DIR=<the Gradle project: Code/Engine/Engine.Player/Android>
+#   -DPROJECT_DIR=<the Gradle project: Code/Player/Player/Android>
 #   -DSDL_JAVA_DIR=<SDL's Java glue: ThirdParty/SDL3/android-project/app/src/main/java>
 #   -DNOTICES=<THIRD-PARTY-NOTICES.txt>
 #   -DOUT_DIR=<the player's directory>

@@ -6,11 +6,11 @@
 # build-export-templates.sh - build export templates (prebuilt runtime bundles) for the
 # supported platforms, so `Tools.Export` and the editor can stamp shippable dists against them.
 #
-# A template is the Engine.Player runtime for one (platform, config), its runtime sidecars and a
+# A template is the Player runtime for one (platform, config), its runtime sidecars and a
 # template.xml manifest. It is neither game content nor a toolchain: it is the prebuilt runtime
 # you ship against.
 #
-# Per platform this builds Engine.Player (and the native Tools.Export once), then runs
+# Per platform this builds Player (and the native Tools.Export once), then runs
 #   Tools.Export --template create <Bin/<Config>/<Platform>-<Compiler>>
 # which reads the build's runtime-libs manifest, copies the player and sidecars, and writes
 # template.xml.
@@ -18,12 +18,12 @@
 # The Linux template is built RelWithDebInfo (the clang-reldbg preset: static, since a player links
 # its plugins statically; the editor distribution's tree is the shared one): the player is optimised, and its
 # debug info is split off before packaging: the template's player is stripped (an export copies it
-# as it is, so every game would carry it otherwise) and Engine.Player.debug goes to
+# as it is, so every game would carry it otherwise) and Player.debug goes to
 # <OUT>/linux64-release-symbols, to keep with the build. The template's config, and so its id, is
 # RelWithDebInfo (assiduousengine-linux64-relwithdebinfo-<version>).
 #
 # The Android template is built RelWithDebInfo too (the android-arm64-reldbg preset, through the
-# NDK at ANDROID_NDK_HOME): the player is the library the app loads (libEngine.Player.so, stripped,
+# NDK at ANDROID_NDK_HOME): the player is the library the app loads (libPlayer.so, stripped,
 # its debug info in <OUT>/android64-release-symbols), and the app's Gradle project rides with it
 # (the build stages it beside the library). An export copies the project, fills in the game and
 # runs its Gradle wrapper, so exporting for Android needs the Android SDK and a JDK; making the
@@ -101,7 +101,7 @@ build_linux() {
         cmake --preset "$LINUX_PRESET" -DCMAKE_C_COMPILER="$C_BIN" -DCMAKE_CXX_COMPILER="$CXX_BIN" \
             -DCMAKE_ASM_COMPILER="$CXX_BIN"
     fi
-    cmake --build "$LINUX_BUILD" --target Engine.Player Tools.Export -j"$JOBS"
+    cmake --build "$LINUX_BUILD" --target Player Tools.Export -j"$JOBS"
 
     # Package a stripped copy: the player and its sidecars in a staging folder shaped like the Bin
     # one (the template reads its config and compiler from the path), the debug info split off.
@@ -109,23 +109,23 @@ build_linux() {
     local symbols="${OUT:-build/tmp/template-stage}/linux64-release-symbols"
     rm -rf "build/tmp/template-stage" "$symbols"
     mkdir -p "$stage" "$symbols"
-    cp "$LINUX_BIN/Engine.Player" "$stage/"
+    cp "$LINUX_BIN/Player" "$stage/"
     # The plugins the player links (util_link_plugins writes the list): the template records them
     # and carries their package files.
-    [[ -f "$LINUX_BIN/Engine.Player.plugins" ]] && cp "$LINUX_BIN/Engine.Player.plugins" "$stage/"
-    if [[ -f "$LINUX_BIN/Engine.Player.runtime-libs" ]]; then
-        cp "$LINUX_BIN/Engine.Player.runtime-libs" "$stage/"
+    [[ -f "$LINUX_BIN/Player.plugins" ]] && cp "$LINUX_BIN/Player.plugins" "$stage/"
+    if [[ -f "$LINUX_BIN/Player.runtime-libs" ]]; then
+        cp "$LINUX_BIN/Player.runtime-libs" "$stage/"
         while IFS= read -r lib; do
             if [[ -n "$lib" && -f "$LINUX_BIN/$lib" ]]; then
                 cp "$LINUX_BIN/$lib" "$stage/"
             fi
-        done < "$LINUX_BIN/Engine.Player.runtime-libs"
+        done < "$LINUX_BIN/Player.runtime-libs"
     fi
-    objcopy --only-keep-debug "$stage/Engine.Player" "$symbols/Engine.Player.debug"
-    strip --strip-debug "$stage/Engine.Player"
-    objcopy --add-gnu-debuglink="$symbols/Engine.Player.debug" "$stage/Engine.Player"
+    objcopy --only-keep-debug "$stage/Player" "$symbols/Player.debug"
+    strip --strip-debug "$stage/Player"
+    objcopy --add-gnu-debuglink="$symbols/Player.debug" "$stage/Player"
     create_template "$stage" "linux64-release"
-    echo "player symbols: $symbols/Engine.Player.debug (keep it with the build)"
+    echo "player symbols: $symbols/Player.debug (keep it with the build)"
 }
 
 build_web() {
@@ -144,7 +144,7 @@ build_web() {
         echo ">> configuring $WEB_BUILD (the wasm-shipping preset)"
         cmake --preset wasm-shipping
     fi
-    cmake --build "$WEB_BUILD" --target Engine.Player -j"$JOBS"
+    cmake --build "$WEB_BUILD" --target Player -j"$JOBS"
     # Packaged into a "Web" template by the native exporter (built in the Linux step).
     create_template "$WEB_BIN" "web-release"
 
@@ -153,7 +153,7 @@ build_web() {
         echo ">> configuring $WEB_PROFILE_BUILD (the wasm-release preset)"
         cmake --preset wasm-release
     fi
-    cmake --build "$WEB_PROFILE_BUILD" --target Engine.Player -j"$JOBS"
+    cmake --build "$WEB_PROFILE_BUILD" --target Player -j"$JOBS"
     [[ -n "$VERSION" && -n "$PREFIX" ]] || { echo "!! no project VERSION or ENGINE_ID (the template id prefix) in CMakeLists.txt" >&2; return 1; }
     create_template "$WEB_PROFILE_BIN" "web-profile" \
         --id "$PREFIX-web-profile-$VERSION" \
@@ -171,25 +171,25 @@ build_android() {
         echo ">> configuring $ANDROID_BUILD (the $ANDROID_PRESET preset)"
         cmake --preset "$ANDROID_PRESET"
     fi
-    TMPDIR="$ROOT/build/tmp" cmake --build "$ANDROID_BUILD" --target Engine.Player -j"$JOBS"
+    TMPDIR="$ROOT/build/tmp" cmake --build "$ANDROID_BUILD" --target Player -j"$JOBS"
 
     # As the Linux one: a stripped copy staged in a folder shaped like the Bin one, with what the
     # runtime-libs list (the notices, the Gradle project) in their folders, the debug info split off.
     local llvm="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
     local stage="build/tmp/template-stage/$ANDROID_BIN"
     local symbols="${OUT:-build/tmp/template-stage}/android64-release-symbols"
-    local player="libEngine.Player.so"
+    local player="libPlayer.so"
     rm -rf "build/tmp/template-stage" "$symbols"
     mkdir -p "$stage" "$symbols"
     cp "$ANDROID_BIN/$player" "$stage/"
-    [[ -f "$ANDROID_BIN/Engine.Player.plugins" ]] && cp "$ANDROID_BIN/Engine.Player.plugins" "$stage/"
-    cp "$ANDROID_BIN/Engine.Player.runtime-libs" "$stage/"
+    [[ -f "$ANDROID_BIN/Player.plugins" ]] && cp "$ANDROID_BIN/Player.plugins" "$stage/"
+    cp "$ANDROID_BIN/Player.runtime-libs" "$stage/"
     while IFS= read -r file; do
         if [[ -n "$file" ]]; then
             mkdir -p "$stage/$(dirname "$file")"
             cp -p "$ANDROID_BIN/$file" "$stage/$file"
         fi
-    done < "$ANDROID_BIN/Engine.Player.runtime-libs"
+    done < "$ANDROID_BIN/Player.runtime-libs"
     "$llvm/llvm-objcopy" --only-keep-debug "$stage/$player" "$symbols/$player.debug"
     "$llvm/llvm-strip" --strip-debug "$stage/$player"
     "$llvm/llvm-objcopy" --add-gnu-debuglink="$symbols/$player.debug" "$stage/$player"

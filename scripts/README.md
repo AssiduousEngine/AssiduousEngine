@@ -5,7 +5,7 @@ Repo helper scripts.
 ## build-export-templates.{sh,ps1} - build export templates
 
 An **export template** is a portable, prebuilt RUNTIME bundle for one `(platform, config)`: the
-`Engine.Player` executable + that build's runtime sidecars + a `template.xml` manifest. It is the
+`Player` executable + that build's runtime sidecars + a `template.xml` manifest. It is the
 runtime you ship against - never game content, never editor code, never a toolchain. A project's
 export preset references a template and adds the game half (cooked content + naming). Full design:
 [`Documentation/Systems/export-templates.md`](../Documentation/Systems/export-templates.md).
@@ -24,15 +24,15 @@ scripts/build-export-templates.sh [linux|web|android|all]     # default: all
 #   OUT=<dir>  write each platform's bundle under <dir>/<platform>/ (to zip); unset = --install locally
 ```
 
-- **Linux** builds `Engine.Player` + the native `Tools.Export` through the `clang-reldbg`
+- **Linux** builds `Player` + the native `Tools.Export` through the `clang-reldbg`
   preset (`build/clang-reldbg`, `Bin/RelWithDebInfo/Linux64-Clang`) and packages a stripped copy.
-- **Web** builds `Engine.Player` in `build/wasm-shipping` (emscripten; needs `emcc` on PATH or
+- **Web** builds `Player` in `build/wasm-shipping` (emscripten; needs `emcc` on PATH or
   `~/emsdk/emsdk_env.sh`) and the SAME native exporter synthesizes a `Web` template from the
   `.html`/`.js`/`.wasm` bundle. The wasm build dir must be emscripten-configured first (the script
   prints the one-time `emcmake cmake ...` line if it is missing).
-- **Android** builds `Engine.Player` through the `android-arm64-reldbg` preset (the NDK at
+- **Android** builds `Player` through the `android-arm64-reldbg` preset (the NDK at
   `ANDROID_NDK_HOME`; `Bin/RelWithDebInfo/Android64-Clang`): the player is the library the app
-  loads (`libEngine.Player.so`, stripped, its debug info in `android64-release-symbols`), and the
+  loads (`libPlayer.so`, stripped, its debug info in `android64-release-symbols`), and the
   app's Gradle project, which the build stages beside it, rides in the template. Exporting with it
   needs the Android SDK and a JDK 17; making it does not.
 
@@ -72,7 +72,7 @@ download (`Tools.Editor.debug` on Linux, the PDBs on Windows). Keep that archive
 crash in a shipped editor resolves against it, and only against the build that made it.
 `FindDataRoot()` discovers `Data/` beside the executable and `$ORIGIN` on the RUNPATH finds the
 sidecars, so the folder relocates to any machine. This is distinct from the export TEMPLATES
-above: those package the game RUNTIME (`Engine.Player`); this packages the AUTHORING TOOL.
+above: those package the game RUNTIME (`Player`); this packages the AUTHORING TOOL.
 
 Not bundled: the Vulkan/GPU system runtime (the target machine's drivers + loader).
 
@@ -145,7 +145,7 @@ scripts/android-app.sh Sample001_Triangle --install --run
 
 Builds `<Target>` in the Android tree (`build/android-arm64`), stages it as `libmain.so` with the
 data it reads under `build/android-app/<Target>/` (for the RHI samples, their shaders cooked on the
-host by `Tools.ShaderPack --entries`), and builds the APK from `Code/Engine/Engine.Player/Android`
+host by `Tools.ShaderPack --entries`), and builds the APK from `Code/Player/Player/Android`
 with its Gradle wrapper. `--install` puts it on the attached phone, `--run` also starts it and
 follows its log. Needs `ANDROID_HOME`, `ANDROID_NDK_HOME`, a JDK 17 and, the first time, the
 network (the wrapper fetches Gradle, and Gradle the Android plugin). `NO_BUILD=1` packages what is

@@ -3,7 +3,7 @@
 
 // End-to-end export pipeline: author a project programmatically (a scene, a cooked mesh asset,
 // a resource ref between them and a game script), export it with ExportProject, then consume the
-// dist the way Engine.Player does: one binary ContentDatabase over the pak for products and
+// dist the way Player does: one binary ContentDatabase over the pak for products and
 // scenes, the script as a raw pak entry, and the manifest through the lean project helpers. Every
 // format involved is a versioned payload.
 #include <atomic> // gcc modules: pull in std::atomic bodies before this import mix
@@ -113,7 +113,7 @@ namespace
     }
 
     // Authors a project with a startup script asset in sample.language, exports it, and consumes the
-    // dist the way Engine.Player does (manifest guid -> Bind<BehaviorClass> from the pak). The export,
+    // dist the way Player does (manifest guid -> Bind<BehaviorClass> from the pak). The export,
     // cook, pak and bind path is backend-generic, so both languages take it identically.
     void DriveStartupScriptExport(StringView projectDir, StringView distDir, ScriptSample sample)
     {
@@ -307,7 +307,7 @@ TEST_CASE("export: project -> dist pak -> player-style load-back (versioned form
         CHECK(stats.filesPacked >= 2u); // product, scene envelope, scene stream
     }
 
-    // --- consume the dist as Engine.Player's dist mode does ---
+    // --- consume the dist as Player's dist mode does ---
     foundation::vfs::NativeFileSystem distRoot(distDir, foundation::core::DefaultAllocator());
     engine::project::ProjectSettings manifest;
     REQUIRE(project::LoadProjectSettings(distRoot, manifest, project::kDistManifestFile).IsOk());
@@ -735,7 +735,7 @@ namespace
     {
         REQUIRE(CreateDirectory(toolDir));
         foundation::vfs::NativeFileSystem toolFs(toolDir, foundation::core::DefaultAllocator());
-        SaveText(toolFs, GetExecutableName(u8"Engine.Player").AsView(), u8"#!player\n");
+        SaveText(toolFs, GetExecutableName(u8"Player").AsView(), u8"#!player\n");
         registry.Refresh(StringView{}, nullptr, toolDir, &toolFs);
     }
 }
@@ -755,10 +755,10 @@ TEST_CASE("export: template.xml round-trips + host synthesis reads its runtime-l
     t.config = String(u8"Release");
     t.compiler = String(u8"MSVC");
     t.engineVersion = String(u8"0.1.0");
-    t.playerBinary = String(u8"Engine.Player.exe");
+    t.playerBinary = String(u8"Player.exe");
     t.sidecars.PushBack(String(u8"SDL3.dll"));
     t.sidecars.PushBack(String(u8"dxcompiler.dll"));
-    t.symbols.PushBack(String(u8"Engine.Player.pdb"));
+    t.symbols.PushBack(String(u8"Player.pdb"));
     REQUIRE(editor::SaveTemplateManifest(*root.AsWritable(), t).IsOk());
 
     editor::ExportTemplate loaded;
@@ -767,16 +767,16 @@ TEST_CASE("export: template.xml round-trips + host synthesis reads its runtime-l
     CHECK(loaded.platform == u8"Win64");
     CHECK(loaded.config == u8"Release");
     CHECK(loaded.compiler == u8"MSVC");
-    CHECK(loaded.playerBinary == u8"Engine.Player.exe");
+    CHECK(loaded.playerBinary == u8"Player.exe");
     REQUIRE(loaded.sidecars.Size() == 2u);
     CHECK(loaded.sidecars[0] == u8"SDL3.dll");
     CHECK(loaded.sidecars[1] == u8"dxcompiler.dll");
     REQUIRE(loaded.symbols.Size() == 1u);
-    CHECK(loaded.symbols[0] == u8"Engine.Player.pdb");
+    CHECK(loaded.symbols[0] == u8"Player.pdb");
 
     // Host synthesis: id, platform, config and player from the host; sidecars from
     // "<player>.runtime-libs".
-    SaveText(root, u8"Engine.Player.runtime-libs", u8"SDL3.dll\r\n\n  dxil.dll  \n");
+    SaveText(root, u8"Player.runtime-libs", u8"SDL3.dll\r\n\n  dxil.dll  \n");
     editor::ExportTemplate host;
     editor::SynthesizeHostTemplate(dir.AsView(), &root, host);
     CHECK(host.isHost);
@@ -788,7 +788,7 @@ TEST_CASE("export: template.xml round-trips + host synthesis reads its runtime-l
     expectedId += u8"-";
     expectedId += GetBuildConfigName();
     CHECK(host.id == expectedId.AsView());
-    CHECK(host.playerBinary == GetExecutableName(u8"Engine.Player"));
+    CHECK(host.playerBinary == GetExecutableName(u8"Player"));
     CHECK(host.directory == dir);
     REQUIRE(host.sidecars.Size() == 2u); // blank line skipped, CR and spaces trimmed
     CHECK(host.sidecars[0] == u8"SDL3.dll");
@@ -815,7 +815,7 @@ TEST_CASE("export: a v1 template.xml (another data version) is REFUSED, not defa
                           u8"<string name=\"name\">Legacy</string>"
                           u8"<string name=\"platform\">Win64</string>"
                           u8"<string name=\"engineVersion\">0.1.0</string>"
-                          u8"<string name=\"playerBinary\">Engine.Player.exe</string>"
+                          u8"<string name=\"playerBinary\">Player.exe</string>"
                           u8"<array name=\"sidecars\" count=\"1\"><string>SDL3.dll</string></array>"
                           u8"<string name=\"notes\"></string>"
                           u8"</root>";
@@ -850,7 +850,7 @@ TEST_CASE("export: template registry resolves by id, by platform, and host-falls
     editor::ExportTemplate foreign;
     foreign.id = String(TEMPLATE_ID_PREFIX u8"-foreign-0.1.0");
     foreign.platform = foreignPlatform;
-    foreign.playerBinary = String(u8"Engine.Player");
+    foreign.playerBinary = String(u8"Player");
     REQUIRE(editor::SaveTemplateManifest(*rootFs.AsWritable(), foreign,
                                          u8"foreign-template/template.xml")
                 .IsOk());
@@ -905,7 +905,7 @@ TEST_CASE("export: an imported template out-ranks the synthesized host for the h
     imported.id = String(TEMPLATE_ID_PREFIX u8"-host-import");
     imported.platform = String(GetHostPlatformName());
     imported.config = String(GetBuildConfigName());
-    imported.playerBinary = String(u8"Engine.Player");
+    imported.playerBinary = String(u8"Player");
     REQUIRE(
         editor::SaveTemplateManifest(*rootFs.AsWritable(), imported, u8"host-template/template.xml")
             .IsOk());
@@ -954,8 +954,8 @@ TEST_CASE("export: ExportOne stages the resolved template's player + sidecars al
     // Fake host tool dir: a "player", its runtime-libs listing one sidecar, and the sidecar file.
     REQUIRE(CreateDirectory(toolDir.AsView()));
     foundation::vfs::NativeFileSystem toolFs(toolDir.AsView(), foundation::core::DefaultAllocator());
-    SaveText(toolFs, GetExecutableName(u8"Engine.Player").AsView(), u8"#!player\n");
-    SaveText(toolFs, u8"Engine.Player.runtime-libs", u8"libfoo.so\n");
+    SaveText(toolFs, GetExecutableName(u8"Player").AsView(), u8"#!player\n");
+    SaveText(toolFs, u8"Player.runtime-libs", u8"libfoo.so\n");
     SaveText(toolFs, u8"libfoo.so", u8"foo\n");
 
     editor::TemplateRegistry registry;
@@ -974,7 +974,7 @@ TEST_CASE("export: ExportOne stages the resolved template's player + sidecars al
 
     // The dist carries the player, the sidecar, and the content (Content.pak and player.xml).
     foundation::vfs::NativeFileSystem distFs(result.outputDir.AsView(), foundation::core::DefaultAllocator());
-    CHECK(distFs.Exists(GetExecutableName(u8"Engine.Player").AsView()));
+    CHECK(distFs.Exists(GetExecutableName(u8"Player").AsView()));
     CHECK(distFs.Exists(u8"libfoo.so"));
     CHECK(distFs.Exists(u8"Content.pak"));
     CHECK(distFs.Exists(u8"player.xml"));
@@ -1019,7 +1019,7 @@ TEST_CASE("export: ExportOne with contentOnly stages the content and the shader 
     CHECK(distFs.Exists(u8"Content.pak"));
     CHECK(distFs.Exists(u8"player.xml"));
     CHECK(distFs.Exists(u8"Data/Engine/Shaders/shaders.dpak"));
-    CHECK_FALSE(distFs.Exists(GetExecutableName(u8"Engine.Player").AsView()));
+    CHECK_FALSE(distFs.Exists(GetExecutableName(u8"Player").AsView()));
     CHECK(result.playerReason.IsEmpty());
     // Its content is cooked for the platform's target, beside the host's Cooked/.
     CHECK(DirectoryExists(PathJoin(projectDir.AsView(), u8"Cooked-android").AsView()));
@@ -1053,7 +1053,7 @@ namespace
         NukeTree(dir);
         REQUIRE(CreateDirectories(PathJoin(dir, u8"android/app").AsView()));
         foundation::vfs::NativeFileSystem fs(dir, DefaultAllocator());
-        SaveText(fs, u8"libEngine.Player.so", u8"ELF");
+        SaveText(fs, u8"libPlayer.so", u8"ELF");
         SaveText(fs, u8"THIRD-PARTY-NOTICES.txt", u8"notices");
         SaveText(fs, u8"android/settings.gradle", u8"// settings");
         SaveText(fs, u8"android/app/build.gradle", u8"// app");
@@ -1061,7 +1061,7 @@ namespace
         tmpl.id = String(u8"android-test");
         tmpl.platform = String(u8"Android64");
         tmpl.config = String(config);
-        tmpl.playerBinary = String(u8"libEngine.Player.so");
+        tmpl.playerBinary = String(u8"libPlayer.so");
         tmpl.directory = String(dir);
         for (StringView sidecar : {StringView(u8"THIRD-PARTY-NOTICES.txt"), StringView(u8"android/settings.gradle"),
                                    StringView(u8"android/app/build.gradle"), StringView(u8"android/gradlew")})
@@ -1277,18 +1277,18 @@ TEST_CASE("export: an Android app is staged for Gradle and given the preset's va
     const String builtDir = TempDir(u8"scratch_android_stage_built");
     NukeTree(builtDir.AsView());
     foundation::vfs::NativeFileSystem builtFs(builtDir.AsView(), DefaultAllocator());
-    SaveText(builtFs, u8"libEngine.GamePlayer.so", u8"built player");
+    SaveText(builtFs, u8"libGamePlayer.so", u8"built player");
     SaveText(builtFs, u8"libEngine.Runtime.so", u8"csharp runtime");
-    SaveText(builtFs, u8"Engine.GamePlayer.plugins", u8"list");
+    SaveText(builtFs, u8"GamePlayer.plugins", u8"list");
     REQUIRE(editor::StageAndroidApp(*project, preset, tmpl, contentDir.AsView(), dataRoot.AsView(), work.AsView(),
-                                    PathJoin(builtDir.AsView(), u8"libEngine.GamePlayer.so").AsView())
+                                    PathJoin(builtDir.AsView(), u8"libGamePlayer.so").AsView())
                 .IsOk());
     const Result<Array<byte>> staged = ReadFile(PathJoin(work.AsView(), u8"staged/jniLibs/arm64-v8a/libmain.so").AsView());
     REQUIRE(staged.HasValue());
     CHECK(StringView(reinterpret_cast<const utf8char*>(staged.Value().Data()), staged.Value().Size()) == StringView(u8"built player"));
     CHECK(workFs.Exists(u8"staged/jniLibs/arm64-v8a/libEngine.Runtime.so"));
-    CHECK_FALSE(workFs.Exists(u8"staged/jniLibs/arm64-v8a/libEngine.GamePlayer.so"));
-    CHECK_FALSE(workFs.Exists(u8"staged/jniLibs/arm64-v8a/Engine.GamePlayer.plugins"));
+    CHECK_FALSE(workFs.Exists(u8"staged/jniLibs/arm64-v8a/libGamePlayer.so"));
+    CHECK_FALSE(workFs.Exists(u8"staged/jniLibs/arm64-v8a/GamePlayer.plugins"));
     NukeTree(builtDir.AsView());
 
     NukeTree(projectDir.AsView());
@@ -1399,7 +1399,7 @@ TEST_CASE("export: an Android preset exports its app through the template's Grad
     foundation::vfs::NativeFileSystem distFs(result.outputDir.AsView(), DefaultAllocator());
     CHECK(distFs.Exists(u8"Sky-Test.apk"));
     CHECK_FALSE(distFs.Exists(u8"Content.pak"));
-    CHECK_FALSE(distFs.Exists(u8"libEngine.Player.so"));
+    CHECK_FALSE(distFs.Exists(u8"libPlayer.so"));
     const String work = editor::AndroidWorkDir(*project, preset);
     foundation::vfs::NativeFileSystem workFs(work.AsView(), DefaultAllocator());
     CHECK(workFs.Exists(u8"staged/assets/Game/Content.pak"));
@@ -1468,7 +1468,7 @@ TEST_CASE("export: a surface shader ships its depth and pick programs in the dis
     }
     REQUIRE(CreateDirectory(toolDir.AsView()));
     foundation::vfs::NativeFileSystem toolFs(toolDir.AsView(), DefaultAllocator());
-    SaveText(toolFs, GetExecutableName(u8"Engine.Player").AsView(), u8"#!player\n");
+    SaveText(toolFs, GetExecutableName(u8"Player").AsView(), u8"#!player\n");
     editor::TemplateRegistry registry;
     registry.Refresh(StringView{}, nullptr, toolDir.AsView(), &toolFs);
     pipeline::BuilderRegistry builders{DefaultAllocator()};
@@ -1567,7 +1567,7 @@ TEST_CASE("export: a custom shader ships as bytecode in the dist pack, its sourc
 
     REQUIRE(CreateDirectory(toolDir.AsView()));
     foundation::vfs::NativeFileSystem toolFs(toolDir.AsView(), DefaultAllocator());
-    SaveText(toolFs, GetExecutableName(u8"Engine.Player").AsView(), u8"#!player\n");
+    SaveText(toolFs, GetExecutableName(u8"Player").AsView(), u8"#!player\n");
     editor::TemplateRegistry registry;
     registry.Refresh(StringView{}, nullptr, toolDir.AsView(), &toolFs);
     pipeline::BuilderRegistry builders{DefaultAllocator()};
@@ -1680,12 +1680,12 @@ TEST_CASE("export: a template built against a different engine version warns but
     old.id = String(TEMPLATE_ID_PREFIX u8"-old-engine");
     old.platform = String(GetHostPlatformName());
     old.engineVersion = String(u8"0.0.0-ancient");
-    old.playerBinary = GetExecutableName(u8"Engine.Player");
+    old.playerBinary = GetExecutableName(u8"Player");
     REQUIRE(editor::SaveTemplateManifest(*rootFs.AsWritable(), old, u8"old-template/template.xml")
                 .IsOk());
     // The player file the driver stages from the template dir.
     foundation::vfs::NativeFileSystem oldDirFs(PathJoin(rootDir.AsView(), u8"old-template").AsView(), foundation::core::DefaultAllocator());
-    SaveText(oldDirFs, GetExecutableName(u8"Engine.Player").AsView(), u8"#!player\n");
+    SaveText(oldDirFs, GetExecutableName(u8"Player").AsView(), u8"#!player\n");
 
     REQUIRE(CreateDirectory(toolDir.AsView()));
     foundation::vfs::NativeFileSystem toolFs(toolDir.AsView(), foundation::core::DefaultAllocator());
@@ -1725,10 +1725,10 @@ TEST_CASE("export: ImportTemplate installs a bundle the registry then resolves")
     editor::ExportTemplate t;
     t.id = String(TEMPLATE_ID_PREFIX u8"-win64-import");
     t.platform = String(u8"Win64");
-    t.playerBinary = String(u8"Engine.Player.exe");
+    t.playerBinary = String(u8"Player.exe");
     t.sidecars.PushBack(String(u8"SDL3.dll"));
     REQUIRE(editor::SaveTemplateManifest(*srcFs.AsWritable(), t).IsOk());
-    SaveText(srcFs, u8"Engine.Player.exe", u8"exe\n");
+    SaveText(srcFs, u8"Player.exe", u8"exe\n");
     SaveText(srcFs, u8"SDL3.dll", u8"dll\n");
 
     String importedId;
@@ -1773,8 +1773,8 @@ TEST_CASE("export: CreateTemplate packages a Bin/<Config> dir and the registry t
         PathJoin(PathJoin(base.AsView(), u8"Bin").AsView(), u8"Release").AsView(), leaf.AsView());
     REQUIRE(CreateDirectories(binDir.AsView()));
     foundation::vfs::NativeFileSystem binFs(binDir.AsView(), foundation::core::DefaultAllocator());
-    SaveText(binFs, GetExecutableName(u8"Engine.Player").AsView(), u8"#!player\n");
-    SaveText(binFs, u8"Engine.Player.runtime-libs", u8"libfoo.so\n");
+    SaveText(binFs, GetExecutableName(u8"Player").AsView(), u8"#!player\n");
+    SaveText(binFs, u8"Player.runtime-libs", u8"libfoo.so\n");
     SaveText(binFs, u8"libfoo.so", u8"foo\n");
 
     // Install mode writes into <root>/<id>. The config and compiler come from the packaged dir path.
@@ -1793,7 +1793,7 @@ TEST_CASE("export: CreateTemplate packages a Bin/<Config> dir and the registry t
     // The bundle exists on disk: manifest, player and the sidecar.
     foundation::vfs::NativeFileSystem bundleFs(createdDir.AsView(), foundation::core::DefaultAllocator());
     CHECK(bundleFs.Exists(u8"template.xml"));
-    CHECK(bundleFs.Exists(GetExecutableName(u8"Engine.Player").AsView()));
+    CHECK(bundleFs.Exists(GetExecutableName(u8"Player").AsView()));
     CHECK(bundleFs.Exists(u8"libfoo.so"));
 
     // The manifest stamped config = Release (from the dir), compiler = Clang (from the leaf).
@@ -1858,9 +1858,9 @@ TEST_CASE("export: CreateTemplate finds a linked plugin's package by a path rela
     const String binDir = PathJoin(PathJoin(PathJoin(base.AsView(), u8"Bin").AsView(), u8"Release").AsView(), leaf.AsView());
     REQUIRE(CreateDirectories(binDir.AsView()));
     foundation::vfs::NativeFileSystem binFs(binDir.AsView(), foundation::core::DefaultAllocator());
-    SaveText(binFs, GetExecutableName(u8"Engine.Player").AsView(), u8"#!player\n");
-    SaveText(binFs, u8"Engine.Player.runtime-libs", u8"");
-    SaveText(binFs, u8"Engine.Player.plugins", u8"widget|../../../Code/Plugins/Widget\n");
+    SaveText(binFs, GetExecutableName(u8"Player").AsView(), u8"#!player\n");
+    SaveText(binFs, u8"Player.runtime-libs", u8"");
+    SaveText(binFs, u8"Player.plugins", u8"widget|../../../Code/Plugins/Widget\n");
 
     foundation::runtime::PluginManifest manifest;
     manifest.id = String(u8"widget");
@@ -1877,7 +1877,7 @@ TEST_CASE("export: CreateTemplate finds a linked plugin's package by a path rela
 
     REQUIRE(editor::CreateTemplate(binDir.AsView(), out.AsView(), editor::TemplateOutput::ExportFolder).IsOk());
     CHECK(FileExists(PathJoin(out.AsView(), u8"plugins/widget/Plugin.xml").AsView()));
-    const Result<Array<byte>> list = ReadFile(PathJoin(out.AsView(), u8"Engine.Player.plugins").AsView());
+    const Result<Array<byte>> list = ReadFile(PathJoin(out.AsView(), u8"Player.plugins").AsView());
     REQUIRE(list.HasValue());
     CHECK(StringView(reinterpret_cast<const utf8char*>(list.Value().Data()), list.Value().Size()) ==
           StringView(u8"widget|plugins/widget\n"));
@@ -1898,7 +1898,7 @@ TEST_CASE("export: CreateTemplate --out mode writes a self-contained bundle to t
         PathJoin(PathJoin(base.AsView(), u8"Bin").AsView(), u8"Debug").AsView(), leaf.AsView());
     REQUIRE(CreateDirectories(binDir.AsView()));
     foundation::vfs::NativeFileSystem binFs(binDir.AsView(), foundation::core::DefaultAllocator());
-    SaveText(binFs, GetExecutableName(u8"Engine.Player").AsView(), u8"#!player\n");
+    SaveText(binFs, GetExecutableName(u8"Player").AsView(), u8"#!player\n");
     // No runtime-libs manifest means no sidecars (an rpath-style build); the player alone still
     // packages.
 
@@ -1910,7 +1910,7 @@ TEST_CASE("export: CreateTemplate --out mode writes a self-contained bundle to t
     CHECK(createdDir == outFolder);
     foundation::vfs::NativeFileSystem bundleFs(outFolder.AsView(), foundation::core::DefaultAllocator());
     CHECK(bundleFs.Exists(u8"template.xml"));
-    CHECK(bundleFs.Exists(GetExecutableName(u8"Engine.Player").AsView()));
+    CHECK(bundleFs.Exists(GetExecutableName(u8"Player").AsView()));
 
     editor::ExportTemplate manifest;
     REQUIRE(editor::LoadTemplateManifest(bundleFs, manifest).IsOk());
@@ -1950,7 +1950,7 @@ TEST_CASE("export: FindBy resolves exact (platform,config) and falls back prefer
         t.id = String(id);
         t.platform = plat;
         t.config = String(cfg);
-        t.playerBinary = String(u8"Engine.Player");
+        t.playerBinary = String(u8"Player");
         const String manifestPath = PathJoin(subdir, u8"template.xml");
         REQUIRE(
             editor::SaveTemplateManifest(*rootFs.AsWritable(), t, manifestPath.AsView()).IsOk());
@@ -2013,16 +2013,16 @@ TEST_CASE("export: ExportOne stages template symbols only when the preset opts i
     editor::ExportTemplate t;
     t.id = String(TEMPLATE_ID_PREFIX u8"-sym");
     t.platform = String(GetHostPlatformName());
-    t.playerBinary = GetExecutableName(u8"Engine.Player");
+    t.playerBinary = GetExecutableName(u8"Player");
     t.sidecars.PushBack(String(u8"libfoo.so"));
-    t.symbols.PushBack(String(u8"Engine.Player.debug"));
+    t.symbols.PushBack(String(u8"Player.debug"));
     REQUIRE(editor::SaveTemplateManifest(*rootFs.AsWritable(), t, u8"sym-template/template.xml")
                 .IsOk());
     foundation::vfs::NativeFileSystem tmplDirFs(
         PathJoin(rootDir.AsView(), u8"sym-template").AsView(), DefaultAllocator());
-    SaveText(tmplDirFs, GetExecutableName(u8"Engine.Player").AsView(), u8"#!player\n");
+    SaveText(tmplDirFs, GetExecutableName(u8"Player").AsView(), u8"#!player\n");
     SaveText(tmplDirFs, u8"libfoo.so", u8"foo\n");
-    SaveText(tmplDirFs, u8"Engine.Player.debug", u8"dwarf\n");
+    SaveText(tmplDirFs, u8"Player.debug", u8"dwarf\n");
 
     REQUIRE(CreateDirectory(toolDir.AsView()));
     foundation::vfs::NativeFileSystem toolFs(toolDir.AsView(), foundation::core::DefaultAllocator());
@@ -2042,9 +2042,9 @@ TEST_CASE("export: ExportOne stages template symbols only when the preset opts i
                                   &result)
                     .IsOk());
         foundation::vfs::NativeFileSystem distFs(result.outputDir.AsView(), foundation::core::DefaultAllocator());
-        CHECK(distFs.Exists(GetExecutableName(u8"Engine.Player").AsView()));
+        CHECK(distFs.Exists(GetExecutableName(u8"Player").AsView()));
         CHECK(distFs.Exists(u8"libfoo.so"));                // required sidecar always staged
-        CHECK_FALSE(distFs.Exists(u8"Engine.Player.debug")); // symbols stripped by default
+        CHECK_FALSE(distFs.Exists(u8"Player.debug")); // symbols stripped by default
         CHECK(result.filesStaged == 4u);                    // player, pack, marker, sidecar
     }
 
@@ -2060,7 +2060,7 @@ TEST_CASE("export: ExportOne stages template symbols only when the preset opts i
                                   &result)
                     .IsOk());
         foundation::vfs::NativeFileSystem distFs(result.outputDir.AsView(), foundation::core::DefaultAllocator());
-        CHECK(distFs.Exists(u8"Engine.Player.debug")); // opted in
+        CHECK(distFs.Exists(u8"Player.debug")); // opted in
         CHECK(result.filesStaged == 5u);              // player, pack, marker, sidecar, symbol
     }
 
@@ -2629,7 +2629,7 @@ TEST_CASE("export: RemoveTemplate deletes an installed bundle the registry then 
     editor::ExportTemplate t;
     t.id = String(TEMPLATE_ID_PREFIX u8"-remove-me");
     t.platform = String(u8"Win64");
-    t.playerBinary = String(u8"Engine.Player.exe");
+    t.playerBinary = String(u8"Player.exe");
     REQUIRE(editor::SaveTemplateManifest(*rootFs.AsWritable(), t, TEMPLATE_ID_PREFIX u8"-remove-me/template.xml")
                 .IsOk());
 
@@ -2984,12 +2984,12 @@ TEST_CASE("export: template create recognizes a WEB build dir (player page + web
     REQUIRE(CreateDirectory(dir.AsView()));
     foundation::vfs::NativeFileSystem root(dir.AsView(), foundation::core::DefaultAllocator());
 
-    SaveText(root, u8"Engine.Player.html", u8"<html>player page</html>");
-    SaveText(root, u8"Engine.Player.js", u8"// glue");
-    SaveText(root, u8"Engine.Player.wasm", u8"\0asm");
+    SaveText(root, u8"Player.html", u8"<html>player page</html>");
+    SaveText(root, u8"Player.js", u8"// glue");
+    SaveText(root, u8"Player.wasm", u8"\0asm");
     SaveText(root, u8"serve.py", u8"# server");
-    SaveText(root, u8"Engine.Player.runtime-libs",
-             u8"Engine.Player.js\nEngine.Player.wasm\nserve.py\n");
+    SaveText(root, u8"Player.runtime-libs",
+             u8"Player.js\nPlayer.wasm\nserve.py\n");
 
     String id, outDir;
     REQUIRE(editor::CreateTemplate(dir.AsView(), dest.AsView(),
@@ -3001,15 +3001,15 @@ TEST_CASE("export: template create recognizes a WEB build dir (player page + web
     REQUIRE(editor::LoadTemplateManifest(out, created).IsOk());
     CHECK(created.platform == u8"Web");
     CHECK(created.compiler == u8"Emscripten");
-    CHECK(created.playerBinary == u8"Engine.Player.html");
+    CHECK(created.playerBinary == u8"Player.html");
     REQUIRE(created.sidecars.Size() == 3u);
-    CHECK(created.sidecars[0] == u8"Engine.Player.js");
-    CHECK(created.sidecars[1] == u8"Engine.Player.wasm");
+    CHECK(created.sidecars[0] == u8"Player.js");
+    CHECK(created.sidecars[1] == u8"Player.wasm");
     CHECK(created.sidecars[2] == u8"serve.py");
     // The bundle holds the page and every sidecar.
-    CHECK(out.Exists(u8"Engine.Player.html"));
-    CHECK(out.Exists(u8"Engine.Player.js"));
-    CHECK(out.Exists(u8"Engine.Player.wasm"));
+    CHECK(out.Exists(u8"Player.html"));
+    CHECK(out.Exists(u8"Player.js"));
+    CHECK(out.Exists(u8"Player.wasm"));
     CHECK(out.Exists(u8"serve.py"));
 
     NukeTree(dir.AsView());
@@ -3030,11 +3030,11 @@ TEST_CASE("export: template create recognizes an ANDROID build dir (the app's li
     REQUIRE(CreateDirectories(PathJoin(dir.AsView(), u8"android/app").AsView()));
     foundation::vfs::NativeFileSystem root(dir.AsView(), foundation::core::DefaultAllocator());
 
-    SaveText(root, u8"libEngine.Player.so", u8"\x7f" u8"ELF");
+    SaveText(root, u8"libPlayer.so", u8"\x7f" u8"ELF");
     SaveText(root, u8"THIRD-PARTY-NOTICES.txt", u8"notices");
     SaveText(root, u8"android/settings.gradle", u8"// settings");
     SaveText(root, u8"android/app/build.gradle", u8"// app");
-    SaveText(root, u8"Engine.Player.runtime-libs",
+    SaveText(root, u8"Player.runtime-libs",
              u8"THIRD-PARTY-NOTICES.txt\nandroid/settings.gradle\nandroid/app/build.gradle\n");
 
     String id, outDir;
@@ -3047,10 +3047,10 @@ TEST_CASE("export: template create recognizes an ANDROID build dir (the app's li
     CHECK(created.platform == u8"Android64");
     CHECK(created.config == u8"RelWithDebInfo");
     CHECK(created.compiler == u8"Clang");
-    CHECK(created.playerBinary == u8"libEngine.Player.so");
+    CHECK(created.playerBinary == u8"libPlayer.so");
     CHECK(id.AsView().Contains(u8"-android64-relwithdebinfo-"));
     REQUIRE(created.sidecars.Size() == 3u);
-    CHECK(out.Exists(u8"libEngine.Player.so"));
+    CHECK(out.Exists(u8"libPlayer.so"));
     CHECK(out.Exists(u8"THIRD-PARTY-NOTICES.txt"));
     CHECK(out.Exists(u8"android/settings.gradle"));
     CHECK(out.Exists(u8"android/app/build.gradle"));
@@ -3060,10 +3060,10 @@ TEST_CASE("export: template create recognizes an ANDROID build dir (the app's li
           editor::BuiltInTemplateIconSvg(u8"phone"));
 
     // A file each platform's build makes of the player.
-    CHECK(editor::ExportPlayerFile(u8"Android64", u8"Engine.Player") == u8"libEngine.Player.so");
-    CHECK(editor::ExportPlayerFile(u8"Win64", u8"Engine.Player") == u8"Engine.Player.exe");
-    CHECK(editor::ExportPlayerFile(u8"Linux64", u8"Engine.Player") == u8"Engine.Player");
-    CHECK(editor::ExportPlayerFile(u8"Mac64", u8"Engine.Player") == u8"Engine.Player");
+    CHECK(editor::ExportPlayerFile(u8"Android64", u8"Player") == u8"libPlayer.so");
+    CHECK(editor::ExportPlayerFile(u8"Win64", u8"Player") == u8"Player.exe");
+    CHECK(editor::ExportPlayerFile(u8"Linux64", u8"Player") == u8"Player");
+    CHECK(editor::ExportPlayerFile(u8"Mac64", u8"Player") == u8"Player");
 
     NukeTree(bin.AsView());
     NukeTree(dest.AsView());
@@ -3097,16 +3097,16 @@ TEST_CASE("export: a Web preset stages the browser player + a WGSL shader pack")
     web.id = String(TEMPLATE_ID_PREFIX u8"-web-debug-test");
     web.platform = String(u8"Web");
     web.compiler = String(u8"Emscripten");
-    web.playerBinary = String(u8"Engine.Player.html");
-    web.sidecars.PushBack(String(u8"Engine.Player.js"));
-    web.sidecars.PushBack(String(u8"Engine.Player.wasm"));
+    web.playerBinary = String(u8"Player.html");
+    web.sidecars.PushBack(String(u8"Player.js"));
+    web.sidecars.PushBack(String(u8"Player.wasm"));
     web.sidecars.PushBack(String(u8"serve.py"));
     REQUIRE(editor::SaveTemplateManifest(*rootFs.AsWritable(), web, u8"web-template/template.xml")
                 .IsOk());
     foundation::vfs::NativeFileSystem webDirFs(PathJoin(rootDir.AsView(), u8"web-template").AsView(), foundation::core::DefaultAllocator());
-    SaveText(webDirFs, u8"Engine.Player.html", u8"<html>player</html>");
-    SaveText(webDirFs, u8"Engine.Player.js", u8"// glue");
-    SaveText(webDirFs, u8"Engine.Player.wasm", u8"\0asm");
+    SaveText(webDirFs, u8"Player.html", u8"<html>player</html>");
+    SaveText(webDirFs, u8"Player.js", u8"// glue");
+    SaveText(webDirFs, u8"Player.wasm", u8"\0asm");
     SaveText(webDirFs, u8"serve.py", u8"# server");
 
     REQUIRE(CreateDirectory(toolDir.AsView()));
@@ -3127,9 +3127,9 @@ TEST_CASE("export: a Web preset stages the browser player + a WGSL shader pack")
 
     // The served folder: page, sidecars, content and the engine shader pack.
     foundation::vfs::NativeFileSystem distFs(result.outputDir.AsView(), foundation::core::DefaultAllocator());
-    CHECK(distFs.Exists(u8"Engine.Player.html"));
-    CHECK(distFs.Exists(u8"Engine.Player.js"));
-    CHECK(distFs.Exists(u8"Engine.Player.wasm"));
+    CHECK(distFs.Exists(u8"Player.html"));
+    CHECK(distFs.Exists(u8"Player.js"));
+    CHECK(distFs.Exists(u8"Player.wasm"));
     CHECK(distFs.Exists(u8"serve.py"));
     // A web dist ships two variant content paks (BC for desktop browsers, ASTC for mobile), and the
     // wasm boot picks one by the adapter's compressed-texture family. There is no single Content.pak.
@@ -3300,17 +3300,17 @@ TEST_CASE("export: player output name carries the executable or page extension (
 {
     using editor::detail::PlayerOutputName;
     // Windows: a bare name gains .exe; an already-suffixed name is left alone (idempotent).
-    CHECK(PlayerOutputName(u8"Win64", u8"MyGame", u8"Engine.Player.exe") == StringView(u8"MyGame.exe"));
+    CHECK(PlayerOutputName(u8"Win64", u8"MyGame", u8"Player.exe") == StringView(u8"MyGame.exe"));
     CHECK(PlayerOutputName(u8"Win64", u8"MyGame.exe", u8"x") == StringView(u8"MyGame.exe"));
     // Empty playerName falls back to the template binary (which may or may not already carry .exe).
-    CHECK(PlayerOutputName(u8"Win64", u8"", u8"Engine.Player.exe") == StringView(u8"Engine.Player.exe"));
-    CHECK(PlayerOutputName(u8"Win64", u8"", u8"Engine.Player") == StringView(u8"Engine.Player.exe"));
+    CHECK(PlayerOutputName(u8"Win64", u8"", u8"Player.exe") == StringView(u8"Player.exe"));
+    CHECK(PlayerOutputName(u8"Win64", u8"", u8"Player") == StringView(u8"Player.exe"));
     // Non-Windows targets carry no executable suffix.
-    CHECK(PlayerOutputName(u8"Linux64", u8"MyGame", u8"Engine.Player") == StringView(u8"MyGame"));
+    CHECK(PlayerOutputName(u8"Linux64", u8"MyGame", u8"Player") == StringView(u8"MyGame"));
     // The web player is its page: a renamed one keeps .html, or the browser downloads it.
-    CHECK(PlayerOutputName(u8"Web", u8"SkyHopper", u8"Engine.Player.html") == StringView(u8"SkyHopper.html"));
-    CHECK(PlayerOutputName(u8"Web", u8"SkyHopper.html", u8"Engine.Player.html") == StringView(u8"SkyHopper.html"));
-    CHECK(PlayerOutputName(u8"Web", u8"", u8"Engine.Player.html") == StringView(u8"Engine.Player.html"));
+    CHECK(PlayerOutputName(u8"Web", u8"SkyHopper", u8"Player.html") == StringView(u8"SkyHopper.html"));
+    CHECK(PlayerOutputName(u8"Web", u8"SkyHopper.html", u8"Player.html") == StringView(u8"SkyHopper.html"));
+    CHECK(PlayerOutputName(u8"Web", u8"", u8"Player.html") == StringView(u8"Player.html"));
 }
 
 // --- The project's own packages ----------------------------------------------------------
@@ -3443,7 +3443,7 @@ TEST_CASE("export: a created template carries its icon, the platform's unless on
         PathJoin(PathJoin(base.AsView(), u8"Bin").AsView(), u8"Release").AsView(), leaf.AsView());
     REQUIRE(CreateDirectories(binDir.AsView()));
     foundation::vfs::NativeFileSystem binFs(binDir.AsView(), foundation::core::DefaultAllocator());
-    SaveText(binFs, GetExecutableName(u8"Engine.Player").AsView(), u8"#!player\n");
+    SaveText(binFs, GetExecutableName(u8"Player").AsView(), u8"#!player\n");
 
     const auto create = [&](editor::TemplateIdentity identity)
     {
@@ -3577,15 +3577,15 @@ TEST_CASE("export: a created template records the plugins its player links and c
     const String binDir = PathJoin(PathJoin(PathJoin(base.AsView(), u8"Bin").AsView(), u8"Release").AsView(), leaf.AsView());
     REQUIRE(CreateDirectories(binDir.AsView()));
     foundation::vfs::NativeFileSystem binFs(binDir.AsView(), foundation::core::DefaultAllocator());
-    SaveText(binFs, GetExecutableName(u8"Engine.Player").AsView(), u8"#!player\n");
-    SaveText(binFs, u8"Engine.Player.plugins", Format(u8"steamish|{}\n", package).AsView());
+    SaveText(binFs, GetExecutableName(u8"Player").AsView(), u8"#!player\n");
+    SaveText(binFs, u8"Player.plugins", Format(u8"steamish|{}\n", package).AsView());
 
     String createdId, createdDir;
     REQUIRE(editor::CreateTemplate(binDir.AsView(), root.AsView(), editor::TemplateOutput::Install, &createdId, &createdDir).IsOk());
     foundation::vfs::NativeFileSystem bundleFs(createdDir.AsView(), foundation::core::DefaultAllocator());
     CHECK(bundleFs.Exists(u8"plugins/steamish/Plugin.xml"));
     CHECK(bundleFs.Exists(u8"plugins/steamish/Deploy/steamish-runtime.bin"));
-    const Array<foundation::runtime::LinkedPluginFolder> listed = foundation::runtime::ReadLinkedPluginFolders(createdDir.AsView(), u8"Engine.Player");
+    const Array<foundation::runtime::LinkedPluginFolder> listed = foundation::runtime::ReadLinkedPluginFolders(createdDir.AsView(), u8"Player");
     REQUIRE(listed.Size() == 1u);
     CHECK(listed[0].packageDir == PathJoin(createdDir.AsView(), u8"plugins/steamish")); // the bundle's copy
 
@@ -3625,7 +3625,7 @@ TEST_CASE("export: the template's player when it carries the project's plugins, 
     REQUIRE(CreateDirectories(tmpl.directory.AsView()));
     {
         foundation::vfs::NativeFileSystem fs(tmpl.directory.AsView(), foundation::core::DefaultAllocator());
-        SaveText(fs, u8"Engine.Player.plugins", Format(u8"carried|{}\n", carriedDir).AsView());
+        SaveText(fs, u8"Player.plugins", Format(u8"carried|{}\n", carriedDir).AsView());
     }
     tmpl.plugins.PushBack(editor::TemplatePlugin{String(u8"carried"), String(u8"1.0.0")});
 
@@ -3709,8 +3709,8 @@ TEST_CASE("export: ExportOne ships an enabled plugin's deploy files beside the t
 
     REQUIRE(CreateDirectory(toolDir.AsView()));
     foundation::vfs::NativeFileSystem toolFs(toolDir.AsView(), foundation::core::DefaultAllocator());
-    SaveText(toolFs, GetExecutableName(u8"Engine.Player").AsView(), u8"#!player\n");
-    SaveText(toolFs, u8"Engine.Player.plugins", Format(u8"carried|{}\n", package).AsView());
+    SaveText(toolFs, GetExecutableName(u8"Player").AsView(), u8"#!player\n");
+    SaveText(toolFs, u8"Player.plugins", Format(u8"carried|{}\n", package).AsView());
     editor::TemplateRegistry registry;
     registry.Refresh(StringView{}, nullptr, toolDir.AsView(), &toolFs); // the host template, which records the plugin
 
@@ -3722,7 +3722,7 @@ TEST_CASE("export: ExportOne ships an enabled plugin's deploy files beside the t
     editor::ExportResult result;
     REQUIRE(editor::ExportOne(*project, preset, registry, builders, outRoot.AsView(), TestDataRoot(), false, &result).IsOk());
     foundation::vfs::NativeFileSystem distFs(result.outputDir.AsView(), foundation::core::DefaultAllocator());
-    CHECK(distFs.Exists(GetExecutableName(u8"Engine.Player").AsView()));
+    CHECK(distFs.Exists(GetExecutableName(u8"Player").AsView()));
     CHECK(distFs.Exists(u8"carried-runtime.bin")); // beside the player
     CHECK(result.playerReason.AsView().Contains(u8"carries every plugin"));
 
@@ -3771,7 +3771,7 @@ TEST_CASE("export: ExportOne runs the plugins' export hooks over the staged dist
     REQUIRE(project);
     REQUIRE(CreateDirectory(toolDir.AsView()));
     foundation::vfs::NativeFileSystem toolFs(toolDir.AsView(), foundation::core::DefaultAllocator());
-    SaveText(toolFs, GetExecutableName(u8"Engine.Player").AsView(), u8"#!player\n");
+    SaveText(toolFs, GetExecutableName(u8"Player").AsView(), u8"#!player\n");
     editor::TemplateRegistry registry;
     registry.Refresh(StringView{}, nullptr, toolDir.AsView(), &toolFs);
     editor::ExportPreset preset;
@@ -3938,10 +3938,10 @@ TEST_CASE("export: a script using a plugin's type is refused on a platform the p
     // The export for this host's platform is refused with it.
     REQUIRE(CreateDirectory(toolDir.AsView()));
     foundation::vfs::NativeFileSystem toolFs(toolDir.AsView(), foundation::core::DefaultAllocator());
-    SaveText(toolFs, GetExecutableName(u8"Engine.Player").AsView(), u8"#!player\n");
+    SaveText(toolFs, GetExecutableName(u8"Player").AsView(), u8"#!player\n");
     // The template carries the beacon plugin and the scripts' language, so the export gets as far as the scripts.
     const String angelscript = PathJoin(PathParent(TestDataRoot()), u8"Code/Plugins/AngelScript");
-    SaveText(toolFs, u8"Engine.Player.plugins",
+    SaveText(toolFs, u8"Player.plugins",
              Format(u8"{}|{}\nangelscript|{}\n", StringView(kBeaconPlugin), package, angelscript).AsView());
     editor::TemplateRegistry registry;
     registry.Refresh(StringView{}, nullptr, toolDir.AsView(), &toolFs); // the host template, which carries the plugin

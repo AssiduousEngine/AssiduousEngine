@@ -4,7 +4,7 @@
 // Editor::Play - :game_page partition.
 //
 // GameEditorPage is a "Game" dock tab that runs the project as the player does: a fresh run of
-// the project's default scene, in-process, exactly as Engine.Player runs it. This differs from the
+// the project's default scene, in-process, exactly as Player runs it. This differs from the
 // scene page's Simulate, which snapshots the scene in place, runs it and restores it. Nothing here
 // is edited, so Play builds everything from scratch (a new Scene, resolved and started) and Stop
 // tears it all down; that teardown is the restore. It renders through the scene's own primary
@@ -313,7 +313,7 @@ export namespace editor
         void FollowInstanceScene();
 
         // Authored game scenes should carry a camera, but a bare scene should not play as a black
-        // screen, so frame the origin as Engine.Player does.
+        // screen, so frame the origin as Player does.
         void EnsureCamera(scene::Scene& scene);
 
         // Play-in-editor input: the project's default map goes into the shared InputSubsystem, with
