@@ -5,7 +5,7 @@
 	<string name="source">Models/Manor/Doorway/Doorway.glb</string>
 	<array name="dataVersions" count="1">
 		<u64 name="type">2440385714661564817</u64>
-		<u32 name="version">3</u32>
+		<u32 name="version">4</u32>
 	</array>
 	<object name="payload">
 		<string name="fileName">Models/Manor/Doorway/Doorway.glb</string>
@@ -26,7 +26,7 @@
 				</array>
 			</object>
 		</array>
-		<array name="collisionGuids" count="0"/>
+		<array name="extras" count="0"/>
 		<array name="materialGuids" count="2">
 			<string>85ec2044-9bf1-4663-86be-586c89c12692</string>
 			<string>f05825e5-71d0-4449-985f-7cfcb2c6c8bc</string>

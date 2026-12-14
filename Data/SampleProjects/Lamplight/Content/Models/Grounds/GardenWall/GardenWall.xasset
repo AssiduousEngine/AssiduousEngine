@@ -5,7 +5,7 @@
 	<string name="source">Models/Grounds/GardenWall/GardenWall.glb</string>
 	<array name="dataVersions" count="1">
 		<u64 name="type">2440385714661564817</u64>
-		<u32 name="version">3</u32>
+		<u32 name="version">4</u32>
 	</array>
 	<object name="payload">
 		<string name="fileName">Models/Grounds/GardenWall/GardenWall.glb</string>
@@ -26,7 +26,7 @@
 				</array>
 			</object>
 		</array>
-		<array name="collisionGuids" count="0"/>
+		<array name="extras" count="0"/>
 		<array name="materialGuids" count="2">
 			<string>9c5f203b-f0ba-4e92-90e4-3b13d966beb3</string>
 			<string>bd9e02d3-4ed3-4042-a3db-25895a9fcd20</string>

@@ -5,7 +5,7 @@
 	<string name="source">Models/Manor/TorchStand/TorchStand.glb</string>
 	<array name="dataVersions" count="1">
 		<u64 name="type">2440385714661564817</u64>
-		<u32 name="version">3</u32>
+		<u32 name="version">4</u32>
 	</array>
 	<object name="payload">
 		<string name="fileName">Models/Manor/TorchStand/TorchStand.glb</string>
@@ -27,7 +27,7 @@
 				</array>
 			</object>
 		</array>
-		<array name="collisionGuids" count="0"/>
+		<array name="extras" count="0"/>
 		<array name="materialGuids" count="3">
 			<string>55112111-7867-40d0-a7c3-08142712cb62</string>
 			<string>69c68891-6443-4e01-9d4c-b3b584b8e804</string>

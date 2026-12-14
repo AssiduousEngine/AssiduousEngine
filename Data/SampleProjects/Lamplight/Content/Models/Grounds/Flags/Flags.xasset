@@ -5,7 +5,7 @@
 	<string name="source">Models/Grounds/Flags/Flags.glb</string>
 	<array name="dataVersions" count="1">
 		<u64 name="type">2440385714661564817</u64>
-		<u32 name="version">3</u32>
+		<u32 name="version">4</u32>
 	</array>
 	<object name="payload">
 		<string name="fileName">Models/Grounds/Flags/Flags.glb</string>
@@ -26,7 +26,7 @@
 				</array>
 			</object>
 		</array>
-		<array name="collisionGuids" count="0"/>
+		<array name="extras" count="0"/>
 		<array name="materialGuids" count="2">
 			<string>ee1c026e-c327-43c6-8da0-bd471ca35cb9</string>
 			<string>35480142-e7ff-41d5-bc65-b7cef509f30a</string>
@@ -61,12 +61,12 @@
 		<array name="animationGuids" count="0"/>
 		<object name="boundsMin">
 			<f32 name="x">-1</f32>
-			<f32 name="y">-0.04</f32>
+			<f32 name="y">-0.016999999</f32>
 			<f32 name="z">-1</f32>
 		</object>
 		<object name="boundsMax">
 			<f32 name="x">1</f32>
-			<f32 name="y">0.0029999996</f32>
+			<f32 name="y">0.012999999</f32>
 			<f32 name="z">1</f32>
 		</object>
 		<array name="entries" count="0"/>

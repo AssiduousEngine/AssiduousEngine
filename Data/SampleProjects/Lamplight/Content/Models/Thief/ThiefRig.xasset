@@ -2,6 +2,7 @@
 	<string name="guid">9e3b7988-7a94-4aab-b8b0-e0f32fb53493</string>
 	<string name="typeNamespace">rtti::pipeline::animation</string>
 	<string name="typeName">SkeletonAsset</string>
+	<string name="source"/>
 	<array name="dataVersions" count="1">
 		<u64 name="type">14488399210316268821</u64>
 		<u32 name="version">0</u32>

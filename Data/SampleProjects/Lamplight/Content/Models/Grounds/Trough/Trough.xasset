@@ -5,7 +5,7 @@
 	<string name="source">Models/Grounds/Trough/Trough.glb</string>
 	<array name="dataVersions" count="1">
 		<u64 name="type">2440385714661564817</u64>
-		<u32 name="version">3</u32>
+		<u32 name="version">4</u32>
 	</array>
 	<object name="payload">
 		<string name="fileName">Models/Grounds/Trough/Trough.glb</string>
@@ -26,7 +26,7 @@
 				</array>
 			</object>
 		</array>
-		<array name="collisionGuids" count="0"/>
+		<array name="extras" count="0"/>
 		<array name="materialGuids" count="2">
 			<string>2a6723e8-833c-4875-aa4c-acadf774e039</string>
 			<string>cba66cbd-7e20-41d0-bcb7-fcae4f67f6dc</string>

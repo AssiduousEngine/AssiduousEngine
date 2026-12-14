@@ -5,7 +5,7 @@
 	<string name="source">Models/Loot/Jewels/Jewels.glb</string>
 	<array name="dataVersions" count="1">
 		<u64 name="type">2440385714661564817</u64>
-		<u32 name="version">3</u32>
+		<u32 name="version">4</u32>
 	</array>
 	<object name="payload">
 		<string name="fileName">Models/Loot/Jewels/Jewels.glb</string>
@@ -30,7 +30,7 @@
 				</array>
 			</object>
 		</array>
-		<array name="collisionGuids" count="0"/>
+		<array name="extras" count="0"/>
 		<array name="materialGuids" count="6">
 			<string>830773d5-0e88-4c0a-8cea-c1766661dfb1</string>
 			<string>6ab331c7-280a-46a4-b346-68d5eb5f3ac1</string>

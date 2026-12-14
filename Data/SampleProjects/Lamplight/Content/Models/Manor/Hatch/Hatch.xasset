@@ -5,7 +5,7 @@
 	<string name="source">Models/Manor/Hatch/Hatch.glb</string>
 	<array name="dataVersions" count="1">
 		<u64 name="type">2440385714661564817</u64>
-		<u32 name="version">3</u32>
+		<u32 name="version">4</u32>
 	</array>
 	<object name="payload">
 		<string name="fileName">Models/Manor/Hatch/Hatch.glb</string>
@@ -26,7 +26,7 @@
 				</array>
 			</object>
 		</array>
-		<array name="collisionGuids" count="0"/>
+		<array name="extras" count="0"/>
 		<array name="materialGuids" count="2">
 			<string>b4a9d543-aa96-48d5-9d8c-988a387ec24f</string>
 			<string>560f7aca-2650-48cd-9a15-0bb0e28da5d6</string>

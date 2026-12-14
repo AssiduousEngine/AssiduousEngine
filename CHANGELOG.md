@@ -13,6 +13,10 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   wherever the node still sits in the same place (its parents' names and its own). Each re-import
   gave them fresh guids, and a scene's placed instance of the model, which refers to its members by
   them, was left referring to nothing: a character's animator drove no meshes and it slid unposed.
+- Samples: Lamplight's ground and floor no longer flicker a dark line along the seams between
+  tiles. Grass, gravel, flagstones and cobbles lie on a flat face, with the stones standing on it,
+  and the manor's floorboards end in a joint, so no tile's side face meets its neighbour's top.
+  Its models no longer draw their back faces.
 
 ## 0.1.0-rc.1 - 2026-12-11
 

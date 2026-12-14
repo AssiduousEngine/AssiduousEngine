@@ -5,7 +5,7 @@
 	<string name="source">Models/Grounds/Cobbles/Cobbles.glb</string>
 	<array name="dataVersions" count="1">
 		<u64 name="type">2440385714661564817</u64>
-		<u32 name="version">3</u32>
+		<u32 name="version">4</u32>
 	</array>
 	<object name="payload">
 		<string name="fileName">Models/Grounds/Cobbles/Cobbles.glb</string>
@@ -26,7 +26,7 @@
 				</array>
 			</object>
 		</array>
-		<array name="collisionGuids" count="0"/>
+		<array name="extras" count="0"/>
 		<array name="materialGuids" count="2">
 			<string>74737a59-d4fc-407f-b33a-5e8c6089805a</string>
 			<string>5386e2cc-3c4f-4375-b1b9-fb5a9d0c460a</string>
@@ -61,12 +61,12 @@
 		<array name="animationGuids" count="0"/>
 		<object name="boundsMin">
 			<f32 name="x">-1</f32>
-			<f32 name="y">-0.04</f32>
+			<f32 name="y">-0.02094852</f32>
 			<f32 name="z">-1</f32>
 		</object>
 		<object name="boundsMax">
 			<f32 name="x">1</f32>
-			<f32 name="y">0.006983714</f32>
+			<f32 name="y">0.016983714</f32>
 			<f32 name="z">1</f32>
 		</object>
 		<array name="entries" count="0"/>

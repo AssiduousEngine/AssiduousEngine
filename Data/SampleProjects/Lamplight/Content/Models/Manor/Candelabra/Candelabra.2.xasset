@@ -2,6 +2,7 @@
 	<string name="guid">1e414f26-2027-418a-81f0-e02c8b67e4d1</string>
 	<string name="typeNamespace">rtti::pipeline::geometry</string>
 	<string name="typeName">StaticMeshAsset</string>
+	<string name="source"/>
 	<array name="dataVersions" count="1">
 		<u64 name="type">2902198860942581667</u64>
 		<u32 name="version">5</u32>

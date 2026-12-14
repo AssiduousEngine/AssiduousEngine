@@ -2,6 +2,7 @@
 	<string name="guid">9e188c17-c310-4570-8298-1bb71de1eed0</string>
 	<string name="typeNamespace">rtti::pipeline::animation</string>
 	<string name="typeName">AnimationClipAsset</string>
+	<string name="source"/>
 	<array name="dataVersions" count="1">
 		<u64 name="type">18178064882238147284</u64>
 		<u32 name="version">0</u32>
@@ -2437,6 +2438,8 @@
 		<array name="rootTimes" count="0"/>
 		<array name="rootPositions" count="0"/>
 		<array name="rootYaws" count="0"/>
+		<array name="keyInTangents" count="0"/>
+		<array name="keyOutTangents" count="0"/>
 		<string name="skeleton">f3b1d4e0-bafe-498b-8ce0-cdde1b556e4c</string>
 		<object name="restPosition">
 			<f32 name="x">0</f32>

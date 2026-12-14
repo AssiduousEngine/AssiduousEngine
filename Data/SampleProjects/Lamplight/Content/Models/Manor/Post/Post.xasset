@@ -5,7 +5,7 @@
 	<string name="source">Models/Manor/Post/Post.glb</string>
 	<array name="dataVersions" count="1">
 		<u64 name="type">2440385714661564817</u64>
-		<u32 name="version">3</u32>
+		<u32 name="version">4</u32>
 	</array>
 	<object name="payload">
 		<string name="fileName">Models/Manor/Post/Post.glb</string>
@@ -26,7 +26,7 @@
 				</array>
 			</object>
 		</array>
-		<array name="collisionGuids" count="0"/>
+		<array name="extras" count="0"/>
 		<array name="materialGuids" count="2">
 			<string>10cd34ac-933c-4696-b24a-c0ef7709e159</string>
 			<string>ff3f3069-3a3e-42aa-bf10-00ea8cc2ad08</string>

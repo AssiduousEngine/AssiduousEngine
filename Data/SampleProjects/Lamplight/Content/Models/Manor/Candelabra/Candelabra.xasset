@@ -5,7 +5,7 @@
 	<string name="source">Models/Manor/Candelabra/Candelabra.glb</string>
 	<array name="dataVersions" count="1">
 		<u64 name="type">2440385714661564817</u64>
-		<u32 name="version">3</u32>
+		<u32 name="version">4</u32>
 	</array>
 	<object name="payload">
 		<string name="fileName">Models/Manor/Candelabra/Candelabra.glb</string>
@@ -27,7 +27,7 @@
 				</array>
 			</object>
 		</array>
-		<array name="collisionGuids" count="0"/>
+		<array name="extras" count="0"/>
 		<array name="materialGuids" count="3">
 			<string>c6c2c302-f4d2-47c6-ba61-429f9e186ce8</string>
 			<string>2b5715eb-a388-409b-a60c-e39b90ec4c10</string>

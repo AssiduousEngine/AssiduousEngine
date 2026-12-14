@@ -5,7 +5,7 @@
 	<string name="source">Models/Loot/Key/Key.glb</string>
 	<array name="dataVersions" count="1">
 		<u64 name="type">2440385714661564817</u64>
-		<u32 name="version">3</u32>
+		<u32 name="version">4</u32>
 	</array>
 	<object name="payload">
 		<string name="fileName">Models/Loot/Key/Key.glb</string>
@@ -26,7 +26,7 @@
 				</array>
 			</object>
 		</array>
-		<array name="collisionGuids" count="0"/>
+		<array name="extras" count="0"/>
 		<array name="materialGuids" count="2">
 			<string>860257ac-53b5-4f79-b103-b56bb5e5745f</string>
 			<string>14192a6e-9fb9-436e-a70b-5b00c661e1a6</string>

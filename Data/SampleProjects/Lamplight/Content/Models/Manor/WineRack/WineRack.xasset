@@ -5,7 +5,7 @@
 	<string name="source">Models/Manor/WineRack/WineRack.glb</string>
 	<array name="dataVersions" count="1">
 		<u64 name="type">2440385714661564817</u64>
-		<u32 name="version">3</u32>
+		<u32 name="version">4</u32>
 	</array>
 	<object name="payload">
 		<string name="fileName">Models/Manor/WineRack/WineRack.glb</string>
@@ -26,7 +26,7 @@
 				</array>
 			</object>
 		</array>
-		<array name="collisionGuids" count="0"/>
+		<array name="extras" count="0"/>
 		<array name="materialGuids" count="2">
 			<string>abdd129e-a28e-4bd6-84e5-bd5445d5c5cb</string>
 			<string>3667277f-1ab3-4187-a161-110d5e7dbdf0</string>

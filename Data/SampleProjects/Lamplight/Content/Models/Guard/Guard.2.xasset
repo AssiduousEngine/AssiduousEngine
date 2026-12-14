@@ -2,6 +2,7 @@
 	<string name="guid">f66c727b-3287-42d9-ada7-73cb2c71f0f8</string>
 	<string name="typeNamespace">rtti::pipeline::geometry</string>
 	<string name="typeName">SkinnedMeshAsset</string>
+	<string name="source"/>
 	<array name="dataVersions" count="1">
 		<u64 name="type">17551791087153124077</u64>
 		<u32 name="version">5</u32>

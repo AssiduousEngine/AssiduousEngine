@@ -5,7 +5,7 @@
 	<string name="source">Models/Manor/Barrel/Barrel.glb</string>
 	<array name="dataVersions" count="1">
 		<u64 name="type">2440385714661564817</u64>
-		<u32 name="version">3</u32>
+		<u32 name="version">4</u32>
 	</array>
 	<object name="payload">
 		<string name="fileName">Models/Manor/Barrel/Barrel.glb</string>
@@ -26,7 +26,7 @@
 				</array>
 			</object>
 		</array>
-		<array name="collisionGuids" count="0"/>
+		<array name="extras" count="0"/>
 		<array name="materialGuids" count="2">
 			<string>a5cd6307-3022-4a48-9c07-de475476587f</string>
 			<string>55999512-e948-45d3-88b9-ff606fc6e6e5</string>

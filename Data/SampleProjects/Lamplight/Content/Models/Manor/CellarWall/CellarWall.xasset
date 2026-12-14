@@ -5,7 +5,7 @@
 	<string name="source">Models/Manor/CellarWall/CellarWall.glb</string>
 	<array name="dataVersions" count="1">
 		<u64 name="type">2440385714661564817</u64>
-		<u32 name="version">3</u32>
+		<u32 name="version">4</u32>
 	</array>
 	<object name="payload">
 		<string name="fileName">Models/Manor/CellarWall/CellarWall.glb</string>
@@ -26,7 +26,7 @@
 				</array>
 			</object>
 		</array>
-		<array name="collisionGuids" count="0"/>
+		<array name="extras" count="0"/>
 		<array name="materialGuids" count="2">
 			<string>43904887-40cd-4b61-a6d1-382b1d4e3113</string>
 			<string>6a3cd0a5-f23e-4f5b-a624-2500c5213132</string>

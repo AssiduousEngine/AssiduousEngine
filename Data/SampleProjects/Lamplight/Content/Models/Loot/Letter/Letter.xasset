@@ -5,7 +5,7 @@
 	<string name="source">Models/Loot/Letter/Letter.glb</string>
 	<array name="dataVersions" count="1">
 		<u64 name="type">2440385714661564817</u64>
-		<u32 name="version">3</u32>
+		<u32 name="version">4</u32>
 	</array>
 	<object name="payload">
 		<string name="fileName">Models/Loot/Letter/Letter.glb</string>
@@ -26,7 +26,7 @@
 				</array>
 			</object>
 		</array>
-		<array name="collisionGuids" count="0"/>
+		<array name="extras" count="0"/>
 		<array name="materialGuids" count="2">
 			<string>84e2cff1-e1ac-4a3e-9122-da7ab05e6b5b</string>
 			<string>f1abe3d0-4169-4df6-bdbc-9a422e57df0f</string>
