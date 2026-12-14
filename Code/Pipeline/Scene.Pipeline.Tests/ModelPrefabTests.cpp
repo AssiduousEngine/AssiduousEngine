@@ -207,6 +207,102 @@ TEST_CASE("model-prefab: manifest -> spawnable prefab; regeneration reuses the i
     RemoveTreeMP(dir);
 }
 
+namespace
+{
+    /// A model of Root over two same-named Leaf nodes and a Body mesh node, Body named `body`.
+    void WriteKeptIdsModel(foundation::content::Instance& manifest, StringView body)
+    {
+        pipeline::ModelManifestAsset asset;
+        asset.manifest.meshGuids.PushBack(Guid{0x51, 0x1});
+        asset.manifest.meshSkinned.PushBack(0);
+        asset.manifest.materialGuids.PushBack(Guid{0x61, 0x1});
+        const StringView names[] = {u8"Root", u8"Leaf", u8"Leaf", body};
+        for (usize i = 0; i < 4; ++i)
+        {
+            foundation::model::ModelNode node;
+            node.name = String(names[i]);
+            node.parentIndex = i == 0 ? -1 : 0;
+            node.meshIndex = i == 3 ? 0 : -1;
+            asset.manifest.nodes.PushBack(Move(node));
+        }
+        REQUIRE(manifest.WriteObject(asset).IsOk());
+    }
+}
+
+TEST_CASE("model-prefab: regeneration keeps each entity's guid where its node still sits")
+{
+    // A scene's placed instance of the prefab refers to its members by these guids: fresh ones
+    // on every re-import left each placed model referring to nothing.
+    pipeline::RegisterModelManifestAsset();
+    engine::render::RegisterRenderComponentReflection();
+    engine::animation::RegisterAnimationComponentReflection();
+    GlobalTypeRegistry().Register(scene::PrefabDocument::StaticType());
+    RegisterSerializable<scene::PrefabDocument>();
+    GlobalTypeRegistry().Register(scene::SceneDocument::StaticType());
+    RegisterSerializable<scene::SceneDocument>();
+
+    const StringView dir = u8"scratch_model_kept_ids_test_db";
+    RemoveTreeMP(dir);
+    (void)CreateDirectory(dir);
+    foundation::vfs::NativeFileSystem mount(dir, foundation::core::DefaultAllocator());
+    foundation::content::ContentDatabase db(foundation::core::DefaultAllocator(), mount,
+                                            BinarySerializerFactory(), u8".rasset");
+    foundation::content::Group* group = db.RootGroup()->CreateGroup(u8"Lamp");
+    REQUIRE(group != nullptr);
+    foundation::content::Instance* manifestInst =
+        group->CreateInstance(u8"Lamp", pipeline::ModelManifestAsset::StaticType());
+    REQUIRE(manifestInst != nullptr);
+    WriteKeptIdsModel(*manifestInst, u8"Body");
+
+    pipeline::ModelPrefabResult first = pipeline::GenerateModelPrefab(DefaultAllocator(), *manifestInst);
+    REQUIRE(first.instance != nullptr);
+    pipeline::ModelPrefabResult firstScene = pipeline::GenerateModelScene(DefaultAllocator(), *manifestInst);
+    REQUIRE(firstScene.instance != nullptr);
+    const HashMap<String, Guid> before = pipeline::PrefabEntityIds(DefaultAllocator(), *first.instance);
+    const HashMap<String, Guid> sceneBefore =
+        pipeline::SceneEntityIds(DefaultAllocator(), *firstScene.instance);
+    REQUIRE(before.Size() == 5u); // the root, Root, both Leafs and Body
+    REQUIRE(before.Find(String(u8"/Root/Leaf")) != nullptr);
+    REQUIRE(before.Find(String(u8"/Root/Leaf#1")) != nullptr);
+    CHECK(*before.Find(String(u8"/Root/Leaf")) != *before.Find(String(u8"/Root/Leaf#1")));
+
+    // Re-import unchanged: every entity keeps its guid, in the prefab and the scene.
+    pipeline::ModelPrefabResult again = pipeline::GenerateModelPrefab(DefaultAllocator(), *manifestInst);
+    REQUIRE(again.instance != nullptr);
+    CHECK(again.regenerated);
+    pipeline::ModelPrefabResult sceneAgain = pipeline::GenerateModelScene(DefaultAllocator(), *manifestInst);
+    REQUIRE(sceneAgain.instance != nullptr);
+    const HashMap<String, Guid> after = pipeline::PrefabEntityIds(DefaultAllocator(), *again.instance);
+    const HashMap<String, Guid> sceneAfter =
+        pipeline::SceneEntityIds(DefaultAllocator(), *sceneAgain.instance);
+    CHECK(after.Size() == before.Size());
+    for (auto& [key, id] : before)
+    {
+        const Guid* kept = after.Find(key);
+        REQUIRE(kept != nullptr);
+        CHECK(*kept == id);
+    }
+    CHECK(sceneAfter.Size() == sceneBefore.Size());
+    for (auto& [key, id] : sceneBefore)
+    {
+        const Guid* kept = sceneAfter.Find(key);
+        REQUIRE(kept != nullptr);
+        CHECK(*kept == id);
+    }
+
+    // A renamed node is a new place: it gets a fresh guid, and the rest keep theirs.
+    WriteKeptIdsModel(*manifestInst, u8"Torso");
+    pipeline::ModelPrefabResult renamed = pipeline::GenerateModelPrefab(DefaultAllocator(), *manifestInst);
+    REQUIRE(renamed.instance != nullptr);
+    const HashMap<String, Guid> moved = pipeline::PrefabEntityIds(DefaultAllocator(), *renamed.instance);
+    REQUIRE(moved.Find(String(u8"/Root/Torso")) != nullptr);
+    CHECK(*moved.Find(String(u8"/Root/Torso")) != *before.Find(String(u8"/Root/Body")));
+    CHECK(*moved.Find(String(u8"")) == *before.Find(String(u8"")));
+    CHECK(*moved.Find(String(u8"/Root/Leaf#1")) == *before.Find(String(u8"/Root/Leaf#1")));
+
+    RemoveTreeMP(dir);
+}
+
 TEST_CASE("model-scene: manifest -> standalone scene; regeneration reuses the instance")
 {
     pipeline::RegisterModelManifestAsset();

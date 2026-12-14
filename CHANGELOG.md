@@ -7,6 +7,13 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ## Unreleased
 
+### Fixed
+
+- Import: re-importing a model keeps the guid of every entity in its generated prefab and scene
+  wherever the node still sits in the same place (its parents' names and its own). Each re-import
+  gave them fresh guids, and a scene's placed instance of the model, which refers to its members by
+  them, was left referring to nothing: a character's animator drove no meshes and it slid unposed.
+
 ## 0.1.0-rc.1 - 2026-12-11
 
 ### Added

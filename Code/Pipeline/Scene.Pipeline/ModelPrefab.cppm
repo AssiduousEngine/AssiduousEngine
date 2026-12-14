@@ -14,7 +14,10 @@
 // above it (foundation::model::RigidMeshBone), so it moves with the animation.
 //
 // Re-import regenerates: the "Prefab" instance is found by name and reused (same guid), so
-// placed instances rebuild through the standard prefab machinery. This lives in the scene
+// placed instances rebuild through the standard prefab machinery, and each entity keeps the guid
+// it had wherever the node still sits in the same place (KeptEntityIds): a scene's instance of the
+// prefab refers to its members by those guids, and a fresh set would leave every placed instance
+// referring to nothing (a character's animator driving no meshes). This lives in the scene
 // domain's pipeline library, not the importer, because it needs scene and component machinery
 // that the importer library (linked by the headless cooker) does not link. Every host runs
 // it once an import has landed (GenerateForImport): the editor through its import listener,
@@ -131,12 +134,23 @@ export namespace pipeline
         scene.SetLocalTransform(entities[meshNode], Transform{});
     }
 
+    /// The guids a regenerated model hierarchy gives its entities: the root's and one per manifest
+    /// node, nil for a fresh one.
+    struct ModelEntityIds
+    {
+        Guid root;
+        Array<Guid> nodes;
+    };
+
     /// Build the model's node hierarchy into `scene` (one entity per node with mesh/material/
     /// skeletal-anim components, and what its contributors add: physics' colliders and the root's
     /// static body when the model carries collision), returning its root. Shared by the prefab and
-    /// scene generators.
+    /// scene generators. `ids` gives the entities their guids (KeptEntityIds); `outNodes` receives
+    /// the entity made for each manifest node.
     [[nodiscard]] inline bool BuildModelScene(foundation::content::Instance& manifestInstance,
-                                              scene::Scene& scene, scene::EntityHandle& outRoot)
+                                              scene::Scene& scene, scene::EntityHandle& outRoot,
+                                              const ModelEntityIds* ids = nullptr,
+                                              Array<scene::EntityHandle>* outNodes = nullptr)
     {
         RefPtr<ISerializable> object = manifestInstance.ReadObject();
         auto* asset = Cast<pipeline::ModelManifestAsset>(object.Get());
@@ -151,12 +165,19 @@ export namespace pipeline
         auto* meshes = scene.AddSystem<engine::render::MeshComponentManager>();
         auto* anims = scene.AddSystem<engine::animation::SkeletalAnimationComponentManager>();
 
-        scene::EntityHandle root = scene.CreateEntity(manifestInstance.Name());
+        auto create = [&](const Guid& id, StringView name)
+        {
+            return id.IsNil() ? scene.CreateEntity(name) : scene.CreateEntity(id, name);
+        };
+        scene::EntityHandle root =
+            create(ids != nullptr ? ids->root : Guid{}, manifestInstance.Name());
         Array<scene::EntityHandle> entities;
         entities.Reserve(manifest.nodes.Size());
-        for (const foundation::model::ModelNode& node : manifest.nodes)
+        for (usize i = 0; i < manifest.nodes.Size(); ++i)
         {
-            scene::EntityHandle e = scene.CreateEntity(node.name.AsView());
+            const foundation::model::ModelNode& node = manifest.nodes[i];
+            const bool kept = ids != nullptr && i < ids->nodes.Size();
+            scene::EntityHandle e = create(kept ? ids->nodes[i] : Guid{}, node.name.AsView());
             scene.SetLocalTransform(e, node.localTransform);
             entities.PushBack(e);
         }
@@ -269,7 +290,142 @@ export namespace pipeline
         BuildModelContributions(build);
 
         outRoot = root;
+        if (outNodes != nullptr)
+        {
+            *outNodes = Move(entities);
+        }
         return true;
+    }
+
+    /// Every entity of the hierarchy under `root` (itself included) keyed by where it sits: its
+    /// parent's key, a slash and its name, a later sibling of the same name with "#n" after (the
+    /// nth, in sibling order). The root's key is empty.
+    inline void HierarchyKeys(scene::Scene& scene, scene::EntityHandle entity, const String& key,
+                              HashMap<String, scene::EntityHandle>& out)
+    {
+        out.InsertOrAssign(key, entity);
+        HashMap<String, u32> seen;
+        for (scene::EntityHandle child = scene.GetFirstChild(entity); child.IsAssigned();
+             child = scene.GetNextSibling(child))
+        {
+            String childKey = key;
+            childKey += u8'/';
+            childKey += scene.GetEntityName(child);
+            u32* count = seen.Find(childKey);
+            if (count == nullptr)
+            {
+                seen.InsertOrAssign(childKey, 1u);
+            }
+            else
+            {
+                const u32 n = (*count)++;
+                childKey = Format(u8"{}#{}", childKey, n);
+            }
+            HierarchyKeys(scene, child, childKey, out);
+        }
+    }
+
+    /// The guids a regenerated hierarchy keeps from the one it replaces: `previous` holds the old
+    /// hierarchy's guid at each key (HierarchyKeys), and the model is built once to find each new
+    /// node's key. A node whose place is new, or that a rename moved, gets a fresh guid. Empty
+    /// `previous` leaves every guid fresh.
+    [[nodiscard]] inline bool KeptEntityIds(IAllocator& allocator,
+                                            foundation::content::Instance& manifestInstance,
+                                            const HashMap<String, Guid>& previous,
+                                            ModelEntityIds& out)
+    {
+        out = ModelEntityIds{};
+        if (previous.IsEmpty())
+        {
+            return true;
+        }
+        scene::Scene probe(allocator, manifestInstance.Name());
+        scene::EntityHandle root;
+        Array<scene::EntityHandle> nodes;
+        if (!BuildModelScene(manifestInstance, probe, root, nullptr, &nodes))
+        {
+            return false;
+        }
+        HashMap<String, scene::EntityHandle> keys;
+        HierarchyKeys(probe, root, String(), keys);
+        HashMap<Guid, Guid> byEntity; // the probe's guid -> the one to keep
+        for (auto& [key, entity] : keys)
+        {
+            if (const Guid* id = previous.Find(key))
+            {
+                byEntity.InsertOrAssign(probe.GetEntityId(entity), *id);
+            }
+        }
+        const Guid* rootId = byEntity.Find(probe.GetEntityId(root));
+        out.root = rootId != nullptr ? *rootId : Guid{};
+        out.nodes.Reserve(nodes.Size());
+        for (scene::EntityHandle node : nodes)
+        {
+            const Guid* id = byEntity.Find(probe.GetEntityId(node));
+            out.nodes.PushBack(id != nullptr ? *id : Guid{});
+        }
+        return true;
+    }
+
+    /// The guid of every entity in a model prefab, keyed as HierarchyKeys keys them: the payload's
+    /// own guids (the instance's source ids), which a scene's placed instances refer to.
+    [[nodiscard]] inline HashMap<String, Guid>
+    PrefabEntityIds(IAllocator& allocator, foundation::content::Instance& prefab)
+    {
+        HashMap<String, Guid> ids;
+        UniquePtr<IStream> payload = prefab.ReadData(u8"scene");
+        if (!payload)
+        {
+            return ids;
+        }
+        scene::Scene scratch(allocator, prefab.Name());
+        const scene::EntityHandle root = scene::SpawnPrefab(scratch, *payload, prefab.Id());
+        if (!root.IsAssigned())
+        {
+            return ids;
+        }
+        const scene::Scene::PrefabInstanceState* state =
+            scratch.FindPrefabInstanceByRoot(scratch.GetEntityId(root));
+        if (state == nullptr)
+        {
+            return ids;
+        }
+        HashMap<String, scene::EntityHandle> keys;
+        HierarchyKeys(scratch, root, String(), keys);
+        for (auto& [key, entity] : keys)
+        {
+            const Guid live = scratch.GetEntityId(entity);
+            for (usize i = 0; i < state->liveIds.Size() && i < state->sourceIds.Size(); ++i)
+            {
+                if (state->liveIds[i] == live)
+                {
+                    ids.InsertOrAssign(key, state->sourceIds[i]);
+                    break;
+                }
+            }
+        }
+        return ids;
+    }
+
+    /// The guid of every entity in a saved model scene, keyed from its first root as
+    /// HierarchyKeys keys them.
+    [[nodiscard]] inline HashMap<String, Guid>
+    SceneEntityIds(IAllocator& allocator, foundation::content::Instance& sceneInstance)
+    {
+        HashMap<String, Guid> ids;
+        scene::Scene scratch(allocator, sceneInstance.Name());
+        if (!scene::LoadScene(sceneInstance, scratch).IsOk() ||
+            !scratch.GetFirstRoot().IsAssigned())
+        {
+            return ids;
+        }
+        HashMap<String, scene::EntityHandle> keys;
+        HierarchyKeys(scratch, scratch.GetFirstRoot(), String(), keys);
+        for (auto& [key, entity] : keys)
+        {
+            ids.InsertOrAssign(key, scratch.GetEntityId(entity));
+        }
+        return ids;
     }
 
     /// Generate (or refresh) the hierarchy prefab for a model manifest instance. Pure
@@ -279,10 +435,45 @@ export namespace pipeline
     GenerateModelPrefab(IAllocator& allocator, foundation::content::Instance& manifestInstance)
     {
         ModelPrefabResult result;
+
+        // "Prefab" beside the manifest; an existing one is reused so its guid (and every
+        // placed instance) survives re-import. A non-prefab squatting on the name loses to
+        // a suffixed fallback rather than being clobbered.
+        foundation::content::Group& group = manifestInstance.OwningGroup();
+        foundation::content::Instance* prefab = group.GetInstance(u8"Prefab");
+        bool squatted = false;
+        if (prefab != nullptr && prefab->TypeName() != StringView(u8"PrefabDocument"))
+        {
+            squatted = true;
+            prefab = group.GetInstance(u8"Prefab.2");
+        }
+        result.regenerated = prefab != nullptr;
+
+        ModelEntityIds ids;
+        if (result.regenerated &&
+            !KeptEntityIds(allocator, manifestInstance, PrefabEntityIds(allocator, *prefab), ids))
+        {
+            result.regenerated = false;
+            return result;
+        }
         scene::Scene scene(allocator, manifestInstance.Name());
         scene::EntityHandle root;
-        if (!BuildModelScene(manifestInstance, scene, root))
+        if (!BuildModelScene(manifestInstance, scene, root, &ids))
         {
+            result.regenerated = false;
+            return result;
+        }
+
+        if (prefab == nullptr)
+        {
+            prefab = group.CreateInstance(squatted ? u8"Prefab.2" : u8"Prefab",
+                                          scene::PrefabDocument::StaticType());
+        }
+        if (prefab == nullptr)
+        {
+            LOG_ERROR(u8"Import",
+                      u8"model prefab: could not create the 'Prefab' instance beside '{}'",
+                      manifestInstance.Name());
             return result;
         }
 
@@ -291,32 +482,7 @@ export namespace pipeline
         {
             LOG_ERROR(u8"Import", u8"model prefab: capture failed for '{}'",
                       manifestInstance.Name());
-            return result;
-        }
-
-        // "Prefab" beside the manifest; an existing one is reused so its guid (and every
-        // placed instance) survives re-import. A non-prefab squatting on the name loses to
-        // a suffixed fallback rather than being clobbered.
-        foundation::content::Group& group = manifestInstance.OwningGroup();
-        foundation::content::Instance* prefab = group.GetInstance(u8"Prefab");
-        if (prefab != nullptr && prefab->TypeName() != StringView(u8"PrefabDocument"))
-        {
-            prefab = group.GetInstance(u8"Prefab.2");
-            if (prefab == nullptr)
-            {
-                prefab = group.CreateInstance(u8"Prefab.2", scene::PrefabDocument::StaticType());
-            }
-        }
-        result.regenerated = prefab != nullptr;
-        if (prefab == nullptr)
-        {
-            prefab = group.CreateInstance(u8"Prefab", scene::PrefabDocument::StaticType());
-        }
-        if (prefab == nullptr)
-        {
-            LOG_ERROR(u8"Import",
-                      u8"model prefab: could not create the 'Prefab' instance beside '{}'",
-                      manifestInstance.Name());
+            result.regenerated = false;
             return result;
         }
 
@@ -344,33 +510,42 @@ export namespace pipeline
     GenerateModelScene(IAllocator& allocator, foundation::content::Instance& manifestInstance)
     {
         ModelPrefabResult result;
-        scene::Scene scene(allocator, manifestInstance.Name());
-        scene::EntityHandle root;
-        if (!BuildModelScene(manifestInstance, scene, root))
-        {
-            return result;
-        }
-        (void)root; // SaveScene captures the whole scene; the root is just its top entity
 
         // "Scene" beside the manifest; an existing one is reused so its guid (and every placed
         // reference) survives re-import. A non-scene squatting on the name loses to a suffixed
         // fallback rather than being clobbered.
         foundation::content::Group& group = manifestInstance.OwningGroup();
         foundation::content::Instance* sceneInstance = group.GetInstance(u8"Scene");
+        bool squatted = false;
         if (sceneInstance != nullptr &&
             sceneInstance->TypeName() != StringView(u8"SceneDocument"))
         {
+            squatted = true;
             sceneInstance = group.GetInstance(u8"Scene.2");
-            if (sceneInstance == nullptr)
-            {
-                sceneInstance =
-                    group.CreateInstance(u8"Scene.2", scene::SceneDocument::StaticType());
-            }
         }
         result.regenerated = sceneInstance != nullptr;
+
+        ModelEntityIds ids;
+        if (result.regenerated &&
+            !KeptEntityIds(allocator, manifestInstance, SceneEntityIds(allocator, *sceneInstance),
+                           ids))
+        {
+            result.regenerated = false;
+            return result;
+        }
+        scene::Scene scene(allocator, manifestInstance.Name());
+        scene::EntityHandle root;
+        if (!BuildModelScene(manifestInstance, scene, root, &ids))
+        {
+            result.regenerated = false;
+            return result;
+        }
+        (void)root; // SaveScene captures the whole scene; the root is just its top entity
+
         if (sceneInstance == nullptr)
         {
-            sceneInstance = group.CreateInstance(u8"Scene", scene::SceneDocument::StaticType());
+            sceneInstance = group.CreateInstance(squatted ? u8"Scene.2" : u8"Scene",
+                                                 scene::SceneDocument::StaticType());
         }
         if (sceneInstance == nullptr)
         {
