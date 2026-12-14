@@ -1410,7 +1410,7 @@ namespace editor
             m_resolutionRebuilding = false;
         }
         ApplyResolution();
-        RefreshQualityChoices(); // the project's levels change with its settings too
+        RefreshQualityChoices(false); // the project's levels change with its settings too
     }
 
     void GameEditorPage::BindQuality()
@@ -1425,10 +1425,10 @@ namespace editor
                                                           return;
                                                       self->m_qualityKey = self->m_qualityChoices[static_cast<usize>(index)].key;
                                                   });
-        RefreshQualityChoices();
+        RefreshQualityChoices(true);
     }
 
-    void GameEditorPage::RefreshQualityChoices()
+    void GameEditorPage::RefreshQualityChoices(bool force)
     {
         Array<GameQualityChoice> fresh;
         fresh.PushBack(GameQualityChoice{String(kPresetQualityKey), String(u8"Quality: the preset's"), Guid{}});
@@ -1440,7 +1440,7 @@ namespace editor
         bool same = fresh.Size() == m_qualityChoices.Size();
         for (usize i = 0; same && i < fresh.Size(); ++i)
             same = fresh[i].key == m_qualityChoices[i].key && fresh[i].label == m_qualityChoices[i].label;
-        if (same)
+        if (same && !force)
             return;
         m_qualityChoices = Move(fresh);
         // The choice survives a rebuild by its key; a level the project no longer lists falls back
@@ -1462,13 +1462,13 @@ namespace editor
 
     Span<const GameQualityChoice> GameEditorPage::QualityChoices()
     {
-        RefreshQualityChoices();
+        RefreshQualityChoices(false);
         return Span<const GameQualityChoice>(m_qualityChoices.Data(), m_qualityChoices.Size());
     }
 
     bool GameEditorPage::SelectQuality(StringView key)
     {
-        RefreshQualityChoices();
+        RefreshQualityChoices(false);
         for (usize i = 0; i < m_qualityChoices.Size(); ++i)
         {
             if (m_qualityChoices[i].key.AsView() == key)

@@ -348,7 +348,10 @@ export namespace editor
         void BindBar();
         void BindResolution();
         void BindQuality();
-        void RefreshQualityChoices();
+        /// Lists the project's levels in the dropdown; unchanged levels leave it alone unless
+        /// `force`, which the bind passes: the resolution refresh before it lists them while there
+        /// is no dropdown yet, so without it the dropdown would stay empty.
+        void RefreshQualityChoices(bool force);
         // The run's quality choice follows the level the tab plays at.
         void SyncQualityChoice();
         [[nodiscard]] i32 SelectedResolution() const;

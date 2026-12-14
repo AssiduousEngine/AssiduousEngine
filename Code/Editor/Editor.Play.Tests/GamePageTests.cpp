@@ -230,6 +230,17 @@ TEST_CASE("game tab: the resolutions in the dropdown, a pick and the phone kept 
     CHECK(stage->GetWeights()[1] == doctest::Approx(0.4f));
 }
 
+TEST_CASE("game tab: the quality dropdown lists every level the tab offers, from the first frame")
+{
+    Bed bed;
+    auto* quality = bed.Find<gui::ComboBox>(u8"game-quality");
+    REQUIRE(quality != nullptr);
+    const Span<const GameQualityChoice> choices = bed.page->QualityChoices();
+    REQUIRE(choices.Size() >= 1u); // the preset's level at least
+    CHECK(quality->ItemCount() == choices.Size());
+    CHECK(quality->GetSelectedText() == choices[0].label.AsView());
+}
+
 TEST_CASE("game tab: tabs side by side are told apart: Game, then Game 2, Game 3")
 {
     CHECK(GameEditorPage::TitleFor(u8"game-page") == StringView(u8"Game"));

@@ -9,6 +9,8 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- Editor: the Game tab's quality dropdown lists the project's quality levels. It was empty in
+  every project, so a level could be chosen only over the MCP (`pie_quality`).
 - Import: re-importing a model keeps the guid of every entity in its generated prefab and scene
   wherever the node still sits in the same place (its parents' names and its own). Each re-import
   gave them fresh guids, and a scene's placed instance of the model, which refers to its members by
