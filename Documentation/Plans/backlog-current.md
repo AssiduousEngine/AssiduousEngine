@@ -448,6 +448,27 @@ the audit wrote it is in git history.
 The release itself and the work around it: builds and packaging, the samples, the docs, the
 website and the flagship game.
 
+- **The other samples' tile seams and double-sided materials** (user 2026-12-14, after Lamplight's
+  fix 1e3879fbb): a tile modelled as a closed box and laid edge to edge with its neighbours puts
+  their side faces under its top edge at the same depth, and they win some pixels as a dark line
+  flickering along the seam. Lamplight's tiles became flat faces; the same pattern is in
+  - Masquerade: the gardens' Gravel and Grass (2x2 lawn boxes, so inside a tile too), the Marble
+    checks, the canal Water, and, showing only in the grout, the beds under the palace Flags and
+    the canal Paving (`Tools/blender/gardens.py`, `palace.py`, `canal.py`, placed by `maps.py`);
+  - PaperKid: the road's Asphalt slabs every 8 m and the Kerbs end to end (`Tools/kit.py`,
+    `block.py`);
+  - Millbrook: the Kenney `road` tile, a closed box, in the square and the road out
+    (`Tools/village.py`); a model replaced by a flat one, or one with its sides cut;
+  - Sky Hopper, unsure: its `Cube_Bricks` walks overlap by 2 to 4 cm rather than meeting.
+  And every sample but NativeSample has materials that cull nothing (`cullMode` None: the source
+  marks them double-sided; Blender's default does): Holdout 173 of 173, Masquerade 140 of 152,
+  PaperKid 87 of 88, Millbrook 68 of 118, Sky Hopper 65 of 65, Snowline 32 of 36, Shader
+  Gallery 1 of 14. Every back face is drawn, and into the shadow maps. The kit3d samples (Masquerade,
+  PaperKid, Snowline) take Lamplight's `use_backface_culling` line, keeping cloth (Snowline's flags
+  and banners) double-sided; the pack samples (Holdout, Sky Hopper, Millbrook) set each material to
+  Back over MCP, keeping foliage cards, fences and thin planes. Re-import over the same assets
+  (prefab guids are kept since 5bb8686e6), then a look at every level.
+
 - **Resource.Tests fails when the suites run in parallel** (2026-11-05): `ctest -j8` failed
   `AsyncResourceTests` with 4 of 4 loads still pending and `finalizeCalls == 0`, and again in the
   burst-report case with 3 pending; run on its own it passes every time. Each suite builds a
