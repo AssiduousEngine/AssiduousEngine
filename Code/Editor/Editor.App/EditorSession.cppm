@@ -44,6 +44,38 @@ using namespace foundation::core;
 
 export namespace editor::app
 {
+    /// The references the cook reaches one round at a time. A reference held inside a product is
+    /// known only once that product is built and loaded, so each cook can reveal references no
+    /// earlier one could see (a terrain's splat weights, held by its product). After each cook's
+    /// reload, Next takes the references still unresolved and answers those that wait for the
+    /// cook and no round has asked for yet: they cook next. The rounds end when one adds nothing
+    /// new, and then they start over, so a later cook may ask again. An id asked for that still has
+    /// no product after its cook is not asked for again in the same rounds.
+    class ReferenceCookRounds
+    {
+    public:
+        explicit ReferenceCookRounds(IAllocator& allocator) noexcept : m_allocator(allocator), m_asked(allocator) {}
+
+        [[nodiscard]] Array<Guid> Next(Span<const Guid> unresolved, const Function<bool(const Guid&)>& waitsForCook)
+        {
+            Array<Guid> fresh(m_allocator);
+            for (const Guid& id : unresolved)
+            {
+                if (m_asked.Contains(id) || !waitsForCook(id))
+                    continue;
+                (void)m_asked.Insert(id);
+                fresh.PushBack(id);
+            }
+            if (fresh.IsEmpty())
+                m_asked.Clear();
+            return fresh;
+        }
+
+    private:
+        IAllocator& m_allocator;
+        HashSet<Guid> m_asked;
+    };
+
     class EditorSession
     {
     public:
@@ -87,7 +119,7 @@ export namespace editor::app
             Function<void(foundation::settings::Settings&)> captureState;
         };
 
-        EditorSession(IAllocator& allocator, Services services) : m_allocator(allocator), m_services(Move(services)) {}
+        EditorSession(IAllocator& allocator, Services services) : m_allocator(allocator), m_services(Move(services)), m_referenceRounds(allocator) {}
         EditorSession(const EditorSession&) = delete;
         EditorSession& operator=(const EditorSession&) = delete;
         ~EditorSession() { Close(); }
@@ -582,12 +614,37 @@ export namespace editor::app
                 for (const Guid& product : m_services.cook->LastCookedProducts())
                     (void)m_resources->Reload(product);
             ApplyGameUiDefaults();
+            CookRevealedReferences();
             if (m_services.cookFinished)
                 m_services.cookFinished();
         }
 
+        // The reload just now built products that may hold references no earlier bind could see
+        // (a terrain's splat weights): those with a source and no product cook next, as a page's
+        // open cooks what it binds, until a round reveals nothing new.
+        void CookRevealedReferences()
+        {
+            if (!m_resources || !m_project)
+                return;
+            Array<Guid> unresolved(m_allocator);
+            m_resources->CollectUnresolved(unresolved);
+            editor::EditorProject* project = m_project.Get();
+            editor::EditorCookService* cook = m_services.cook;
+            Array<Guid> roots = m_referenceRounds.Next(Span<const Guid>{unresolved.Data(), unresolved.Size()},
+                                                       [project, cook](const Guid& id)
+                                                       {
+                                                           foundation::content::Instance* source = project->SourceDb().GetInstance(id);
+                                                           return source != nullptr && cook->BadgeFor(*source) == editor::CookBadge::Missing;
+                                                       });
+            if (roots.IsEmpty())
+                return;
+            LOG_INFO(u8"Editor", u8"{} more referenced assets wait for the cook", roots.Size());
+            cook->RequestCookFor(Move(roots), false);
+        }
+
         IAllocator& m_allocator;
         Services m_services;
+        ReferenceCookRounds m_referenceRounds;
         UniquePtr<editor::EditorProject> m_project;
         UniquePtr<foundation::settings::Settings> m_store;
         bool m_closingViews = false; // Close is closing the views: a save writes the store without capturing them

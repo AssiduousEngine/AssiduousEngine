@@ -5,7 +5,8 @@
 // kept as they close. Opening a project loads the plugins it enables into the embedded runtime's
 // plugin host, and closing it unloads them. A page that saves its own state as it closes must not cause the open pages to
 // be written again, or the last page to close would leave none to reopen, and a project closed with
-// a scene open would reopen with none.
+// a scene open would reopen with none. After each cook, the references its reload revealed cook in
+// rounds until one adds nothing new.
 
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
@@ -214,4 +215,44 @@ TEST_CASE("editor session: a project's plugins load with it into the embedded ru
     context.Tasks().Finish();
     embedded.OnShutdown(host);
     (void)RemoveDirectoryRecursive(dir.AsView());
+}
+
+TEST_CASE("editor session: each cook's reload asks for the references it revealed that wait for the cook, once, until a round adds none")
+{
+    Random rng(11);
+    const Guid terrain = Guid::Generate(rng);
+    const Guid weights = Guid::Generate(rng);
+    const Guid albedo = Guid::Generate(rng);
+    const Guid deleted = Guid::Generate(rng); // a reference with no source: it never waits for the cook
+    const auto waits = [&](const Guid& id) { return id != deleted; };
+
+    app::ReferenceCookRounds rounds{DefaultAllocator()};
+
+    // The page's first bind: only the terrain is known, and the deleted reference does not cook.
+    Array<Guid> unresolved;
+    unresolved.PushBack(terrain);
+    unresolved.PushBack(deleted);
+    Array<Guid> next = rounds.Next(Span<const Guid>{unresolved.Data(), unresolved.Size()}, waits);
+    REQUIRE(next.Size() == 1u);
+    CHECK(next[0] == terrain);
+
+    // The terrain cooked and reloaded: its product names the weights and the albedo.
+    unresolved.Clear();
+    unresolved.PushBack(weights);
+    unresolved.PushBack(albedo);
+    unresolved.PushBack(deleted);
+    next = rounds.Next(Span<const Guid>{unresolved.Data(), unresolved.Size()}, waits);
+    REQUIRE(next.Size() == 2u);
+    CHECK(next[0] == weights);
+    CHECK(next[1] == albedo);
+
+    // The albedo's cook made no product: it is not asked for again, and the rounds end.
+    unresolved.Clear();
+    unresolved.PushBack(albedo);
+    CHECK(rounds.Next(Span<const Guid>{unresolved.Data(), unresolved.Size()}, waits).IsEmpty());
+
+    // A later cook starts the rounds over: the albedo may be asked for once more.
+    next = rounds.Next(Span<const Guid>{unresolved.Data(), unresolved.Size()}, waits);
+    REQUIRE(next.Size() == 1u);
+    CHECK(next[0] == albedo);
 }

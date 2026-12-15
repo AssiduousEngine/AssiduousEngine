@@ -16,6 +16,11 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- Editor: a page opened over an uncooked project shows everything once the cook finishes. The
+  cook made only what the page referred to when it opened, so what those assets refer to in turn
+  (a terrain's splat weights and textures) was never cooked: the terrain stayed untextured and its
+  vegetation absent until the page was reopened. Each cook now goes on to the references its
+  products reveal, until there are none left.
 - Editor: the Game tab's quality dropdown lists the project's quality levels. It was empty in
   every project, so a level could be chosen only over the MCP (`pie_quality`).
 - Import: re-importing a model keeps the guid of every entity in its generated prefab and scene
