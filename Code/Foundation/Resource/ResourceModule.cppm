@@ -788,6 +788,32 @@ export namespace foundation::resource
             }
         }
 
+        /// Appends the ids reached from `roots`, the roots and what their builds bound in turn,
+        /// that were requested but have no product: what a view built over those roots still
+        /// misses, including references only a product names (a terrain's splat weights).
+        void CollectUnresolvedUnder(Span<const Guid> roots, Array<Guid>& out)
+        {
+            HashMap<Guid, u8> visited(*m_allocator);
+            Array<Guid> queue(*m_allocator);
+            for (const Guid& root : roots)
+                queue.PushBack(root);
+            for (usize head = 0; head < queue.Size(); ++head)
+            {
+                const Guid id = queue[head];
+                if (visited.Contains(id))
+                    continue;
+                visited.InsertOrAssign(id, u8{1});
+                RefPtr<ResourceHandle>* handle = m_handles.Find(id);
+                if (handle == nullptr)
+                    continue; // never bound: nothing it built, nothing it waits on
+                if ((*handle)->Get() == nullptr)
+                    out.PushBack(id);
+                if (const Array<Guid>* deps = m_dependencies.Find(id))
+                    for (const Guid& dep : *deps)
+                        queue.PushBack(dep);
+            }
+        }
+
         /// Frame tick: ages the graveyard of hot-reloaded-away products and releases the
         /// ones old enough that no in-flight frame can still reference their GPU objects.
         void CollectGarbage()

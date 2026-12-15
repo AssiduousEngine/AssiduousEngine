@@ -302,6 +302,50 @@ TEST_CASE("resource: a factory-resolved child is an auto-recorded dependency")
     RemoveDepTree();
 }
 
+TEST_CASE("resource: the unresolved under some roots are those their builds bound, not the rest")
+{
+    GlobalTypeRegistry().Register(MaterialResource::StaticType());
+    RegisterSerializable<MaterialResource>();
+
+    RemoveDepTree();
+    NativeFileSystem mount(u8"scratch_resource_dep_db", DefaultAllocator());
+
+    Guid parentId;
+    {
+        foundation::content::ContentDatabase db(foundation::core::DefaultAllocator(), mount, foundation::core::BinarySerializerFactory(),
+                                              u8".rasset");
+        parentId = MakeInstance(db, u8"parent", 32);
+    }
+
+    foundation::content::ContentDatabase db(foundation::core::DefaultAllocator(), mount, foundation::core::BinarySerializerFactory(),
+                                          u8".rasset");
+    const Guid childId{0x71u, 0x72u};     // only the parent's product names it, and it is not built
+    const Guid elsewhereId{0x73u, 0x74u}; // unresolved, but nothing under the parent binds it
+    MaterialFactory factory;
+    factory.bindMap.InsertOrAssign(parentId, childId);
+    ResourceManager manager(DefaultAllocator(), db);
+    manager.AddFactory(&factory);
+
+    Proxy<Material> parent = manager.Bind<Material>(parentId);
+    REQUIRE(parent);
+    Proxy<Material> elsewhere = manager.Bind<Material>(elsewhereId);
+    CHECK_FALSE(elsewhere);
+
+    Array<Guid> under;
+    const Guid roots[] = {parentId};
+    manager.CollectUnresolvedUnder(Span<const Guid>(roots, 1), under);
+    REQUIRE(under.Size() == 1u);
+    CHECK(under[0] == childId);
+
+    // A root that was never bound reaches nothing.
+    under.Clear();
+    const Guid unbound[] = {Guid{0x75u, 0x76u}};
+    manager.CollectUnresolvedUnder(Span<const Guid>(unbound, 1), under);
+    CHECK(under.IsEmpty());
+
+    RemoveDepTree();
+}
+
 TEST_CASE("resource: reload propagates transitively, each resource once")
 {
     GlobalTypeRegistry().Register(MaterialResource::StaticType());
