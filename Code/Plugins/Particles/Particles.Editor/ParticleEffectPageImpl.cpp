@@ -951,8 +951,8 @@ namespace particles
                 if (component->effectAsset.Get() == nullptr)
                 {
                     foundation::resource::ResourceHandle* handle = component->effectAsset.GetProxy().Handle();
-                    if (handle == nullptr ||
-                        handle->State() == foundation::resource::ResourceState::Failed)
+                    if (handle == nullptr || handle->State() == foundation::resource::ResourceState::Failed ||
+                        handle->State() == foundation::resource::ResourceState::Unbuilt)
                     {
                         return ThumbnailStageStep::Failed;
                     }

@@ -589,11 +589,12 @@ export namespace foundation::materials
                         : manager.Bind<texture::Texture>(src->textureIds[i]);
                 if (!tex)
                 {
-                    if (tex.Handle() != nullptr &&
-                        tex.Handle()->State() == ResourceState::Pending)
+                    if (tex.Handle() != nullptr && (tex.Handle()->State() == ResourceState::Pending ||
+                                                    tex.Handle()->State() == ResourceState::Unbuilt))
                     {
-                        // Decoding on a worker: the slot stays unbound without a warning, and the
-                        // settle reloads this material through the recorded edge and fills it.
+                        // Decoding on a worker, or waiting for the cook: the slot stays unbound
+                        // without a warning, and the settle (or the reload once it is built)
+                        // reloads this material through the recorded edge and fills it.
                         continue;
                     }
                     LOG_WARNING(u8"Materials",

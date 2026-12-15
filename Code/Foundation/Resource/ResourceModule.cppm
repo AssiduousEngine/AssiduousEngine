@@ -39,14 +39,16 @@ export namespace foundation::resource
     };
 
     // Load state of a ResourceHandle. Unloaded: never built. Pending: an async decode is in flight
-    // (Proxy Get() is null; poll State() or set OnReady). Ready: the product is available. Failed:
-    // a missing instance or factory, or a build, decode or finalize failure. Sync builds settle to
-    // Ready or Failed immediately.
+    // (Proxy Get() is null; poll State() or set OnReady). Ready: the product is available. Unbuilt:
+    // no product yet, and the host says one is coming (an editor's cook has not made it); a reload
+    // once it is built makes it Ready. Failed: a missing instance or factory, or a build, decode or
+    // finalize failure. Sync builds settle to Ready, Unbuilt or Failed immediately.
     enum class ResourceState : u8
     {
         Unloaded,
         Pending,
         Ready,
+        Unbuilt,
         Failed,
     };
 
@@ -515,14 +517,14 @@ export namespace foundation::resource
                 }
                 if (handle->Get() == nullptr)
                 {
-                    BuildInto(*handle, productType.id, id);
-                    SettleSyncState(*handle);
+                    const bool waits = BuildInto(*handle, productType.id, id);
+                    SettleSyncState(*handle, waits);
                 }
                 return handle;
             }
             RefPtr<ResourceHandle> handle = MakeRef<ResourceHandle>(*m_allocator);
-            BuildInto(*handle, productType.id, id);
-            SettleSyncState(*handle);
+            const bool waits = BuildInto(*handle, productType.id, id);
+            SettleSyncState(*handle, waits);
             m_handles.InsertOrAssign(id, handle);
             return handle;
         }
@@ -733,9 +735,9 @@ export namespace foundation::resource
         [[nodiscard]] bool ReportsMissingFactories() const noexcept { return m_reportsMissingFactories; }
 
         // Which ids not in the database are only waiting to be built (the editor: an asset with a
-        // source and no cooked product yet). Their binds land unresolved without a warning each,
-        // since the host reports the wait once; an id it does not name is a broken reference and
-        // still warns. Empty (the default): every id the database lacks warns.
+        // source and no cooked product yet). Their binds land Unbuilt without a warning each,
+        // since the host reports the wait once; an id it does not name is a broken reference,
+        // still warns and lands Failed. Empty (the default): every id the database lacks warns.
         void SetAwaitsBuild(Function<bool(const Guid&)> awaits) { m_awaitsBuild = Move(awaits); }
 
         /// Raised whenever a handle's product changes (built, rebuilt, loaded, flushed, evicted,
@@ -893,7 +895,9 @@ export namespace foundation::resource
             bool ok = false;
         };
 
-        void BuildInto(ResourceHandle& handle, TypeId productTypeId, const Guid& id)
+        // Builds `id` into the handle; true when there is no instance and the host says the id
+        // only waits to be built.
+        [[nodiscard]] bool BuildInto(ResourceHandle& handle, TypeId productTypeId, const Guid& id)
         {
             // A rebuild may resolve different children than before; drop the old
             // forward edges so they are re-recorded fresh during this build.
@@ -919,10 +923,10 @@ export namespace foundation::resource
                 if (m_awaitsBuild && m_awaitsBuild(id))
                 {
                     LOG_DEBUG(u8"Resource", u8"bind waits: {} is not built yet", id);
-                    return;
+                    return true;
                 }
                 LOG_WARNING(u8"Resource", u8"bind failed: no content instance for id {}", id);
-                return;
+                return false;
             }
 
             IResourceFactory* const* factory = m_factories.Find(productTypeId);
@@ -938,7 +942,7 @@ export namespace foundation::resource
                                 instance->Name(), instance->TypeNamespace(),
                                 instance->TypeName());
                 }
-                return;
+                return false;
             }
 
             // While `id` is on the build stack, any Bind() the factory makes is
@@ -947,6 +951,7 @@ export namespace foundation::resource
             handle.Replace((*factory)->Create(*this, *instance));
             ++m_productGeneration; // a holder's product changed
             m_buildStack.PopBack();
+            return false;
         }
 
         // Kick off an async build: park any old product, mark Pending, submit the pure decode to a
@@ -964,8 +969,8 @@ export namespace foundation::resource
             if (m_tasks == nullptr || instance == nullptr || factory == nullptr ||
                 !factory->SupportsAsync())
             {
-                BuildInto(*handle, productTypeId, id);
-                SettleSyncState(*handle);
+                const bool waits = BuildInto(*handle, productTypeId, id);
+                SettleSyncState(*handle, waits);
                 return;
             }
 
@@ -1163,9 +1168,14 @@ export namespace foundation::resource
             Pump(1.0e9); // not in the completed queue (a foreign wait raced it): drain
         }
 
-        static void SettleSyncState(ResourceHandle& handle) noexcept
+        // A sync build's outcome: its product, else Unbuilt when BuildInto found the id waits to
+        // be built, else Failed.
+        static void SettleSyncState(ResourceHandle& handle, bool waitsForBuild) noexcept
         {
-            handle.SetState(handle.Get() != nullptr ? ResourceState::Ready : ResourceState::Failed);
+            if (handle.Get() != nullptr)
+                handle.SetState(ResourceState::Ready);
+            else
+                handle.SetState(waitsForBuild ? ResourceState::Unbuilt : ResourceState::Failed);
         }
 
         // 0-worker fallback: run one not-yet-run queued decode here (the pool's Wait runs its queue
@@ -1262,8 +1272,8 @@ export namespace foundation::resource
                 {
                     (*pending)->superseded = true;
                 }
-                BuildInto(*handle, handle->ProductTypeId(), id);
-                SettleSyncState(*handle); // an evicted handle revives Ready; a failed rebuild reads Failed
+                const bool waits = BuildInto(*handle, handle->ProductTypeId(), id);
+                SettleSyncState(*handle, waits); // an evicted handle revives Ready; a failed rebuild reads Failed
             }
 
             Array<Guid> dependents;

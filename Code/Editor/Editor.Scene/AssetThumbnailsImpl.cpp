@@ -86,7 +86,8 @@ namespace editor
         [[nodiscard]] ThumbnailStageStep StepForPending(const resource::Proxy<T>& proxy)
         {
             resource::ResourceHandle* handle = proxy.Handle();
-            if (handle == nullptr || handle->State() == resource::ResourceState::Failed)
+            if (handle == nullptr || handle->State() == resource::ResourceState::Failed ||
+                handle->State() == resource::ResourceState::Unbuilt)
             {
                 return ThumbnailStageStep::Failed;
             }
@@ -344,7 +345,8 @@ namespace editor
                         return;
                     }
                     resource::ResourceHandle* handle = c.mesh.GetProxy().Handle();
-                    if (handle != nullptr && handle->State() != resource::ResourceState::Failed)
+                    if (handle != nullptr && handle->State() != resource::ResourceState::Failed &&
+                        handle->State() != resource::ResourceState::Unbuilt)
                     {
                         settled = false;
                     }
@@ -391,7 +393,8 @@ namespace editor
                 return true;
             }
             resource::ResourceHandle* handle = ref.GetProxy().Handle();
-            return handle == nullptr || handle->State() == resource::ResourceState::Failed;
+            return handle == nullptr || handle->State() == resource::ResourceState::Failed ||
+                   handle->State() == resource::ResourceState::Unbuilt;
         }
 
         // A skinned mesh draws in its rig's rest pose only once an animator feeds it a palette,

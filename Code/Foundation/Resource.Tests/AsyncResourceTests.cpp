@@ -525,10 +525,10 @@ namespace
     };
 }
 
-// An id the database lacks is a broken reference, named in a warning; one the host says is only
-// waiting to be built (an editor's first cook) binds unresolved without one, the host reporting the
-// wait once instead.
-TEST_CASE("resource: an id waiting to be built binds quietly; a broken reference still warns")
+// An id the database lacks is a broken reference, named in a warning, and Failed; one the host says
+// is only waiting to be built (an editor's first cook) binds unresolved without one, the host
+// reporting the wait once instead, and Unbuilt, so a holder can tell it from a fault.
+TEST_CASE("resource: an id waiting to be built binds quietly and Unbuilt; a broken reference warns and is Failed")
 {
     RegisterAsyncTypes();
     CleanDir(u8"scratch_awaits_build_db");
@@ -544,16 +544,31 @@ TEST_CASE("resource: an id waiting to be built binds quietly; a broken reference
     logger.AddSink(&capture);
 
     ResourceManager host(DefaultAllocator(), db);
-    host.SetAwaitsBuild([waiting](const Guid& id) { return id == waiting; });
-    CHECK(host.Bind<AsyncProduct>(waiting).Get() == nullptr);
+    bool stillWaits = true;
+    host.SetAwaitsBuild([waiting, &stillWaits](const Guid& id) { return stillWaits && id == waiting; });
+    Proxy<AsyncProduct> waited = host.Bind<AsyncProduct>(waiting);
+    CHECK(waited.Get() == nullptr);
+    REQUIRE(waited.Handle() != nullptr);
+    CHECK(waited.Handle()->State() == ResourceState::Unbuilt);
     CHECK(capture.lines == 0); // waiting for its build: no warning
     Array<Guid> unresolved;
     host.CollectUnresolved(unresolved);
     REQUIRE(unresolved.Size() == 1u); // still unresolved, so the host can ask for its build
     CHECK(unresolved[0] == waiting);
 
-    CHECK(host.Bind<AsyncProduct>(broken).Get() == nullptr);
+    Proxy<AsyncProduct> brokenProxy = host.Bind<AsyncProduct>(broken);
+    CHECK(brokenProxy.Get() == nullptr);
     CHECK(capture.lines == 1); // not one the host named: a broken reference, warned
+    REQUIRE(brokenProxy.Handle() != nullptr);
+    CHECK(brokenProxy.Handle()->State() == ResourceState::Failed);
+
+    // A reload while it still waits keeps it Unbuilt; once the host no longer says it waits (its
+    // source went), the rebuild that finds nothing is Failed.
+    (void)host.Reload(waiting);
+    CHECK(waited.Handle()->State() == ResourceState::Unbuilt);
+    stillWaits = false;
+    (void)host.Reload(waiting);
+    CHECK(waited.Handle()->State() == ResourceState::Failed);
 
     logger.RemoveSink(&capture);
 }

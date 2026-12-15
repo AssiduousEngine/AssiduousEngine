@@ -52,8 +52,8 @@ namespace editor
                 if (shape == nullptr)
                 {
                     resource::ResourceHandle* handle = m_proxy.Handle();
-                    if (handle == nullptr ||
-                        handle->State() == resource::ResourceState::Failed)
+                    if (handle == nullptr || handle->State() == resource::ResourceState::Failed ||
+                        handle->State() == resource::ResourceState::Unbuilt)
                     {
                         return ThumbnailStageStep::Failed;
                     }
