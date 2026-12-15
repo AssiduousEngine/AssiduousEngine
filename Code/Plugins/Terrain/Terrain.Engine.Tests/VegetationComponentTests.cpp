@@ -1430,3 +1430,47 @@ TEST_CASE("engine.vegetation: a layer reset and regrown gives every chunk a vers
         }
     }
 }
+
+namespace
+{
+    struct NoMeshWarnings : ILogSink
+    {
+        int lines = 0;
+
+        void Write(LogLevel level, StringView category, StringView message) noexcept override
+        {
+            (void)message;
+            if (level == LogLevel::Warning && category == u8"Vegetation")
+                ++lines;
+        }
+    };
+}
+
+TEST_CASE("engine.vegetation: a layer's mesh still loading or waiting for the cook says nothing; one that failed warns once")
+{
+    Fixture f(/*withSplat*/ false);
+    f.mgr->SetBuildBudget(100);
+    NoMeshWarnings capture;
+    Logger& logger = GlobalLogger();
+    logger.AddSink(&capture);
+
+    // The mesh is bound, and its handle says where its load is.
+    RefPtr<foundation::resource::ResourceHandle> handle = MakeRef<foundation::resource::ResourceHandle>(DefaultAllocator());
+    f.Layer().mesh = nullptr;
+    f.Layer().mesh.SetId(Guid{0x61u, 0x62u});
+    f.Layer().mesh.SetProxy(foundation::resource::Proxy<foundation::geometry::StaticMesh>(handle));
+    render::ExtractedScene snapshot{DefaultAllocator()};
+
+    handle->SetState(foundation::resource::ResourceState::Pending);
+    CHECK(f.Extract(snapshot, nullptr).IsEmpty());
+    handle->SetState(foundation::resource::ResourceState::Unbuilt);
+    CHECK(f.Extract(snapshot, nullptr).IsEmpty());
+    CHECK(capture.lines == 0);
+
+    handle->SetState(foundation::resource::ResourceState::Failed);
+    CHECK(f.Extract(snapshot, nullptr).IsEmpty());
+    CHECK(f.Extract(snapshot, nullptr).IsEmpty());
+    CHECK(capture.lines == 1);
+
+    logger.RemoveSink(&capture);
+}

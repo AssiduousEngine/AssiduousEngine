@@ -438,12 +438,16 @@ namespace terrain
         foundation::geometry::StaticMesh* mesh = base.mesh.Get();
         if (mesh == nullptr)
         {
-            if (!base.mesh.id.IsNil() && !cache.warnedNoMesh)
+            // Only a load that failed is worth a warning: one not bound yet, still loading, or
+            // waiting for the editor's cook draws once its mesh arrives.
+            const foundation::resource::ResourceHandle* handle = base.mesh.GetProxy().Handle();
+            const bool failed = handle != nullptr && handle->State() == foundation::resource::ResourceState::Failed;
+            if (!base.mesh.id.IsNil() && failed && !cache.warnedNoMesh)
             {
                 cache.warnedNoMesh = true;
                 LOG_WARNING(u8"Vegetation",
-                            u8"{} ('{}'): its mesh reference does not resolve (a deleted, "
-                            u8"uncooked or stale asset) - nothing will draw",
+                            u8"{} ('{}'): its mesh reference does not resolve (a deleted or stale "
+                            u8"asset, or one that failed to build) - nothing will draw",
                             SlotName(slot), base.name);
             }
             return nullptr;
