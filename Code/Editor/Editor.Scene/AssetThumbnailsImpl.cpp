@@ -327,6 +327,37 @@ namespace editor
             return true;
         }
 
+        // What the shown assets' builds bound in turn that the cook has not made yet: references
+        // only a product names (a terrain's splat weights), which no scan of the document finds and
+        // which appear only once the stage has bound it. Asked for as the shown assets are, and the
+        // thumbnail drawn when the cook finishes.
+        [[nodiscard]] bool WaitForRevealedAssets(EditorContext* context, foundation::content::Instance& instance,
+                                                 HashMap<Guid, ShownScan>& scans, resource::ResourceManager& resources)
+        {
+            if (context == nullptr)
+            {
+                return false;
+            }
+            Array<Guid> shown;
+            ShownAssets(context, instance, scans, shown);
+            Array<Guid> unresolved;
+            resources.CollectUnresolvedUnder(Span<const Guid>{shown.Data(), shown.Size()}, unresolved);
+            Array<Guid> waiting;
+            for (const Guid& id : unresolved)
+            {
+                if (context->WaitsForCook(id))
+                {
+                    waiting.PushBack(id);
+                }
+            }
+            if (waiting.IsEmpty())
+            {
+                return false;
+            }
+            context->RequestCookFor(Move(waiting));
+            return true;
+        }
+
         // Loading settles when every mesh ref with an identity has resolved or failed. A broken ref
         // is skipped, so one missing submesh does not kill the composite's thumbnail.
         [[nodiscard]] bool MeshRefsSettled(scene::Scene& stage)
@@ -500,6 +531,10 @@ namespace editor
                         return ThumbnailStageStep::Failed;
                     }
                     scene::ResolveSceneResources(stage, resources);
+                    if (WaitForRevealedAssets(m_context, *instance, m_scans, resources))
+                    {
+                        return ThumbnailStageStep::WaitingForCook;
+                    }
                     AddSun(stage);
                     m_spawned = true;
                 }
@@ -560,6 +595,10 @@ namespace editor
                     const scene::PrefabPayloadResolver resolver = PayloadResolver(m_context);
                     scene::ResolveScenePrefabs(stage, resolver);
                     scene::ResolveSceneResources(stage, resources);
+                    if (WaitForRevealedAssets(m_context, *instance, m_scans, resources))
+                    {
+                        return ThumbnailStageStep::WaitingForCook;
+                    }
                     m_loaded = true;
                 }
                 if (!MeshRefsSettled(stage) || !PoseSkinnedMeshes(stage))
