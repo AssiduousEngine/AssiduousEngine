@@ -150,3 +150,12 @@ with its Gradle wrapper. `--install` puts it on the attached phone, `--run` also
 follows its log. Needs `ANDROID_HOME`, `ANDROID_NDK_HOME`, a JDK 17 and, the first time, the
 network (the wrapper fetches Gradle, and Gradle the Android plugin). `NO_BUILD=1` packages what is
 already built.
+
+## perf-scenes.sh - the renderer's measured scenes
+
+`scripts/perf-scenes.sh <label>` runs the stress scenes the performance pass compares
+(`Documentation/Specs/performance-pass.md`) in the RelWithDebInfo build and prints a table of frame
+and GPU time, the recording scopes, draws and binds: unique, shared, masked and multi-material
+spheres, skinned characters, each on the retained mesh scene and on per-frame extraction, and one
+run with GPU validation. Build `RenderStressTest` and `AnimStressTest` in `build/clang-reldbg`
+first; results land in `.test-scratch/perf/<label>/`.

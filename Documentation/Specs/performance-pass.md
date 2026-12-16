@@ -17,6 +17,30 @@ need their counterparts found here.
 - Measure first: stress test modes for masked, multi-material and skinned meshes, and a switch
   forcing the extraction path.
 
+## Baseline on this engine (2026-12-16)
+
+`scripts/perf-scenes.sh`, RelWithDebInfo, Vulkan, validation off unless said, the GTX 2060 box,
+120 frames each. Times in ms per frame; Compose.Execute is the recording of every pass; the
+retained mesh scene unless "extract" (`--no-mesh-scene`). The draw counts match the C# version's.
+
+| Scene | Frame | GPU | Compose.Execute | forward | depth | shadow.resolve | Draws | Pipeline binds | Bind group binds |
+|---|---|---|---|---|---|---|---|---|---|
+| 2000 unique | 23.1 | 23.0 | 7.6 | 2.6 | 1.8 | 2.8 | 6472 | 6473 | 16931 |
+| 2000 unique, extract | 23.0 | 22.9 | 6.3 | 2.2 | 1.6 | 2.1 | 6472 | 6473 | 16931 |
+| 2000 unique, validation | 81.6 | 20.6 | 79.7 | 23.8 | 23.4 | 30.7 | 6472 | 6473 | 16931 |
+| 8000 unique | 79.7 | 79.6 | 24.4 | 6.9 | 7.5 | 9.6 | 25101 | 25102 | 66189 |
+| 8000 unique, extract | 76.3 | 76.3 | 21.0 | 6.6 | 6.7 | 7.1 | 25101 | 25102 | 66189 |
+| 8000 shared | 34.2 | 34.2 | 1.6 | 0.2 | 0.4 | 0.6 | 25 | 26 | 39 |
+| 2000 unique, masked | 24.1 | 24.1 | 7.9 | 2.3 | 0.5 | 4.7 | 4472 | 4473 | 15381 |
+| 2000 unique, masked, extract | 24.2 | 24.2 | 6.7 | 2.3 | 0.0 | 3.8 | 4472 | 4473 | 15381 |
+| 2000 unique, two materials | 42.5 | 42.4 | 8.7 | 3.4 | 1.9 | 3.0 | 8472 | 8473 | 24931 |
+| 2000 unique, two materials, extract | 45.3 | 45.3 | 7.8 | 3.1 | 1.8 | 2.4 | 8472 | 8473 | 24931 |
+| 200 skinned | 21.6 | 21.4 | 0.8 | 0.1 | 0.1 | 0.1 | 50 | 50 | 107 |
+| 200 skinned, extract | 21.4 | 21.3 | 0.7 | 0.1 | 0.1 | 0.1 | 50 | 50 | 107 |
+
+Every scene is GPU bound with validation off (the frame is the GPU's); recording is what the
+draw work below cuts, and with validation on it is the frame.
+
 ## Draws
 
 1. **Bind skipping.** `EmitDraw` (`Code/Foundation/Render/Pipeline.cppm:263`) rebinds everything on
