@@ -409,11 +409,15 @@ export namespace foundation::shaders
             Array<byte> blob;
         };
 
+        // The format in bits 0..2, every one of the 32 flag bits in 3..34, the stage from 35: each
+        // in its own field. The stage sat at bit 16, inside the flags' field, so a fourteenth flag
+        // would have made one stage's variant answer for another's with no error. The key is the
+        // index's in memory alone; nothing stored changes.
         [[nodiscard]] static u64 CombineKey(u64 nameHash, ShaderStage stage, ShaderFlags flags,
                                             CookedShaderFormat format) noexcept
         {
             u64 k = nameHash * 1099511628211ull;
-            k ^= (static_cast<u64>(stage) << 16) | (static_cast<u64>(flags) << 3) |
+            k ^= (static_cast<u64>(stage) << 35) | (static_cast<u64>(flags) << 3) |
                  static_cast<u64>(format);
             return k;
         }

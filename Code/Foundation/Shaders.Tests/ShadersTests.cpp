@@ -1582,3 +1582,36 @@ TEST_CASE("cook: however many threads cook, the pack's bytes and the errors are 
     compiler->Destroy();
     (void)RemoveDirectoryRecursive(root);
 }
+
+TEST_CASE("cook: every stage's variant of every flag bit is its own entry in the pack")
+{
+    // Each (stage, flag bit) pair stored with a blob naming it, then each found as itself. The
+    // key held the stage at bit 16, inside the flags' field, so flag bit 13 of one stage was the
+    // next stage's: the second Add replaced the first, and a lookup answered with another stage's
+    // variant and no error.
+    const ShaderStage stages[] = {ShaderStage::Vertex, ShaderStage::Fragment, ShaderStage::Compute};
+    CookedShaderPack pack;
+    for (u32 s = 0; s < 3; ++s)
+    {
+        for (u32 bit = 0; bit < 32; ++bit)
+        {
+            const byte blob[] = {static_cast<byte>(s), static_cast<byte>(bit)};
+            pack.Add(u8"probe", stages[s], static_cast<ShaderFlags>(1u << bit),
+                     CookedShaderFormat::SpirV, Span<const byte>(blob, 2));
+        }
+    }
+
+    for (u32 s = 0; s < 3; ++s)
+    {
+        for (u32 bit = 0; bit < 32; ++bit)
+        {
+            const Array<byte>* found = pack.Find(u8"probe", stages[s],
+                                                 static_cast<ShaderFlags>(1u << bit),
+                                                 CookedShaderFormat::SpirV);
+            REQUIRE(found != nullptr);
+            REQUIRE(found->Size() == 2);
+            CHECK((*found)[0] == static_cast<byte>(s));
+            CHECK((*found)[1] == static_cast<byte>(bit));
+        }
+    }
+}
