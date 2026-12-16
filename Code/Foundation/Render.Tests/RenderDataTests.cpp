@@ -158,12 +158,12 @@ TEST_CASE("RenderView::BuildDrawList frustum-culls a sphere entirely outside the
     ViewSettings optOut;
     optOut.frustumCull = false;
     RenderView* framed = frame.AddView(scene, camera, optOut, {}, rhi::TextureFormat::BGRA8Unorm,
-                                       64, 64, nullptr, nullptr, nullptr);
+                                       64, 64, nullptr, {}, nullptr);
     REQUIRE(framed != nullptr);
     CHECK(framed->DrawList().Size() == 4);
     RenderView* framedCulled = frame.AddView(scene, camera, settings, {},
                                              rhi::TextureFormat::BGRA8Unorm, 64, 64, nullptr,
-                                             nullptr, nullptr);
+                                             {}, nullptr);
     REQUIRE(framedCulled != nullptr);
     CHECK(framedCulled->DrawList().Size() == 2);
 }

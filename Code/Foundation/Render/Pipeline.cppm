@@ -22,6 +22,7 @@ export module foundation.render:pipeline;
 
 import foundation.core;
 import foundation.rhi;
+import foundation.scene; // SceneKey: a view's scene, named by value
 import foundation.rendergraph;
 import foundation.profiler;
 import :data;
@@ -729,7 +730,8 @@ export namespace foundation::render
         RenderView* AddView(const ExtractedScene& scene, const ViewCamera& camera,
                             const ViewSettings& settings, rhi::TextureViewHandle target,
                             rhi::TextureFormat targetFormat, u32 width, u32 height,
-                            const void* debugScene = nullptr, const void* sceneKey = nullptr,
+                            const void* debugScene = nullptr,
+                            foundation::scene::SceneKey sceneKey = {},
                             const void* debugView = nullptr);
 
         // Per-frame debug draw: the pass, the global list (drawn in every view) and the screen list (drawn

@@ -230,8 +230,8 @@ export namespace foundation::render
     // Everything an overlay source needs to draw into one view's output.
     struct SceneOverlayView
     {
-        const void* sceneKey = nullptr; // opaque scene identity (the driving subsystem sets it;
-                                        // sources that registered per-scene state match on it)
+        scene::SceneKey sceneKey{}; // the scene, by value (the driving subsystem sets it; sources
+                                    // that registered per-scene state match on it)
         Float4x4 viewProjection = Float4x4::Identity(); // the view's unjittered camera VP
         Float3 cameraPosition = Float3{0, 0, 0};
         i32 viewportX = 0, viewportY = 0; // the view's sub-rect within the target

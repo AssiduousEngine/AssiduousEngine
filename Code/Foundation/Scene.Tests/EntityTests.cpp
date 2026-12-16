@@ -32,6 +32,25 @@ TEST_CASE("scene serial: every scene instance has its own")
     CHECK(later.Serial() > second.Serial());
 }
 
+// A scene's key is its serial as a value: the same for the same scene, another for another, a
+// key kept past its scene matching no later one, and the zero key naming none.
+TEST_CASE("scene key: the serial as a value, never repeated")
+{
+    Scene first(DefaultAllocator(), u8"first");
+    CHECK(first.Key().IsAssigned());
+    CHECK(first.Key() == first.Key());
+    CHECK(first.Key().serial == first.Serial());
+    SceneKey gone{};
+    {
+        Scene going(DefaultAllocator());
+        gone = going.Key();
+    }
+    Scene later(DefaultAllocator());
+    CHECK(later.Key() != gone);
+    CHECK(later.Key() != first.Key());
+    CHECK_FALSE(SceneKey{}.IsAssigned());
+}
+
 TEST_CASE("entity create: unique valid handles + count")
 {
     Scene scene(DefaultAllocator(), u8"world");

@@ -12,6 +12,7 @@ import foundation.core;
 import foundation.rhi;
 import foundation.rendergraph;
 import foundation.profiler;
+import foundation.scene; // SceneKey
 import :data;
 import :views;
 import :cluster_system;
@@ -690,7 +691,7 @@ namespace foundation::render
     RenderView* RenderFrame::AddView(const ExtractedScene& scene, const ViewCamera& camera,
                                      const ViewSettings& settings, rhi::TextureViewHandle target,
                                      rhi::TextureFormat targetFormat, u32 width, u32 height,
-                                     const void* debugScene, const void* sceneKey,
+                                     const void* debugScene, foundation::scene::SceneKey sceneKey,
                                      const void* debugView)
     {
         RenderView* view = m_views.Acquire();

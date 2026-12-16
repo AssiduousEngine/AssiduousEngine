@@ -404,6 +404,11 @@ export namespace editor
         void AdvanceScriptedInput();
         // Puts the viewport source back where the script was installed and drops the script.
         void DropScriptedInput();
+        /// The running scene's key, which binds this tab's input source to it; zero with no scene.
+        [[nodiscard]] scene::SceneKey RunningSceneKey() const noexcept
+        {
+            return m_scene != nullptr ? m_scene->Key() : scene::SceneKey{};
+        }
 
         EditorContext* m_context = nullptr;
         runtime::IApplicationHost* m_host = nullptr;

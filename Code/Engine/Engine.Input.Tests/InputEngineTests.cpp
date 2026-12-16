@@ -24,6 +24,7 @@ import angelscript.foundation;
 import luau.foundation;
 #endif
 import engine.input;
+import foundation.scene; // SceneKey
 import foundation.run;
 import foundation.runtime;
 
@@ -213,28 +214,28 @@ TEST_CASE("input: the Input facade resolves PER-CONTEXT services (Luau)")
 
 TEST_CASE("input.subsystem: the per-surface scene binding rides the source override")
 {
-    // SetSourceProvider carries the scene the source represents (an opaque key, the
+    // SetSourceProvider carries the scene the source represents (its key, the
     // SceneOverlayView::sceneKey convention); the UI pump confines routing and consumption to it.
     // Unbound sources follow the policy setting.
     InputSubsystem input(nullptr);
-    CHECK(input.BoundSceneKey() == nullptr);
+    CHECK(!input.BoundSceneKey().IsAssigned());
     CHECK(input.UnboundScenePolicy() == UnboundInputScenePolicy::AllScenes); // player default
 
     FakeDevices devices;
-    int sceneStandIn = 0; // any stable address works as a key
-    input.SetSourceProvider(&devices, &sceneStandIn);
-    CHECK(input.BoundSceneKey() == &sceneStandIn);
+    const foundation::scene::SceneKey sceneStandIn{7}; // a scene serial
+    input.SetSourceProvider(&devices, sceneStandIn);
+    CHECK(input.BoundSceneKey() == sceneStandIn);
     CHECK(&input.ActiveSource() == static_cast<IInputSourceProvider*>(&devices));
 
     // Setting again without a scene unbinds (the Game tab's Stop: the provider stays, the run's
     // binding drops).
-    input.SetSourceProvider(&devices, nullptr);
-    CHECK(input.BoundSceneKey() == nullptr);
+    input.SetSourceProvider(&devices);
+    CHECK(!input.BoundSceneKey().IsAssigned());
 
     // Clearing the provider always clears the binding; the shell source is unbound.
-    input.SetSourceProvider(&devices, &sceneStandIn);
-    input.SetSourceProvider(nullptr, &sceneStandIn);
-    CHECK(input.BoundSceneKey() == nullptr);
+    input.SetSourceProvider(&devices, sceneStandIn);
+    input.SetSourceProvider(nullptr, sceneStandIn);
+    CHECK(!input.BoundSceneKey().IsAssigned());
 
     input.SetUnboundScenePolicy(UnboundInputScenePolicy::ScreenTierOnly);
     CHECK(input.UnboundScenePolicy() == UnboundInputScenePolicy::ScreenTierOnly);
@@ -248,21 +249,21 @@ TEST_CASE("input.subsystem: ClearSourceProviderIf drops only its own dangling ov
     InputSubsystem input(nullptr);
     FakeDevices tabA;
     FakeDevices tabB;
-    int keyA = 0;
+    const foundation::scene::SceneKey keyA{7};
 
-    input.SetSourceProvider(&tabA, &keyA);
+    input.SetSourceProvider(&tabA, keyA);
     CHECK(&input.ActiveSource() == static_cast<IInputSourceProvider*>(&tabA));
 
     // Closing a non-active tab must not disturb the active override.
     input.ClearSourceProviderIf(&tabB);
     CHECK(&input.ActiveSource() == static_cast<IInputSourceProvider*>(&tabA));
-    CHECK(input.BoundSceneKey() == &keyA);
+    CHECK(input.BoundSceneKey() == keyA);
 
     // Closing the active tab clears the override and its binding; ActiveSource falls back to the
     // (always valid) shell source, so the next pump cannot dangle.
     input.ClearSourceProviderIf(&tabA);
     CHECK(&input.ActiveSource() != static_cast<IInputSourceProvider*>(&tabA));
-    CHECK(input.BoundSceneKey() == nullptr);
+    CHECK(!input.BoundSceneKey().IsAssigned());
 
     // Idempotent once cleared.
     input.ClearSourceProviderIf(&tabA);

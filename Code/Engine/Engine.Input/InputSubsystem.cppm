@@ -104,20 +104,19 @@ export namespace engine::input
         /// Overrides the device source (play in editor: the Game viewport's gated facades). Null
         /// restores the shell devices.
         ///
-        /// `boundSceneKey` is the per-surface scene binding: the opaque identity of the scene this
-        /// source represents, a Scene* used only for comparison (the render layer's
-        /// SceneOverlayView::sceneKey convention, which keeps this module scene-agnostic). When
-        /// bound, the UI pump routes pointer probing, keyboard and text, and gamepad navigation
+        /// `boundSceneKey` is the per-surface scene binding: the key of the scene this source
+        /// represents, compared and never reached through (the render layer's
+        /// SceneOverlayView::sceneKey convention). When bound, the UI pump routes pointer probing, keyboard and text, and gamepad navigation
         /// only to that scene's UI root (plus the scene-less screen tier, which is modal while
         /// occupied) and publishes the consumption mask from that root alone, so two interactive
-        /// scenes visible at once cannot cross-route on overlapping coordinates. Null means
-        /// unbound, and UnboundScenePolicy() decides. The binding rides the override: clearing the
+        /// scenes visible at once cannot cross-route on overlapping coordinates. The zero key
+        /// means unbound, and UnboundScenePolicy() decides. The binding rides the override: clearing the
         /// provider clears it.
         void SetSourceProvider(IInputSourceProvider* provider,
-                               const void* boundSceneKey = nullptr) noexcept
+                               foundation::scene::SceneKey boundSceneKey = {}) noexcept
         {
             m_override = provider;
-            m_boundSceneKey = (provider != nullptr) ? boundSceneKey : nullptr;
+            m_boundSceneKey = (provider != nullptr) ? boundSceneKey : foundation::scene::SceneKey{};
         }
 
         /// Clear the override if and only if it points at `source`, so a source about to be
@@ -129,12 +128,12 @@ export namespace engine::input
             if (m_override == source)
             {
                 m_override = nullptr;
-                m_boundSceneKey = nullptr;
+                m_boundSceneKey = {};
             }
         }
 
-        /// The active source's scene binding (null when unbound; see SetSourceProvider).
-        [[nodiscard]] const void* BoundSceneKey() const noexcept { return m_boundSceneKey; }
+        /// The active source's scene binding (the zero key when unbound; see SetSourceProvider).
+        [[nodiscard]] foundation::scene::SceneKey BoundSceneKey() const noexcept { return m_boundSceneKey; }
 
         /// Routing for unbound sources (see UnboundInputScenePolicy). The editor's embedded runtime
         /// sets ScreenTierOnly once at startup; the player keeps the AllScenes default.
@@ -187,7 +186,7 @@ export namespace engine::input
     private:
         ShellInputSource m_shellSource;
         IInputSourceProvider* m_override = nullptr; // borrowed
-        const void* m_boundSceneKey = nullptr; // the override's scene binding (comparison only)
+        foundation::scene::SceneKey m_boundSceneKey{}; // the override's scene binding (comparison only)
         UnboundInputScenePolicy m_unboundScenePolicy = UnboundInputScenePolicy::AllScenes;
         ActionRuntime m_runtime;
         InputKindTracker m_inputKinds;

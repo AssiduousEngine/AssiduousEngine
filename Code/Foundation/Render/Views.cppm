@@ -24,6 +24,7 @@ export import foundation.render.api;
 
 import foundation.core;
 import foundation.rhi;
+import foundation.scene; // SceneKey: a view's scene, named by value
 import :data;
 import :mesh_scene; // MeshScene: what a camera view draws in batches
 
@@ -252,10 +253,10 @@ export namespace foundation::render
         // debug (physics, nav) rides m_debugScene and draws in every view.
         void SetDebugView(const void* d) noexcept { m_debugView = d; }
         [[nodiscard]] const void* DebugViewList() const noexcept { return m_debugView; }
-        // Opaque scene identity for this view (set by the subsystem), handed to ISceneOverlay
-        // sources so per-scene overlay state matches views without the renderer knowing scenes.
-        void SetSceneKey(const void* key) noexcept { m_sceneKey = key; }
-        [[nodiscard]] const void* SceneKey() const noexcept { return m_sceneKey; }
+        // The view's scene by its key (set by the subsystem), handed to ISceneOverlay sources so
+        // per-scene overlay state matches views. A value, never reached through.
+        void SetSceneKey(foundation::scene::SceneKey key) noexcept { m_sceneKey = key; }
+        [[nodiscard]] foundation::scene::SceneKey SceneKey() const noexcept { return m_sceneKey; }
 
     private:
         const ExtractedScene* m_scene = nullptr;
@@ -279,7 +280,7 @@ export namespace foundation::render
         const void* m_debugScene = nullptr; // opaque debug::DebugDraw* for this view's scene
         const void* m_debugView = nullptr;  // opaque debug::DebugDraw* for this view only
         const MeshScene* m_meshScene = nullptr; // SetMeshScene
-        const void* m_sceneKey = nullptr;   // opaque scene identity (overlay matching)
+        foundation::scene::SceneKey m_sceneKey{}; // the view's scene (overlay matching)
         Array<DrawItem> m_drawList;         // per-view, owned (pooled storage)
         u32 m_sceneItemCount = 0;           // items considered by the last BuildDrawList
         u32 m_culledCount = 0;              // of those, rejected by the view-frustum cull

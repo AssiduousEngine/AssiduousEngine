@@ -1590,8 +1590,8 @@ namespace engine::gui
     {
         if (m_input == nullptr)
             return false;
-        if (const void* bound = m_input->BoundSceneKey(); bound != nullptr)
-            return static_cast<const void*>(tier.Scene) == bound;
+        if (const scene::SceneKey bound = m_input->BoundSceneKey(); bound.IsAssigned())
+            return tier.Scene != nullptr && tier.Scene->Key() == bound;
         return m_input->UnboundScenePolicy() == engine::input::UnboundInputScenePolicy::AllScenes;
     }
 
@@ -1816,7 +1816,7 @@ namespace engine::gui
             return;
         SceneRoot* root = nullptr;
         for (const SceneTier& tier : m_sceneTiers)
-            if (static_cast<const void*>(tier.Scene) == view.sceneKey)
+            if (tier.Scene != nullptr && tier.Scene->Key() == view.sceneKey)
                 root = tier.Root.Get();
         if (root == nullptr)
             return;
@@ -2110,10 +2110,10 @@ namespace engine::gui
 
     GuiSubsystem::ScreenTier& GuiSubsystem::InputTier() noexcept
     {
-        const void* bound = m_runScreens && m_input != nullptr ? m_input->BoundSceneKey() : nullptr;
-        if (bound != nullptr)
+        const scene::SceneKey bound = m_runScreens && m_input != nullptr ? m_input->BoundSceneKey() : scene::SceneKey{};
+        if (bound.IsAssigned())
             for (const SceneTier& scene : m_sceneTiers)
-                if (static_cast<const void*>(scene.Scene) == bound)
+                if (scene.Scene != nullptr && scene.Scene->Key() == bound)
                 {
                     if (ScreenTier* tier = FindRunTier(scene.Scene->Run()))
                         return *tier;

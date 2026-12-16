@@ -84,6 +84,18 @@ export namespace foundation::scene
         u32 m_live = 0;
     };
 
+    /// A scene's identity as a value: what a render view, an overlay view and an input binding
+    /// compare to tell scenes apart, never reaching the scene. The scene's serial (Scene::Serial),
+    /// which no other scene in the process has had, so a key kept past its scene matches no scene
+    /// made since, where an address could have been reused. The zero key names no scene.
+    struct SceneKey
+    {
+        u64 serial = 0;
+
+        [[nodiscard]] bool IsAssigned() const noexcept { return serial != 0; }
+        [[nodiscard]] friend bool operator==(const SceneKey& a, const SceneKey& b) noexcept = default;
+    };
+
     /// Whether a scene still exists, for a re-resolving handle over its state (a component's,
     /// anchored on it): the scene clears it as it is destroyed.
     class SceneLife final : public RefCounted
@@ -151,6 +163,8 @@ export namespace foundation::scene
         // tells the renderer a view now shows another scene, so a pass that eases from last
         // frame (auto exposure) starts over instead of carrying the old scene's state in.
         [[nodiscard]] u64 Serial() const noexcept { return m_serial; }
+        /// The serial as a SceneKey, for what tells scenes apart without holding one.
+        [[nodiscard]] SceneKey Key() const noexcept { return SceneKey{m_serial}; }
         /// Whether this scene still exists, for a re-resolving handle anchored on it.
         [[nodiscard]] const RefPtr<SceneLife>& Life() const noexcept { return m_life; }
         /// Its place in the table of live scenes, which a WeakSceneRef names.

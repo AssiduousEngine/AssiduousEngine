@@ -714,7 +714,7 @@ namespace engine::render
                                         : nullptr;
             RenderView* view = m_frame->AddView(*snapshot, camera, settings, target, targetFormat, width, height,
                                                 sceneDebug,
-                                                /*sceneKey*/ &scene, viewDebug);
+                                                scene.Key(), viewDebug);
             if (view != nullptr && m_meshScenesOn)
             {
                 if (UniquePtr<RetainedMeshes>* retained = m_meshScenes.Find(&scene))

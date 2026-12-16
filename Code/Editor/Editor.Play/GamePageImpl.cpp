@@ -235,7 +235,7 @@ namespace editor
         m_viewportSource.viewport = m_viewport.Get();
         m_viewportSource.shellInput = m_shellInput;
         if (m_input != nullptr)
-            m_input->SetSourceProvider(ActiveSource(), nullptr);
+            m_input->SetSourceProvider(ActiveSource());
 
         // This instance's exit request stops this tab's run, whichever tab it is. The script's
         // request fires inside the embedded app's update, which runs before the pages, so the stop
@@ -553,7 +553,7 @@ namespace editor
         if (m_input != nullptr)
         {
             m_input->SetMap(foundation::input::InputMap{});
-            m_input->SetSourceProvider(&m_viewportSource, nullptr);
+            m_input->SetSourceProvider(&m_viewportSource);
         }
         // Drop the debugger wiring before the run tears the debugger down: the panel holds a
         // borrowed pointer, and the run host owns the debugger and destroys it in OnExit.
@@ -659,7 +659,7 @@ namespace editor
         // actually rendered.
         if (m_input != nullptr)
         {
-            m_input->SetSourceProvider(ActiveSource(), m_scene);
+            m_input->SetSourceProvider(ActiveSource(), RunningSceneKey());
         }
         if (m_scene != nullptr)
         {
@@ -743,7 +743,7 @@ namespace editor
             (m_scripted.Get() != nullptr ||
              (m_viewport->IsFocused() && m_viewport->HostedSurface() != nullptr && m_viewport->HostedSurface()->Focused())))
         {
-            m_input->SetSourceProvider(ActiveSource(), m_scene);
+            m_input->SetSourceProvider(ActiveSource(), RunningSceneKey());
         }
         // The window's text input follows the game GUI's focus: the viewport (the editor GUI's focused
         // node while playing) reports that the game's GUI wants text, and the editor GUI's bridge
@@ -966,7 +966,7 @@ namespace editor
         // Use the subsystem's source only while this tab holds it; another tab's stays its own.
         if (m_input != nullptr && &m_input->ActiveSource() == &m_viewportSource)
         {
-            m_input->SetSourceProvider(m_scripted.Get(), m_scene);
+            m_input->SetSourceProvider(m_scripted.Get(), RunningSceneKey());
         }
         if (m_run != nullptr)
         {
@@ -1010,7 +1010,7 @@ namespace editor
         }
         if (m_input != nullptr && &m_input->ActiveSource() == m_scripted.Get())
         {
-            m_input->SetSourceProvider(&m_viewportSource, m_scene);
+            m_input->SetSourceProvider(&m_viewportSource, RunningSceneKey());
         }
         if (m_run != nullptr)
         {
@@ -1057,7 +1057,7 @@ namespace editor
         // routing and consumption are confined to it. HUDs on open editing pages cannot catch the
         // run's clicks and keys, and the run's UI never reacts to another scene's coordinates.
         m_input->SetSourceProvider(ActiveSource(),
-                                   m_scene); // the UI pump's active source (game-UI routing)
+                                   RunningSceneKey()); // the UI pump's active source (game-UI routing)
         // Per-instance input: this tab's game reads its own viewport source through its own action
         // runtime, so two Game tabs never feed each other keys (only the focused tab's surface
         // reports them). The shared subsystem runtime is not the game's input.

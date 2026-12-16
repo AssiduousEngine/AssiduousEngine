@@ -512,7 +512,7 @@ TEST_CASE("engine.gui: both tiers draw into the engine's overlay passes, the scr
         canvases->Get(hudEntity)->root->AddChild(badge.Get());
     }
     foundation::render::SceneOverlayView sceneView;
-    sceneView.sceneKey = level;
+    sceneView.sceneKey = level->Key();
     sceneView.viewportX = 160;
     sceneView.viewportWidth = 160;
     sceneView.viewportHeight = 180;
@@ -523,8 +523,8 @@ TEST_CASE("engine.gui: both tiers draw into the engine's overlay passes, the scr
     engine.gui->Render(*pass, sceneView);
     CHECK(encoder.counters->Snapshot().draws > drawsScene);
     CHECK(root->GetViewportSize().x == doctest::Approx(160.0f));
-    // A view of another scene draws nothing of this one.
-    sceneView.sceneKey = &engine;
+    // A view of no scene of the GUI's draws nothing of this one.
+    sceneView.sceneKey = {};
     const u64 drawsOther = encoder.counters->Snapshot().draws;
     engine.gui->Render(*pass, sceneView);
     CHECK(encoder.counters->Snapshot().draws == drawsOther);
@@ -718,11 +718,11 @@ TEST_CASE("engine.gui: a source bound to another scene never reaches this scene'
     engine.devices.mouse.y = 30.0f;
     engine.Frame();
     CHECK(engine.gui->ActiveInputRoot() == hud);
-    engine.input->SetSourceProvider(&engine.devices, other); // an editor Game tab on the other scene
+    engine.input->SetSourceProvider(&engine.devices, other->Key()); // an editor Game tab on the other scene
     engine.Frame();
     CHECK(engine.gui->ActiveInputRoot() != hud);
     CHECK_FALSE(engine.gui->PointerOverGui());
-    engine.input->SetSourceProvider(&engine.devices, level);
+    engine.input->SetSourceProvider(&engine.devices, level->Key());
     engine.Frame();
     CHECK(engine.gui->ActiveInputRoot() == hud);
     engine.scenes.DestroyScene(other);
@@ -1070,7 +1070,7 @@ TEST_CASE("engine.gui: billboards live in a layer under the canvases, placed as 
     REQUIRE(plate == layer->GetChildAt(0));
 
     foundation::render::SceneOverlayView view;
-    view.sceneKey = level;
+    view.sceneKey = level->Key();
     view.viewProjection = SimpleProjection();
     view.viewportWidth = 200;
     view.viewportHeight = 100;
