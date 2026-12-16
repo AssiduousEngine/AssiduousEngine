@@ -49,6 +49,11 @@ draw work below cuts, and with validation on it is the frame.
   `gui.window`, 5.3 to 5.6 ms a frame before and 3.75 after (Debug build, the editor's MCP
   profiler_capture, two 5 s captures each); PaperKid's title menu in the player, `gui.screen`,
   0.684 to 0.50 ms with the same pipeline statistics (--measure 180).
+- **8 and 11, the UI renderer's uploads and allocations,** an unchanged batch not uploaded again
+  (a batch revision, a record per frame slot), vertices copied as they are, the layer order
+  reused, the bind group kept over a pipeline switch and the scissor set only on a change. The
+  editor idle on PaperKid (RelWithDebInfo): GUI.Prepare 0.123 to 0.018 ms a frame,
+  Editor.WindowRender 0.717 to 0.609 ms; GUI.Encode barely moves without validation.
 - **The UI's GPU time,** as `gui.window` (a window's own UI, GuiHost) and `gui.screen` (a game's
   screen overlays, RenderSubsystem), timed by GpuPassTimer beside the render graph's passes.
 - **1, bind skipping,** e4198dd8e. 2000 unique spheres: pipeline binds 6473 to 38, bind group
