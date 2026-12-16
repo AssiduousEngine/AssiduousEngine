@@ -56,6 +56,25 @@ namespace
         ss.SetIncludeResolver(&EngineShaderProvider());
     }
 
+    // The forward shader with its material's constants in a buffer of the material's own: its stages'
+    // declared variants leave out MATERIAL_TABLE, as a shader that declares its own block does.
+    constexpr const char8_t* kBufferShader = u8"forward_own_buffer";
+    void RegisterBufferShader(shaders::ShaderSystem& ss)
+    {
+        constexpr shaders::ShaderStage kStages[] = {shaders::ShaderStage::Vertex, shaders::ShaderStage::Fragment};
+        for (const shaders::ShaderStage stage : kStages)
+        {
+            String hlsl;
+            String entry;
+            REQUIRE(EngineShaderProvider().FetchSource(u8"forward", stage, hlsl, entry));
+            const shaders::ShaderFlags declared = ss.DeclaredVariants(u8"forward", stage);
+            const shaders::ShaderFlags own = static_cast<shaders::ShaderFlags>(
+                static_cast<u32>(declared) & ~static_cast<u32>(shaders::ShaderFlags::MaterialTable));
+            CHECK(own != declared);
+            ss.RegisterSource(kBufferShader, stage, hlsl.AsView(), entry.AsView(), own);
+        }
+    }
+
     // A small fixture holding the GPU-side systems, a color target and an encoder.
     struct RenderHarness
     {
@@ -1095,10 +1114,11 @@ TEST_CASE("RenderFrame keeps instances apart whose per-slot materials differ bey
 
 TEST_CASE("RenderFrame: a shadow joins casters whose materials differ but draw alike in depth")
 {
-    // Eight cubes of one mesh, each with a material of its own: the forward pass draws them apart,
-    // and so does the camera's prepass, whose ranges the forward reuses. A shadow cascade binds no
-    // material for a plain opaque mesh, so it draws them as one, as it does eight of one material:
-    // what distinct materials cost over a shared one is the same with the sun's shadow as without.
+    // Eight cubes of one mesh, each with a material of its own that differs by its constants alone.
+    // Every pass draws them as it does eight of one material: the prepass and a shadow cascade bind
+    // no material for a plain opaque mesh, and the forward reads each one's constants from the
+    // material table. Drawn by a shader that does not (its material's buffer is its own), the forward
+    // draws them apart, and so does the prepass, whose ranges it reuses; the cascades still join them.
     RenderHarness h;
     if (!h.Init(256, 256))
     {
@@ -1119,16 +1139,20 @@ TEST_CASE("RenderFrame: a shadow joins casters whose materials differ but draw a
 
     RefPtr<geometry::StaticMesh> cube = geometry::Primitives::Cube(DefaultAllocator(), 1.0f);
     Array<RefPtr<materials::Material>> own(DefaultAllocator());
+    Array<RefPtr<materials::Material>> bound(DefaultAllocator());
+    RegisterBufferShader(shaderSystem);
     for (int n = 0; n < 8; ++n)
     {
-        own.PushBack(materials::CreatePBR(u8"own", Float4{static_cast<f32>(n) / 8.0f, 0.5f, 0.5f, 1.0f}));
+        const Float4 color{static_cast<f32>(n) / 8.0f, 0.5f, 0.5f, 1.0f};
+        own.PushBack(materials::CreatePBR(u8"own", color));
+        bound.PushBack(materials::CreatePBR(u8"bound", color, 0.0f, 0.5f, kBufferShader));
     }
     ViewCamera camera;
     camera.view = Float4x4::LookAtRH(Float3{0, 4, 12}, Float3{0, 0, 0}, Float3{0, 1, 0});
     camera.projection = Float4x4::PerspectiveFovRH(1.0472f, 1.0f, 0.1f, 100.0f);
     ViewSettings settings;
     u32 frameIndex = 0;
-    const auto drawsOf = [&](bool distinct, bool sun)
+    const auto drawsOf = [&](const Array<RefPtr<materials::Material>>& from, bool distinct, bool sun)
     {
         ExtractedScene scene{DefaultAllocator()};
         for (int n = 0; n < 8; ++n)
@@ -1138,7 +1162,7 @@ TEST_CASE("RenderFrame: a shadow joins casters whose materials differ but draw a
             rd->worldCenter = Float3{static_cast<f32>(n) - 4.0f, 0, 0};
             rd->worldRadius = 1.0f;
             rd->mesh = cube.Get();
-            rd->material = distinct ? own[static_cast<usize>(n)].Get() : own[0].Get();
+            rd->material = from[distinct ? static_cast<usize>(n) : 0u].Get();
             rd->sortBatchKey = BatchKey(rd->mesh, rd->material, nullptr, 0);
             rd->category = RenderCategories::Opaque;
         }
@@ -1155,19 +1179,25 @@ TEST_CASE("RenderFrame: a shadow joins casters whose materials differ but draw a
         frame.End();
         return h.device.Counters().draws - before;
     };
-    const u64 extraWithout = drawsOf(true, false) - drawsOf(false, false);
-    const u64 extraWith = drawsOf(true, true) - drawsOf(false, true);
+    const u64 shared = drawsOf(own, false, false);
+    CHECK(drawsOf(own, true, false) == shared);
+    CHECK(drawsOf(own, true, true) == drawsOf(own, false, true));
+    CHECK(drawsOf(own, false, true) > shared); // the sun's cascades do draw
+
+    CHECK(drawsOf(bound, false, false) == shared);
+    const u64 extraWithout = drawsOf(bound, true, false) - drawsOf(bound, false, false);
+    const u64 extraWith = drawsOf(bound, true, true) - drawsOf(bound, false, true);
     CHECK(extraWithout > 0u); // the forward and its prepass draw each material apart
-    CHECK(drawsOf(false, true) > drawsOf(false, false)); // the sun's cascades do draw
     CHECK(extraWith == extraWithout);
 }
 
 TEST_CASE("RenderFrame: a mesh scene's depth-like passes join objects whose materials differ but draw alike")
 {
-    // As for items, from a retained mesh scene: eight cubes each with a material of its own draw
-    // apart in the forward, and as one in the prepass and the shadow, which bind no material for a
-    // plain opaque mesh. The extra a material each costs is the same with the sun's shadow as
-    // without, and less than a draw a cube for each pass.
+    // As for items, from a retained mesh scene: one draw a pass where the shader reads the material
+    // table. Where it binds its material's buffer the cubes draw apart in the forward, and as one in
+    // the prepass and the shadow: the extra a material each costs is the same with the sun's shadow
+    // as without, and less than a draw a cube for each pass. An object's overrides are constants
+    // too: each object with its own still draws with the rest.
     RenderHarness h;
     if (!h.Init(256, 256))
     {
@@ -1188,25 +1218,44 @@ TEST_CASE("RenderFrame: a mesh scene's depth-like passes join objects whose mate
 
     RefPtr<geometry::StaticMesh> cube = geometry::Primitives::Cube(DefaultAllocator(), 1.0f);
     Array<RefPtr<materials::Material>> own(DefaultAllocator());
+    Array<RefPtr<materials::Material>> bound(DefaultAllocator());
+    Array<MaterialPropertyOverride> overrides[8] = {
+        Array<MaterialPropertyOverride>(DefaultAllocator()), Array<MaterialPropertyOverride>(DefaultAllocator()),
+        Array<MaterialPropertyOverride>(DefaultAllocator()), Array<MaterialPropertyOverride>(DefaultAllocator()),
+        Array<MaterialPropertyOverride>(DefaultAllocator()), Array<MaterialPropertyOverride>(DefaultAllocator()),
+        Array<MaterialPropertyOverride>(DefaultAllocator()), Array<MaterialPropertyOverride>(DefaultAllocator())};
+    RegisterBufferShader(shaderSystem);
     for (int n = 0; n < 8; ++n)
     {
-        own.PushBack(materials::CreatePBR(u8"own", Float4{static_cast<f32>(n) / 8.0f, 0.5f, 0.5f, 1.0f}));
+        const Float4 color{static_cast<f32>(n) / 8.0f, 0.5f, 0.5f, 1.0f};
+        own.PushBack(materials::CreatePBR(u8"own", color));
+        bound.PushBack(materials::CreatePBR(u8"bound", color, 0.0f, 0.5f, kBufferShader));
+        MaterialPropertyOverride roughness;
+        roughness.name = String(u8"Roughness");
+        roughness.value.x = 0.125f * static_cast<f32>(n);
+        overrides[n].PushBack(roughness);
     }
     ViewCamera camera;
     camera.view = Float4x4::LookAtRH(Float3{0, 4, 12}, Float3{0, 0, 0}, Float3{0, 1, 0});
     camera.projection = Float4x4::PerspectiveFovRH(1.0472f, 1.0f, 0.1f, 100.0f);
     ViewSettings settings;
     u32 frameIndex = 0;
-    const auto drawsOf = [&](bool distinct, bool sun)
+    const auto drawsOf = [&](const Array<RefPtr<materials::Material>>& from, bool distinct, bool sun, bool overridden = false)
     {
         MeshScene meshes{DefaultAllocator()};
         materials::Material* slots[8] = {};
         for (int n = 0; n < 8; ++n)
         {
-            slots[n] = distinct ? own[static_cast<usize>(n)].Get() : own[0].Get();
+            slots[n] = from[distinct ? static_cast<usize>(n) : 0u].Get();
             MeshObjectDescription description;
             description.mesh = cube.Get();
             description.materials = Span<materials::Material* const>{&slots[n], 1};
+            description.entityId = static_cast<u64>(n) + 1u;
+            if (overridden)
+            {
+                description.overrides = overrides[n].AsSpan();
+                description.overrideVersion = 1;
+            }
             const Float4x4 world = Float4x4::Translation(Float3{static_cast<f32>(n) - 4.0f, 0, 0});
             (void)meshes.Add(description, world, cube->bounds);
         }
@@ -1232,14 +1281,108 @@ TEST_CASE("RenderFrame: a mesh scene's depth-like passes join objects whose mate
         }
         return draws;
     };
-    const u64 shared = drawsOf(false, false);
-    const u64 extraWithout = drawsOf(true, false) - shared;
-    const u64 extraWith = drawsOf(true, true) - drawsOf(false, true);
+    const u64 shared = drawsOf(own, false, false);
     CHECK(shared > 0u);
-    CHECK(extraWithout > 0u);       // the forward draws each material apart
-    CHECK(extraWithout < 2u * 7u);  // the prepass joins them: a forward's extra alone
-    CHECK(drawsOf(false, true) > shared); // the sun's cascades do draw
+    CHECK(drawsOf(own, true, false) == shared);
+    CHECK(drawsOf(own, true, true) == drawsOf(own, false, true));
+    CHECK(drawsOf(own, false, true) > shared); // the sun's cascades do draw
+    CHECK(drawsOf(own, false, false, /*overridden*/ true) == shared);
+
+    CHECK(drawsOf(bound, false, false) == shared);
+    const u64 extraWithout = drawsOf(bound, true, false) - shared;
+    const u64 extraWith = drawsOf(bound, true, true) - drawsOf(bound, false, true);
+    CHECK(extraWithout > 0u);      // the forward draws each material apart
+    CHECK(extraWithout < 2u * 7u); // the prepass joins them: a forward's extra alone
     CHECK(extraWith == extraWithout);
+}
+
+TEST_CASE("MeshRenderer: a drawn material's constants are in the material table, and go with the material")
+{
+    RenderHarness h;
+    if (!h.Init(256, 256))
+    {
+        return;
+    }
+    shaders::ShaderSystem shaderSystem(*h.compiler, h.device);
+    WireEngineShaders(shaderSystem);
+    materials::PipelineStateCache psoCache(shaderSystem, h.device);
+    materials::MaterialSystem materialSystem;
+    REQUIRE(materialSystem.Initialize(h.device).IsOk());
+    MeshRenderer meshRenderer(DefaultAllocator(), h.device, shaderSystem, psoCache, materialSystem, /*framesInFlight*/ 2);
+    REQUIRE(meshRenderer.Initialize().IsOk());
+    RendererRegistry registry;
+    registry.Register(&meshRenderer);
+    RenderFrame frame(DefaultAllocator(), h.device, registry, 2);
+    RefPtr<geometry::StaticMesh> cube = geometry::Primitives::Cube(DefaultAllocator(), 1.0f);
+    ViewCamera camera;
+    camera.view = Float4x4::LookAtRH(Float3{0, 4, 12}, Float3{0, 0, 0}, Float3{0, 1, 0});
+    camera.projection = Float4x4::PerspectiveFovRH(1.0472f, 1.0f, 0.1f, 100.0f);
+    u32 frameIndex = 0;
+    const auto draw = [&](Span<materials::Material* const> drawn)
+    {
+        ExtractedScene scene{DefaultAllocator()};
+        for (materials::Material* material : drawn)
+        {
+            MeshRenderData* rd = scene.Add<MeshRenderData>();
+            rd->mesh = cube.Get();
+            rd->material = material;
+            rd->sortBatchKey = BatchKey(rd->mesh, rd->material, nullptr, 0);
+            rd->category = RenderCategories::Opaque;
+        }
+        frame.Begin(*h.encoder, frameIndex++ % 2);
+        frame.AddView(scene, camera, ViewSettings{}, h.colorView, rhi::TextureFormat::BGRA8Unorm, 256, 256);
+        frame.End();
+    };
+    const MaterialTable& table = meshRenderer.Materials();
+    // Roughness is the second scalar after the colour (forward.ps.hlsl): the second row's y.
+    const auto holds = [&](f32 roughness)
+    {
+        for (u32 row = 0; row < table.RowCount(); ++row)
+        {
+            if (table.Row(row).y == roughness)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    RefPtr<materials::Material> first = materials::CreatePBR(u8"first", Float4{1, 1, 1, 1}, 0.0f, 0.25f);
+    RefPtr<materials::Material> second = materials::CreatePBR(u8"second", Float4{1, 1, 1, 1}, 0.0f, 0.75f);
+    materials::Material* both[] = {first.Get(), second.Get()};
+    draw(Span<materials::Material* const>{both, 2});
+    CHECK(holds(0.25f));
+    CHECK(holds(0.75f));
+    const u32 rows = table.RowCount();
+    CHECK(rows == 2u * MaterialTable::RowsFor(first->UniformDataSize()));
+    CHECK(materialSystem.TextureGroupCount() == 1u); // neither has textures of its own
+
+    draw(Span<materials::Material* const>{both, 2});
+    CHECK(table.FrameStats().written == 0u); // nothing changed, so nothing goes up again
+
+    // A material let go gives its rows to the next one drawn.
+    materials::Material* kept[] = {first.Get()};
+    second.Reset();
+    RefPtr<materials::Material> third = materials::CreatePBR(u8"third", Float4{1, 1, 1, 1}, 0.0f, 0.5f);
+    draw(Span<materials::Material* const>{kept, 1});
+    materials::Material* next[] = {first.Get(), third.Get()};
+    draw(Span<materials::Material* const>{next, 2});
+    CHECK(holds(0.25f));
+    CHECK(holds(0.5f));
+    CHECK_FALSE(holds(0.75f));
+    CHECK(table.RowCount() == rows);
+}
+
+TEST_CASE("GpuTableDrawOffsets: a material's row and the fade share a lane without touching")
+{
+    constexpr u32 rowMask = GpuTableDrawOffsets::kMaxRows - 1u;
+    CHECK(GpuTableDrawOffsets::Pack(5u, 0.0f) == 5u); // solid stays exactly 0
+    const u32 last = GpuTableDrawOffsets::Pack(rowMask, 1.0f);
+    CHECK((last & rowMask) == rowMask);
+    CHECK((last >> GpuTableDrawOffsets::kRowBits) == GpuTableDrawOffsets::kFadeSteps);
+    const u32 half = GpuTableDrawOffsets::Pack(7u, 0.5f);
+    CHECK((half & rowMask) == 7u);
+    CHECK(Abs(static_cast<f32>(half >> GpuTableDrawOffsets::kRowBits) / static_cast<f32>(GpuTableDrawOffsets::kFadeSteps) -
+              0.5f) < 0.001f);
 }
 
 TEST_CASE("RenderFrame keeps skinned and unskinned instances of one mesh in runs of their own")

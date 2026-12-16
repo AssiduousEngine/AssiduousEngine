@@ -41,6 +41,11 @@ export namespace foundation::shaders
         // from a stage's lattice, the stage keeps its motion, so a shader that does not declare it
         // works as it did; a shader declares it in both stages or neither.
         NoMotion = 1u << 12,
+        // -> #define MATERIAL_TABLE (the material's constants come from the renderer's one buffer of
+        // every material's, at a row each instance carries, not from a buffer of the material's own:
+        // draws that differ only by their constants are then one draw). A shader declares it in both
+        // forward stages; one that does not keeps its material's buffer.
+        MaterialTable = 1u << 13,
     };
 
     [[nodiscard]] constexpr ShaderFlags operator|(ShaderFlags a, ShaderFlags b) noexcept
@@ -83,6 +88,7 @@ export namespace foundation::shaders
         {ShaderFlags::Dither, u8"DITHER"},
         {ShaderFlags::DepthStream, u8"DEPTH_STREAM"},
         {ShaderFlags::NoMotion, u8"NO_MOTION"},
+        {ShaderFlags::MaterialTable, u8"MATERIAL_TABLE"},
     };
 
     // Append a `#define NAME 1` for each set flag. The names are static literals, so they are

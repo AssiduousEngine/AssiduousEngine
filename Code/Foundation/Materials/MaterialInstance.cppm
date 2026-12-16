@@ -259,6 +259,23 @@ export namespace foundation::materials
         void MarkUniformDirty() { SetUniformDirty(); }
         void MarkBindGroupDirty() { SetBindGroupDirty(); }
 
+        // Moves with every change of a value, texture or sampler: what was made from the instance
+        // is out of date when its revision is not this one.
+        [[nodiscard]] u32 Revision() const noexcept { return m_revision; }
+
+        // --- wiring used only by the renderer that draws with the instance ---
+        // Its constants' rows in the renderer's material table, and its textures' shared group.
+        struct TableSlot
+        {
+            u32 row = 0xFFFFFFFFu;
+            u32 rowCount = 0;
+            u32 revision = 0;         // the Revision() the rows and the group were made from
+            u64 shaderChanges = 0;    // and the shader system's Changes()
+            bool ready = false;       // both were made, and the shader reads them
+            rhi::BindGroupHandle textures{};
+        };
+        [[nodiscard]] TableSlot& Table() noexcept { return m_table; }
+
         // --- wiring used only by MaterialSystem ---
         void SetSink(IMaterialInstanceSink* sink) noexcept { m_sink = sink; }
         [[nodiscard]] rhi::BindGroupLayoutHandle BindGroupLayout() const noexcept
@@ -300,6 +317,7 @@ export namespace foundation::materials
         }
         void SetUniformDirty()
         {
+            ++m_revision;
             if (m_uniformDirty)
             {
                 return;
@@ -308,6 +326,7 @@ export namespace foundation::materials
         }
         void SetBindGroupDirty()
         {
+            ++m_revision;
             if (m_bindGroupDirty)
             {
                 return;
@@ -323,6 +342,8 @@ export namespace foundation::materials
         HashMap<usize, rhi::SamplerHandle> m_samplers;     // override samplers by property index
         PropertyOverrideMask m_overrides;
         rhi::BindGroupLayoutHandle m_bindGroupLayout{}; // set by MaterialSystem for PSO creation
+        TableSlot m_table;
+        u32 m_revision = 1;
         bool m_uniformDirty = true;
         bool m_bindGroupDirty = true;
     };

@@ -108,6 +108,7 @@ export namespace foundation::shaders
                             core::Optional<ShaderFlags> declaredMask = {})
         {
             const core::u64 key = SourceKey(name, stage);
+            ++m_changes;
             m_sources.InsertOrAssign(key, Source{core::String(hlsl), core::String(entryPoint)});
             if (declaredMask.HasValue())
             {
@@ -212,6 +213,7 @@ export namespace foundation::shaders
         // is handled by InvalidateShader).
         void RemoveSource(core::StringView name)
         {
+            ++m_changes;
             constexpr ShaderStage kStages[] = {ShaderStage::Vertex, ShaderStage::Fragment,
                                                ShaderStage::Compute};
             for (const ShaderStage stage : kStages)
@@ -367,6 +369,10 @@ export namespace foundation::shaders
             core::u64* v = m_versions.Find(ShaderNameHash(name));
             return (v != nullptr) ? *v : 0ull;
         }
+
+        // Moves when any shader is registered or reloaded: what was kept of their declared variants
+        // is to be asked again.
+        [[nodiscard]] core::u64 Changes() const noexcept { return m_changes; }
 
     private:
         // The cooked-blob format this device consumes (see SelectCookedFormat): DXIL for DX12, WGSL
@@ -646,6 +652,7 @@ export namespace foundation::shaders
 
         void BumpVersion(core::u64 nameHash)
         {
+            ++m_changes;
             core::u64* v = m_versions.Find(nameHash);
             if (v == nullptr)
             {
@@ -671,6 +678,7 @@ export namespace foundation::shaders
         // Declared variant mask per provider-fetched (corpus) source: the dev half of the
         // canonicalization contract. Explicitly registered sources have no entry (raw flags).
         core::HashMap<core::u64, ShaderFlags> m_declaredMasks;
+        core::u64 m_changes = 0; // Changes
         core::HashMap<core::u64, bool> m_loggedFailures; // once-per-key error throttling
         // Variants that compiled and failed (see GetVariant); forgotten when the source changes.
         core::HashMap<ShaderVariantKey, bool> m_failedVariants;

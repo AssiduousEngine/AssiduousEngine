@@ -202,6 +202,80 @@ export namespace foundation::materials
             return (bg != nullptr) ? *bg : rhi::BindGroupHandle{};
         }
 
+        // A bind group over the instance's textures and samplers alone, one for every instance with
+        // the same ones: for a shader that reads its constants elsewhere (ShaderFlags::MaterialTable),
+        // so materials that differ only by them bind the same group. It has the material's own layout,
+        // its constant buffers' places filled by one buffer nothing reads. Kept until the last instance
+        // that uses it changes its textures or goes. None when it could not be made.
+        [[nodiscard]] rhi::BindGroupHandle PrepareTextureGroup(MaterialInstance& instance)
+        {
+            Material* material = instance.GetMaterial();
+            if (material == nullptr)
+            {
+                return {};
+            }
+            const rhi::BindGroupLayoutHandle layout = GetOrCreateLayout(*material);
+            if (!layout.IsValid() || material->UniformDataSize() > kUnreadUniformBytes || !EnsureUnreadUniforms())
+            {
+                return {};
+            }
+            instance.SetSink(this);
+            Array<rhi::BindGroupEntry> entries;
+            Array<u64> identity;
+            identity.PushBack(layout.Key());
+            if (!GatherEntries(instance, /*textureGroup*/ true, entries, &identity))
+            {
+                return {};
+            }
+            const u64 key = HashBytes(identity.Data(), identity.Size() * sizeof(u64));
+            if (const u64* held = m_textureGroupOf.Find(&instance))
+            {
+                if (*held == key)
+                {
+                    const TextureGroup* group = m_textureGroups.Find(key);
+                    return group != nullptr ? group->group : rhi::BindGroupHandle{};
+                }
+                ReleaseTextureGroup(&instance);
+            }
+            TextureGroup* group = m_textureGroups.Find(key);
+            if (group != nullptr && (group->identity.Size() != identity.Size() ||
+                                     MemCompare(group->identity.Data(), identity.Data(), identity.Size() * sizeof(u64)) != 0))
+            {
+                return {}; // other textures hashed here: the instance draws with its own group
+            }
+            if (group == nullptr)
+            {
+                rhi::BindGroupDesc desc{};
+                desc.layout = layout;
+                desc.entries = Span<const rhi::BindGroupEntry>{entries.Data(), entries.Size()};
+                TextureGroup created;
+                if (!m_device->CreateBindGroup(desc, created.group).IsOk())
+                {
+                    return {};
+                }
+                created.identity = Move(identity);
+                group = &m_textureGroups.InsertOrAssign(key, Move(created));
+            }
+            ++group->users;
+            const rhi::BindGroupHandle handle = group->group;
+            m_textureGroupOf.InsertOrAssign(&instance, key);
+            return handle;
+        }
+        // The instance's constants as its buffer would hold them (colours linear), in whole rows.
+        static void EncodeConstants(const MaterialInstance& instance, Array<u8>& out)
+        {
+            const Material& material = *instance.GetMaterial();
+            out.Clear();
+            out.Resize((material.UniformDataSize() + 15u) & ~15u, static_cast<u8>(0));
+            const Span<const u8> data = instance.UniformData();
+            if (data.Size() > 0)
+            {
+                EncodeUniformsForGpu(material, data, out.Data());
+            }
+        }
+        // How many texture groups are kept (tests, measurements).
+        [[nodiscard]] usize TextureGroupCount() const noexcept { return m_textureGroups.Size(); }
+
         [[nodiscard]] rhi::BindGroupHandle GetBindGroup(MaterialInstance& instance)
         {
             rhi::BindGroupHandle* bg = m_bindGroups.Find(&instance);
@@ -273,6 +347,7 @@ export namespace foundation::materials
             {
                 return;
             }
+            ReleaseTextureGroup(instance);
             if (rhi::BindGroupHandle* bg = m_bindGroups.Find(instance))
             {
                 rhi::BindGroupHandle g = *bg;
@@ -521,12 +596,20 @@ export namespace foundation::materials
             return true;
         }
 
-        bool UpdateBindGroup(MaterialInstance& instance, rhi::BindGroupLayoutHandle layout)
+        // The instance's bind group entries, in its layout's order. For a texture group the constant
+        // buffers are the unread one, and `identity` takes every texture's and sampler's handle.
+        bool GatherEntries(MaterialInstance& instance, bool textureGroup, Array<rhi::BindGroupEntry>& entries,
+                           Array<u64>* identity)
         {
             Material* material = instance.GetMaterial();
-            Array<rhi::BindGroupEntry> entries;
-
-            if (rhi::BufferHandle* buf = m_uniformBuffers.Find(&instance))
+            if (textureGroup)
+            {
+                if (material->UniformDataSize() > 0)
+                {
+                    entries.PushBack(rhi::BindGroupEntry::BufferEntry(m_unreadUniforms, 0, material->UniformDataSize()));
+                }
+            }
+            else if (rhi::BufferHandle* buf = m_uniformBuffers.Find(&instance))
             {
                 entries.PushBack(
                     rhi::BindGroupEntry::BufferEntry(*buf, 0, material->UniformDataSize()));
@@ -540,6 +623,15 @@ export namespace foundation::materials
                     const MaterialEffectGroup& group = material->GetEffectGroup(g);
                     if (group.uniformSize == 0)
                     {
+                        continue;
+                    }
+                    if (textureGroup)
+                    {
+                        if (group.uniformSize > kUnreadUniformBytes)
+                        {
+                            return false;
+                        }
+                        entries.PushBack(rhi::BindGroupEntry::BufferEntry(m_unreadUniforms, 0, group.uniformSize));
                         continue;
                     }
                     if (buffers == nullptr || g >= buffers->buffers.Size() || !buffers->buffers[g].IsValid())
@@ -572,6 +664,10 @@ export namespace foundation::materials
                     if (view.IsValid())
                     {
                         entries.PushBack(rhi::BindGroupEntry::TextureEntry(view));
+                        if (identity != nullptr)
+                        {
+                            identity->PushBack(view.Key());
+                        }
                     }
                 }
                 else if (p.IsSampler())
@@ -588,11 +684,59 @@ export namespace foundation::materials
                     if (s.IsValid())
                     {
                         entries.PushBack(rhi::BindGroupEntry::SamplerEntry(s));
+                        if (identity != nullptr)
+                        {
+                            identity->PushBack(s.Key());
+                        }
                     }
                 }
                 ++propIndex;
             }
-            if (entries.IsEmpty())
+            return !entries.IsEmpty();
+        }
+
+        // One buffer bound where a texture group's layout has a constant buffer no shader reads.
+        bool EnsureUnreadUniforms()
+        {
+            if (m_unreadUniforms.IsValid())
+            {
+                return true;
+            }
+            rhi::BufferDesc bd{};
+            bd.size = kUnreadUniformBytes;
+            bd.usage = rhi::BufferUsage::Uniform;
+            bd.memory = rhi::MemoryLocation::CpuToGpu;
+            bd.label = u8"material.unread";
+            if (!m_device->CreateBuffer(bd, m_unreadUniforms).IsOk())
+            {
+                m_unreadUniforms = {};
+                return false;
+            }
+            return true;
+        }
+
+        // Lets go of the instance's texture group, destroyed with its last user.
+        void ReleaseTextureGroup(MaterialInstance* instance)
+        {
+            const u64* held = m_textureGroupOf.Find(instance);
+            if (held == nullptr)
+            {
+                return;
+            }
+            const u64 key = *held;
+            m_textureGroupOf.Remove(instance);
+            TextureGroup* group = m_textureGroups.Find(key);
+            if (group != nullptr && --group->users == 0)
+            {
+                m_device->DestroyBindGroup(group->group); // the device keeps it for frames in flight
+                m_textureGroups.Remove(key);
+            }
+        }
+
+        bool UpdateBindGroup(MaterialInstance& instance, rhi::BindGroupLayoutHandle layout)
+        {
+            Array<rhi::BindGroupEntry> entries;
+            if (!GatherEntries(instance, /*textureGroup*/ false, entries, nullptr))
             {
                 return false;
             }
@@ -696,6 +840,17 @@ export namespace foundation::materials
             {
                 m_device->DestroySampler(e.value);
             }
+            for (auto& e : m_textureGroups)
+            {
+                m_device->DestroyBindGroup(e.value.group);
+            }
+            m_textureGroups.Clear();
+            m_textureGroupOf.Clear();
+            if (m_unreadUniforms.IsValid())
+            {
+                m_device->DestroyBuffer(m_unreadUniforms);
+                m_unreadUniforms = {};
+            }
             m_bindGroups.Clear();
             m_uniformBuffers.Clear();
             m_layoutCache.Clear();
@@ -767,6 +922,18 @@ export namespace foundation::materials
         };
         HashMap<MaterialInstance*, EffectBuffers> m_effectBuffers;
         HashMap<MaterialInstance*, rhi::BindGroupHandle> m_bindGroups;
+        // The texture groups (PrepareTextureGroup), by their textures and samplers, and each
+        // instance's.
+        struct TextureGroup
+        {
+            rhi::BindGroupHandle group{};
+            Array<u64> identity; // the layout's, textures' and samplers' handles
+            u32 users = 0;
+        };
+        static constexpr u32 kUnreadUniformBytes = 16384;
+        HashMap<u64, TextureGroup> m_textureGroups;
+        HashMap<MaterialInstance*, u64> m_textureGroupOf;
+        rhi::BufferHandle m_unreadUniforms{};
     };
 
 } // namespace foundation::materials
