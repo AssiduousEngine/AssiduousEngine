@@ -54,6 +54,12 @@ draw work below cuts, and with validation on it is the frame.
   reused, the bind group kept over a pipeline switch and the scissor set only on a change. The
   editor idle on PaperKid (RelWithDebInfo): GUI.Prepare 0.123 to 0.018 ms a frame,
   Editor.WindowRender 0.717 to 0.609 ms; GUI.Encode barely moves without validation.
+- **2, depth, shadow and pick draws merged across materials** (performance-pass-draws branch),
+  InstancedDrawMerger, on the mesh scene path and on the extraction path's shadows and pick (its
+  camera prepass stays apart: the forward reuses each run's offsets at a dynamic offset that has to
+  stay aligned). 2000 unique spheres: draws 6472 to 2025 (mesh scene) and 4024 (extraction);
+  recording 6.8 to 5.1 ms, 8000: 23.6 to 15.4; validated frame 46.0 to 23.7 ms. Masked
+  materials stay apart, each binding its own (open case 5).
 - **The UI's GPU time,** as `gui.window` (a window's own UI, GuiHost) and `gui.screen` (a game's
   screen overlays, RenderSubsystem), timed by GpuPassTimer beside the render graph's passes.
 - **1, bind skipping,** e4198dd8e. 2000 unique spheres: pipeline binds 6473 to 38, bind group
