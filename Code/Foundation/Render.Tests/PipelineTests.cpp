@@ -1556,6 +1556,185 @@ TEST_CASE("RenderFrame keeps skinned and unskinned instances of one mesh in runs
     CHECK(mixed > alike); // the posed half draws in a run of its own
 }
 
+TEST_CASE("RenderFrame: cut-outs join in a shadow skinned, and slot by slot on a mesh of two materials")
+{
+    RenderHarness h;
+    if (!h.Init(256, 256))
+    {
+        return;
+    }
+    shaders::ShaderSystem shaderSystem(*h.compiler, h.device);
+    WireEngineShaders(shaderSystem);
+    materials::PipelineStateCache psoCache(shaderSystem, h.device);
+    materials::MaterialSystem materialSystem;
+    REQUIRE(materialSystem.Initialize(h.device).IsOk());
+    MeshRenderer meshRenderer(DefaultAllocator(), h.device, shaderSystem, psoCache, materialSystem, /*framesInFlight*/ 2);
+    REQUIRE(meshRenderer.Initialize().IsOk());
+    RendererRegistry registry;
+    registry.Register(&meshRenderer);
+    ShadowSystem shadows(h.device, 2);
+    REQUIRE(shadows.Initialize().IsOk());
+    RenderFrame frame(DefaultAllocator(), h.device, registry, 2, nullptr, nullptr, &shadows);
+
+    constexpr u32 kCount = 6;
+    // A mesh of two submeshes, a slot each, and a skinned triangle.
+    RefPtr<geometry::StaticMesh> pair = geometry::Primitives::Cube(DefaultAllocator(), 1.0f);
+    REQUIRE(pair->subMeshes.Size() == 1u);
+    const i32 half = pair->subMeshes[0].indexCount / 2;
+    geometry::SubMesh second = pair->subMeshes[0];
+    pair->subMeshes[0].indexCount = half;
+    second.startIndex += half;
+    second.indexCount = half;
+    second.materialIndex = 1;
+    pair->subMeshes.PushBack(second);
+    RefPtr<geometry::SkinnedMesh> skinned = MakeRef<geometry::SkinnedMesh>(DefaultAllocator());
+    for (u32 i = 0; i < 3; ++i)
+    {
+        skinned->vertices.PushBack(geometry::StaticMeshVertex{Float3{static_cast<f32>(i), 0, 0}, Float3{0, 1, 0},
+                                                              Float2{0, 0}, 0xFFFFFFFFu, Float3{1, 0, 0}});
+        geometry::VertexSkinning weights{};
+        weights.weights = Float4{1, 0, 0, 0};
+        skinned->skinning.PushBack(weights);
+    }
+    skinned->indices.Resize(3);
+    skinned->indices.AddTriangle(0, 1, 2);
+    const Float4x4 poses[kCount] = {Float4x4::Identity(), Float4x4::Identity(), Float4x4::Identity(),
+                                    Float4x4::Identity(), Float4x4::Identity(), Float4x4::Identity()};
+
+    // Slot materials of each object's own: thresholds that differ, over the same textures.
+    RefPtr<materials::Material> slots[kCount][2];
+    for (u32 n = 0; n < kCount; ++n)
+    {
+        for (u32 s = 0; s < 2; ++s)
+        {
+            slots[n][s] = materials::CreatePBR(u8"cut", Float4{1, 1, 1, 1});
+            slots[n][s]->pipeline.blendMode = materials::BlendMode::Masked;
+            slots[n][s]->SetDefaultFloat(u8"AlphaCutoff", 0.1f * static_cast<f32>(n + 1) + 0.05f * static_cast<f32>(s));
+        }
+    }
+    ViewCamera camera;
+    camera.view = Float4x4::LookAtRH(Float3{0, 4, 12}, Float3{0, 0, 0}, Float3{0, 1, 0});
+    camera.projection = Float4x4::PerspectiveFovRH(1.0472f, 1.0f, 0.1f, 100.0f);
+    ViewSettings settings;
+    u32 frameIndex = 0;
+    const auto drawsOf = [&](bool posed, bool distinct, bool sun)
+    {
+        ExtractedScene scene{DefaultAllocator()};
+        for (u32 n = 0; n < kCount; ++n)
+        {
+            const RefPtr<materials::Material>* own = slots[distinct ? n : 0u];
+            MeshRenderData* rd = scene.Add<MeshRenderData>();
+            rd->world = Float4x4::Translation(Float3{static_cast<f32>(n) - 3.0f, 0, 0});
+            rd->worldCenter = Float3{static_cast<f32>(n) - 3.0f, 0, 0};
+            rd->worldRadius = 1.0f;
+            rd->mesh = posed ? static_cast<geometry::StaticMesh*>(skinned.Get()) : pair.Get();
+            rd->material = own[0].Get();
+            if (posed)
+            {
+                rd->boneMatrices = &poses[n];
+                rd->boneCount = 1;
+            }
+            else
+            {
+                rd->submeshMaterials = own;
+                rd->submeshMaterialCount = 2;
+            }
+            rd->sortBatchKey = BatchKey(rd->mesh, rd->material, rd->submeshMaterials, rd->submeshMaterialCount);
+            rd->category = RenderCategories::Masked;
+        }
+        if (sun)
+        {
+            DirectionalShadow ds;
+            ds.direction = Normalized(Float3{0.3f, -1.0f, 0.2f});
+            ds.valid = true;
+            scene.SetDirectionalShadow(ds);
+        }
+        const u64 before = h.device.Counters().draws;
+        frame.Begin(*h.encoder, frameIndex++ % 2);
+        frame.AddView(scene, camera, settings, h.colorView, rhi::TextureFormat::BGRA8Unorm, 256, 256);
+        frame.End();
+        return h.device.Counters().draws - before;
+    };
+    for (u32 kind = 0; kind < 2; ++kind)
+    {
+        const bool posed = kind == 1;
+        CAPTURE(posed);
+        const u64 alike = drawsOf(posed, false, true);
+        CHECK(alike > drawsOf(posed, false, false)); // the cascades draw them
+        CHECK(drawsOf(posed, true, true) == alike);
+    }
+}
+
+TEST_CASE("RenderFrame: every submesh of a LOD chain under one material draws")
+{
+    // Each submesh of a level is a draw with records of its own in the forward, each set of them on
+    // the storage alignment: the frame's records must hold them all, or the draws past the end are
+    // dropped. One instance, as a larger batch fits in the room its alignment leaves.
+    RenderHarness h;
+    if (!h.Init(256, 256))
+    {
+        return;
+    }
+    shaders::ShaderSystem shaderSystem(*h.compiler, h.device);
+    WireEngineShaders(shaderSystem);
+    materials::PipelineStateCache psoCache(shaderSystem, h.device);
+    materials::MaterialSystem materialSystem;
+    REQUIRE(materialSystem.Initialize(h.device).IsOk());
+    MeshRenderer meshRenderer(DefaultAllocator(), h.device, shaderSystem, psoCache, materialSystem, /*framesInFlight*/ 2);
+    REQUIRE(meshRenderer.Initialize().IsOk());
+    RendererRegistry registry;
+    registry.Register(&meshRenderer);
+    RenderFrame frame(DefaultAllocator(), h.device, registry, 2);
+    constexpr u32 kSubmeshes = 40;
+    const auto chain = [](u32 submeshes)
+    {
+        RefPtr<geometry::StaticMesh> mesh = geometry::Primitives::Cube(DefaultAllocator(), 1.0f);
+        mesh->subMeshes.Clear();
+        for (u32 i = 0; i < submeshes; ++i)
+        {
+            geometry::SubMesh sub; // a range no other has, or their draws would join
+            sub.startIndex = static_cast<i32>(3u * (i % 6u));
+            sub.indexCount = static_cast<i32>(3u * (1u + i / 6u));
+            mesh->subMeshes.PushBack(sub);
+        }
+        mesh->lodCount = 2;
+        mesh->lodCoverage.PushBack(1.0f);
+        mesh->lodCoverage.PushBack(0.0f); // never: level 0 draws
+        for (const geometry::SubMesh& sub : mesh->subMeshes)
+        {
+            mesh->lodSubMeshes.PushBack(sub);
+        }
+        return mesh;
+    };
+    RefPtr<geometry::StaticMesh> one = chain(1);
+    RefPtr<geometry::StaticMesh> many = chain(kSubmeshes);
+    RefPtr<materials::Material> material = materials::CreatePBR(u8"lit", Float4{1, 1, 1, 1});
+    ViewCamera camera;
+    camera.view = Float4x4::LookAtRH(Float3{0, 0, 20}, Float3{0, 0, 0}, Float3{0, 1, 0});
+    camera.projection = Float4x4::PerspectiveFovRH(1.0472f, 1.0f, 0.1f, 100.0f);
+    ViewSettings settings;
+    u32 frameIndex = 0;
+    const auto drawsOf = [&](geometry::StaticMesh& mesh)
+    {
+        ExtractedScene scene{DefaultAllocator()};
+        MeshRenderData* rd = scene.Add<MeshRenderData>();
+        rd->world = Float4x4::Identity();
+        rd->worldRadius = 1.0f;
+        rd->mesh = &mesh;
+        rd->material = material.Get();
+        rd->sortBatchKey = BatchKey(rd->mesh, rd->material);
+        rd->category = RenderCategories::Opaque;
+        const u64 before = h.device.Counters().draws;
+        frame.Begin(*h.encoder, frameIndex++ % 2);
+        frame.AddView(scene, camera, settings, h.colorView, rhi::TextureFormat::BGRA8Unorm, 256, 256);
+        frame.End();
+        return h.device.Counters().draws - before;
+    };
+    const u64 single = drawsOf(*one);
+    // The prepass and the forward each draw every submesh.
+    CHECK(drawsOf(*many) == single + 2u * (kSubmeshes - 1u));
+}
+
 TEST_CASE("RenderFrame gives a two-sided material's depth pass its own faces, not the back-culled default")
 {
     RenderHarness h;
