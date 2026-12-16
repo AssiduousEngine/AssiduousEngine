@@ -8,7 +8,8 @@
 // for a plain opaque mesh, so objects each with a material of their own resolve to draws that
 // differ only in which instances they read, and are one draw here. What a run resolved to is
 // compared rather than its materials, so anything a material does change (its faces, a cut-out, a
-// depth program of its own) keeps its runs apart.
+// depth program of its own) keeps its runs apart. The forward's runs join the same way where the
+// material's constants come from the material table: only its textures are bound.
 
 module;
 #include "Core/Prelude.h"
@@ -24,8 +25,8 @@ namespace rhi = foundation::rhi;
 
 export namespace foundation::render
 {
-    // A run's per-instance record in the pass's layout: sixteen bytes in every depth-like pass (the
-    // draw offsets, or the pick's with the entity).
+    // A run's per-instance record in the pass's layout: sixteen bytes in every pass (the draw
+    // offsets, the forward's with the material's row, or the pick's with the entity).
     struct MergedInstance
     {
         u32 words[4] = {};
@@ -93,7 +94,7 @@ export namespace foundation::render
         template <typename Record>
         void Add(i32 group, const Record& record)
         {
-            static_assert(sizeof(Record) == sizeof(MergedInstance), "a depth-like pass's instance record is 16 bytes");
+            static_assert(sizeof(Record) == sizeof(MergedInstance), "a pass's instance record is 16 bytes");
             Entry entry;
             entry.group = group;
             MemCopy(&entry.instance, &record, sizeof(Record));
