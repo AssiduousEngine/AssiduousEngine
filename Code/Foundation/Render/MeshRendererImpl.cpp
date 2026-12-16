@@ -1017,6 +1017,10 @@ namespace foundation::render
                                                                  : "pick (mesh scene)";
         const UniquePtr<RetainedInstances>* found = m_meshScenes.Find(&scene);
         const RetainedInstances* retained = found != nullptr ? found->Get() : nullptr;
+        // Batches whose draws are the same but for the instances they read (objects of different
+        // materials that a depth-like pass draws alike) are joined: one draw over all their
+        // instances, which go into the offsets ring together.
+        m_depthMerger.Clear();
         GroupMeshScene(ctx, scene, /*castersOnly*/ pass == MeshSceneDepthPass::Shadow,
                        [&](const MeshRenderData& head, const GpuMesh& mesh, bool skinned, Span<const u32> slots,
                            Span<const u32> objects)
@@ -1025,39 +1029,34 @@ namespace foundation::render
                            {
                                return; // the prepass draws opaque meshes only, as for items
                            }
-                           const u32 count = static_cast<u32>(slots.Size());
-                           const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count, m_offsetsAlign);
-                           if (!offs.ok)
+                           Array<ResolvedDraw>& run = m_depthMerger.Open();
+                           EmitDepthInstanced(ctx, sv.byteOffset, head, mesh, skinned, /*offsets*/ 0, /*count*/ 0,
+                                              instances, pick, run);
+                           const i32 group = m_depthMerger.Join();
+                           if (group < 0)
                            {
-                               WarnInstanceRingFull(label, count, m_offsetsRing.FrameAllocatedSlots());
                                return;
                            }
-                           if (pick)
+                           const u32 count = static_cast<u32>(slots.Size());
+                           for (u32 k = 0; k < count; ++k)
                            {
-                               // Each instance writes its own entity (index + 1, generation).
-                               GpuPickDrawOffsets* od = static_cast<GpuPickDrawOffsets*>(offs.ptr);
-                               for (u32 k = 0; k < count; ++k)
+                               const BoneSlot* bones = skinned ? SceneBones(retained, objects[k]) : nullptr;
+                               if (pick)
                                {
+                                   // Each instance writes its own entity (index + 1, generation).
                                    const u64 entity = scene.Description(objects[k]).entityId;
-                                   const BoneSlot* bones = skinned ? SceneBones(retained, objects[k]) : nullptr;
-                                   od[k] = GpuPickDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
-                                                              EntityTag::Generation(entity), EntityTag::Index(entity) + 1u};
+                                   m_depthMerger.Add(group, GpuPickDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
+                                                                               EntityTag::Generation(entity),
+                                                                               EntityTag::Index(entity) + 1u});
                                }
-                           }
-                           else
-                           {
-                               GpuDrawOffsets* od = static_cast<GpuDrawOffsets*>(offs.ptr);
-                               for (u32 k = 0; k < count; ++k)
+                               else
                                {
-                                   const BoneSlot* bones = skinned ? SceneBones(retained, objects[k]) : nullptr;
-                                   od[k] = GpuDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
-                                                          bones != nullptr ? bones->prevBase : 0u, 0.0f};
+                                   m_depthMerger.Add(group, GpuDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
+                                                                           bones != nullptr ? bones->prevBase : 0u, 0.0f});
                                }
                            }
-                           EmitDepthInstanced(ctx, sv.byteOffset, head, mesh, skinned, offs.byteOffset, count,
-                                              instances, pick, out);
-                           ++m_sceneDraws;
                        });
+        m_sceneDraws += EmitMergedDepth(label, out);
     }
 
     void MeshRenderer::ForgetMeshScene(const MeshScene& scene)
@@ -1988,6 +1987,9 @@ namespace foundation::render
         }
         const u32 shadowViewOffset = sv.byteOffset;
 
+        // Runs whose draws are the same but for their instances (items of different materials that a
+        // depth-like pass draws alike) are joined into one draw, placed once every run is resolved.
+        m_depthMerger.Clear();
         usize i = 0;
         while (i < items.Size())
         {
@@ -2037,6 +2039,7 @@ namespace foundation::render
             }
             i = j;
         }
+        (void)EmitMergedDepth("depth/shadow", out);
     }
 
     // What this frame wrote for the GPU, per kind, as profiler counters (a measurement reads them):
@@ -2233,10 +2236,28 @@ namespace foundation::render
         }
     }
 
+    u32 MeshRenderer::EmitMergedDepth(const char* label, Array<ResolvedDraw>& out)
+    {
+        u32 placed = 0;
+        for (i32 g = 0; g < static_cast<i32>(m_depthMerger.GroupCount()); ++g)
+        {
+            const u32 count = m_depthMerger.CountOf(g);
+            const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count, m_offsetsAlign);
+            if (!offs.ok)
+            {
+                WarnInstanceRingFull(label, count, m_offsetsRing.FrameAllocatedSlots());
+                continue;
+            }
+            m_depthMerger.Place(g, offs.ptr, static_cast<u32>(offs.byteOffset));
+            ++placed;
+        }
+        (void)m_depthMerger.Emit(out);
+        return placed;
+    }
+
     void MeshRenderer::ResolveDepthInstanced(const RenderRecordContext& ctx, u32 shadowViewOffset,
                                              Span<const DrawItem> items, usize first, u32 count,
-                                             const GpuMesh& mesh, Array<ResolvedDraw>& out,
-                                             bool pick)
+                                             const GpuMesh& mesh, Array<ResolvedDraw>& out, bool pick)
     {
         const auto& head = *static_cast<const MeshRenderData*>(items[first].data);
         // A skeleton the bone pool could not take (it overflowed) draws in its bind pose, not with
@@ -2247,21 +2268,7 @@ namespace foundation::render
         {
             return;
         }
-        const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count, m_offsetsAlign);
-        if (!offs.ok)
-        {
-            WarnInstanceRingFull("depth/shadow", count, m_offsetsRing.FrameAllocatedSlots());
-            return;
-        }
-
-        // One ring entry per instance in either pass's layout (both 16 bytes): the pick fill is
-        // pick-private, never shared with the forward, which reads the previous bone base from z.
-        GpuDrawOffsets* od = static_cast<GpuDrawOffsets*>(offs.ptr);
-        GpuPickDrawOffsets* pickOd = static_cast<GpuPickDrawOffsets*>(offs.ptr);
-        // When this prepass feeds the forward (camera depth prepass, fillInstanceCache), the forward
-        // reuses its draw offsets: each names the item's record in the instance table.
-        const bool feedsForward = ctx.fillInstanceCache;
-        for (u32 k = 0; k < count; ++k)
+        const auto record = [&](u32 k, auto&& write)
         {
             const auto* md = static_cast<const MeshRenderData*>(items[first + k].data);
             u32 boneBase = 0, prevBase = 0;
@@ -2272,22 +2279,48 @@ namespace foundation::render
             }
             if (pick)
             {
-                pickOd[k] = GpuPickDrawOffsets{md->instanceSlot, boneBase,
-                                               EntityTag::Generation(md->entityId),
-                                               EntityTag::Index(md->entityId) + 1u};
+                write(GpuPickDrawOffsets{md->instanceSlot, boneBase, EntityTag::Generation(md->entityId),
+                                         EntityTag::Index(md->entityId) + 1u});
             }
             else
             {
-                od[k] = GpuDrawOffsets{md->instanceSlot, boneBase, prevBase, 0.0f};
+                write(GpuDrawOffsets{md->instanceSlot, boneBase, prevBase, 0.0f});
             }
-        }
-        if (feedsForward)
-        { // record this group's draw offsets range for the forward to reuse
-            m_instShareCache.InsertOrAssign(InstShareKey(ctx.view, items[first].data),
-                                            InstShare{offs.byteOffset, count});
+        };
+
+        // The camera's prepass feeds the forward (fillInstanceCache), which reuses each run's draw
+        // offsets for its own draws, run by run: a run binds them at a dynamic offset, which has to
+        // keep the ring's alignment, so it keeps a range of its own and is not joined. The pick's
+        // are its own, never shared with the forward, which reads the previous bone base from z.
+        if (ctx.fillInstanceCache)
+        {
+            const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count, m_offsetsAlign);
+            if (!offs.ok)
+            {
+                WarnInstanceRingFull("depth/shadow", count, m_offsetsRing.FrameAllocatedSlots());
+                return;
+            }
+            u8* od = static_cast<u8*>(offs.ptr);
+            for (u32 k = 0; k < count; ++k)
+            {
+                record(k, [&](const auto& r) { MemCopy(od + static_cast<usize>(k) * sizeof(r), &r, sizeof(r)); });
+            }
+            m_instShareCache.InsertOrAssign(InstShareKey(ctx.view, items[first].data), InstShare{offs.byteOffset, count});
+            EmitDepthInstanced(ctx, shadowViewOffset, head, mesh, skinned, offs.byteOffset, count, m_instanceBG, pick, out);
+            return;
         }
 
-        EmitDepthInstanced(ctx, shadowViewOffset, head, mesh, skinned, offs.byteOffset, count, m_instanceBG, pick, out);
+        Array<ResolvedDraw>& run = m_depthMerger.Open();
+        EmitDepthInstanced(ctx, shadowViewOffset, head, mesh, skinned, /*offsets*/ 0, /*count*/ 0, m_instanceBG, pick, run);
+        const i32 group = m_depthMerger.Join();
+        if (group < 0)
+        {
+            return;
+        }
+        for (u32 k = 0; k < count; ++k)
+        {
+            record(k, [&](const auto& r) { m_depthMerger.Add(group, r); });
+        }
     }
 
     void MeshRenderer::EmitDepthInstanced(const RenderRecordContext& ctx, u32 shadowViewOffset, const MeshRenderData& head,
