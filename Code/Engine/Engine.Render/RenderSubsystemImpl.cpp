@@ -894,6 +894,8 @@ namespace engine::render
         view.frameIndex = frameIndex;
         view.safeArea = safeArea;
         view.preRotation = preRotation;
+        foundation::rendergraph::GpuPassTimer& timer = OverlayTimer();
+        timer.Begin(*m_device, encoder, frameIndex, m_framesInFlight);
         for (IScreenOverlay* overlay : m_screenOverlays.Items())
         {
             overlay->PrepareOverlay(encoder, view);
@@ -906,6 +908,23 @@ namespace engine::render
             }
             rp->End();
         }
+        timer.End(encoder);
+    }
+
+    foundation::rendergraph::GpuPassTimer& RenderSubsystem::OverlayTimer()
+    {
+        const u64 frame = foundation::profiler::Profiler::Get().CurrentFrameNumber();
+        if (frame != m_overlayTimerFrame)
+        {
+            m_overlayTimerFrame = frame;
+            m_overlayTimersUsed = 0;
+        }
+        if (m_overlayTimersUsed == m_overlayTimers.Size())
+        {
+            m_overlayTimers.PushBack(MakeUnique<foundation::rendergraph::GpuPassTimer>(
+                m_allocator, m_allocator, StringView(u8"gui.screen")));
+        }
+        return *m_overlayTimers[m_overlayTimersUsed++];
     }
 
     void RenderSubsystem::OnInit()
@@ -1172,6 +1191,7 @@ namespace engine::render
     RenderSubsystem::~RenderSubsystem()
     {
         ReleaseOverlayDepth();
+        m_overlayTimers.Clear(); // their query sets, while the device lives
     }
 
     void RenderSubsystem::ReleaseOverlayDepth()

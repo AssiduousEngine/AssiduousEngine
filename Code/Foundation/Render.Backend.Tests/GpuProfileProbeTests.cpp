@@ -296,6 +296,129 @@ namespace
     }
 }
 
+namespace
+{
+    // GPU work recorded outside any graph, timed by GpuPassTimer: a clear of a small target as
+    // `gui.window` once a frame, and as `gui.screen` twice a frame by two timers (two views of a
+    // game). Each frame's passes come back under those names, inside the frame's CPU span.
+    void ProbeTimers(rhi::Device& device, const char* backend)
+    {
+        INFO(backend);
+        if (!device.features.timestampQueries)
+        {
+            MESSAGE(backend, ": no encoder timestamps - the timers measure nothing, skipped");
+            return;
+        }
+        profiler::Profiler& p = profiler::Profiler::Get();
+        REQUIRE_FALSE(p.Armed());
+        rhi::TextureDesc td{};
+        td.format = rhi::TextureFormat::RGBA8Unorm;
+        td.width = 16;
+        td.height = 16;
+        td.usage = rhi::TextureUsage::RenderTarget;
+        td.label = u8"gputimer.target";
+        rhi::TextureHandle target{};
+        REQUIRE(device.CreateTexture(td, target).IsOk());
+        rhi::TextureViewDesc vd{};
+        vd.format = rhi::TextureFormat::RGBA8Unorm;
+        rhi::TextureViewHandle view{};
+        REQUIRE(device.CreateTextureView(target, vd, view).IsOk());
+        rhi::CommandPool* pool = nullptr;
+        REQUIRE(device.CreateCommandPool(rhi::QueueType::Graphics, pool).IsOk());
+        rhi::Fence* fence = nullptr;
+        REQUIRE(device.CreateFence(0, fence).IsOk());
+        rhi::Queue* queue = device.GetQueue(rhi::QueueType::Graphics);
+        REQUIRE(queue != nullptr);
+
+        u32 windows = 0;
+        u32 screens = 0;
+        u32 framesWithGpu = 0;
+        {
+            foundation::rendergraph::GpuPassTimer window(DefaultAllocator(), StringView(u8"gui.window"));
+            foundation::rendergraph::GpuPassTimer screenA(DefaultAllocator(), StringView(u8"gui.screen"));
+            foundation::rendergraph::GpuPassTimer screenB(DefaultAllocator(), StringView(u8"gui.screen"));
+            const auto clear = [&](rhi::CommandEncoder& encoder)
+            {
+                rhi::RenderPassDesc pass{};
+                rhi::ColorAttachment color{};
+                color.view = view;
+                color.loadOp = rhi::LoadOp::Clear;
+                color.storeOp = rhi::StoreOp::Store;
+                pass.colorAttachments.Add(color);
+                if (rhi::RenderPassEncoder* rp = encoder.BeginRenderPass(pass))
+                {
+                    rp->End();
+                }
+            };
+            p.Arm();
+            u64 firstFrame = 0;
+            for (u32 i = 0; i < kFrames; ++i)
+            {
+                p.BeginFrame();
+                if (i == 0)
+                {
+                    firstFrame = p.CurrentFrameNumber();
+                }
+                rhi::CommandEncoder* encoder = nullptr;
+                REQUIRE(pool->CreateEncoder(encoder).IsOk());
+                if (i == 0)
+                {
+                    encoder->TransitionTexture(target, rhi::ResourceState::Undefined, rhi::ResourceState::RenderTarget);
+                }
+                window.Begin(device, *encoder, i % 2, 2);
+                clear(*encoder);
+                window.End(*encoder);
+                screenA.Begin(device, *encoder, i % 2, 2);
+                clear(*encoder);
+                screenA.End(*encoder);
+                screenB.Begin(device, *encoder, i % 2, 2);
+                clear(*encoder);
+                screenB.End(*encoder);
+                rhi::CommandBuffer* commandBuffer = encoder->Finish();
+                REQUIRE(commandBuffer != nullptr);
+                rhi::CommandBuffer* commandBuffers[] = {commandBuffer};
+                queue->Submit(Span<rhi::CommandBuffer* const>(commandBuffers, 1), fence, i + 1);
+                REQUIRE(fence->Wait(i + 1, ~0ull));
+                pool->DestroyEncoder(encoder);
+                p.EndFrame();
+            }
+            p.Disarm();
+
+            // A slot's passes arrive when it comes round, two frames on.
+            const u64 slack = GetTickFrequency() / 500u; // 2 ms
+            for (u64 k = firstFrame; k < firstFrame + kFrames - 2; ++k)
+            {
+                const profiler::FrameRecord* record = p.Frame(k);
+                REQUIRE(record != nullptr);
+                framesWithGpu += record->gpuValid ? 1u : 0u;
+                for (const profiler::GpuPassEvent& pass : record->gpu)
+                {
+                    const StringView name = p.NameOf(pass.name);
+                    windows += name == StringView(u8"gui.window") ? 1u : 0u;
+                    screens += name == StringView(u8"gui.screen") ? 1u : 0u;
+                    CHECK(pass.beginTick + slack >= record->beginTick);
+                    CHECK(pass.endTick <= record->endTick + slack);
+                }
+            }
+        }
+        CHECK(framesWithGpu == kFrames - 2);
+        CHECK(windows == kFrames - 2);
+        CHECK(screens == 2u * (kFrames - 2));
+
+        device.DestroyFence(fence);
+        device.DestroyCommandPool(pool);
+        device.DestroyTextureView(view);
+        device.DestroyTexture(target);
+    }
+}
+
+TEST_CASE("gpu profile: work timed outside a graph comes back under its name, once for each timer")
+{
+#if BUILD_PROFILING
+    ForEachBackend(&ProbeTimers);
+#endif
+}
+
 #if BUILD_PROFILING
 TEST_CASE("gpu profile: a frame's GPU passes come back tagged, in order, on the CPU's clock")
 {
