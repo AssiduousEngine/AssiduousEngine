@@ -264,11 +264,13 @@ export namespace foundation::materials
         [[nodiscard]] u32 Revision() const noexcept { return m_revision; }
 
         // --- wiring used only by the renderer that draws with the instance ---
-        // Its constants' rows in the renderer's material table, and its textures' shared group.
+        // Its values' rows in the renderer's material table, its effects' before its own constants, and
+        // its textures' shared group.
         struct TableSlot
         {
             u32 row = 0xFFFFFFFFu;
             u32 rowCount = 0;
+            u32 constantsRow = 0;     // where its own constants begin: the row its draws carry
             u32 revision = 0;         // the Revision() the rows and the group were made from
             u64 shaderChanges = 0;    // and the shader system's Changes()
             bool ready = false;       // both were made, and the shader reads them

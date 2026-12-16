@@ -174,8 +174,7 @@ namespace
     // `cutOut` makes the ball a masked material whose alpha is under its cut-off everywhere, so
     // its depth and shadow draws run the surface's own pixel stage and cut the whole ball away.
     // `table` false takes MATERIAL_TABLE out of the surface programs' lattices: their materials'
-    // constants then come from buffers of their own. `ballWind` is the ball's sway (an active effect
-    // keeps its material's own buffers).
+    // constants, and their wind, then come from buffers of their own. `ballWind` is the ball's sway.
     Array<u8> RenderScene(rhi::Device& device, const SurfacePrograms& cooked, bool surface,
                           bool cutOut = false, bool table = true, f32 ballWind = 0.15f)
     {
@@ -328,8 +327,7 @@ shaders::ShaderFlags::AlphaTest).IsValid());
 
             if (surface)
             {
-                // The floor never sways, so its constants are in the table whenever its shader reads
-                // them there; the ball's as well when it does not sway either.
+                // The constants are in the table exactly when the programs read them there.
                 CHECK((meshRenderer.Materials().RowCount() > 0u) == table);
             }
             const testsupport::CapturedImage img = testsupport::Readback(device, target, kSize, kSize);
@@ -390,29 +388,46 @@ shaders::ShaderFlags::AlphaTest).IsValid());
         CHECK(differing <= kSize * kSize / 200u);
     }
 
-    // The surface programs reading their constants from the material table against the same ones
-    // reading each material's own buffer: the same picture, in Surface() and in Vertex().
+    // The largest channel difference between two pictures.
+    u32 WorstDifference(const Array<u8>& a, const Array<u8>& b)
+    {
+        u32 worst = 0;
+        for (usize i = 0; i < a.Size(); ++i)
+        {
+            const i32 diff = static_cast<i32>(a[i]) - static_cast<i32>(b[i]);
+            worst = i % 4u == 3u ? worst : Max(worst, static_cast<u32>(diff < 0 ? -diff : diff));
+        }
+        return worst;
+    }
+
+    // The surface programs reading their values from the material table against the same ones
+    // reading each material's own buffers: the same picture, in Surface(), in Vertex() and in the
+    // sway, which does move the ball.
     void TableProbe(rhi::Device& device, const char* name)
     {
         INFO(doctest::String(name));
-        const Array<u8> buffer = RenderScene(device, *g_cooked, true, false, /*table*/ false, /*ballWind*/ 0.0f);
-        const Array<u8> table = RenderScene(device, *g_cooked, true, false, /*table*/ true, /*ballWind*/ 0.0f);
-        REQUIRE(buffer.Size() == kSize * kSize * 4u);
-        REQUIRE(table.Size() == buffer.Size());
-        u32 lit = 0;
-        u32 worst = 0;
-        for (usize i = 0; i < buffer.Size(); i += 4)
+        Array<u8> tables[2];
+        constexpr bool kSways[] = {false, true};
+        for (const bool sways : kSways)
         {
-            lit += static_cast<u32>(buffer[i]) + buffer[i + 1] + buffer[i + 2] > 15u ? 1u : 0u;
-            for (u32 c = 0; c < 3; ++c)
+            const f32 wind = sways ? 0.4f : 0.0f;
+            const Array<u8> buffer = RenderScene(device, *g_cooked, true, false, /*table*/ false, wind);
+            Array<u8>& table = tables[sways ? 1 : 0];
+            table = RenderScene(device, *g_cooked, true, false, /*table*/ true, wind);
+            REQUIRE(buffer.Size() == kSize * kSize * 4u);
+            REQUIRE(table.Size() == buffer.Size());
+            u32 lit = 0;
+            for (usize i = 0; i < buffer.Size(); i += 4)
             {
-                const i32 diff = static_cast<i32>(buffer[i + c]) - static_cast<i32>(table[i + c]);
-                worst = Max(worst, static_cast<u32>(diff < 0 ? -diff : diff));
+                lit += static_cast<u32>(buffer[i]) + buffer[i + 1] + buffer[i + 2] > 15u ? 1u : 0u;
             }
+            const u32 worst = WorstDifference(buffer, table);
+            MESSAGE(doctest::String(name), doctest::String(sways ? " swaying" : " still"), ": lit pixels ", lit,
+                    ", worst channel difference ", worst);
+            CHECK(lit > kSize * kSize / 4u);
+            CHECK(worst <= 1u);
         }
-        MESSAGE(doctest::String(name), ": lit pixels ", lit, ", worst channel difference ", worst);
-        CHECK(lit > kSize * kSize / 4u);
-        CHECK(worst <= 1u);
+        CHECK(WorstDifference(tables[0], tables[1]) > 8u);
     }
 
     void ForEachBackend(void (*probe)(rhi::Device&, const char*))

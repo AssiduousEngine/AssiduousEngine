@@ -261,17 +261,38 @@ export namespace foundation::materials
             m_textureGroupOf.InsertOrAssign(&instance, key);
             return handle;
         }
-        // The instance's constants as its buffer would hold them (colours linear), in whole rows.
-        static void EncodeConstants(const MaterialInstance& instance, Array<u8>& out)
+        // The instance's values as its buffers would hold them (colours linear), in whole 16-byte rows:
+        // its effect groups', the first group last, then its own constants, so a shader finds both from
+        // where the constants begin (GenerateEffectDeclaration). That place is returned, in rows.
+        static u32 EncodeConstants(const MaterialInstance& instance, Array<u8>& out)
         {
             const Material& material = *instance.GetMaterial();
+            u32 own = 0;
+            for (const MaterialEffectGroup& group : material.EffectGroups())
+            {
+                own += group.uniformSize; // a whole row already (Material::SetEffectGroup)
+            }
             out.Clear();
-            out.Resize((material.UniformDataSize() + 15u) & ~15u, static_cast<u8>(0));
+            out.Resize(own + ((material.UniformDataSize() + 15u) & ~15u), static_cast<u8>(0));
+            u32 at = own;
+            for (usize g = 0; g < material.EffectGroupCount(); ++g)
+            {
+                const MaterialEffectGroup& group = material.GetEffectGroup(g);
+                at -= group.uniformSize;
+                const Span<const u8> values = instance.EffectData(g);
+                if (values.Size() > 0 && values.Size() <= group.uniformSize)
+                {
+                    EncodeUniformsForGpu(
+                        Span<const MaterialPropertyDef>{group.properties.Data(), group.properties.Size()}, values,
+                        out.Data() + at);
+                }
+            }
             const Span<const u8> data = instance.UniformData();
             if (data.Size() > 0)
             {
-                EncodeUniformsForGpu(material, data, out.Data());
+                EncodeUniformsForGpu(material, data, out.Data() + own);
             }
+            return own / 16u;
         }
         // How many texture groups are kept (tests, measurements).
         [[nodiscard]] usize TextureGroupCount() const noexcept { return m_textureGroups.Size(); }

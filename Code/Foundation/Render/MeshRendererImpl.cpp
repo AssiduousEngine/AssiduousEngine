@@ -1197,7 +1197,8 @@ namespace foundation::render
         const materials::Material& material = *instance.GetMaterial();
         const StringView shader = material.pipeline.shaderName;
         constexpr shaders::ShaderFlags kTable = shaders::ShaderFlags::MaterialTable;
-        const u32 rows = MaterialTable::RowsFor(material.UniformDataSize());
+        const u32 constants = materials::MaterialSystem::EncodeConstants(instance, m_constants);
+        const u32 rows = MaterialTable::RowsFor(static_cast<u32>(m_constants.Size()));
         if (rows == 0 || !shaders::HasFlag(m_shaders->DeclaredVariants(shader, shaders::ShaderStage::Vertex), kTable) ||
             !shaders::HasFlag(m_shaders->DeclaredVariants(shader, shaders::ShaderStage::Fragment), kTable))
         {
@@ -1210,19 +1211,17 @@ namespace foundation::render
             slot.row = m_materialTable.Allocate(rows);
             slot.rowCount = rows;
         }
-        materials::MaterialSystem::EncodeConstants(instance, m_constants);
+        slot.constantsRow = slot.row + constants;
         m_materialTable.Write(slot.row, m_constants.AsSpan());
         slot.textures = m_materials->PrepareTextureGroup(instance);
-        slot.ready = slot.textures.IsValid() && slot.row + rows <= GpuTableDrawOffsets::kMaxRows;
+        slot.ready = slot.textures.IsValid() && slot.row + rows < GpuTableDrawOffsets::kMaxRows;
     }
 
     const materials::MaterialInstance::TableSlot*
     MeshRenderer::TableSlotOf(materials::MaterialInstance& instance) const noexcept
     {
         const materials::MaterialInstance::TableSlot& slot = instance.Table();
-        // An effect's values are in a buffer of the instance's own, which the shared group leaves out.
-        return slot.ready && slot.revision == instance.Revision() && slot.shaderChanges == m_shaders->Changes() &&
-                       MaterialEffectFlags(instance.GetMaterial()) == shaders::ShaderFlags::None
+        return slot.ready && slot.revision == instance.Revision() && slot.shaderChanges == m_shaders->Changes()
                    ? &slot
                    : nullptr;
     }
@@ -2400,7 +2399,7 @@ namespace foundation::render
                 for (const GpuDrawOffsets& r : records)
                 {
                     m_drawMerger.Add(group, GpuTableDrawOffsets{r.instanceIndex, r.boneBase, r.prevBoneBase,
-                                                                GpuTableDrawOffsets::Pack(table->row, r.fade)});
+                                                                GpuTableDrawOffsets::Pack(table->constantsRow, r.fade)});
                 }
                 return;
             }

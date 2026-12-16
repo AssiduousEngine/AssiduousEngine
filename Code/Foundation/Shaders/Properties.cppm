@@ -33,7 +33,8 @@
 // The header names the effect and the variant flag its code is compiled in (one of the engine's
 // flags). The body takes uniforms only, and exactly one float marked (gate): the effect is on
 // while it is above zero. The block becomes `struct WindEffect { ... };` and
-// `ConstantBuffer<WindEffect> Wind : register(b1, space2);`, so its code reads `Wind.Strength`;
+// `ConstantBuffer<WindEffect> Wind : register(b1, space2);` (or the same values from the material
+// table: GenerateEffectDeclaration), so its code reads `Wind.Strength`;
 // the compiler's include handler expands it wherever the include is served.
 
 module;
@@ -785,6 +786,26 @@ export namespace foundation::shaders
             out += u8"};\n";
         }
 
+        // Fills each uniform, named `prefix` and its name, from the material table's rows, the first of
+        // them at `_materialRow` and then `base` (` + 0`, ` - 1`).
+        inline void AppendRowLoads(String& out, const Array<ShaderProperty>& properties, StringView prefix,
+                                   i32 base)
+        {
+            for (const ShaderProperty& p : properties)
+            {
+                if (p.size == 0u)
+                {
+                    continue;
+                }
+                const i32 row = base + static_cast<i32>(p.offset / 16u);
+                const StringView lanes = StringView(u8"xyzw").SubStr((p.offset % 16u) / 4u, RowOf(p.type).components);
+                const bool integer = p.type == ShaderPropertyType::Int;
+                out += Format(u8"    {}{} = {}MaterialRows[_materialRow {} {}u].{}{};\n", prefix, p.name.AsView(),
+                              integer ? StringView(u8"asint(") : StringView(), row < 0 ? StringView(u8"-") : StringView(u8"+"),
+                              row < 0 ? -row : row, lanes, integer ? StringView(u8")") : StringView());
+            }
+        }
+
         // The same constants read from the material table (MATERIAL_TABLE, material_table.hlsli): a
         // global of each property's name and type, and LOAD_MATERIAL(row), which fills them from the
         // rows the block's buffer would hold. Without the variant, or constants, LOAD_MATERIAL is
@@ -792,26 +813,13 @@ export namespace foundation::shaders
         inline void AppendMaterialConstants(String& out, const Array<ShaderProperty>& properties)
         {
             String globals;
-            String loads;
             for (const ShaderProperty& p : properties)
             {
                 if (p.size == 0u)
                 {
                     continue;
                 }
-                const TypeInfoRow& type = RowOf(p.type);
-                globals += u8"static ";
-                globals += type.hlsl;
-                globals += u8" ";
-                globals += p.name;
-                globals += u8";\n";
-                const String value = Format(u8"MaterialRows[_materialRow + {}u].{}", p.offset / 16u,
-                                            StringView(u8"xyzw").SubStr((p.offset % 16u) / 4u, type.components));
-                loads += u8"    ";
-                loads += p.name;
-                loads += p.type == ShaderPropertyType::Int ? StringView(u8" = asint(") : StringView(u8" = ");
-                loads += value;
-                loads += p.type == ShaderPropertyType::Int ? StringView(u8");\n") : StringView(u8";\n");
+                globals += Format(u8"static {} {};\n", RowOf(p.type).hlsl, p.name.AsView());
             }
             if (globals.IsEmpty())
             {
@@ -821,7 +829,7 @@ export namespace foundation::shaders
             out += u8"#ifdef MATERIAL_TABLE\n#include \"material_table.hlsli\"\n";
             out += globals;
             out += u8"void LoadMaterialConstants(uint _materialRow) {\n";
-            out += loads;
+            AppendRowLoads(out, properties, {}, 0);
             out += u8"}\n#define LOAD_MATERIAL(row) LoadMaterialConstants(row)\n#else\n";
             AppendCbuffer(out, u8"Material", u8"register(b0, space2)", properties);
             out += u8"#define LOAD_MATERIAL(row)\n#endif\n";
@@ -993,6 +1001,11 @@ export namespace foundation::shaders
     // refuse a property of its own named `Speed` or `Height` (any custom shader may opt in to an
     // effect). A ConstantBuffer<T> packs its struct by the cbuffer rules, so the
     // offsets are PackCbufferMember's.
+    //
+    // Under MATERIAL_TABLE it is a global of the struct instead, which Load<Name>Effect(row) fills
+    // from the rows that end where the material's own constants begin (`row`, the one its draw
+    // carries): found without knowing how many rows those take. Without the variant the call is
+    // nothing, so a vertex stage writes the one line either way.
     [[nodiscard]] inline String EffectStructName(StringView effectName)
     {
         String out(effectName);
@@ -1017,13 +1030,14 @@ export namespace foundation::shaders
         out += u8" {\n";
         detail::AppendUniformMembers(out, effect.properties);
         out += u8"};\n";
-        out += u8"ConstantBuffer<";
-        out += structName;
-        out += u8"> ";
-        out += effect.name;
-        out += u8" : ";
-        out += kShaderEffectRegister;
-        out += u8";\n";
+        out += Format(u8"#ifdef MATERIAL_TABLE\n#include \"material_table.hlsli\"\nstatic {} {};\n", structName.AsView(),
+                      effect.name.AsView());
+        out += Format(u8"void Load{}(uint _materialRow) {{\n", structName.AsView());
+        const String member = Format(u8"{}.", effect.name.AsView());
+        detail::AppendRowLoads(out, effect.properties, member.AsView(),
+                               -static_cast<i32>((effect.uniformSize + 15u) / 16u));
+        out += Format(u8"}}\n#else\nConstantBuffer<{}> {} : {};\n#define Load{}(row)\n#endif\n", structName.AsView(),
+                      effect.name.AsView(), kShaderEffectRegister, structName.AsView());
         return out;
     }
 

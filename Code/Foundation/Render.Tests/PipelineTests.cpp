@@ -1372,6 +1372,89 @@ TEST_CASE("MeshRenderer: a drawn material's constants are in the material table,
     CHECK(table.RowCount() == rows);
 }
 
+TEST_CASE("MeshRenderer: materials that sway by their own wind draw together, its values before their constants")
+{
+    RenderHarness h;
+    if (!h.Init(256, 256))
+    {
+        return;
+    }
+    shaders::ShaderSystem shaderSystem(*h.compiler, h.device);
+    WireEngineShaders(shaderSystem);
+    materials::PipelineStateCache psoCache(shaderSystem, h.device);
+    materials::MaterialSystem materialSystem;
+    REQUIRE(materialSystem.Initialize(h.device).IsOk());
+    MeshRenderer meshRenderer(DefaultAllocator(), h.device, shaderSystem, psoCache, materialSystem, /*framesInFlight*/ 2);
+    REQUIRE(meshRenderer.Initialize().IsOk());
+    RendererRegistry registry;
+    registry.Register(&meshRenderer);
+    RenderFrame frame(DefaultAllocator(), h.device, registry, 2);
+    RefPtr<geometry::StaticMesh> cube = geometry::Primitives::Cube(DefaultAllocator(), 1.0f);
+    const shaders::ShaderEffect* wind = shaderSystem.EffectForFlag(shaders::ShaderFlags::Wind);
+    REQUIRE(wind != nullptr);
+    RegisterBufferShader(shaderSystem);
+    const auto card = [&](int n, StringView shader)
+    {
+        RefPtr<materials::Material> made =
+            materials::CreatePBR(u8"card", Float4{1, 1, 1, 1}, 0.0f, 0.2f * static_cast<f32>(n + 1), shader);
+        made->AddEffectGroup(*wind);
+        made->SetDefaultFloat(u8"Wind.Strength", 0.5f + static_cast<f32>(n));
+        made->SetDefaultFloat(u8"Wind.Speed", 3.0f);
+        return made;
+    };
+    RefPtr<materials::Material> cards[4];
+    RefPtr<materials::Material> bound[4];
+    for (int n = 0; n < 4; ++n)
+    {
+        cards[n] = card(n, u8"forward");
+        bound[n] = card(n, kBufferShader);
+    }
+    ViewCamera camera;
+    camera.view = Float4x4::LookAtRH(Float3{0, 4, 12}, Float3{0, 0, 0}, Float3{0, 1, 0});
+    camera.projection = Float4x4::PerspectiveFovRH(1.0472f, 1.0f, 0.1f, 100.0f);
+    ViewSettings settings;
+    u32 frameIndex = 0;
+    const auto drawsOf = [&](RefPtr<materials::Material>(&from)[4], bool distinct)
+    {
+        ExtractedScene scene{DefaultAllocator()};
+        for (int n = 0; n < 4; ++n)
+        {
+            MeshRenderData* rd = scene.Add<MeshRenderData>();
+            rd->world = Float4x4::Translation(Float3{static_cast<f32>(n) * 1.5f - 2.0f, 0, 0});
+            rd->worldCenter = Float3{static_cast<f32>(n) * 1.5f - 2.0f, 0, 0};
+            rd->worldRadius = 1.0f;
+            rd->mesh = cube.Get();
+            rd->material = from[distinct ? n : 0].Get();
+            rd->sortBatchKey = BatchKey(rd->mesh, rd->material, nullptr, 0);
+            rd->category = RenderCategories::Opaque;
+        }
+        const u64 before = h.device.Counters().draws;
+        frame.Begin(*h.encoder, frameIndex++ % 2);
+        frame.AddView(scene, camera, settings, h.colorView, rhi::TextureFormat::BGRA8Unorm, 256, 256);
+        frame.End();
+        return h.device.Counters().draws - before;
+    };
+    // The depth prepass binds each one's own wind, so it draws the four apart whatever their shader:
+    // a forward that reads the table adds nothing to that, and one that does not adds as much again.
+    const u64 alike = drawsOf(cards, false);
+    CHECK(alike > 0u);
+    CHECK(drawsOf(cards, true) == alike + 3u);
+    CHECK(drawsOf(bound, true) == drawsOf(bound, false) + 6u);
+
+    // Each one's wind is the row before its constants, whose second row holds its roughness.
+    const MaterialTable& table = meshRenderer.Materials();
+    for (int n = 0; n < 4; ++n)
+    {
+        bool found = false;
+        for (u32 row = 0; row + 2u < table.RowCount() && !found; ++row)
+        {
+            found = table.Row(row).x == 0.5f + static_cast<f32>(n) && table.Row(row).y == 3.0f &&
+                    table.Row(row + 2u).y == 0.2f * static_cast<f32>(n + 1);
+        }
+        CHECK(found);
+    }
+}
+
 TEST_CASE("GpuTableDrawOffsets: a material's row and the fade share a lane without touching")
 {
     constexpr u32 rowMask = GpuTableDrawOffsets::kMaxRows - 1u;
