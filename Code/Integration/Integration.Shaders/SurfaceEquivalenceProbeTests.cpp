@@ -57,7 +57,7 @@ namespace
     // through a factor that is always 1 but that the compiler cannot fold, as a dissolve does.
     // Otherwise the depth pixel stage reads nothing from the view's buffer and its layout goes
     // untested.
-    SurfacePrograms CookSurfacePbr(bool timedAlpha = false)
+    SurfacePrograms CookSurfacePbr(bool timedAlpha = false, StringView appended = {})
     {
         SurfacePrograms out;
         const String dataRoot = foundation::vfs::FindDataRoot();
@@ -87,6 +87,7 @@ namespace
             edited.Append(all.SubStr(at + alphaLine.Size(), all.Size() - at - alphaLine.Size()));
             source = Move(edited);
         }
+        source.Append(appended);
         pipeline::ShaderCheckOptions options;
         options.shaderLibrary = library.AsView();
         pipeline::ShaderCheck check =
@@ -172,8 +173,11 @@ namespace
 
     // `cutOut` makes the ball a masked material whose alpha is under its cut-off everywhere, so
     // its depth and shadow draws run the surface's own pixel stage and cut the whole ball away.
+    // `table` false takes MATERIAL_TABLE out of the surface programs' lattices: their materials'
+    // constants then come from buffers of their own. `ballWind` is the ball's sway (an active effect
+    // keeps its material's own buffers).
     Array<u8> RenderScene(rhi::Device& device, const SurfacePrograms& cooked, bool surface,
-                          bool cutOut = false)
+                          bool cutOut = false, bool table = true, f32 ballWind = 0.15f)
     {
         Array<u8> pixels;
         shaders::ShaderSystemHost host{DefaultAllocator()};
@@ -183,16 +187,22 @@ namespace
         }
         {
             shaders::ShaderSystem& shaderSystem = *host.System();
+            const auto lattice = [table](shaders::ShaderFlags mask)
+            {
+                return table ? mask
+                             : static_cast<shaders::ShaderFlags>(
+                                   static_cast<u32>(mask) & ~static_cast<u32>(shaders::ShaderFlags::MaterialTable));
+            };
             for (const pipeline::ShaderCheckProgram& p : cooked.programs)
             {
                 String name(kSurfaceName);
                 name += p.suffix;
                 shaderSystem.RegisterSource(name.AsView(), shaders::ShaderStage::Vertex,
                                             p.text.AsView(), p.vertexEntryPoint.AsView(),
-                                            p.vertexMask);
+                                            lattice(p.vertexMask));
                 shaderSystem.RegisterSource(name.AsView(), shaders::ShaderStage::Fragment,
                                             p.text.AsView(), p.fragmentEntryPoint.AsView(),
-                                            p.fragmentMask);
+                                            lattice(p.fragmentMask));
             }
             if (surface)
             {
@@ -227,7 +237,7 @@ shaders::ShaderFlags::AlphaTest).IsValid());
             const shaders::ShaderEffect* wind = shaderSystem.EffectForFlag(shaders::ShaderFlags::Wind);
             REQUIRE(wind != nullptr);
             RefPtr<materials::Material> ball = PbrMaterial(u8"ball", Float4{0.8f, 0.3f, 0.2f, 1.0f}, 0.2f,
-                                                           0.4f, surface, cooked, *wind, 0.15f);
+                                                           0.4f, surface, cooked, *wind, ballWind);
             RefPtr<materials::Material> floor = PbrMaterial(u8"floor", Float4{0.7f, 0.7f, 0.7f, 1.0f}, 0.0f,
                                                             0.8f, surface, cooked, *wind, 0.0f); // stays put
             ball->SetDefaultFloat4(u8"EmissiveColor", Float4{0.05f, 0.02f, 0.0f, 1.0f});
@@ -316,6 +326,12 @@ shaders::ShaderFlags::AlphaTest).IsValid());
                 pool->DestroyEncoder(encoder);
             }
 
+            if (surface)
+            {
+                // The floor never sways, so its constants are in the table whenever its shader reads
+                // them there; the ball's as well when it does not sway either.
+                CHECK((meshRenderer.Materials().RowCount() > 0u) == table);
+            }
             const testsupport::CapturedImage img = testsupport::Readback(device, target, kSize, kSize);
             REQUIRE(img.valid);
             pixels.Resize(kSize * kSize * 4u);
@@ -372,6 +388,31 @@ shaders::ShaderFlags::AlphaTest).IsValid());
         CHECK(lit > kSize * kSize / 4u);   // the scene fills the frame
         CHECK(worst <= 3u);                // rounding, not a different picture
         CHECK(differing <= kSize * kSize / 200u);
+    }
+
+    // The surface programs reading their constants from the material table against the same ones
+    // reading each material's own buffer: the same picture, in Surface() and in Vertex().
+    void TableProbe(rhi::Device& device, const char* name)
+    {
+        INFO(doctest::String(name));
+        const Array<u8> buffer = RenderScene(device, *g_cooked, true, false, /*table*/ false, /*ballWind*/ 0.0f);
+        const Array<u8> table = RenderScene(device, *g_cooked, true, false, /*table*/ true, /*ballWind*/ 0.0f);
+        REQUIRE(buffer.Size() == kSize * kSize * 4u);
+        REQUIRE(table.Size() == buffer.Size());
+        u32 lit = 0;
+        u32 worst = 0;
+        for (usize i = 0; i < buffer.Size(); i += 4)
+        {
+            lit += static_cast<u32>(buffer[i]) + buffer[i + 1] + buffer[i + 2] > 15u ? 1u : 0u;
+            for (u32 c = 0; c < 3; ++c)
+            {
+                const i32 diff = static_cast<i32>(buffer[i + c]) - static_cast<i32>(table[i + c]);
+                worst = Max(worst, static_cast<u32>(diff < 0 ? -diff : diff));
+            }
+        }
+        MESSAGE(doctest::String(name), ": lit pixels ", lit, ", worst channel difference ", worst);
+        CHECK(lit > kSize * kSize / 4u);
+        CHECK(worst <= 1u);
     }
 
     void ForEachBackend(void (*probe)(rhi::Device&, const char*))
@@ -443,6 +484,26 @@ TEST_CASE("surface shader: the built-in PBR as a surface renders as forward does
     REQUIRE(cooked.ok);
     g_cooked = &cooked;
     ForEachBackend(&Probe);
+    g_cooked = nullptr;
+}
+
+TEST_CASE("surface shader: its properties from the material table draw what its own buffer draws")
+{
+    shaders::Compiler* compiler = nullptr;
+    if (!shaders::createCompiler(shaders::CompilerDesc{}, compiler).IsOk() || compiler == nullptr)
+    {
+        MESSAGE("DXC unavailable; skipping");
+        return;
+    }
+    compiler->Destroy();
+    // A Vertex() that reads properties: the ball, less rough than the floor, is raised by a
+    // different amount, so constants missing from the vertex stage would move it.
+    const SurfacePrograms cooked = CookSurfacePbr(false, u8"\nvoid Vertex(inout VertexInput v) {\n"
+                                                         u8"    v.position.y += Roughness * 0.5 + BaseColor.r * 0.25;\n"
+                                                         u8"}\n");
+    REQUIRE(cooked.ok);
+    g_cooked = &cooked;
+    ForEachBackend(&TableProbe);
     g_cooked = nullptr;
 }
 

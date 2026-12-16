@@ -158,6 +158,19 @@ TEST_CASE("shader check: NO_MOTION in one stage's variants alone is an error")
     CHECK(CheckShaderSource(shared.AsView(), u8"c.hlsl").errors.IsEmpty());
 }
 
+TEST_CASE("shader check: MATERIAL_TABLE is both stages', and its pixel stage loads its properties")
+{
+    const ShaderCheck one = CheckShaderSource(
+        u8"// variants(vertex): MATERIAL_TABLE\n// variants(fragment): GBUFFER\n", u8"a.hlsl");
+    REQUIRE(one.errors.Size() == 1u);
+    CHECK(Has(one.errors[0].message.AsView(), u8"MATERIAL_TABLE in one stage's variants only"));
+
+    const ShaderCheck unread = CheckShaderSource(u8"// variants: MATERIAL_TABLE\nproperties\n{\n    float Glow = 1;\n}\n",
+                                                 u8"a.hlsl");
+    REQUIRE(unread.errors.Size() == 1u);
+    CHECK(Has(unread.errors[0].message.AsView(), u8"never loads its properties"));
+}
+
 TEST_CASE("shader check: an error under a flag is the full check's, named with its flag")
 {
     if (!HaveCompiler())

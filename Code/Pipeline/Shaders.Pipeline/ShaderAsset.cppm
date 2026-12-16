@@ -48,8 +48,8 @@ export namespace pipeline{
     // engine's lighting library, every pass contract kept, its parameters in a properties block.
     inline constexpr StringView kShaderStarter = u8R"hlsl(// A low-level shader: the whole pixel stage is yours. This one shades the engine's way, with
 // every light, shadow and reflection probe; change the pixel stage to make it your own.
-// variants(vertex): SKINNED INSTANCED WIND
-// variants(fragment): ALPHA_TEST GBUFFER DITHER
+// variants(vertex): SKINNED INSTANCED WIND MATERIAL_TABLE
+// variants(fragment): ALPHA_TEST GBUFFER DITHER MATERIAL_TABLE
 // preserve-interface (the pixel stage keeps VSOutput's fade input when DITHER is off)
 
 // The vertex stage: the engine's, under the name VSMain.
@@ -76,6 +76,7 @@ GBufferOutput PSMain(VSOutput input) {
 #else
 float4 PSMain(VSOutput input) : SV_Target0 {
 #endif
+    LOAD_MATERIAL(input.materialRow); // the properties, under MATERIAL_TABLE
 #ifdef DITHER
     ScreenDoorFade(input.clip.xy, input.fade);
 #endif
@@ -212,8 +213,10 @@ void Surface(SurfaceInput input, inout SurfaceOutput surface)
         // product carries programs beside the main one (a surface shader's depth and pick). v5: a
         // surface shader's vertex lattices declare WIND (its material's Wind group sways it), and
         // an effect block expands to a ConstantBuffer read as `Wind.Strength`. v6: a surface shader's
-        // forward lattices declare NO_MOTION (a view nothing reads motion vectors in skips them).
-        [[nodiscard]] u32 Version() const override { return 6; }
+        // forward lattices declare NO_MOTION (a view nothing reads motion vectors in skips them). v7:
+        // a properties block expands to its material table form too, and a surface shader's forward
+        // lattices declare MATERIAL_TABLE (materials that differ only by constants draw together).
+        [[nodiscard]] u32 Version() const override { return 7; }
 
         [[nodiscard]] Status Build(const pipeline::Asset& asset,
                                    pipeline::AssetBuildContext& ctx) override

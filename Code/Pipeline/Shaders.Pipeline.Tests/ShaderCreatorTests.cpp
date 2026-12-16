@@ -65,7 +65,7 @@ TEST_CASE("shader creator: the starter compiles, every variant, against the engi
     CHECK(check.block.properties.Size() == 6u);
     // WIND: the starter sways by its material's Wind group.
     CHECK(check.vertexMask == (foundation::shaders::ShaderFlags::Skinned | foundation::shaders::ShaderFlags::Instanced |
-                               foundation::shaders::ShaderFlags::Wind));
+                               foundation::shaders::ShaderFlags::Wind | foundation::shaders::ShaderFlags::MaterialTable));
 }
 
 TEST_CASE("shader creator: a new shader links its starter file and takes its instance's name")
