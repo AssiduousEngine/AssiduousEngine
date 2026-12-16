@@ -98,6 +98,27 @@ scenes are not (see above), and recording is what the draw work below cuts.
    equality); each pass resolves one draw per kind and LOD and only appends instances for the rest.
    Recomputed every frame, because a material's pipeline can change with no notice. 8000 unique
    spheres: about 20 to 8 ms with the same 25 draws.
+   **Decided for 3 and 4 here (2026-12-16):** the table covers every mesh material path, not the C#
+   version's cases alone: skinned (the material index a field of its own in the per-instance
+   record, not the bone base), several materials a mesh (an index per submesh draw), masked (in the
+   forward, shadow, prepass and pick, the cut-out threshold in the table), Phong, unlit and custom
+   shaders (the generator writes the table form of a shader's material block), wind and other effect
+   groups, per-entity overrides (an entry each), and transparent draws that are neighbours in the
+   sorted order. Both the mesh scene and extraction. Textures still split draws: no bindless.
+   **The table's shape here:** one storage buffer of 16-byte rows for every material, whatever its
+   properties. A material's constants take as many rows as its constant buffer had, packed the same
+   way, its effect groups' rows after them, and an instance's material index is its first row. So
+   one buffer serves every shader, a generated accessor per property reads its row and lanes, and no
+   shader needs a layout of its own. The material's bind group then holds its textures and samplers
+   alone, and materials with the same ones share it. The forward's fragment stage reads six storage
+   buffers now; the table makes seven, under WebGPU's default limit of eight.
+   **To check first:** what reading the table costs the GPU against a constant buffer (8000 shared
+   spheres, nothing to join, is the scene that would show it); a shader that declares its own
+   `cbuffer Material` by hand, which must keep working; and edits to a material while earlier
+   frames are in flight.
+   **In order:** the table and its upload, with tests; the index in the per-instance record; the
+   shaders (PBR, Phong, unlit, the generator's custom shaders, effects, then the cut-outs of the
+   depth, shadow and pick passes); the forward draws joined on both paths; the batch kinds.
 5. **Open cases for 3 and 4:** masked (kinds and table variants of `shadow_depth` and `pick_ids`),
    multi-material (an index per submesh draw), skinned (the bone base is taken; pack the index with
    the fade), wind and effects (an effect buffer table), custom shaders (the generator emits the
