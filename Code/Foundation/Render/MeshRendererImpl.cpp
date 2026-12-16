@@ -1128,6 +1128,22 @@ namespace foundation::render
             {
                 continue;
             }
+            for (const RenderData* data : ItemsAt(scene->Items(), scene->MultiMeshItems()))
+            {
+                if (data == nullptr || data->rendererId != RendererId() ||
+                    !static_cast<const MeshRenderData*>(data)->multiMesh)
+                {
+                    continue;
+                }
+                const auto& mm = *static_cast<const MultiMeshRenderData*>(data);
+                for (u32 block = 0; block <= mm.submeshMaterialCount; ++block)
+                {
+                    if (materials::Material* material = SetBlockMaterial(mm, block))
+                    {
+                        PrepareTableMaterial(*InstanceFor(material));
+                    }
+                }
+            }
             const MeshRenderData* last = nullptr;
             for (const RenderData* data : scene->Items())
             {
@@ -1165,6 +1181,15 @@ namespace foundation::render
             const u64 slots = m_drawSlots + more * m_viewCount * (1u + m_captureFacePasses);
             (void)m_offsetsRing.MakeRoom(static_cast<u32>(slots) * OffsetsAlignSlots());
         }
+    }
+
+    materials::Material* MeshRenderer::SetBlockMaterial(const MultiMeshRenderData& mm, u32 block) const noexcept
+    {
+        if (block == 0)
+        {
+            return mm.material != nullptr ? mm.material : m_defaultMaterial.Get();
+        }
+        return block <= mm.submeshMaterialCount ? mm.submeshMaterials[block - 1].Get() : nullptr;
     }
 
     u32 MeshRenderer::PrepareMeshMaterials(const MeshRenderData& md)
@@ -1488,23 +1513,28 @@ namespace foundation::render
             FillSkinnedMultiMeshOffsets(*scene); // per-instance bone base into each skinned set's draw offsets
     }
 
-    void MeshRenderer::ReleaseMultiMeshSet(MultiMeshSet& set)
+    void MeshRenderer::ReleaseSetGroups(MultiMeshSet& set)
     {
-        for (u32 r = 0; r < kMultiMeshMaxFiF; ++r)
+        for (rhi::BindGroupHandle& group : set.groups)
         {
-            if (set.instanceBG[r].IsValid())
+            if (group.IsValid())
             {
-                m_device->DestroyBindGroup(set.instanceBG[r]);
-                set.instanceBG[r] = {};
+                m_device->DestroyBindGroup(group);
             }
         }
-        set.activeInstanceBG = {};
+        set.groups.Clear();
+        set.groupsOffsets = {}; // none bind them: made again before the set draws
+    }
+
+    void MeshRenderer::ReleaseMultiMeshSet(MultiMeshSet& set)
+    {
+        ReleaseSetGroups(set);
         m_device->DestroyBuffer(set.instanceBuf);
         m_device->DestroyBuffer(set.offsetsBuf);
         m_device->DestroyBuffer(set.setBuf);
         set.capacity = 0;
         set.offsetsCapacity = 0;
-        set.groupsOffsets = {};
+        set.blocks = 0;
     }
 
     void MeshRenderer::EvictStaleMultiMeshSets()
@@ -1623,25 +1653,19 @@ namespace foundation::render
         MultiMeshSet* set = m_multiMeshSets.Find(mm.key);
         if (set == nullptr)
         {
-            set = &m_multiMeshSets.InsertOrAssign(mm.key, MultiMeshSet{});
+            set = &m_multiMeshSets.InsertOrAssign(mm.key, MultiMeshSet(*m_allocator));
         }
         set->lastFrame = m_multiMeshFrame;
 
         const u32 fif = Min(m_framesInFlight, kMultiMeshMaxFiF);
         const u32 region = m_frameIndex % fif; // this frame's InstanceData region
+        set->region = region;
         // The whole list when the item carries one (a faded set draws a prefix of it).
         const u32 uploadCount = Max(mm.instanceCount, mm.uploadCount);
 
         if (!set->instanceBuf.IsValid() || uploadCount > set->capacity)
         {
-            for (u32 r = 0; r < kMultiMeshMaxFiF; ++r)
-            {
-                if (set->instanceBG[r].IsValid())
-                {
-                    m_device->DestroyBindGroup(set->instanceBG[r]);
-                    set->instanceBG[r] = {};
-                }
-            }
+            ReleaseSetGroups(*set); // they bind the old buffer
             if (set->instanceBuf.IsValid())
             {
                 m_device->DestroyBuffer(set->instanceBuf);
@@ -1662,21 +1686,6 @@ namespace foundation::render
                 set->capacity = 0;
                 return;
             }
-            // The set's InstanceSet block, one slot per region (kept across a capacity change).
-            if (!set->setBuf.IsValid())
-            {
-                rhi::BufferDesc sd{};
-                sd.size = static_cast<u64>(kMultiMeshMaxFiF) * kViewSlot;
-                sd.usage = rhi::BufferUsage::Uniform | rhi::BufferUsage::CopyDst;
-                sd.memory = rhi::MemoryLocation::CpuToGpu;
-                sd.label = u8"mesh.multimesh.instance-set";
-                if (!m_device->CreateBuffer(sd, set->setBuf).IsOk())
-                {
-                    set->setBuf = {};
-                    return;
-                }
-            }
-            set->groupsOffsets = {}; // the groups bind the new buffer: made again below
             set->capacity = capacity;
             for (u32 r = 0; r < kMultiMeshMaxFiF; ++r) // fresh bytes: every region is behind
             {
@@ -1686,10 +1695,34 @@ namespace foundation::render
         }
         set->count = mm.instanceCount;
 
-        // This frame's InstanceSet (its region, so the GPU's read of the last frame's is untouched):
-        // the fade window, the count each instance's rank divides by (the whole list, of which a
-        // faded set draws a prefix), and the one entity the set picks as.
-        if (set->setBuf.IsValid())
+        // The set's InstanceSet blocks, one per material slot in each region.
+        const u32 blocks = 1u + mm.submeshMaterialCount;
+        if (!set->setBuf.IsValid() || set->blocks != blocks)
+        {
+            ReleaseSetGroups(*set);
+            if (set->setBuf.IsValid())
+            {
+                m_device->DestroyBuffer(set->setBuf);
+                set->setBuf = {};
+            }
+            set->blocks = blocks;
+            rhi::BufferDesc sd{};
+            sd.size = static_cast<u64>(kMultiMeshMaxFiF) * blocks * kViewSlot;
+            sd.usage = rhi::BufferUsage::Uniform | rhi::BufferUsage::CopyDst;
+            sd.memory = rhi::MemoryLocation::CpuToGpu;
+            sd.label = u8"mesh.multimesh.instance-set";
+            if (!m_device->CreateBuffer(sd, set->setBuf).IsOk())
+            {
+                set->setBuf = {};
+                return;
+            }
+        }
+
+        // This frame's (its region, so the GPU's read of the last frame's is untouched): the fade
+        // window, the count each instance's rank divides by (the whole list, of which a faded set draws
+        // a prefix), the one entity the set picks as, and the row of the block's material.
+        set->rows.Clear();
+        set->rows.Resize(blocks, 0u);
         {
             if (auto* base = static_cast<byte*>(m_device->Map(set->setBuf)))
             {
@@ -1699,7 +1732,15 @@ namespace foundation::render
                 block.instanceCount = Max(uploadCount, 1u);
                 block.pickIndex = EntityTag::Index(mm.entityId) + 1u;
                 block.pickGeneration = EntityTag::Generation(mm.entityId);
-                MemCopy(base + static_cast<usize>(region) * kViewSlot, &block, sizeof(block));
+                for (u32 b = 0; b < blocks; ++b)
+                {
+                    materials::Material* material = SetBlockMaterial(mm, b);
+                    const materials::MaterialInstance::TableSlot* table =
+                        material != nullptr ? TableSlotOf(*InstanceFor(material)) : nullptr;
+                    block.materialRow = table != nullptr ? table->constantsRow + 1u : 0u;
+                    set->rows[b] = block.materialRow;
+                    MemCopy(base + (static_cast<usize>(region) * blocks + b) * kViewSlot, &block, sizeof(block));
+                }
                 m_device->Unmap(set->setBuf);
             }
         }
@@ -1756,31 +1797,23 @@ namespace foundation::render
             set->offsetsCapacity = offsetsCapacity;
         }
 
-        // A set-1 bind group per region (each over its own slice of the instance buffer, so the
-        // shader's Instances[i] indexes within the bound region), with that region's InstanceSet and
+        // Set-1 bind groups per region (each over its own slice of the instance buffer, so the
+        // shader's Instances[i] indexes within the bound region), one for each InstanceSet block, with
         // the set's draw offsets: its own when skinned, the shared ramp when not, a window of one
         // part bound at the draw's part by its dynamic offset. Made again when any of them changes.
         const rhi::BufferHandle offsets = set->skinned ? set->offsetsBuf : m_rampBuffer;
         const u64 window = static_cast<u64>(set->skinned ? set->offsetsCapacity : m_rampCapacity) * sizeof(GpuDrawOffsets);
         const rhi::BufferHandle materials = MaterialRows();
         if (set->instanceBuf.IsValid() && offsets.IsValid() &&
-            (set->groupsOffsets != offsets || set->groupsMaterials != materials || set->groupsWindow != window || !set->instanceBG[region].IsValid()))
+            (set->groupsOffsets != offsets || set->groupsMaterials != materials || set->groupsWindow != window))
         {
-            for (u32 r = 0; r < kMultiMeshMaxFiF; ++r)
-            {
-                if (set->instanceBG[r].IsValid())
-                {
-                    ReleaseBindGroup(set->instanceBG[r]);
-                    set->instanceBG[r] = {};
-                }
-            }
-            set->groupsOffsets = {};
+            ReleaseSetGroups(*set);
             const u64 regionBytes = static_cast<u64>(set->capacity) * sizeof(GpuInstance);
-            for (u32 r = 0; r < fif; ++r)
+            for (u32 at = 0; at < fif * blocks; ++at)
             {
                 const rhi::BindGroupEntry be[] = {
-                    rhi::BindGroupEntry::BufferEntry(set->instanceBuf, static_cast<u64>(r) * regionBytes, regionBytes),
-                    rhi::BindGroupEntry::BufferEntry(set->setBuf, static_cast<u64>(r) * kViewSlot,
+                    rhi::BindGroupEntry::BufferEntry(set->instanceBuf, static_cast<u64>(at / blocks) * regionBytes, regionBytes),
+                    rhi::BindGroupEntry::BufferEntry(set->setBuf, static_cast<u64>(at) * kViewSlot,
                                                      sizeof(GpuInstanceSet)),
                     rhi::BindGroupEntry::BufferEntry(offsets, 0, window),
                     rhi::BindGroupEntry::BufferEntry(materials, 0, m_device->Describe(materials)->size),
@@ -1788,18 +1821,18 @@ namespace foundation::render
                 rhi::BindGroupDesc bgd{};
                 bgd.layout = m_instanceLayout;
                 bgd.entries = Span<const rhi::BindGroupEntry>{be, 4};
-                if (!m_device->CreateBindGroup(bgd, set->instanceBG[r]).IsOk())
+                rhi::BindGroupHandle group{};
+                if (!m_device->CreateBindGroup(bgd, group).IsOk())
                 {
-                    set->instanceBG[r] = {};
-                    set->activeInstanceBG = {};
+                    ReleaseSetGroups(*set);
                     return; // tried again next frame; the set draws nothing until then
                 }
+                set->groups.PushBack(group);
             }
             set->groupsOffsets = offsets;
             set->groupsMaterials = materials;
             set->groupsWindow = window;
         }
-        set->activeInstanceBG = set->instanceBG[region];
     }
 
     bool MeshRenderer::ReadMultiMeshInstanceTint(u64 key, u32 region, u32 index, Color& out)
@@ -1832,7 +1865,7 @@ namespace foundation::render
         {
             return false;
         }
-        MemCopy(&out, base + static_cast<usize>(region) * kViewSlot, sizeof(out));
+        MemCopy(&out, base + static_cast<usize>(region) * set->blocks * kViewSlot, sizeof(out));
         m_device->Unmap(set->setBuf);
         return true;
     }
@@ -2572,7 +2605,7 @@ namespace foundation::render
                                         const GpuMesh& mesh, Array<ResolvedDraw>& out)
     {
         const MultiMeshSet* set = m_multiMeshSets.Find(mm.key);
-        if (set == nullptr || !set->activeInstanceBG.IsValid() || set->count == 0)
+        if (set == nullptr || !set->Group(0).IsValid() || set->count == 0)
         {
             return;
         }
@@ -2596,8 +2629,7 @@ namespace foundation::render
         base.viewSet = m_viewBG;
         base.viewOffset = viewOffset;
         base.viewDynamic = true; // set 0: view
-        base.drawSet = set->activeInstanceBG;
-        // Set 1: this set's persistent instances, and its draw offsets: its own this frame when
+        // Set 1 (its group is the material slot's, below): this set's persistent instances, and its draw offsets: its own this frame when
         // skinned, the shared ramp's forward part when not.
         base.drawDynamic = true;
         base.drawOffset = skinned ? set->offsetsByteOffset : 0u;
@@ -2613,7 +2645,9 @@ namespace foundation::render
         base.indexFormat = mesh.indexFormat;
         base.instanceCount = set->count;
 
-        const auto emit = [&](materials::Material* m, u64 indexOffset, u32 indexCount)
+        // Draws with the material `block` is for: its constants from the material table, by the row the
+        // block holds, when its shader reads them there, else from its own bind group.
+        const auto emit = [&](materials::Material* m, u32 block, u64 indexOffset, u32 indexCount)
         {
             materials::Material* use = (m != nullptr) ? m : mat;
             rhi::BindGroupLayoutHandle set2 = m_materials->GetOrCreateLayout(*use);
@@ -2622,7 +2656,17 @@ namespace foundation::render
             {
                 return;
             }
-            const materials::PipelineConfig own = SlotConfigFor(mm, config, m, ctx, skinned);
+            materials::PipelineConfig own = SlotConfigFor(mm, config, m, ctx, skinned);
+            materials::MaterialInstance& instance = *InstanceFor(use);
+            const materials::MaterialInstance::TableSlot* table = TableSlotOf(instance);
+            if (table != nullptr && set->rows[block] != table->constantsRow + 1u)
+            {
+                table = nullptr; // the block went up without it
+            }
+            if (table != nullptr)
+            {
+                own.shaderFlags |= shaders::ShaderFlags::MaterialTable;
+            }
             rhi::RenderPipelineHandle pso = m_psoCache->GetPipeline(own, plLayout, ctx.colorFormat);
             if (!pso.IsValid())
             {
@@ -2630,7 +2674,8 @@ namespace foundation::render
             }
             ResolvedDraw d = base;
             d.pso = pso;
-            d.materialSet = m_materials->PrepareInstance(*InstanceFor(use), set2);
+            d.drawSet = set->Group(block);
+            d.materialSet = table != nullptr ? table->textures : m_materials->PrepareInstance(instance, set2);
             d.indexOffset = indexOffset;
             d.indexCount = indexCount;
             out.PushBack(d);
@@ -2653,17 +2698,18 @@ namespace foundation::render
                      static_cast<u32>(sub.materialIndex) < mm.submeshMaterialCount)
                         ? mm.submeshMaterials[sub.materialIndex].Get()
                         : nullptr;
+                const u32 block = m != nullptr ? static_cast<u32>(sub.materialIndex) + 1u : 0u;
                 if (m == nullptr)
                 {
                     m = mm.material;
                 } // OOB/unresolved slot -> slot 0
-                emit(m, mesh.indexOffset + static_cast<u64>(sub.startIndex) * stride,
+                emit(m, block, mesh.indexOffset + static_cast<u64>(sub.startIndex) * stride,
                      static_cast<u32>(sub.indexCount));
             }
         }
         else
         {
-            emit(mat, mesh.indexOffset, mesh.indexCount);
+            emit(mat, 0, mesh.indexOffset, mesh.indexCount);
         }
     }
 
@@ -2672,7 +2718,7 @@ namespace foundation::render
                                              Array<ResolvedDraw>& out, bool pick)
     {
         const MultiMeshSet* set = m_multiMeshSets.Find(mm.key);
-        if (set == nullptr || !set->activeInstanceBG.IsValid() || set->count == 0)
+        if (set == nullptr || !set->Group(0).IsValid() || set->count == 0)
         {
             return;
         }
@@ -2685,7 +2731,7 @@ namespace foundation::render
         d.viewSet = m_shadowViewBG;
         d.viewOffset = shadowViewOffset;
         d.viewDynamic = true; // set 0: light view
-        d.drawSet = set->activeInstanceBG;
+        d.drawSet = set->Group(0);
         // Set 1: this set's instances, and its draw offsets in the pass's layout: the pick part
         // follows the forward part, a part's entries on (its own this frame when skinned, the
         // shared ramp when not).
@@ -3875,13 +3921,7 @@ namespace foundation::render
         // MultiMesh persistent per-set buffers and bind groups, and the shared ramp.
         for (auto& kv : m_multiMeshSets)
         {
-            for (u32 r = 0; r < kMultiMeshMaxFiF; ++r)
-            {
-                if (kv.value.instanceBG[r].IsValid())
-                {
-                    m_device->DestroyBindGroup(kv.value.instanceBG[r]);
-                }
-            }
+            ReleaseSetGroups(kv.value);
             if (kv.value.instanceBuf.IsValid())
             {
                 m_device->DestroyBuffer(kv.value.instanceBuf);

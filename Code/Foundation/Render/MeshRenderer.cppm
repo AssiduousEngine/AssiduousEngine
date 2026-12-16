@@ -110,13 +110,15 @@ export namespace foundation::render
     // An instanced draw's set (cbuffer InstanceSet, instance_fade.hlsli; set 1 beside the instances
     // in the forward, shadow and pick passes): its distance fade's window (FadeEnd <= 0 for none), its
     // instance count (each instance's rank in the fade is (index + 0.5) / count), and the entity a
-    // MultiMesh set picks as (index + 1, generation; 0 means each instance's own id).
+    // MultiMesh set picks as (index + 1, generation; 0 means each instance's own id). A MultiMesh
+    // set's instances share their draw offsets with every other set, so its material's row in the
+    // material table is here (the row + 1; 0 means each instance's own).
     struct GpuInstanceSet
     {
         f32 fadeStart = 0.0f;
         f32 fadeEnd = 0.0f;
         u32 instanceCount = 1;
-        u32 _pad0 = 0;
+        u32 materialRow = 0;
         u32 pickIndex = 0;
         u32 pickGeneration = 0;
         u32 _pad1 = 0;
@@ -424,7 +426,8 @@ export namespace foundation::render
         [[nodiscard]] bool ReadMultiMeshInstance(u64 key, u32 region, u32 index, Float4x4& out);
         // Test read-back of the tint written for instance `index`.
         [[nodiscard]] bool ReadMultiMeshInstanceTint(u64 key, u32 region, u32 index, Color& out);
-        // Test read-back of a set's InstanceSet block for `region` (its fade window, count, pick id).
+        // Test read-back of a set's first InstanceSet block for `region` (its fade window, count, pick id
+        // and its own material's row).
         [[nodiscard]] bool ReadMultiMeshInstanceSet(u64 key, u32 region, GpuInstanceSet& out);
 
         // Grow the shared draw offsets ramp (GpuDrawOffsets) to at least `count` slots: [{0,0,0,0},{1,0,0,0},...]. Filled once
@@ -438,6 +441,9 @@ export namespace foundation::render
         // first, since a resize is rare); re-uploads InstanceData only when the component's version changed
         // (static sets upload once). InstanceData.prevWorld is the world matrix (static content has no motion).
         void EnsureMultiMeshSet(const MultiMeshRenderData& mm);
+        // The material a set's InstanceSet block `block` is for: the set's own for block 0 (the default
+        // one when it has none), its submesh slot's for the rest (null for an empty slot).
+        [[nodiscard]] materials::Material* SetBlockMaterial(const MultiMeshRenderData& mm, u32 block) const noexcept;
 
         // Fill each skinned MultiMesh set's per-instance GpuDrawOffsets: instanceIndex is the instance's index into its
         // InstanceData buffer; boneBase and prevBoneBase are its pose base in the shared bone pool, poolBase +
@@ -469,6 +475,7 @@ export namespace foundation::render
         // Release one set's GPU objects: retired when the queue is wired, destroyed in place
         // otherwise (Null-device tests, shutdown after the device idled).
         void ReleaseMultiMeshSet(MultiMeshSet& set);
+        void ReleaseSetGroups(MultiMeshSet& set);
         // Sweep sets whose lastFrame is older than kMultiMeshEvictFrames.
         void EvictStaleMultiMeshSets();
         static constexpr u64 kViewSlot = 256; // dynamic UBO offset alignment (object, shadow view)
@@ -1048,16 +1055,26 @@ export namespace foundation::render
             4; // upper bound on frames-in-flight for the per-region arrays
         struct MultiMeshSet
         {
+            explicit MultiMeshSet(IAllocator& allocator) : groups(allocator), rows(allocator) {}
+
             // The InstanceData is N-buffered (one region per frame-in-flight) so a runtime position change can
             // rewrite this frame's region while the GPU reads the previous frame's, hazard-free even for
-            // crowds that move every frame. Each region has its own set-1 bind group; the draw binds this frame's.
+            // crowds that move every frame. Each region has set-1 bind groups of its own; the draw binds this frame's.
             rhi::BufferHandle instanceBuf{}; // Storage, CpuToGpu: framesInFlight x capacity x InstanceData
-            rhi::BindGroupHandle instanceBG[kMultiMeshMaxFiF] =
-                {}; // one set-1 bind group per FiF region
-            rhi::BindGroupHandle activeInstanceBG{};      // this frame's region bind group (set in EnsureMultiMeshSet)
-            // Its InstanceSet block (fade window, instance count, pick id), one kViewSlot per
-            // frame-in-flight region, rewritten each frame the set draws (Uniform, CpuToGpu).
+            // Its InstanceSet blocks (fade window, instance count, pick id, material row), rewritten each
+            // frame the set draws (Uniform, CpuToGpu): `blocks` kViewSlots per frame-in-flight region,
+            // the first for the set's own material and one for each of its submesh slots
+            // (SetBlockMaterial), which differ by the row alone. Each block has a bind group.
             rhi::BufferHandle setBuf{};
+            u32 blocks = 0;
+            Array<rhi::BindGroupHandle> groups; // region x blocks + block
+            Array<u32> rows;                    // the materialRow each block holds this frame
+            u32 region = 0;                     // this frame's
+            [[nodiscard]] rhi::BindGroupHandle Group(u32 block) const noexcept
+            {
+                const usize at = static_cast<usize>(region) * blocks + block;
+                return at < groups.Size() ? groups[at] : rhi::BindGroupHandle{};
+            }
             u32 capacity = 0; // instances per region
             u32 count = 0;    // live instance count this frame
             // Per region: the version its bytes hold and how many instances were written with it.

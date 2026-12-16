@@ -5,7 +5,9 @@
 // slot draws with its own material's program, so the left half stays dark (PBR, unlit by
 // anything) and the right half shows its green. Drawing every slot with the first slot's
 // program, over the other slot's bind group, would leave the right half dark or missing.
-// Drawn alone, and as an instanced set (a crowd's per-slot materials). Vulkan and WebGPU.
+// Drawn alone, and as an instanced set (a crowd's per-slot materials). A set of two PBR slots also
+// draws the same picture with its materials' constants in the material table as with each slot's in
+// a buffer of its own. Vulkan and WebGPU.
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
 import foundation.core;
@@ -69,7 +71,28 @@ namespace
         bool valid = false;
         u32 greenLeft = 0;  // green pixels left of centre
         u32 greenRight = 0; // and right of it
+        Array<u8> pixels;
     };
+
+    // The forward shader whose materials bind buffers of their own: its declared variants leave out
+    // MATERIAL_TABLE.
+    constexpr const char8_t* kBufferShader = u8"forward_own_buffer";
+    void RegisterBufferShader(shaders::ShaderSystem& shaderSystem)
+    {
+        constexpr shaders::ShaderStage kStages[] = {shaders::ShaderStage::Vertex, shaders::ShaderStage::Fragment};
+        for (const shaders::ShaderStage stage : kStages)
+        {
+            String hlsl;
+            String entry;
+            REQUIRE(shaderSystem.SourceProvider() != nullptr);
+            REQUIRE(shaderSystem.SourceProvider()->FetchSource(u8"forward", stage, hlsl, entry));
+            const shaders::ShaderFlags declared = shaderSystem.DeclaredVariants(u8"forward", stage);
+            shaderSystem.RegisterSource(kBufferShader, stage, hlsl.AsView(), entry.AsView(),
+                                        static_cast<shaders::ShaderFlags>(
+                                            static_cast<u32>(declared) &
+                                            ~static_cast<u32>(shaders::ShaderFlags::MaterialTable)));
+        }
+    }
 
     Halves Render(rhi::Device& device, RenderFrame& frame, ExtractedScene& scene)
     {
@@ -128,6 +151,10 @@ namespace
                 for (u32 x = 0; x < kSize; ++x)
                 {
                     const u8* p = img.At(x, y);
+                    for (u32 c = 0; c < 4; ++c)
+                    {
+                        out.pixels.PushBack(p[c]);
+                    }
                     if (p[1] > 80 && p[1] > p[0] + 40 && p[1] > p[2] + 40)
                     {
                         ++(x < kSize / 2 ? out.greenLeft : out.greenRight);
@@ -220,6 +247,57 @@ namespace
                 INFO("instanced: green left ", halves.greenLeft, ", right ", halves.greenRight);
                 CHECK(halves.greenRight > (kSize * kSize) / 8u);
                 CHECK(halves.greenLeft == 0u);
+            }
+
+            // Two instances, red and green PBR slots, from the material table and from buffers.
+            {
+                RegisterBufferShader(shaderSystem);
+                const Float4x4 transforms[2] = {Float4x4::Translation(Float3{0.0f, 0.6f, -2.5f}),
+                                                Float4x4::Translation(Float3{0.0f, -0.6f, -2.5f})};
+                const auto draw = [&](StringView shader, u64 key)
+                {
+                    const RefPtr<materials::Material> pair[2] = {
+                        materials::CreatePBR(u8"submesh.red", Float4{0.9f, 0.1f, 0.1f, 1}, 0, 0.9f, shader),
+                        materials::CreatePBR(u8"submesh.lit green", Float4{0.1f, 0.9f, 0.1f, 1}, 0, 0.4f, shader)};
+                    ExtractedScene scene{DefaultAllocator()};
+                    scene.SetAmbient(Float3{0.9f, 0.9f, 0.9f});
+                    MultiMeshRenderData* set = scene.Add<MultiMeshRenderData>();
+                    REQUIRE(set != nullptr);
+                    set->multiMesh = true;
+                    set->key = key;
+                    set->transforms = transforms;
+                    set->instanceCount = 2;
+                    set->uploadCount = 2;
+                    set->version = 1;
+                    set->mesh = card.Get();
+                    set->material = pair[0].Get();
+                    set->submeshMaterials = pair;
+                    set->submeshMaterialCount = 2;
+                    set->rendererId = meshRenderer.RendererId();
+                    set->category = RenderCategories::Opaque;
+                    set->sortBatchKey = BatchKey(card.Get(), pair[0].Get());
+                    set->worldCenter = Float3{0.0f, 0.0f, -2.5f};
+                    set->worldRadius = 2.0f;
+                    Halves halves = Render(device, frame, scene);
+                    GpuInstanceSet block{};
+                    REQUIRE(meshRenderer.ReadMultiMeshInstanceSet(key, 0, block));
+                    CHECK((block.materialRow != 0u) == (shader == StringView(u8"forward")));
+                    return halves;
+                };
+                const Halves buffer = draw(kBufferShader, 0x5ab6);
+                const Halves table = draw(u8"forward", 0x5ab7);
+                REQUIRE(buffer.valid);
+                REQUIRE(table.valid);
+                CHECK(table.greenRight > (kSize * kSize) / 32u); // each half its own slot's colour
+                CHECK(table.greenLeft == 0u);
+                u32 worst = 0;
+                for (usize i = 0; i < buffer.pixels.Size(); ++i)
+                {
+                    const i32 diff = static_cast<i32>(buffer.pixels[i]) - static_cast<i32>(table.pixels[i]);
+                    worst = Max(worst, static_cast<u32>(diff < 0 ? -diff : diff));
+                }
+                MESSAGE(doctest::String(name), ": a set from the table against buffers, worst channel difference ", worst);
+                CHECK(worst <= 1u);
             }
         }
         host.Shutdown();

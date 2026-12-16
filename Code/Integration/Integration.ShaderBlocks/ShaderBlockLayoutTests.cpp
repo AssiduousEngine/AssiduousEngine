@@ -300,7 +300,7 @@ namespace
         FIELD(render::GpuInstanceSet, fadeStart, "FadeStart"),
         FIELD(render::GpuInstanceSet, fadeEnd, "FadeEnd"),
         FIELD(render::GpuInstanceSet, instanceCount, "InstanceCount"),
-        FIELD(render::GpuInstanceSet, _pad0, "_setPad0"),
+        FIELD(render::GpuInstanceSet, materialRow, "SetMaterialRow"),
         FIELD(render::GpuInstanceSet, pickIndex, "SetPickIndex"),
         FIELD(render::GpuInstanceSet, pickGeneration, "SetPickGeneration"),
         FIELD(render::GpuInstanceSet, _pad1, "_setPad1"),
