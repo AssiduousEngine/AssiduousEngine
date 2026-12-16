@@ -108,7 +108,10 @@ What it says:
   `Vertex()`), and a low-level shader opts in with the flag and `LOAD_MATERIAL`. The surface PBR
   drawn from the table and from its own buffers is the same picture, to the channel value, on
   Vulkan and WebGPU (Integration.Shaders). An effect's values (the wind's) are the rows
-  before its material's constants, so swaying materials join as well. Not yet: transparent draws, MultiMesh sets, and
+  before its material's constants, so swaying materials join as well. A MultiMesh set's instances share
+  their draw offsets with every other set, so its material's row is in its `InstanceSet` block, one
+  block and bind group for each of its material slots; sets do not join, but those with the same
+  textures bind one material group. Not yet: transparent draws and
   the cut-outs of the depth, shadow and pick passes. The variant doubles the count of each forward
   stage that declares it in a cooked pack while both forms are used.
   Measured on the 2060 (RelWithDebInfo, mesh scene, the same binary with the variant taken out of
