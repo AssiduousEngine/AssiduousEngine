@@ -517,9 +517,10 @@ namespace foundation::render
         }
         else if (rhi::RenderBundleEncoder* be = encoder.CreateRenderBundleEncoder(bd))
         {
+            DrawEmitState state;
             for (const ResolvedDraw& d : m_resolved)
             {
-                EmitDraw(*be, d);
+                EmitDraw(*be, d, state);
             }
             m_bundles.PushBack(be->Finish());
         }
@@ -568,9 +569,10 @@ namespace foundation::render
                              }
                              const u32 begin = c * grain;
                              const u32 end = Min((c + 1u) * grain, total);
+                             DrawEmitState state; // this chunk's bundle's own
                              for (u32 k = begin; k < end; ++k)
                              {
-                                 EmitDraw(*be, draws[k]);
+                                 EmitDraw(*be, draws[k], state);
                              }
                              m_bundles[c] = be->Finish();
                          });
@@ -836,9 +838,10 @@ namespace foundation::render
                 r->ResolveMeshSceneDepth(ctx, *meshScene, MeshSceneDepthPass::Prepass, m_prepassResolved);
             }
         }
+        DrawEmitState state;
         for (const ResolvedDraw& d : m_prepassResolved)
         {
-            EmitDraw(rp, d);
+            EmitDraw(rp, d, state);
         }
     }
 
@@ -917,9 +920,10 @@ namespace foundation::render
                 r->ResolveMeshSceneDepth(ctx, *meshScene, MeshSceneDepthPass::Pick, m_pickResolved);
             }
         }
+        DrawEmitState state;
         for (const ResolvedDraw& d : m_pickResolved)
         {
-            EmitDraw(rp, d);
+            EmitDraw(rp, d, state);
         }
     }
 
@@ -1054,9 +1058,10 @@ namespace foundation::render
                 r->ResolveMeshSceneDepth(ctx, *meshScene, MeshSceneDepthPass::Shadow, m_shadowResolved);
             }
         }
+        DrawEmitState state;
         for (const ResolvedDraw& d : m_shadowResolved)
         {
-            EmitDraw(rp, d);
+            EmitDraw(rp, d, state);
         }
     }
 

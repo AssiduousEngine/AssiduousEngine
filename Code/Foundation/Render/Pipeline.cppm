@@ -258,16 +258,118 @@ export namespace foundation::render
         [[nodiscard]] bool MapBound() const noexcept { return sampleView.IsValid(); }
     };
 
-    // Replay one resolved draw into any command sink (a live pass or an off-thread bundle). Pure
-    // command emission: it touches no shared state, so it is safe to run concurrently.
-    inline void EmitDraw(rhi::RenderCommandEncoder& enc, const ResolvedDraw& d)
+    // What one encoder has bound so far, so a run of draws records only what differs from the draw
+    // before it: the pipeline, each bind group with its dynamic offset, the cut-out push, the
+    // streams. Every draw set all of them before, whether or not the last had set the same.
+    //
+    // It belongs to ONE encoder and starts empty with it: a render bundle inherits no bindings, so
+    // a state carried over from another encoder would skip a bind the new one needs. A local of the
+    // recording loop, it keeps emission free of shared state, so bundles still record in parallel.
+    struct DrawEmitState
+    {
+        struct Group
+        {
+            rhi::BindGroupHandle group{};
+            u32 offset = 0;
+            bool dynamic = false;
+            bool bound = false;
+
+            // Takes the group, answering whether it has to be set.
+            bool Take(rhi::BindGroupHandle g, bool dyn, u32 off) noexcept
+            {
+                if (bound && group == g && dynamic == dyn && (!dyn || offset == off))
+                {
+                    return false;
+                }
+                group = g;
+                dynamic = dyn;
+                offset = off;
+                bound = true;
+                return true;
+            }
+        };
+
+        struct Stream
+        {
+            rhi::BufferHandle buffer{};
+            u64 offset = 0;
+            bool bound = false;
+
+            bool Take(rhi::BufferHandle b, u64 off) noexcept
+            {
+                if (bound && buffer == b && offset == off)
+                {
+                    return false;
+                }
+                buffer = b;
+                offset = off;
+                bound = true;
+                return true;
+            }
+        };
+
+        rhi::RenderPipelineHandle pso{};
+        bool hasPipeline = false;
+        Group view;
+        Group draw;
+        Group material;
+        Group cluster;
+        f32 alphaThreshold = 0.0f;
+        bool hasAlphaThreshold = false;
+        Stream vertex0;
+        Stream vertex1;
+        Stream index;
+        rhi::IndexFormat indexFormat = rhi::IndexFormat::UInt32;
+
+        // Takes the pipeline, answering whether it has to be set. A new pipeline forgets
+        // EVERYTHING else: its layout may differ, which can disturb the groups and constants bound
+        // under the last one, and a backend may take the vertex stride from it.
+        bool TakePipeline(rhi::RenderPipelineHandle p) noexcept
+        {
+            if (hasPipeline && pso == p)
+            {
+                return false;
+            }
+            *this = DrawEmitState{};
+            pso = p;
+            hasPipeline = true;
+            return true;
+        }
+
+        bool TakeAlphaThreshold(f32 threshold) noexcept
+        {
+            if (hasAlphaThreshold && alphaThreshold == threshold)
+            {
+                return false;
+            }
+            alphaThreshold = threshold;
+            hasAlphaThreshold = true;
+            return true;
+        }
+
+        bool TakeIndex(rhi::BufferHandle b, u64 off, rhi::IndexFormat format) noexcept
+        {
+            const bool changed = index.Take(b, off) || indexFormat != format;
+            indexFormat = format;
+            return changed;
+        }
+    };
+
+    // Replay one resolved draw into any command sink (a live pass or an off-thread bundle),
+    // recording only what `state`, the encoder's own, says differs from the draw before. Pure
+    // command emission: it touches no shared state, so it is safe to run concurrently, each encoder
+    // with its own state.
+    inline void EmitDraw(rhi::RenderCommandEncoder& enc, const ResolvedDraw& d, DrawEmitState& state)
     {
         if (!d.pso.IsValid() || !d.indexBuffer.IsValid())
         {
             return;
         }
-        enc.SetPipeline(d.pso);
-        if (d.viewSet.IsValid())
+        if (state.TakePipeline(d.pso))
+        {
+            enc.SetPipeline(d.pso);
+        }
+        if (d.viewSet.IsValid() && state.view.Take(d.viewSet, d.viewDynamic, d.viewOffset))
         {
             if (d.viewDynamic)
             {
@@ -278,7 +380,7 @@ export namespace foundation::render
                 enc.SetBindGroup(0, d.viewSet, Span<const u32>{});
             }
         }
-        if (d.drawSet.IsValid())
+        if (d.drawSet.IsValid() && state.draw.Take(d.drawSet, d.drawDynamic, d.drawOffset))
         {
             if (d.drawDynamic)
             {
@@ -289,29 +391,32 @@ export namespace foundation::render
                 enc.SetBindGroup(1, d.drawSet, Span<const u32>{});
             }
         }
-        if (d.materialSet.IsValid())
+        if (d.materialSet.IsValid() && state.material.Take(d.materialSet, false, 0))
         {
             enc.SetBindGroup(2, d.materialSet, Span<const u32>{});
         } // material
-        if (d.alphaThreshold >= 0.0f)
+        if (d.alphaThreshold >= 0.0f && state.TakeAlphaThreshold(d.alphaThreshold))
         {
             GpuCutoutPush push{};
             push.alphaThreshold = d.alphaThreshold;
             enc.SetPushConstants(rhi::ShaderStage::Fragment, 0, sizeof(push), &push);
         }
-        if (d.clusterSet.IsValid())
+        if (d.clusterSet.IsValid() && state.cluster.Take(d.clusterSet, false, 0))
         {
             enc.SetBindGroup(3, d.clusterSet, Span<const u32>{});
         } // cluster lists
-        if (d.vertexBuffer0.IsValid())
+        if (d.vertexBuffer0.IsValid() && state.vertex0.Take(d.vertexBuffer0, d.vertexOffset0))
         {
             enc.SetVertexBuffer(0, d.vertexBuffer0, d.vertexOffset0);
         }
-        if (d.vertexBuffer1.IsValid())
+        if (d.vertexBuffer1.IsValid() && state.vertex1.Take(d.vertexBuffer1, d.vertexOffset1))
         {
             enc.SetVertexBuffer(1, d.vertexBuffer1, d.vertexOffset1);
         }
-        enc.SetIndexBuffer(d.indexBuffer, d.indexFormat, d.indexOffset);
+        if (state.TakeIndex(d.indexBuffer, d.indexOffset, d.indexFormat))
+        {
+            enc.SetIndexBuffer(d.indexBuffer, d.indexFormat, d.indexOffset);
+        }
         enc.DrawIndexed(d.indexCount, d.instanceCount);
     }
 
