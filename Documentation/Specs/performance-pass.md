@@ -111,8 +111,14 @@ What it says:
   before its material's constants, so swaying materials join as well. A MultiMesh set's instances share
   their draw offsets with every other set, so its material's row is in its `InstanceSet` block, one
   block and bind group for each of its material slots; sets do not join, but those with the same
-  textures bind one material group. Not yet: transparent draws and
-  the cut-outs of the depth, shadow and pick passes. The variant doubles the count of each forward
+  textures bind one material group. The depth prepass and the shadows read the table too
+  (`shadow_depth` and a surface's `.depth`): cut-outs, swaying materials and surfaces with a depth
+  program of their own join there, the material's row and the built-in cut-out's threshold in the two
+  lanes of the record those passes do not use (`GpuDepthTableDrawOffsets`). A swaying opaque
+  material's depth draw binds no textures, so it joins whatever they are. The pick keeps each
+  material's buffer: its record is full with the entity, and it runs only when the editor picks. So
+  do a MultiMesh set's depth draws, which read the set's own instances and could not join. Not yet:
+  transparent draws. The variant doubles the count of each forward
   stage that declares it in a cooked pack while both forms are used.
   Measured on the 2060 (RelWithDebInfo, mesh scene, the same binary with the variant taken out of
   the shaders' directives and put back, medians of three alternating rounds). Reading the table
@@ -125,6 +131,9 @@ What it says:
   | 2000 unique | on | 2.80 | 0.65 | 0.60 | 26 |
   | 8000 unique | off | 11.62 | 3.89 | 2.16 | 8024 |
   | 8000 unique | on | 10.24 | 3.14 | 1.64 | 25 |
+
+  Cut-outs in the shadows, 2000 unique masked spheres on the same machine, one run each: draws 2473
+  to 25, bind group binds 4937 to 41, `shadow.resolve` 1.59 to 1.06 ms, the frame 3.08 to 2.65 ms.
 
   Screenshots with the table on and off are the same outside the frame rate's text (2000 unique
   spheres: plain, masked, and two materials a mesh on both paths). What remains of the forward's

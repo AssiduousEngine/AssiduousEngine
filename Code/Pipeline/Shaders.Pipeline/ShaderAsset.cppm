@@ -215,8 +215,9 @@ void Surface(SurfaceInput input, inout SurfaceOutput surface)
         // an effect block expands to a ConstantBuffer read as `Wind.Strength`. v6: a surface shader's
         // forward lattices declare NO_MOTION (a view nothing reads motion vectors in skips them). v7:
         // a properties block expands to its material table form too, and a surface shader's forward
-        // lattices declare MATERIAL_TABLE (materials that differ only by constants draw together).
-        [[nodiscard]] u32 Version() const override { return 7; }
+        // lattices declare MATERIAL_TABLE (materials that differ only by constants draw together). v8:
+        // and so do its depth program's.
+        [[nodiscard]] u32 Version() const override { return 8; }
 
         [[nodiscard]] Status Build(const pipeline::Asset& asset,
                                    pipeline::AssetBuildContext& ctx) override

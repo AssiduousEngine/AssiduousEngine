@@ -204,8 +204,14 @@ export namespace pipeline
         ShaderFlags::AlphaTest | ShaderFlags::GBuffer | ShaderFlags::Dither | ShaderFlags::NoMotion |
         ShaderFlags::MaterialTable;
     inline constexpr ShaderFlags kSurfaceDepthVertexMask =
+        ShaderFlags::Skinned | ShaderFlags::Instanced | ShaderFlags::AlphaTest | ShaderFlags::Wind |
+        ShaderFlags::MaterialTable;
+    inline constexpr ShaderFlags kSurfaceDepthFragmentMask = ShaderFlags::AlphaTest | ShaderFlags::MaterialTable;
+    // The pick's records hold the entity in the lanes the table's would take, so it binds each
+    // material's own constants.
+    inline constexpr ShaderFlags kSurfacePickVertexMask =
         ShaderFlags::Skinned | ShaderFlags::Instanced | ShaderFlags::AlphaTest | ShaderFlags::Wind;
-    inline constexpr ShaderFlags kSurfaceDepthFragmentMask = ShaderFlags::AlphaTest;
+    inline constexpr ShaderFlags kSurfacePickFragmentMask = ShaderFlags::AlphaTest;
 
     namespace detail
     {
@@ -449,7 +455,7 @@ export namespace pipeline
             } passes[3] = {
                 {StringView{}, u8"forward.hlsli", kSurfaceForwardVertexMask, kSurfaceForwardFragmentMask},
                 {kDepthProgramSuffix, u8"depth.hlsli", kSurfaceDepthVertexMask, kSurfaceDepthFragmentMask},
-                {kPickProgramSuffix, u8"pick.hlsli", kSurfaceDepthVertexMask, kSurfaceDepthFragmentMask},
+                {kPickProgramSuffix, u8"pick.hlsli", kSurfacePickVertexMask, kSurfacePickFragmentMask},
             };
             for (const auto& pass : passes)
             {

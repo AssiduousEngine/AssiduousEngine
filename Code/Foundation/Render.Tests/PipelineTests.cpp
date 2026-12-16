@@ -1164,7 +1164,8 @@ TEST_CASE("RenderFrame: a shadow joins casters whose materials differ but draw a
             rd->mesh = cube.Get();
             rd->material = from[distinct ? static_cast<usize>(n) : 0u].Get();
             rd->sortBatchKey = BatchKey(rd->mesh, rd->material, nullptr, 0);
-            rd->category = RenderCategories::Opaque;
+            rd->category = rd->material->pipeline.blendMode == materials::BlendMode::Masked ? RenderCategories::Masked
+                                                                                            : RenderCategories::Opaque;
         }
         if (sun)
         {
@@ -1189,6 +1190,29 @@ TEST_CASE("RenderFrame: a shadow joins casters whose materials differ but draw a
     const u64 extraWith = drawsOf(bound, true, true) - drawsOf(bound, false, true);
     CHECK(extraWithout > 0u); // the forward and its prepass draw each material apart
     CHECK(extraWith == extraWithout);
+
+    // Cut-outs, each with a threshold of its own, join in the cascades as well from the table, and
+    // draw apart there from their own buffers.
+    Array<RefPtr<materials::Material>> cut(DefaultAllocator());
+    Array<RefPtr<materials::Material>> cutBound(DefaultAllocator());
+    for (int n = 0; n < 8; ++n)
+    {
+        constexpr bool kTables[] = {true, false};
+        for (const bool table : kTables)
+        {
+            RefPtr<materials::Material> made =
+                materials::CreatePBR(u8"cut", Float4{1, 1, 1, 1}, 0.0f, 0.5f, table ? StringView(u8"forward") : StringView(kBufferShader));
+            made->pipeline.blendMode = materials::BlendMode::Masked;
+            made->SetDefaultFloat(u8"AlphaCutoff", 0.1f * static_cast<f32>(n + 1));
+            (table ? cut : cutBound).PushBack(made);
+        }
+    }
+    CHECK(drawsOf(cut, false, true) > drawsOf(cut, false, false)); // the cascades draw them
+    CHECK(drawsOf(cut, true, false) == drawsOf(cut, false, false));
+    CHECK(drawsOf(cut, true, true) == drawsOf(cut, false, true));
+    const u64 cutWithout = drawsOf(cutBound, true, false) - drawsOf(cutBound, false, false);
+    const u64 cutWith = drawsOf(cutBound, true, true) - drawsOf(cutBound, false, true);
+    CHECK(cutWith > cutWithout);
 }
 
 TEST_CASE("RenderFrame: a mesh scene's depth-like passes join objects whose materials differ but draw alike")
@@ -1294,6 +1318,18 @@ TEST_CASE("RenderFrame: a mesh scene's depth-like passes join objects whose mate
     CHECK(extraWithout > 0u);      // the forward draws each material apart
     CHECK(extraWithout < 2u * 7u); // the prepass joins them: a forward's extra alone
     CHECK(extraWith == extraWithout);
+
+    // Cut-outs, each with a threshold of its own, are one draw a pass too.
+    Array<RefPtr<materials::Material>> cut(DefaultAllocator());
+    for (int n = 0; n < 8; ++n)
+    {
+        RefPtr<materials::Material> made = materials::CreatePBR(u8"cut", Float4{1, 1, 1, 1});
+        made->pipeline.blendMode = materials::BlendMode::Masked;
+        made->SetDefaultFloat(u8"AlphaCutoff", 0.1f * static_cast<f32>(n + 1));
+        cut.PushBack(made);
+    }
+    CHECK(drawsOf(cut, false, true) > drawsOf(cut, false, false)); // the cascades draw them
+    CHECK(drawsOf(cut, true, true) == drawsOf(cut, false, true));
 }
 
 TEST_CASE("MeshRenderer: a drawn material's constants are in the material table, and go with the material")
@@ -1434,11 +1470,11 @@ TEST_CASE("MeshRenderer: materials that sway by their own wind draw together, it
         frame.End();
         return h.device.Counters().draws - before;
     };
-    // The depth prepass binds each one's own wind, so it draws the four apart whatever their shader:
-    // a forward that reads the table adds nothing to that, and one that does not adds as much again.
+    // The depth prepass and the forward read each one's wind from the table, so the four draw as one
+    // does; from their own buffers they draw apart in both.
     const u64 alike = drawsOf(cards, false);
     CHECK(alike > 0u);
-    CHECK(drawsOf(cards, true) == alike + 3u);
+    CHECK(drawsOf(cards, true) == alike);
     CHECK(drawsOf(bound, true) == drawsOf(bound, false) + 6u);
 
     // Each one's wind is the row before its constants, whose second row holds its roughness.
