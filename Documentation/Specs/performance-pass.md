@@ -19,8 +19,17 @@ need their counterparts found here.
 
 ## Baseline on this engine (2026-12-16)
 
-`scripts/perf-scenes.sh`, RelWithDebInfo, Vulkan, validation off unless said, the GTX 2060 box,
-120 frames each. Times in ms per frame; Compose.Execute is the recording of every pass; the
+`scripts/perf-scenes.sh`, RelWithDebInfo, Vulkan, validation off unless said, 120 frames each.
+
+**THE GPU AND FRAME TIMES BELOW ARE THE INTEL INTEGRATED GPU'S, not the laptop's RTX 2060:** the
+NVIDIA driver could not load (an update waiting for a reboot: `nvidia-smi` reports a
+driver/library version mismatch, and `vulkaninfo --summary` lists only the Intel UHD and llvmpipe).
+The draw, bind and pipeline counts and the CPU's recording times stand; the GPU times, the frame
+times and every conclusion drawn from them (that each scene is GPU bound, the UI's gui.window and
+gui.screen figures) are to be measured again on the 2060. For scale, a GTX 1060 desktop measured
+origin/performance-pass at f2490bda0 (Windows, 1280x720): GPU 2.50 ms for 2000 unique, 5.65 for
+8000 unique, 3.34 for 8000 shared, 2.40 for 2000 masked; 8000 unique is CPU bound there (9.44 ms
+recording against 5.65 GPU), so merging draws shows in the frame without validation. Times in ms per frame; Compose.Execute is the recording of every pass; the
 retained mesh scene unless "extract" (`--no-mesh-scene`). The draw counts match the C# version's.
 
 | Scene | Frame | GPU | Compose.Execute | forward | depth | shadow.resolve | Draws | Pipeline binds | Bind group binds |
@@ -38,8 +47,8 @@ retained mesh scene unless "extract" (`--no-mesh-scene`). The draw counts match 
 | 200 skinned | 21.6 | 21.4 | 0.8 | 0.1 | 0.1 | 0.1 | 50 | 50 | 107 |
 | 200 skinned, extract | 21.4 | 21.3 | 0.7 | 0.1 | 0.1 | 0.1 | 50 | 50 | 107 |
 
-Every scene is GPU bound with validation off (the frame is the GPU's); recording is what the
-draw work below cuts, and with validation on it is the frame.
+On the integrated GPU every scene was GPU bound with validation off; on a discrete GPU the large
+scenes are not (see above), and recording is what the draw work below cuts.
 
 ## Built on the performance-pass branch
 
