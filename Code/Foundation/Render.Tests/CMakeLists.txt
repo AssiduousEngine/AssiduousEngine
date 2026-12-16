@@ -9,6 +9,7 @@ add_executable(Render.Tests
     LodSelectionTests.cpp
     ReplaceInFlightTests.cpp
     InstanceTableTests.cpp
+    MaterialTableTests.cpp
     PickingTests.cpp
     MultiMeshLifecycleTests.cpp WindTests.cpp MotionTests.cpp DebugScreenTextTests.cpp BindGroupCacheTests.cpp
     MeshSceneTests.cpp DrawEmitTests.cpp)

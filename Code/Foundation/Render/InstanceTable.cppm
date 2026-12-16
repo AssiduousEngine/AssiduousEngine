@@ -43,37 +43,39 @@ export namespace foundation::render
         bool grew = false;   // the table was made again, larger, and filled whole
     };
 
-    /// A GPU buffer of instance records, brought up to date from a CPU copy once a frame: only the
+    /// A GPU buffer of records of one kind, brought up to date from a CPU copy once a frame: only the
     /// changed records are copied, through a staging ring, as runs of neighbouring slots (or one span
     /// over them all when they scatter too far), between a transition from shader reads to the copy
     /// and back. Outgrown, it is made again twice as large (Generation moves, so a bind group over it
-    /// is made again) and filled whole. The instance table and each retained mesh scene keep one.
-    class GpuInstanceBuffer
+    /// is made again) and filled whole. The instance table and each retained mesh scene keep one of
+    /// instance records, and the material table one of its rows.
+    template <typename Record>
+    class GpuRecordBuffer
     {
     public:
         static constexpr u32 kInitialSlots = 1024;
         /// Above this many runs of changed slots, one copy covers them all, from the first to the last.
         static constexpr u32 kMaxCopyRuns = 64;
 
-        GpuInstanceBuffer(IAllocator& allocator, rhi::Device& device, u32 framesInFlight, const char8_t* label)
+        GpuRecordBuffer(IAllocator& allocator, rhi::Device& device, u32 framesInFlight, const char8_t* label)
             : m_allocator(&allocator), m_device(&device),
-              m_staging(device, framesInFlight, sizeof(GpuInstance), rhi::BufferUsage::CopySrc, label), m_label(label),
+              m_staging(device, framesInFlight, sizeof(Record), rhi::BufferUsage::CopySrc, label), m_label(label),
               m_changed(allocator)
         {
         }
-        ~GpuInstanceBuffer()
+        ~GpuRecordBuffer()
         {
             if (m_buffer.IsValid())
             {
                 m_device->DestroyBuffer(m_buffer);
             }
         }
-        GpuInstanceBuffer(const GpuInstanceBuffer&) = delete;
-        GpuInstanceBuffer& operator=(const GpuInstanceBuffer&) = delete;
+        GpuRecordBuffer(const GpuRecordBuffer&) = delete;
+        GpuRecordBuffer& operator=(const GpuRecordBuffer&) = delete;
 
         /// Copies `changed` slots of `records` (every slot in use, by slot) to the GPU, or all of them
         /// when the buffer is made again. A frame with nothing changed records nothing.
-        void Upload(rhi::CommandEncoder& encoder, u32 frameIndex, Span<const GpuInstance> records,
+        void Upload(rhi::CommandEncoder& encoder, u32 frameIndex, Span<const Record> records,
                     Span<const u32> changed, InstanceTableFrameStats& stats)
         {
             const u32 used = static_cast<u32>(records.Size());
@@ -146,16 +148,16 @@ export namespace foundation::render
             {
                 return;
             }
-            StageRecords(records, Span<const Run>(runs.Data(), runs.Size()), static_cast<GpuInstance*>(staged.ptr), total);
+            StageRecords(records, Span<const Run>(runs.Data(), runs.Size()), static_cast<Record*>(staged.ptr), total);
             encoder.TransitionBuffer(m_buffer, grow ? rhi::ResourceState::Undefined : rhi::ResourceState::ShaderRead,
                                      rhi::ResourceState::CopyDst);
             ++stats.transitions;
             for (const Run& run : runs)
             {
-                const u64 bytes = static_cast<u64>(run.count) * sizeof(GpuInstance);
+                const u64 bytes = static_cast<u64>(run.count) * sizeof(Record);
                 encoder.CopyBufferToBuffer(m_staging.Buffer(),
-                                           staged.byteOffset + static_cast<u64>(run.staged) * sizeof(GpuInstance), m_buffer,
-                                           static_cast<u64>(run.first) * sizeof(GpuInstance), bytes);
+                                           staged.byteOffset + static_cast<u64>(run.staged) * sizeof(Record), m_buffer,
+                                           static_cast<u64>(run.first) * sizeof(Record), bytes);
                 ++stats.copies;
                 stats.bytes += bytes;
             }
@@ -192,12 +194,12 @@ export namespace foundation::render
 
         // The runs' records into staging, in pieces the job system copies at once when there are
         // enough of them: a frame where every mesh moved stages megabytes.
-        void StageRecords(Span<const GpuInstance> records, Span<const Run> runs, GpuInstance* staged, u32 total)
+        void StageRecords(Span<const Record> records, Span<const Run> runs, Record* staged, u32 total)
         {
             static constexpr u32 kPieceRecords = 4096;
             const auto copyRange = [records, staged](u32 slot, u32 at, u32 count)
             {
-                MemCopy(staged + at, &records[slot], static_cast<usize>(count) * sizeof(GpuInstance));
+                MemCopy(staged + at, &records[slot], static_cast<usize>(count) * sizeof(Record));
             };
             if (total < 2u * kPieceRecords || !HasGlobalJobSystem())
             {
@@ -232,7 +234,7 @@ export namespace foundation::render
                 m_device->DestroyBuffer(m_buffer); // the device keeps it while frames in flight read it
             }
             rhi::BufferDesc desc{};
-            desc.size = static_cast<u64>(capacity) * sizeof(GpuInstance);
+            desc.size = static_cast<u64>(capacity) * sizeof(Record);
             desc.usage = rhi::BufferUsage::Storage | rhi::BufferUsage::CopyDst;
             desc.memory = rhi::MemoryLocation::GpuOnly;
             desc.label = m_label;
@@ -256,6 +258,8 @@ export namespace foundation::render
         u32 m_generation = 0;
         Array<u32> m_changed; // scratch: this frame's changed slots, sorted when they scatter
     };
+
+    using GpuInstanceBuffer = GpuRecordBuffer<GpuInstance>;
 
     class InstanceTable
     {
