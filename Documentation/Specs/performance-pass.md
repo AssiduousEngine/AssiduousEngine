@@ -97,6 +97,30 @@ What it says:
   camera prepass stays apart: the forward reuses each run's offsets at a dynamic offset that has to
   stay aligned). 2000 unique spheres: draws 6472 to 2025 (mesh scene) and 4024 (extraction). Masked
   materials stay apart, each binding its own (open case 5).
+- **3 in part, the material table read by the built-in forward shaders** (performance-pass-draws
+  branch), their `MATERIAL_TABLE` variant: opaque and masked meshes of PBR, Phong and unlit
+  materials whose constants differ but whose textures do not are one forward draw, on the mesh
+  scene and extraction, skinned, with several materials a mesh, and with overrides of their own.
+  The extraction path's camera prepass joins them too. The material's first row shares the fade's
+  lane in the per-instance record (22 bits and 10), so the record stays 16 bytes; a submesh's draw
+  has records of its own. Not yet: transparent draws, wind, MultiMesh sets, custom shaders, and the
+  cut-outs of the depth, shadow and pick passes. The variant doubles the built-in forward shaders'
+  count in a cooked pack while both forms are used.
+  Measured on the 2060 (RelWithDebInfo, mesh scene, the same binary with the variant taken out of
+  the shaders' directives and put back, medians of three alternating rounds). Reading the table
+  costs next to nothing: 8000 shared spheres, nothing to join, 1.46 to 1.50 ms of forward GPU time,
+  inside the rounds' spread (1.34 to 1.50).
+
+  | spheres | table | frame ms | forward CPU | forward GPU | draws |
+  |---|---|---|---|---|---|
+  | 2000 unique | off | 3.11 | 0.84 | 0.72 | 2025 |
+  | 2000 unique | on | 2.80 | 0.65 | 0.60 | 26 |
+  | 8000 unique | off | 11.62 | 3.89 | 2.16 | 8024 |
+  | 8000 unique | on | 10.24 | 3.14 | 1.64 | 25 |
+
+  Screenshots with the table on and off are the same outside the frame rate's text (2000 unique
+  spheres: plain, masked, and two materials a mesh on both paths). What remains of the forward's
+  CPU time is resolving each batch, the batch kinds' work (item 4).
 - **The UI's GPU time,** as `gui.window` (a window's own UI, GuiHost) and `gui.screen` (a game's
   screen overlays, RenderSubsystem), timed by GpuPassTimer beside the render graph's passes.
 - **1, bind skipping,** e4198dd8e. 2000 unique spheres: pipeline binds 6473 to 38, bind group

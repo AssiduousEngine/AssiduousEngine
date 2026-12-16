@@ -146,6 +146,10 @@ material parameters, of one of two kinds (`Documentation/Archive/custom-shaders-
   motion-vector clip positions when nothing in the view reads them (no TAA, temporal SSR or SSGI),
   as the engine's forward, phong, unlit and surface shaders do; its pixel stage then writes no
   motion (`#ifdef NO_MOTION`). Without it the shader keeps its motion in every view.
+  The engine's forward, phong and unlit shaders also declare `MATERIAL_TABLE` in both stages: their
+  material's constants then come from the renderer's one buffer of every material's
+  (`material_table.hlsli`), at the row each instance carries, so meshes whose materials differ only
+  by constants draw together. A shader that does not declare it binds its material's own block.
 - **Surface** (`// surface: lit` or `unlit`): a `Surface()` and an optional `Vertex()`, which
   the cook wraps in the `surface/` templates as three programs (forward, `.depth`, `.pick`) with
   the templates' lattices.
