@@ -17,9 +17,11 @@
 //
 // Measuring, for numbers that compare across builds: `--spheres N` starts with N spheres, `--bob`
 // starts them moving (`--bob-count N` moves only the first N, the rest at rest), `--unique` gives
-// each its own material (no batching), `--taa` starts with TAA on (motion vectors written), and the
-// base app's
-// `--measure N` (with `--measure-out <file>`) averages N frames from the profiler and exits.
+// each its own material (no batching), `--taa` starts with TAA on (motion vectors written),
+// `--masked` makes the sphere materials alpha tested (the masked depth and shadow variants),
+// `--multi-material` draws each sphere as two submeshes with a material each, and the base app's
+// `--measure N` (with `--measure-out <file>`) averages N frames from the profiler and exits, and
+// its `--no-mesh-scene` draws through per-frame extraction instead of the retained mesh scene.
 // Measure in a RelWithDebInfo build; Debug says nothing about speed.
 
 #include "Core/Prelude.h"
@@ -122,8 +124,30 @@ namespace
             m_sharedMat = materials::CreatePBR(u8"stress.shared",
                                                core::Float4{0.7f, 0.7f, 0.7f, 1.0f}, 0.1f, 0.4f);
 
+            if (m_masked)
+            {
+                m_sharedMat->pipeline.blendMode = materials::BlendMode::Masked;
+            }
+
             // One sphere mesh, shared by all instances (radius 0.5, 16x8).
             m_sphere = geometry::Primitives::Sphere(AppRoot(), 0.5f, 16, 8);
+            if (m_multiMaterial)
+            {
+                // Two submeshes, the halves of its triangles, each drawn with its own material.
+                const core::i32 indices = static_cast<core::i32>(m_sphere->IndexCount());
+                const core::i32 half = (indices / 6) * 3;
+                m_sphere->subMeshes.Clear();
+                m_sphere->subMeshes.PushBack(
+                    geometry::SubMesh{0, half, 0, geometry::PrimitiveType::Triangles});
+                m_sphere->subMeshes.PushBack(geometry::SubMesh{
+                    half, indices - half, 1, geometry::PrimitiveType::Triangles});
+                m_secondMat = materials::CreatePBR(u8"stress.second",
+                                                   core::Float4{0.9f, 0.5f, 0.2f, 1.0f}, 0.0f, 0.6f);
+                if (m_masked)
+                {
+                    m_secondMat->pipeline.blendMode = materials::BlendMode::Masked;
+                }
+            }
 
             // Large ground plane so the bobbing spheres read against a surface.
             if (auto* meshes = m_scene->GetSystem<engine::render::MeshComponentManager>())
@@ -545,24 +569,36 @@ namespace
             PrintCounts();
         }
 
-        // Point a sphere's mesh component at the right material for the current mode.
+        // Point a sphere's mesh component at the right material for the current mode: its own or
+        // the shared one, and with --multi-material the second for its other half.
         void AssignSphereMaterial(engine::render::MeshComponent& mc, core::i32 index)
         {
+            core::RefPtr<materials::Material> first = m_sharedMat;
             if (m_uniqueMaterials)
             {
                 const core::f32 hue = static_cast<core::f32>(index % 360) / 360.0f;
                 const core::Float3 c = HsvToRgb(hue, 0.8f, 0.9f);
-                core::RefPtr<materials::Material> m = materials::CreatePBR(
-                    u8"stress.unique", core::Float4{c.x, c.y, c.z, 1.0f}, 0.1f, 0.4f);
-                mc.SetMaterial(m);
-                mc.color = core::Color{1.0f, 1.0f, 1.0f, 1.0f};
-                m_uniqueMats.PushBack(static_cast<core::RefPtr<materials::Material>&&>(m));
+                first = materials::CreatePBR(u8"stress.unique", core::Float4{c.x, c.y, c.z, 1.0f},
+                                             0.1f, 0.4f);
+                if (m_masked)
+                {
+                    first->pipeline.blendMode = materials::BlendMode::Masked;
+                }
+                m_uniqueMats.PushBack(first);
+            }
+
+            if (m_multiMaterial)
+            {
+                core::Array<core::RefPtr<materials::Material>> both(AppRoot());
+                both.PushBack(first);
+                both.PushBack(m_secondMat);
+                mc.SetMaterials(both);
             }
             else
             {
-                mc.SetMaterial(m_sharedMat);
-                mc.color = core::Color{1.0f, 1.0f, 1.0f, 1.0f};
+                mc.SetMaterial(first);
             }
+            mc.color = core::Color{1.0f, 1.0f, 1.0f, 1.0f};
         }
 
         // Toggling unique mode re-points every existing sphere. Rebuild from scratch so material count
@@ -822,12 +858,15 @@ namespace
         scene::EntityHandle m_ground{};
         core::RefPtr<geometry::StaticMesh> m_sphere;
         core::RefPtr<materials::Material> m_sharedMat;
+        core::RefPtr<materials::Material> m_secondMat; // --multi-material's other half
         core::Array<scene::EntityHandle> m_spheres;
         core::Array<core::RefPtr<materials::Material>> m_uniqueMats;
 
         core::i32 m_batchCount = 0;
         core::i32 m_gridSize = 0;
         bool m_uniqueMaterials = false;
+        bool m_masked = false;        // --masked: alpha tested sphere materials
+        bool m_multiMaterial = false; // --multi-material: two submeshes, two materials
         bool m_bob = false;
         core::i32 m_bobCount = 0; // how many spheres the bob moves, the first ones; 0 is all
         bool m_multiMesh = false; // M: draw the whole grid as one InstancedMeshComponent
@@ -872,6 +911,14 @@ namespace
                 else if (arg == core::StringView(u8"--unique"))
                 {
                     m_uniqueMaterials = true; // a material per sphere: every sphere draws alone
+                }
+                else if (arg == core::StringView(u8"--masked"))
+                {
+                    m_masked = true;
+                }
+                else if (arg == core::StringView(u8"--multi-material"))
+                {
+                    m_multiMaterial = true;
                 }
                 else if (arg == core::StringView(u8"--taa"))
                 {
