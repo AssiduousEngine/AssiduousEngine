@@ -14,6 +14,7 @@ for every one.
 | [2d-games.md](2d-games.md) | L | PROPOSED: 2D inside the 3D world, L0 to L7 |
 | [whiteboxing.md](whiteboxing.md) | M | PROPOSED and reviewed 2026-09-23: parametric blockout pieces, P0 to P3 |
 | [script-run-modules.md](script-run-modules.md) | M (L with P2) | PROPOSED 2026-09-26: one script module per run, hot reload that migrates |
+| [performance-pass.md](performance-pass.md) | L | FINDINGS 2026-12-16, not started: draw merging, bind skipping, a material table, the UI renderer's uploads and shader, allocations; the user decides the work |
 
 A spec moves to `../Archive/<name>-history.md` once it is built (or made obsolete), with a banner
 saying so, and leaves this index; whatever it still owes goes to the backlogs in `../Plans/`
