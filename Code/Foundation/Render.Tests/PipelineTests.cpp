@@ -1093,6 +1093,155 @@ TEST_CASE("RenderFrame keeps instances apart whose per-slot materials differ bey
     CHECK(mixed > alike); // the blue-slotted cubes draw in a run of their own, not with the red ones'
 }
 
+TEST_CASE("RenderFrame: a shadow joins casters whose materials differ but draw alike in depth")
+{
+    // Eight cubes of one mesh, each with a material of its own: the forward pass draws them apart,
+    // and so does the camera's prepass, whose ranges the forward reuses. A shadow cascade binds no
+    // material for a plain opaque mesh, so it draws them as one, as it does eight of one material:
+    // what distinct materials cost over a shared one is the same with the sun's shadow as without.
+    RenderHarness h;
+    if (!h.Init(256, 256))
+    {
+        return;
+    }
+    shaders::ShaderSystem shaderSystem(*h.compiler, h.device);
+    WireEngineShaders(shaderSystem);
+    materials::PipelineStateCache psoCache(shaderSystem, h.device);
+    materials::MaterialSystem materialSystem;
+    REQUIRE(materialSystem.Initialize(h.device).IsOk());
+    MeshRenderer meshRenderer(DefaultAllocator(), h.device, shaderSystem, psoCache, materialSystem, /*framesInFlight*/ 2);
+    REQUIRE(meshRenderer.Initialize().IsOk());
+    RendererRegistry registry;
+    registry.Register(&meshRenderer);
+    ShadowSystem shadows(h.device, 2);
+    REQUIRE(shadows.Initialize().IsOk());
+    RenderFrame frame(DefaultAllocator(), h.device, registry, 2, nullptr, nullptr, &shadows);
+
+    RefPtr<geometry::StaticMesh> cube = geometry::Primitives::Cube(DefaultAllocator(), 1.0f);
+    Array<RefPtr<materials::Material>> own(DefaultAllocator());
+    for (int n = 0; n < 8; ++n)
+    {
+        own.PushBack(materials::CreatePBR(u8"own", Float4{static_cast<f32>(n) / 8.0f, 0.5f, 0.5f, 1.0f}));
+    }
+    ViewCamera camera;
+    camera.view = Float4x4::LookAtRH(Float3{0, 4, 12}, Float3{0, 0, 0}, Float3{0, 1, 0});
+    camera.projection = Float4x4::PerspectiveFovRH(1.0472f, 1.0f, 0.1f, 100.0f);
+    ViewSettings settings;
+    u32 frameIndex = 0;
+    const auto drawsOf = [&](bool distinct, bool sun)
+    {
+        ExtractedScene scene{DefaultAllocator()};
+        for (int n = 0; n < 8; ++n)
+        {
+            MeshRenderData* rd = scene.Add<MeshRenderData>();
+            rd->world = Float4x4::Translation(Float3{static_cast<f32>(n) - 4.0f, 0, 0});
+            rd->worldCenter = Float3{static_cast<f32>(n) - 4.0f, 0, 0};
+            rd->worldRadius = 1.0f;
+            rd->mesh = cube.Get();
+            rd->material = distinct ? own[static_cast<usize>(n)].Get() : own[0].Get();
+            rd->sortBatchKey = BatchKey(rd->mesh, rd->material, nullptr, 0);
+            rd->category = RenderCategories::Opaque;
+        }
+        if (sun)
+        {
+            DirectionalShadow ds;
+            ds.direction = Normalized(Float3{0.3f, -1.0f, 0.2f});
+            ds.valid = true;
+            scene.SetDirectionalShadow(ds);
+        }
+        const u64 before = h.device.Counters().draws;
+        frame.Begin(*h.encoder, frameIndex++ % 2);
+        frame.AddView(scene, camera, settings, h.colorView, rhi::TextureFormat::BGRA8Unorm, 256, 256);
+        frame.End();
+        return h.device.Counters().draws - before;
+    };
+    const u64 extraWithout = drawsOf(true, false) - drawsOf(false, false);
+    const u64 extraWith = drawsOf(true, true) - drawsOf(false, true);
+    CHECK(extraWithout > 0u); // the forward and its prepass draw each material apart
+    CHECK(drawsOf(false, true) > drawsOf(false, false)); // the sun's cascades do draw
+    CHECK(extraWith == extraWithout);
+}
+
+TEST_CASE("RenderFrame: a mesh scene's depth-like passes join objects whose materials differ but draw alike")
+{
+    // As for items, from a retained mesh scene: eight cubes each with a material of its own draw
+    // apart in the forward, and as one in the prepass and the shadow, which bind no material for a
+    // plain opaque mesh. The extra a material each costs is the same with the sun's shadow as
+    // without, and less than a draw a cube for each pass.
+    RenderHarness h;
+    if (!h.Init(256, 256))
+    {
+        return;
+    }
+    shaders::ShaderSystem shaderSystem(*h.compiler, h.device);
+    WireEngineShaders(shaderSystem);
+    materials::PipelineStateCache psoCache(shaderSystem, h.device);
+    materials::MaterialSystem materialSystem;
+    REQUIRE(materialSystem.Initialize(h.device).IsOk());
+    MeshRenderer meshRenderer(DefaultAllocator(), h.device, shaderSystem, psoCache, materialSystem, /*framesInFlight*/ 2);
+    REQUIRE(meshRenderer.Initialize().IsOk());
+    RendererRegistry registry;
+    registry.Register(&meshRenderer);
+    ShadowSystem shadows(h.device, 2);
+    REQUIRE(shadows.Initialize().IsOk());
+    RenderFrame frame(DefaultAllocator(), h.device, registry, 2, nullptr, nullptr, &shadows);
+
+    RefPtr<geometry::StaticMesh> cube = geometry::Primitives::Cube(DefaultAllocator(), 1.0f);
+    Array<RefPtr<materials::Material>> own(DefaultAllocator());
+    for (int n = 0; n < 8; ++n)
+    {
+        own.PushBack(materials::CreatePBR(u8"own", Float4{static_cast<f32>(n) / 8.0f, 0.5f, 0.5f, 1.0f}));
+    }
+    ViewCamera camera;
+    camera.view = Float4x4::LookAtRH(Float3{0, 4, 12}, Float3{0, 0, 0}, Float3{0, 1, 0});
+    camera.projection = Float4x4::PerspectiveFovRH(1.0472f, 1.0f, 0.1f, 100.0f);
+    ViewSettings settings;
+    u32 frameIndex = 0;
+    const auto drawsOf = [&](bool distinct, bool sun)
+    {
+        MeshScene meshes{DefaultAllocator()};
+        materials::Material* slots[8] = {};
+        for (int n = 0; n < 8; ++n)
+        {
+            slots[n] = distinct ? own[static_cast<usize>(n)].Get() : own[0].Get();
+            MeshObjectDescription description;
+            description.mesh = cube.Get();
+            description.materials = Span<materials::Material* const>{&slots[n], 1};
+            const Float4x4 world = Float4x4::Translation(Float3{static_cast<f32>(n) - 4.0f, 0, 0});
+            (void)meshes.Add(description, world, cube->bounds);
+        }
+        ExtractedScene scene{DefaultAllocator()};
+        if (sun)
+        {
+            DirectionalShadow ds;
+            ds.direction = Normalized(Float3{0.3f, -1.0f, 0.2f});
+            ds.valid = true;
+            scene.SetDirectionalShadow(ds);
+        }
+        u64 draws = 0;
+        for (u32 f = 0; f < 2; ++f) // the first frame uploads the scene; the second is measured
+        {
+            meshes.BeginFrame();
+            const u64 before = h.device.Counters().draws;
+            frame.Begin(*h.encoder, frameIndex++ % 2);
+            RenderView* view = frame.AddView(scene, camera, settings, h.colorView, rhi::TextureFormat::BGRA8Unorm, 256, 256);
+            REQUIRE(view != nullptr);
+            view->SetMeshScene(&meshes);
+            frame.End();
+            draws = h.device.Counters().draws - before;
+        }
+        return draws;
+    };
+    const u64 shared = drawsOf(false, false);
+    const u64 extraWithout = drawsOf(true, false) - shared;
+    const u64 extraWith = drawsOf(true, true) - drawsOf(false, true);
+    CHECK(shared > 0u);
+    CHECK(extraWithout > 0u);       // the forward draws each material apart
+    CHECK(extraWithout < 2u * 7u);  // the prepass joins them: a forward's extra alone
+    CHECK(drawsOf(false, true) > shared); // the sun's cascades do draw
+    CHECK(extraWith == extraWithout);
+}
+
 TEST_CASE("RenderFrame keeps skinned and unskinned instances of one mesh in runs of their own")
 {
     RenderHarness h;

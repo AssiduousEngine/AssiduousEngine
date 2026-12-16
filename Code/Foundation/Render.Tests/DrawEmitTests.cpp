@@ -140,3 +140,61 @@ TEST_CASE("emit: a new pipeline sets everything again, and a new encoder starts 
     CHECK(bundle.Binds() == 8);
     CHECK(bundle.draws == 2);
 }
+
+TEST_CASE("merge: runs that record the same commands join, their instances one draw's")
+{
+    InstancedDrawMerger merger(DefaultAllocator());
+    const auto run = [&](rhi::BindGroupHandle material, f32 threshold) -> i32
+    {
+        Array<ResolvedDraw>& draws = merger.Open();
+        ResolvedDraw d = Sphere();
+        d.materialSet = material;
+        d.alphaThreshold = threshold;
+        d.drawOffset = 999;    // a run's own offset and count are not compared
+        d.instanceCount = 999;
+        draws.PushBack(d);
+        return merger.Join();
+    };
+    struct Record
+    {
+        u32 id[4];
+    };
+
+    // Two materials whose depth draws bind nothing of theirs: one group. A cut-out keeps its own,
+    // and so does a different cut-out threshold.
+    const rhi::BindGroupHandle none{};
+    const i32 a = run(none, -1.0f);
+    const i32 b = run(none, -1.0f);
+    const i32 cut = run(Make<rhi::BindGroupHandle>(40), 0.5f);
+    const i32 cutOther = run(Make<rhi::BindGroupHandle>(40), 0.25f);
+    CHECK(a == b);
+    CHECK(cut != a);
+    CHECK(cutOther != cut);
+    CHECK(merger.GroupCount() == 3u);
+
+    // Instances land in each group's place in the order they came; a group placed nowhere draws
+    // nothing.
+    merger.Add(a, Record{{1, 0, 0, 0}});
+    merger.Add(cut, Record{{2, 0, 0, 0}});
+    merger.Add(b, Record{{3, 0, 0, 0}});
+    merger.Add(cutOther, Record{{4, 0, 0, 0}});
+    CHECK(merger.CountOf(a) == 2u);
+    Record joined[2] = {};
+    Record lone[1] = {};
+    merger.Place(a, joined, 512);
+    merger.Place(cut, lone, 1024);
+    Array<ResolvedDraw> out(DefaultAllocator());
+    CHECK(merger.Emit(out) == 2u);
+    REQUIRE(out.Size() == 2u);
+    CHECK(out[0].drawOffset == 512u);
+    CHECK(out[0].instanceCount == 2u);
+    CHECK(out[1].drawOffset == 1024u);
+    CHECK(out[1].instanceCount == 1u);
+    CHECK(joined[0].id[0] == 1u);
+    CHECK(joined[1].id[0] == 3u);
+    CHECK(lone[0].id[0] == 2u);
+
+    // A run that resolved to nothing joins nothing.
+    (void)merger.Open();
+    CHECK(merger.Join() == -1);
+}

@@ -31,6 +31,7 @@ import foundation.materials.pipelinecache;
 import :data;
 import :views;
 import :pipeline;
+import :draw_merger; // InstancedDrawMerger: the mesh scenes' depth-like draws joined
 import :cluster_system;
 import :resources;
 import :instance_table; // GpuInstance
@@ -594,9 +595,14 @@ export namespace foundation::render
         void EmitDepthInstanced(const RenderRecordContext& ctx, u32 shadowViewOffset, const MeshRenderData& head,
                                 const GpuMesh& mesh, bool skinned, u64 offsByteOffset, u32 count,
                                 rhi::BindGroupHandle instances, bool pick, Array<ResolvedDraw>& out);
+        // A run of items: into m_depthMerger, its instances after its group's, unless the pass
+        // feeds the forward (the camera's prepass), whose runs keep ranges of their own (below).
         void ResolveDepthInstanced(const RenderRecordContext& ctx, u32 shadowViewOffset,
                                    Span<const DrawItem> items, usize first, u32 count,
                                    const GpuMesh& mesh, Array<ResolvedDraw>& out, bool pick);
+        // Places m_depthMerger's groups in the offsets ring and appends the joined draws; answers
+        // how many groups were placed.
+        u32 EmitMergedDepth(const char* label, Array<ResolvedDraw>& out);
 
         // The submeshes a depth-like draw of `md` resolves per slot: the view's LOD level of a chain,
         // every submesh when it has per-submesh materials, else none (its one material covers it).
@@ -803,6 +809,7 @@ export namespace foundation::render
         HashMap<const Float4x4*, BoneSlot> m_boneStart{*m_allocator};
         Array<SkinnedRef> m_skinnedScratch{*m_allocator};
         Array<DepthLikeRange> m_depthRanges{*m_allocator}; // a depth-like draw's ranges, reused
+        InstancedDrawMerger m_depthMerger{*m_allocator}; // a mesh scene's depth-like runs, joined
 
         // Every plain mesh's record (world, last frame's world, tint), written once a frame before any
         // pass and only when it changed; its CPU mirror is the motion history. Every mesh draw reads

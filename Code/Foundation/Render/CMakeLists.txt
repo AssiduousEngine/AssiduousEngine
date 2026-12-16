@@ -38,6 +38,7 @@ target_sources(Render
             InstanceTable.cppm
             MeshScene.cppm
             Pipeline.cppm
+            DrawMerger.cppm
             GpuMesh.cppm
             MeshRenderer.cppm
             SpriteRenderer.cppm

@@ -22,6 +22,7 @@ export import :resources;
 export import :instance_table;
 export import :mesh_scene;
 export import :pipeline;
+export import :draw_merger;
 export import :gpu_mesh;
 export import :mesh_renderer;
 export import :sprite_renderer;
