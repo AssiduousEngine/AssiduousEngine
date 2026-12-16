@@ -610,6 +610,96 @@ TEST_CASE("vg.pixels: analytic boxes fill, border without a halo, and take a wid
 }
 
 // ============================================================================================
+// A box's fill well inside it: the shader returns the fill early once a pixel is past every border
+// and corner, so a see-through fill has to come out one colour from the middle up to each border,
+// with a different width and radius on every side and corner, and the borders keep theirs.
+// ============================================================================================
+
+namespace
+{
+    void ProbeBoxFill(rhi::Device& device, const char* name)
+    {
+        INFO(doctest::String(name));
+        const Pixels px = RenderScene(
+            device,
+            [](vg::VGContext& ctx)
+            {
+                ctx.DrawBox(Rectangle{16, 16, 96, 96}, vg::CornerRadii(30.0f, 4.0f, 12.0f, 0.0f),
+                            Color{0.8f, 0.2f, 0.4f, 0.5f}, vg::BorderWidths(3.0f, 9.0f, 5.0f, 1.0f),
+                            ByteColor(40, 200, 40));
+            });
+        REQUIRE(px.valid);
+        const auto green = [&](u32 x, u32 y) { return px.At(x, y)[1] > 150 && px.At(x, y)[0] < 100; };
+        const auto dark = [&](u32 x, u32 y) { return px.At(x, y)[0] < 12 && px.At(x, y)[1] < 12 && px.At(x, y)[2] < 12; };
+        const auto same = [&](u32 x, u32 y)
+        {
+            for (u32 c = 0; c < 4; ++c)
+            {
+                const int a = px.At(x, y)[c];
+                const int b = px.At(64, 64)[c];
+                if (a - b > 2 || b - a > 2)
+                {
+                    return false;
+                }
+            }
+            return true;
+        };
+        CHECK(!dark(64, 64)); // the fill shows
+        CHECK(!green(64, 64));
+        // Inside the borders (left 1, right 9, top 3, bottom 5): x 17..102, y 19..106.
+        for (u32 x = 17; x < 103; ++x)
+        {
+            INFO("x " << x);
+            CHECK(same(x, 64));
+        }
+        for (u32 y = 19; y < 107; ++y)
+        {
+            INFO("y " << y);
+            CHECK(same(64, y));
+        }
+        CHECK(green(16, 64));  // the left border
+        CHECK(green(103, 64)); // the right border
+        CHECK(green(64, 18));  // the top border
+        CHECK(green(64, 107)); // the bottom border
+        CHECK(dark(18, 18));   // outside the top left corner's arc
+    }
+}
+
+TEST_CASE("vg.pixels: a box's fill is one colour up to its borders")
+{
+    rhi::Backend* vulkan = nullptr;
+    (void)rhi::vk::CreateBackend(rhi::vk::VkBackendDesc{}, vulkan);
+    rhi::Backend* webgpu = nullptr;
+    (void)rhi::webgpu::CreateBackend(rhi::webgpu::WebGpuBackendDesc{}, webgpu, DefaultAllocator());
+    if (rhi::Device* device = MakeDevice(vulkan))
+    {
+        ProbeBoxFill(*device, "vulkan");
+        device->Destroy();
+    }
+    else
+    {
+        MESSAGE("Vulkan unavailable - vulkan box fill probe skipped");
+    }
+    if (rhi::Device* device = MakeDevice(webgpu))
+    {
+        ProbeBoxFill(*device, "webgpu");
+        device->Destroy();
+    }
+    else
+    {
+        MESSAGE("WebGPU unavailable - webgpu box fill probe skipped");
+    }
+    if (vulkan != nullptr)
+    {
+        vulkan->Destroy();
+    }
+    if (webgpu != nullptr)
+    {
+        webgpu->Destroy();
+    }
+}
+
+// ============================================================================================
 // Nested clips: two rounded clips, the inner overlapping the outer's
 // top-left corner, then a clip rect inside the outer. Red fills the canvas under both clips: only
 // their intersection shows, the outer's rounded corner included. Popping the inner, blue fills
