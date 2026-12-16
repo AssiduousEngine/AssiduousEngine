@@ -45,18 +45,21 @@ draw work below cuts, and with validation on it is the frame.
 
 - **7, the pack key,** bb585814a: the stage at bit 35; a test of every stage's every flag bit.
 - **9, the box shader's early fill,** 0f874e4d2, with a pixel test on Vulkan and WebGPU.
-  Measured on the 2060 (RelWithDebInfo), swapping the shader alone: PaperKid's title menu in the
-  player, `gui.screen`, 0.154 to 0.109 ms, three alternating rounds within 0.002 ms. The editor's
-  own UI idle on PaperKid, `gui.window`, 1.23 to 0.92 ms, the median of eight 5 s captures each
-  (the editor's MCP profiler_capture) in alternating pairs; every capture with the early fill is
-  under every one without (0.81 to 0.98, 1.05 to 1.64). The editor waits for the display, so the
-  GPU runs at a low, moving clock: compare such captures in pairs. Two captures of an earlier run
-  read 1.16 and 1.21 with the early fill, not explained.
+  Measured once the UI's GPU time was (the next item): the editor's own UI on PaperKid,
+  `gui.window`, 5.3 to 5.6 ms a frame before and 3.75 after (Debug build, the editor's MCP
+  profiler_capture, two 5 s captures each); PaperKid's title menu in the player, `gui.screen`,
+  0.684 to 0.50 ms with the same pipeline statistics (--measure 180).
 - **8 and 11, the UI renderer's uploads and allocations,** an unchanged batch not uploaded again
   (a batch revision, a record per frame slot), vertices copied as they are, the layer order
   reused, the bind group kept over a pipeline switch and the scissor set only on a change. The
-  editor idle on PaperKid (RelWithDebInfo, the 2060, four captures each): GUI.Prepare 0.120 to
-  0.011 ms a frame, Editor.WindowRender 0.302 to 0.195; GUI.Encode barely moves without validation.
+  editor idle on PaperKid (RelWithDebInfo): GUI.Prepare 0.123 to 0.018 ms a frame,
+  Editor.WindowRender 0.717 to 0.609 ms; GUI.Encode barely moves without validation.
+- **2, depth, shadow and pick draws merged across materials** (performance-pass-draws branch),
+  InstancedDrawMerger, on the mesh scene path and on the extraction path's shadows and pick (its
+  camera prepass stays apart: the forward reuses each run's offsets at a dynamic offset that has to
+  stay aligned). 2000 unique spheres: draws 6472 to 2025 (mesh scene) and 4024 (extraction);
+  recording 6.8 to 5.1 ms, 8000: 23.6 to 15.4; validated frame 46.0 to 23.7 ms. Masked
+  materials stay apart, each binding its own (open case 5).
 - **The UI's GPU time,** as `gui.window` (a window's own UI, GuiHost) and `gui.screen` (a game's
   screen overlays, RenderSubsystem), timed by GpuPassTimer beside the render graph's passes.
 - **1, bind skipping,** e4198dd8e. 2000 unique spheres: pipeline binds 6473 to 38, bind group
