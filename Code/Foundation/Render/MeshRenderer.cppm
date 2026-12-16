@@ -164,6 +164,18 @@ export namespace foundation::render
     };
     static_assert(sizeof(GpuTableDrawOffsets) == sizeof(GpuDrawOffsets), "both forms share one ring stride");
     static_assert(offsetof(GpuTableDrawOffsets, material) == 12);
+    // The depth prepass's and the shadows' under MATERIAL_TABLE (shadow_depth_vs.hlsli), which read
+    // neither the previous bones nor the fade.
+    struct GpuDepthTableDrawOffsets
+    {
+        u32 instanceIndex = 0;
+        u32 boneBase = 0;
+        f32 cutoff = 0.0f; // what the built-in program tests a cut-out's albedo alpha against
+        u32 materialRow = 0;
+    };
+    static_assert(sizeof(GpuDepthTableDrawOffsets) == sizeof(GpuDrawOffsets), "both forms share one ring stride");
+    static_assert(offsetof(GpuDepthTableDrawOffsets, cutoff) == 8);
+    static_assert(offsetof(GpuDepthTableDrawOffsets, materialRow) == 12);
     // The pick pass's (pickOffsets in pick_ids_vs.hlsli): the instance and bone base, then the
     // entity id. Its instanced fill writes them per draw; a MultiMesh set's pick draw binds the
     // pick ramp or the set's pick offsets, whose ids are 0 (the set picks as its InstanceSet's).
@@ -627,8 +639,15 @@ export namespace foundation::render
         // Puts the constants of every material this frame's opaque and masked meshes draw with into the
         // material table, and their textures in shared groups, where their shader reads them there.
         void PrepareMaterials(Span<const ExtractedScene* const> scenes);
-        // The same for what one mesh draws with; answers its submesh slots past the first.
-        u32 PrepareMeshMaterials(const MeshRenderData& md);
+        // The same for what one mesh draws with; answers its submesh slots past the first, each with
+        // instance records of its own: in the forward, and in a depth or shadow pass (none unless
+        // one of its materials is read from the table there).
+        struct ExtraRecords
+        {
+            u32 forward = 0;
+            u32 depth = 0;
+        };
+        ExtraRecords PrepareMeshMaterials(const MeshRenderData& md);
         void PrepareTableMaterial(materials::MaterialInstance& instance);
         // The instance's place in the material table, or null: its draws bind its own buffer.
         [[nodiscard]] const materials::MaterialInstance::TableSlot*
@@ -646,10 +665,24 @@ export namespace foundation::render
         // A mesh scene's stand-in head for a batch: the batch's mesh and materials, and its one
         // member's overrides when it draws alone.
         [[nodiscard]] static MeshRenderData BatchHead(const MeshScene& scene, u32 batch);
-        // The depth-like pass's draws of the same (depth prepass, shadows, pick).
+        // What a depth or shadow draw reads of its material from the material table (`table` false:
+        // it binds the material's own set, or none): the lanes its instances' records carry.
+        struct DepthTableRead
+        {
+            bool table = false;
+            f32 cutoff = 0.0f;
+            u32 row = 0;
+        };
+        // The depth-like pass's draws of the same (depth prepass, shadows, pick). With `reads`, which
+        // takes an entry a draw, a draw reads its material from the table where it can.
         void EmitDepthInstanced(const RenderRecordContext& ctx, u32 shadowViewOffset, const MeshRenderData& head,
                                 const GpuMesh& mesh, bool skinned, u64 offsByteOffset, u32 count,
-                                rhi::BindGroupHandle instances, bool pick, Array<ResolvedDraw>& out);
+                                rhi::BindGroupHandle instances, bool pick, Array<ResolvedDraw>& out,
+                                Array<DepthTableRead>* reads = nullptr);
+        // Puts a run's draws (m_depthDraws, m_depthReads) and its instances' records
+        // (m_depthRecords) into m_drawMerger: the draws that read the material table each with
+        // records of its own, which carry its material, the rest over one set.
+        void MergeDepthRun();
         // A run of items: into m_drawMerger, its instances after its group's, unless the pass
         // feeds the forward (the camera's prepass), whose runs keep ranges of their own (below).
         void ResolveDepthInstanced(const RenderRecordContext& ctx, u32 shadowViewOffset,
@@ -666,12 +699,14 @@ export namespace foundation::render
         // The depth-like pipeline and material set (set 2) of a draw of `material` onto `d`; false
         // when no pipeline is had. With `depthStream` (the mesh has one), a shadow or depth prepass
         // draw of the built-in program reads it (VertexLayoutType::DepthStream), and `usesDepthStream`
-        // says so: the caller binds the stream.
-        bool DepthLikeDraw(const RenderRecordContext& ctx, materials::Material* material, bool pick, bool skinned, bool depthStream, ResolvedDraw& d, bool& usesDepthStream);
+        // says so: the caller binds the stream. With `read`, a material in the material table is read
+        // there where its program does, and `read` says what the records carry.
+        bool DepthLikeDraw(const RenderRecordContext& ctx, materials::Material* material, bool pick, bool skinned, bool depthStream, ResolvedDraw& d, bool& usesDepthStream,
+                           DepthTableRead* read = nullptr);
         // Pushes `base` once per range, each with its range's pipeline, material set and indices.
         void EmitDepthLike(const RenderRecordContext& ctx, const ResolvedDraw& base, const GpuMesh& mesh,
                            Span<const DepthLikeRange> ranges, bool pick, bool skinned,
-                           Array<ResolvedDraw>& out);
+                           Array<ResolvedDraw>& out, Array<DepthTableRead>* reads = nullptr);
 
         // Forward draw for a MultiMesh: bind this set's persistent InstanceData (set 1) and the shared draw offsets
         // ramp, one instanced draw per submesh material. There is no fill loop: the buffer already holds the
@@ -875,6 +910,9 @@ export namespace foundation::render
         rhi::BufferHandle m_noMaterialsBuf{};
         Array<u8> m_constants{*m_allocator};          // a material's constants, encoded
         Array<GpuDrawOffsets> m_runRecords{*m_allocator}; // the run being resolved
+        Array<ResolvedDraw> m_depthDraws{*m_allocator};   // and in a depth-like pass: its draws,
+        Array<DepthTableRead> m_depthReads{*m_allocator}; // what each reads of its material, none for a pick,
+        Array<MergedInstance> m_depthRecords{*m_allocator}; // and its instances' records
         u32 m_viewCount = 1;
         u32 m_drawSlots = 0; // the offsets ring's slots for this frame's draws (PrepareFrame)
         // Each retained mesh scene's records on the GPU (UploadMeshScene).

@@ -1058,15 +1058,21 @@ namespace foundation::render
                            {
                                return; // the prepass draws opaque meshes only, as for items
                            }
-                           Array<ResolvedDraw>& run = m_drawMerger.Open();
+                           m_depthDraws.Clear();
+                           m_depthReads.Clear();
                            EmitDepthInstanced(ctx, sv.byteOffset, head, mesh, skinned, /*offsets*/ 0, /*count*/ 0,
-                                              instances, pick, run);
-                           const i32 group = m_drawMerger.Join();
-                           if (group < 0)
+                                              instances, pick, m_depthDraws, pick ? nullptr : &m_depthReads);
+                           if (m_depthDraws.IsEmpty())
                            {
                                return;
                            }
                            const u32 count = static_cast<u32>(slots.Size());
+                           m_depthRecords.Resize(count);
+                           const auto write = [&](u32 k, const auto& record)
+                           {
+                               static_assert(sizeof(record) == sizeof(MergedInstance));
+                               MemCopy(&m_depthRecords[k], &record, sizeof(record));
+                           };
                            for (u32 k = 0; k < count; ++k)
                            {
                                const BoneSlot* bones = skinned ? SceneBones(retained, objects[k]) : nullptr;
@@ -1074,16 +1080,16 @@ namespace foundation::render
                                {
                                    // Each instance writes its own entity (index + 1, generation).
                                    const u64 entity = scene.Description(objects[k]).entityId;
-                                   m_drawMerger.Add(group, GpuPickDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
-                                                                               EntityTag::Generation(entity),
-                                                                               EntityTag::Index(entity) + 1u});
+                                   write(k, GpuPickDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
+                                                               EntityTag::Generation(entity), EntityTag::Index(entity) + 1u});
                                }
                                else
                                {
-                                   m_drawMerger.Add(group, GpuDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
-                                                                           bones != nullptr ? bones->prevBase : 0u, 0.0f});
+                                   write(k, GpuDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
+                                                           bones != nullptr ? bones->prevBase : 0u, 0.0f});
                                }
                            }
+                           MergeDepthRun();
                        });
         m_sceneDraws += EmitMerged(label, out);
     }
@@ -1122,6 +1128,7 @@ namespace foundation::render
         // A submesh's draw has instance records of its own (each with its material's row), where a
         // run's submeshes shared one set: room for them past what PrepareFrame counted.
         u64 more = 0;
+        u64 moreDepth = 0;
         for (const ExtractedScene* scene : scenes)
         {
             if (scene == nullptr)
@@ -1161,7 +1168,9 @@ namespace foundation::render
                 if (last == nullptr || md->overrideCount > 0 || md->submeshMaterialCount > 0 ||
                     last->overrideCount > 0 || last->submeshMaterialCount > 0 || md->material != last->material)
                 {
-                    more += PrepareMeshMaterials(*md);
+                    const ExtraRecords extra = PrepareMeshMaterials(*md);
+                    more += extra.forward;
+                    moreDepth += extra.depth;
                 }
                 last = md;
             }
@@ -1172,13 +1181,18 @@ namespace foundation::render
             {
                 if (scene->IsBatch(b) && !scene->BatchMembers(b).IsEmpty() && BatchPathDraws(scene->Batch(b)))
                 {
-                    more += static_cast<u64>(PrepareMeshMaterials(BatchHead(*scene, b))) * scene->BatchMembers(b).Size();
+                    const ExtraRecords extra = PrepareMeshMaterials(BatchHead(*scene, b));
+                    const u64 members = scene->BatchMembers(b).Size();
+                    more += extra.forward * members;
+                    moreDepth += extra.depth * members;
                 }
             }
         }
         if (more > 0)
         {
-            const u64 slots = m_drawSlots + more * m_viewCount * (1u + m_captureFacePasses);
+            const u64 cameras = static_cast<u64>(m_viewCount) * (1u + m_captureFacePasses);
+            const u64 slots = m_drawSlots + more * cameras +
+                              moreDepth * (cameras + ShadowCascades::kCount + m_localShadowPassCount);
             (void)m_offsetsRing.MakeRoom(static_cast<u32>(slots) * OffsetsAlignSlots());
         }
     }
@@ -1192,21 +1206,36 @@ namespace foundation::render
         return block <= mm.submeshMaterialCount ? mm.submeshMaterials[block - 1].Get() : nullptr;
     }
 
-    u32 MeshRenderer::PrepareMeshMaterials(const MeshRenderData& md)
+    MeshRenderer::ExtraRecords MeshRenderer::PrepareMeshMaterials(const MeshRenderData& md)
     {
+        // Whether a depth or shadow pass reads the material from the table: one it draws with no
+        // material at all has nothing to read.
+        const auto inDepth = [](materials::MaterialInstance& instance)
+        {
+            const materials::Material* material = instance.GetMaterial();
+            return instance.Table().ready && instance.Table().depth &&
+                   (material->pipeline.blendMode == materials::BlendMode::Masked || !material->depthShaderName.IsEmpty() ||
+                    MaterialEffectFlags(material) != shaders::ShaderFlags::None);
+        };
         materials::Material* first = md.material != nullptr ? md.material : m_defaultMaterial.Get();
-        PrepareTableMaterial(*InstanceFor(md, 0, first));
+        materials::MaterialInstance& own = *InstanceFor(md, 0, first);
+        PrepareTableMaterial(own);
+        bool depth = inDepth(own);
         for (u32 slot = 0; slot < md.submeshMaterialCount; ++slot)
         {
             if (materials::Material* material = md.submeshMaterials[slot].Get())
             {
-                PrepareTableMaterial(*InstanceFor(md, slot, material));
+                materials::MaterialInstance& instance = *InstanceFor(md, slot, material);
+                PrepareTableMaterial(instance);
+                depth = depth || inDepth(instance);
             }
         }
-        const u32 submeshes = md.mesh != nullptr && md.submeshMaterialCount > 0
+        // A level of a LOD chain draws its submeshes one by one too.
+        const u32 submeshes = md.mesh != nullptr && (md.submeshMaterialCount > 0 || md.mesh->lodCount > 1)
                                   ? static_cast<u32>(md.mesh->subMeshes.Size())
                                   : 1u;
-        return Max(submeshes, 1u) - 1u;
+        const u32 extra = Max(submeshes, 1u) - 1u;
+        return ExtraRecords{extra, depth ? extra : 0u};
     }
 
     void MeshRenderer::PrepareTableMaterial(materials::MaterialInstance& instance)
@@ -1240,6 +1269,10 @@ namespace foundation::render
         m_materialTable.Write(slot.row, m_constants.AsSpan());
         slot.textures = m_materials->PrepareTextureGroup(instance);
         slot.ready = slot.textures.IsValid() && slot.row + rows < GpuTableDrawOffsets::kMaxRows;
+        const StringView depth = material.depthShaderName.IsEmpty() ? StringView(u8"shadow_depth") : material.depthShaderName.AsView();
+        slot.depth = shaders::HasFlag(m_shaders->DeclaredVariants(depth, shaders::ShaderStage::Vertex), kTable) &&
+                     shaders::HasFlag(m_shaders->DeclaredVariants(depth, shaders::ShaderStage::Fragment), kTable);
+        slot.cutoff = CutoutThreshold(instance);
     }
 
     const materials::MaterialInstance::TableSlot*
@@ -2556,22 +2589,60 @@ namespace foundation::render
             return;
         }
 
-        Array<ResolvedDraw>& run = m_drawMerger.Open();
-        EmitDepthInstanced(ctx, shadowViewOffset, head, mesh, skinned, /*offsets*/ 0, /*count*/ 0, m_instanceBG, pick, run);
-        const i32 group = m_drawMerger.Join();
-        if (group < 0)
+        m_depthDraws.Clear();
+        m_depthReads.Clear();
+        EmitDepthInstanced(ctx, shadowViewOffset, head, mesh, skinned, /*offsets*/ 0, /*count*/ 0, m_instanceBG, pick,
+                           m_depthDraws, pick ? nullptr : &m_depthReads);
+        if (m_depthDraws.IsEmpty())
         {
             return;
         }
+        m_depthRecords.Resize(count);
         for (u32 k = 0; k < count; ++k)
         {
-            record(k, [&](const auto& r) { m_drawMerger.Add(group, r); });
+            record(k, [&](const auto& r) { MemCopy(&m_depthRecords[k], &r, sizeof(r)); });
+        }
+        MergeDepthRun();
+    }
+
+    void MeshRenderer::MergeDepthRun()
+    {
+        const auto readsTable = [this](usize draw) { return draw < m_depthReads.Size() && m_depthReads[draw].table; };
+        Array<ResolvedDraw>& shared = m_drawMerger.Open();
+        for (usize i = 0; i < m_depthDraws.Size(); ++i)
+        {
+            if (!readsTable(i))
+            {
+                shared.PushBack(m_depthDraws[i]);
+            }
+        }
+        if (const i32 group = m_drawMerger.Join(); group >= 0)
+        {
+            for (const MergedInstance& record : m_depthRecords)
+            {
+                m_drawMerger.Add(group, record);
+            }
+        }
+        for (usize i = 0; i < m_depthDraws.Size(); ++i)
+        {
+            if (!readsTable(i))
+            {
+                continue;
+            }
+            m_drawMerger.Open().PushBack(m_depthDraws[i]);
+            const i32 group = m_drawMerger.Join();
+            for (const MergedInstance& record : m_depthRecords)
+            {
+                m_drawMerger.Add(group, GpuDepthTableDrawOffsets{record.words[0], record.words[1], m_depthReads[i].cutoff,
+                                                                 m_depthReads[i].row});
+            }
         }
     }
 
     void MeshRenderer::EmitDepthInstanced(const RenderRecordContext& ctx, u32 shadowViewOffset, const MeshRenderData& head,
                                           const GpuMesh& mesh, bool skinned, u64 offsByteOffset, u32 count,
-                                          rhi::BindGroupHandle instances, bool pick, Array<ResolvedDraw>& out)
+                                          rhi::BindGroupHandle instances, bool pick, Array<ResolvedDraw>& out,
+                                          Array<DepthTableRead>* reads)
     {
         ResolvedDraw d{};
         d.viewSet = m_shadowViewBG;
@@ -2597,7 +2668,8 @@ namespace foundation::render
         const bool chain = head.mesh != nullptr && head.mesh->lodCount > 1;
         DepthLikeRanges(ctx, head.material, head.submeshMaterials, head.submeshMaterialCount,
                         DepthLikeSubMeshes(ctx, head, chain), chain, pick, m_depthRanges, &head);
-        EmitDepthLike(ctx, d, mesh, Span<const DepthLikeRange>(m_depthRanges.Data(), m_depthRanges.Size()), pick, skinned, out);
+        EmitDepthLike(ctx, d, mesh, Span<const DepthLikeRange>(m_depthRanges.Data(), m_depthRanges.Size()), pick, skinned, out,
+                      reads);
     }
 
     void MeshRenderer::ResolveMultiMesh(const RenderRecordContext& ctx, u32 viewOffset,
@@ -2848,7 +2920,7 @@ namespace foundation::render
 
     bool MeshRenderer::DepthLikeDraw(const RenderRecordContext& ctx, materials::Material* material,
                                      bool pick, bool skinned, bool depthStream, ResolvedDraw& d,
-                                     bool& usesDepthStream)
+                                     bool& usesDepthStream, DepthTableRead* read)
     {
         const DepthLikeChoice choice = DepthLikeFor(ctx, material, pick);
         materials::PipelineConfig config = choice.config;
@@ -2862,19 +2934,42 @@ namespace foundation::render
         rhi::BindGroupHandle matSet{};
         if (choice.materialSet && material != nullptr)
         {
-            rhi::BindGroupLayoutHandle set2 = m_materials->GetOrCreateLayout(*material);
-            layout = GetOrCreateShadowMaskedLayout(set2);
+            const bool builtIn =
+                config.shaderName == StringView(u8"shadow_depth") || config.shaderName == StringView(u8"pick_ids");
+            const bool cutOut = shaders::HasFlag(config.shaderFlags, shaders::ShaderFlags::AlphaTest);
             materials::MaterialInstance* const instance = InstanceFor(material);
-            matSet = m_materials->PrepareInstance(*instance, set2);
-            // A built-in program cuts out at the material's own threshold, as its forward draw
-            // does; a material's own program reads its cutoff itself.
-            if (shaders::HasFlag(config.shaderFlags, shaders::ShaderFlags::AlphaTest) &&
-                (config.shaderName == StringView(u8"shadow_depth") || config.shaderName == StringView(u8"pick_ids")))
+            const materials::MaterialInstance::TableSlot* table = read != nullptr ? TableSlotOf(*instance) : nullptr;
+            if (table != nullptr && table->depth)
             {
-                d.alphaThreshold = CutoutThreshold(*instance);
+                // Its effects and constants are the table's, and a cut-out's threshold is in the
+                // records: the set is its textures, which the built-in program samples for a
+                // cut-out alone.
+                *read = DepthTableRead{true, table->cutoff, table->constantsRow};
+                config.shaderFlags |= shaders::ShaderFlags::MaterialTable;
+                if (!builtIn || cutOut)
+                {
+                    layout = GetOrCreateShadowMaskedLayout(m_materials->GetOrCreateLayout(*material));
+                    matSet = table->textures;
+                }
+            }
+            else
+            {
+                rhi::BindGroupLayoutHandle set2 = m_materials->GetOrCreateLayout(*material);
+                layout = GetOrCreateShadowMaskedLayout(set2);
+                matSet = m_materials->PrepareInstance(*instance, set2);
+                // A built-in program cuts out at the material's own threshold, as its forward draw
+                // does; a material's own program reads its cutoff itself.
+                if (cutOut && builtIn)
+                {
+                    d.alphaThreshold = CutoutThreshold(*instance);
+                }
             }
             if (!layout.IsValid())
             {
+                if (read != nullptr)
+                {
+                    *read = DepthTableRead{};
+                }
                 // No layout over the material's set: the built-in program, without it.
                 layout = plain;
                 matSet = {};
@@ -2894,7 +2989,7 @@ namespace foundation::render
 
     void MeshRenderer::EmitDepthLike(const RenderRecordContext& ctx, const ResolvedDraw& base,
                                      const GpuMesh& mesh, Span<const DepthLikeRange> ranges,
-                                     bool pick, bool skinned, Array<ResolvedDraw>& out)
+                                     bool pick, bool skinned, Array<ResolvedDraw>& out, Array<DepthTableRead>* reads)
     {
         const u64 stride = (mesh.indexFormat == rhi::IndexFormat::UInt16) ? 2u : 4u;
         const bool depthStream = mesh.depthBuffer.IsValid();
@@ -2902,7 +2997,9 @@ namespace foundation::render
         {
             ResolvedDraw d = base;
             bool usesDepthStream = false;
-            if (!DepthLikeDraw(ctx, range.material, pick, skinned, depthStream, d, usesDepthStream))
+            DepthTableRead read;
+            if (!DepthLikeDraw(ctx, range.material, pick, skinned, depthStream, d, usesDepthStream,
+                               reads != nullptr ? &read : nullptr))
                 continue;
             if (usesDepthStream)
             {
@@ -2915,6 +3012,10 @@ namespace foundation::render
                 d.indexCount = range.indexCount;
             }
             out.PushBack(d);
+            if (reads != nullptr)
+            {
+                reads->PushBack(read);
+            }
         }
     }
 

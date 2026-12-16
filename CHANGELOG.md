@@ -104,7 +104,8 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 - Fonts: an imported font bakes a distance field, sharp at every size, where it baked a raster ramp of 10 to 32 pixels.
 - Rendering: meshes whose materials differ only by their values (colour, roughness and so on, not
   their textures) are drawn together, so a scene of many such materials costs far fewer draws.
-  Materials that sway in the wind join as well, each with its own wind. It
+  Materials that sway in the wind join as well, each with its own wind, and so do cut-outs in the
+  shadows, each with its own cut-off. It
   holds for the built-in materials and every surface shader. A low-level shader joins in by
   declaring `MATERIAL_TABLE` in both stages' variants and beginning its pixel stage with
   `LOAD_MATERIAL(input.materialRow);`; one that does not draws as before. Projects' custom shaders

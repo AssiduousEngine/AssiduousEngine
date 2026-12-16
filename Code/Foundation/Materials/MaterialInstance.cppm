@@ -274,6 +274,8 @@ export namespace foundation::materials
             u32 revision = 0;         // the Revision() the rows and the group were made from
             u64 shaderChanges = 0;    // and the shader system's Changes()
             bool ready = false;       // both were made, and the shader reads them
+            bool depth = false;       // and so does the program its depth and shadow draws run
+            f32 cutoff = 0.5f;        // the threshold the built-in one cuts out at
             rhi::BindGroupHandle textures{};
         };
         [[nodiscard]] TableSlot& Table() noexcept { return m_table; }

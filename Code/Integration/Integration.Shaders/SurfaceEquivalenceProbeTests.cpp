@@ -175,8 +175,9 @@ namespace
     // its depth and shadow draws run the surface's own pixel stage and cut the whole ball away.
     // `table` false takes MATERIAL_TABLE out of the surface programs' lattices: their materials'
     // constants, and their wind, then come from buffers of their own. `ballWind` is the ball's sway.
+    // `beside` adds a second masked ball of the same mesh, over its cut-off and with a wind of its own.
     Array<u8> RenderScene(rhi::Device& device, const SurfacePrograms& cooked, bool surface,
-                          bool cutOut = false, bool table = true, f32 ballWind = 0.15f)
+                          bool cutOut = false, bool table = true, f32 ballWind = 0.15f, bool beside = false)
     {
         Array<u8> pixels;
         shaders::ShaderSystemHost host{DefaultAllocator()};
@@ -256,6 +257,20 @@ shaders::ShaderFlags::AlphaTest).IsValid());
             b->material = ball.Get();
             b->sortBatchKey = BatchKey(sphere.Get(), ball.Get()); // as extraction sets it
             b->category = cutOut ? RenderCategories::Masked : RenderCategories::Opaque;
+            RefPtr<materials::Material> other = PbrMaterial(u8"other", Float4{0.2f, 0.6f, 0.3f, 0.9f}, 0.1f, 0.6f,
+                                                            surface, cooked, *wind, 0.5f);
+            other->pipeline.blendMode = materials::BlendMode::Masked;
+            if (beside)
+            {
+                MeshRenderData* o = scene.Add<MeshRenderData>();
+                o->world = Float4x4::Translation(Float3{1.8f, 1.3f, -6.5f});
+                o->worldCenter = Float3{1.8f, 1.3f, -6.5f};
+                o->worldRadius = 1.5f;
+                o->mesh = sphere.Get();
+                o->material = other.Get();
+                o->sortBatchKey = BatchKey(sphere.Get(), other.Get());
+                o->category = RenderCategories::Masked;
+            }
             MeshRenderData* g = scene.Add<MeshRenderData>();
             g->world = Float4x4::Translation(Float3{0.0f, 0.0f, -6.0f});
             g->worldCenter = Float3{0.0f, 0.0f, -6.0f};
@@ -430,6 +445,29 @@ shaders::ShaderFlags::AlphaTest).IsValid());
         CHECK(WorstDifference(tables[0], tables[1]) > 8u);
     }
 
+    // Two cut-outs of one mesh, one under its cut-off everywhere and one over it, which the shadow
+    // draws together from the material table: each keeps its own threshold and its own sway, in the
+    // surface's depth program and in the built-in one, as from buffers of their own.
+    void CutOutTableProbe(rhi::Device& device, const char* name)
+    {
+        INFO(doctest::String(name));
+        constexpr f32 kWind = 0.15f;
+        const Array<u8> buffer = RenderScene(device, *g_cooked, true, true, /*table*/ false, kWind, /*beside*/ true);
+        const Array<u8> table = RenderScene(device, *g_cooked, true, true, /*table*/ true, kWind, /*beside*/ true);
+        const Array<u8> builtIn = RenderScene(device, *g_cooked, false, true, /*table*/ true, kWind, /*beside*/ true);
+        const Array<u8> alone = RenderScene(device, *g_cooked, true, true, /*table*/ true, kWind, /*beside*/ false);
+        REQUIRE(buffer.Size() == kSize * kSize * 4u);
+        REQUIRE(table.Size() == buffer.Size());
+        REQUIRE(builtIn.Size() == buffer.Size());
+        REQUIRE(alone.Size() == buffer.Size());
+        const u32 worst = WorstDifference(buffer, table);
+        const u32 worstBuiltIn = WorstDifference(builtIn, table);
+        MESSAGE(doctest::String(name), " cut-outs: worst channel difference ", worst, ", from the built-in ", worstBuiltIn);
+        CHECK(worst <= 1u);
+        CHECK(worstBuiltIn <= 3u);
+        CHECK(WorstDifference(alone, table) > 8u); // the second ball does draw
+    }
+
     void ForEachBackend(void (*probe)(rhi::Device&, const char*))
     {
 #ifdef OPTION_HAS_VULKAN
@@ -519,6 +557,22 @@ TEST_CASE("surface shader: its properties from the material table draw what its 
     REQUIRE(cooked.ok);
     g_cooked = &cooked;
     ForEachBackend(&TableProbe);
+    g_cooked = nullptr;
+}
+
+TEST_CASE("surface shader: cut-outs drawn together in a shadow each keep their own threshold and sway")
+{
+    shaders::Compiler* compiler = nullptr;
+    if (!shaders::createCompiler(shaders::CompilerDesc{}, compiler).IsOk() || compiler == nullptr)
+    {
+        MESSAGE("DXC unavailable; skipping");
+        return;
+    }
+    compiler->Destroy();
+    const SurfacePrograms cooked = CookSurfacePbr();
+    REQUIRE(cooked.ok);
+    g_cooked = &cooked;
+    ForEachBackend(&CutOutTableProbe);
     g_cooked = nullptr;
 }
 
