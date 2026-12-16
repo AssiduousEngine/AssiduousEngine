@@ -132,9 +132,11 @@ namespace foundation::render
                                                          /*stride*/ sizeof(GpuInstance)), // StructuredBuffer<InstanceData>
                 rhi::BindGroupLayoutEntry::UniformBuffer(1, rhi::ShaderStage::Vertex),    // cbuffer InstanceSet
                 offsets,                                                                   // StructuredBuffer<uint4> DrawOffsets
+                rhi::BindGroupLayoutEntry::StorageBuffer(3, rhi::ShaderStage::Fragment, /*readOnly*/ true,
+                                                         /*stride*/ MaterialTable::kRowBytes), // MaterialRows
             };
             rhi::BindGroupLayoutDesc d{};
-            d.entries = Span<const rhi::BindGroupLayoutEntry>{instEntries, 3};
+            d.entries = Span<const rhi::BindGroupLayoutEntry>{instEntries, 4};
             if (!m_device->CreateBindGroupLayout(d, m_instanceLayout).IsOk())
             {
                 return Status{ErrorCode::Unknown};
@@ -155,6 +157,16 @@ namespace foundation::render
             {
                 *p = GpuInstanceSet{};
                 m_device->Unmap(m_noFadeSetBuf);
+            }
+            // The material table's place in set 1 while the table has no buffer: nothing reads it.
+            rhi::BufferDesc rows{};
+            rows.size = MaterialTable::kRowBytes;
+            rows.usage = rhi::BufferUsage::StorageRead | rhi::BufferUsage::CopyDst;
+            rows.memory = rhi::MemoryLocation::CpuToGpu;
+            rows.label = u8"mesh.materials.none";
+            if (!m_device->CreateBuffer(rows, m_noMaterialsBuf).IsOk())
+            {
+                return Status{ErrorCode::Unknown};
             }
         }
 
@@ -308,9 +320,10 @@ namespace foundation::render
         // otherwise starve the camera's own draws, and meshes would vanish with their shadows drawn.
         // Each run starts on the storage offset alignment, so a run may skip up to that many slots
         // less one: room for every run to skip them (each run at least one slot).
-        const u32 drawCap = InstanceSlotsPerFrame(
+        m_drawSlots = InstanceSlotsPerFrame(
             maxDraws, m_shadowCasterDraws, ShadowCascades::kCount + m_localShadowPassCount,
-            m_captureFacePasses + m_pickPasses) * OffsetsAlignSlots();
+            m_captureFacePasses + m_pickPasses);
+        const u32 drawCap = m_drawSlots * OffsetsAlignSlots();
         // Pick passes take a shadow-view slot each, as shadow passes do.
         const u32 shadowViewCap = kMaxShadowPasses + m_pickPasses;
         if (!m_shadowViewRing.Reserve(shadowViewCap) ||
@@ -491,8 +504,9 @@ namespace foundation::render
         {
             return false;
         }
+        const rhi::BufferHandle materials = MaterialRows();
         if (m_instanceBG.IsValid() && m_instanceBGGen == m_instanceTable.Generation() &&
-            m_instanceBGOffsetsGen == m_offsetsRing.Generation())
+            m_instanceBGOffsetsGen == m_offsetsRing.Generation() && m_instanceBGMaterials == materials)
         {
             return true;
         }
@@ -503,10 +517,11 @@ namespace foundation::render
             rhi::BindGroupEntry::BufferEntry(m_noFadeSetBuf, 0, m_device->Describe(m_noFadeSetBuf)->size),
             // A frame region's bytes, at each draw's own run (the dynamic offset).
             rhi::BindGroupEntry::BufferEntry(offsets, 0, m_offsetsRing.RegionBytes()),
+            rhi::BindGroupEntry::BufferEntry(materials, 0, m_device->Describe(materials)->size),
         };
         rhi::BindGroupDesc desc{};
         desc.layout = m_instanceLayout;
-        desc.entries = Span<const rhi::BindGroupEntry>{entries, 3u};
+        desc.entries = Span<const rhi::BindGroupEntry>{entries, 4u};
         if (!m_device->CreateBindGroup(desc, m_instanceBG).IsOk())
         {
             m_instanceBG = {};
@@ -514,6 +529,7 @@ namespace foundation::render
         }
         m_instanceBGGen = m_instanceTable.Generation();
         m_instanceBGOffsetsGen = m_offsetsRing.Generation();
+        m_instanceBGMaterials = materials;
         return true;
     }
 
@@ -530,11 +546,17 @@ namespace foundation::render
         retained.stats = {};
         retained.gpu.Upload(encoder, m_frameIndex, scene.Records(), scene.ChangedSlots(), retained.stats);
         m_sceneBytes += retained.stats.bytes;
+        EnsureMeshSceneGroup(retained);
+    }
+
+    void MeshRenderer::EnsureMeshSceneGroup(RetainedInstances& retained)
+    {
         const rhi::BufferHandle buffer = retained.gpu.Buffer();
         const rhi::BufferHandle offsets = m_offsetsRing.Buffer();
-        if (!buffer.IsValid() || !offsets.IsValid() ||
+        const rhi::BufferHandle materials = MaterialRows();
+        if (!buffer.IsValid() || !offsets.IsValid() || !materials.IsValid() ||
             (retained.group.IsValid() && retained.groupGeneration == retained.gpu.Generation() &&
-             retained.groupOffsetsGeneration == m_offsetsRing.Generation()))
+             retained.groupOffsetsGeneration == m_offsetsRing.Generation() && retained.groupMaterials == materials))
         {
             return;
         }
@@ -547,10 +569,11 @@ namespace foundation::render
             rhi::BindGroupEntry::BufferEntry(buffer, 0, static_cast<u64>(retained.gpu.Capacity()) * sizeof(GpuInstance)),
             rhi::BindGroupEntry::BufferEntry(m_noFadeSetBuf, 0, m_device->Describe(m_noFadeSetBuf)->size),
             rhi::BindGroupEntry::BufferEntry(offsets, 0, m_offsetsRing.RegionBytes()),
+            rhi::BindGroupEntry::BufferEntry(materials, 0, m_device->Describe(materials)->size),
         };
         rhi::BindGroupDesc desc{};
         desc.layout = m_instanceLayout;
-        desc.entries = Span<const rhi::BindGroupEntry>{entries, 3u};
+        desc.entries = Span<const rhi::BindGroupEntry>{entries, 4u};
         if (!m_device->CreateBindGroup(desc, retained.group).IsOk())
         {
             retained.group = {};
@@ -558,6 +581,7 @@ namespace foundation::render
         }
         retained.groupGeneration = retained.gpu.Generation();
         retained.groupOffsetsGeneration = m_offsetsRing.Generation();
+        retained.groupMaterials = materials;
     }
 
     rhi::BindGroupHandle MeshRenderer::MeshSceneInstances(const MeshScene& scene) const noexcept
@@ -824,6 +848,30 @@ namespace foundation::render
         }
     }
 
+    MeshRenderData MeshRenderer::BatchHead(const MeshScene& scene, u32 index)
+    {
+        const MeshBatchView batch = scene.Batch(index);
+        MeshRenderData head;
+        head.mesh = batch.mesh;
+        head.material = batch.materials.IsEmpty() ? nullptr : batch.materials[0].Get();
+        head.submeshMaterials = batch.materials.Size() > 1 ? batch.materials.Data() : nullptr;
+        head.submeshMaterialCount = batch.materials.Size() > 1 ? static_cast<u32>(batch.materials.Size()) : 0u;
+        head.fade = batch.faded ? 1.0f : 0.0f; // a faded batch draws dithered (ConfigFor)
+        const Span<const u32> members = scene.BatchMembers(index);
+        if (batch.alone && !members.IsEmpty())
+        {
+            // Its one member's own properties: the forward draws with instances of its own
+            // (InstanceFor), kept by its scene and entity, as its item's would be.
+            const MeshObjectDescription& only = scene.Description(members[0]);
+            head.overrides = only.overrides.Data();
+            head.overrideCount = static_cast<u32>(only.overrides.Size());
+            head.overrideVersion = only.overrideVersion;
+            head.scene = only.scene;
+            head.entityId = only.entityId;
+        }
+        return head;
+    }
+
     void MeshRenderer::GroupMeshScene(
         const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly,
         const Function<void(const MeshRenderData& head, const GpuMesh& mesh, bool skinned, Span<const u32> slots,
@@ -866,25 +914,9 @@ namespace foundation::render
                     continue;
                 }
                 // What every member shares: the batch's mesh, materials and category, the level forced.
-                MeshRenderData head;
+                MeshRenderData head = BatchHead(scene, run.batch);
                 head.rendererId = RendererId();
-                head.mesh = batch.mesh;
-                head.material = batch.materials.IsEmpty() ? nullptr : batch.materials[0].Get();
-                head.submeshMaterials = batch.materials.Size() > 1 ? batch.materials.Data() : nullptr;
-                head.submeshMaterialCount = batch.materials.Size() > 1 ? static_cast<u32>(batch.materials.Size()) : 0u;
                 head.forceLod = static_cast<i32>(level);
-                head.fade = batch.faded ? 1.0f : 0.0f; // a faded batch draws dithered (ConfigFor)
-                if (batch.alone)
-                {
-                    // Its one member's own properties: the forward draws with instances of its own
-                    // (InstanceFor), kept by its scene and entity, as its item's would be.
-                    const MeshObjectDescription& only = scene.Description(members[0]);
-                    head.overrides = only.overrides.Data();
-                    head.overrideCount = static_cast<u32>(only.overrides.Size());
-                    head.overrideVersion = only.overrideVersion;
-                    head.scene = only.scene;
-                    head.entityId = only.entityId;
-                }
                 const Array<u32>& objects = m_sceneLodObjects[level];
                 // A mesh split by category draws once per opaque or masked category, each its own
                 // slots' submeshes (categorySlots), as extraction's items of it do; its blended
@@ -947,25 +979,21 @@ namespace foundation::render
         }
         const UniquePtr<RetainedInstances>* found = m_meshScenes.Find(&scene);
         const RetainedInstances* retained = found != nullptr ? found->Get() : nullptr;
+        m_drawMerger.Clear();
+        const usize drawnBefore = out.Size();
         GroupMeshScene(ctx, scene, /*castersOnly*/ false,
                        [&](const MeshRenderData& head, const GpuMesh& mesh, bool skinned, Span<const u32> slots,
                            Span<const u32> objects)
                        {
                            const u32 count = static_cast<u32>(slots.Size());
-                           const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count, m_offsetsAlign);
-                           if (!offs.ok)
-                           {
-                               WarnInstanceRingFull("forward (mesh scene)", count, m_offsetsRing.FrameAllocatedSlots());
-                               return;
-                           }
-                           GpuDrawOffsets* od = static_cast<GpuDrawOffsets*>(offs.ptr);
+                           m_runRecords.Resize(count);
                            for (u32 k = 0; k < count; ++k)
                            {
                                // Each member's own fade (0 in an unfaded batch) and bones, as an item's.
                                const BoneSlot* bones = skinned ? SceneBones(retained, objects[k]) : nullptr;
-                               od[k] = GpuDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
-                                                      bones != nullptr ? bones->prevBase : 0u,
-                                                      scene.Description(objects[k]).fade};
+                               m_runRecords[k] = GpuDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
+                                                                bones != nullptr ? bones->prevBase : 0u,
+                                                                scene.Description(objects[k]).fade};
                            }
                            materials::Material* mat = head.material != nullptr ? head.material : m_defaultMaterial.Get();
                            materials::PipelineConfig config = ConfigFor(head, ctx);
@@ -974,10 +1002,11 @@ namespace foundation::render
                                config.vertexLayout = materials::VertexLayoutType::SkinnedMesh;
                                config.shaderFlags |= shaders::ShaderFlags::Skinned;
                            }
-                           EmitInstanced(ctx, viewOffset, clusterBG, head, mesh, config, mat, skinned, offs.byteOffset,
-                                         count, instances, out);
-                           ++m_sceneDraws;
+                           EmitInstanced(ctx, viewOffset, clusterBG, head, mesh, config, mat, skinned,
+                                         m_runRecords.AsSpan(), nullptr, instances, out);
                        });
+        (void)EmitMerged("forward (mesh scene)", out);
+        m_sceneDraws += static_cast<u32>(out.Size() - drawnBefore);
     }
 
     void MeshRenderer::ResolveMeshSceneDepth(const RenderRecordContext& ctx, const MeshScene& scene,
@@ -1020,7 +1049,7 @@ namespace foundation::render
         // Batches whose draws are the same but for the instances they read (objects of different
         // materials that a depth-like pass draws alike) are joined: one draw over all their
         // instances, which go into the offsets ring together.
-        m_depthMerger.Clear();
+        m_drawMerger.Clear();
         GroupMeshScene(ctx, scene, /*castersOnly*/ pass == MeshSceneDepthPass::Shadow,
                        [&](const MeshRenderData& head, const GpuMesh& mesh, bool skinned, Span<const u32> slots,
                            Span<const u32> objects)
@@ -1029,10 +1058,10 @@ namespace foundation::render
                            {
                                return; // the prepass draws opaque meshes only, as for items
                            }
-                           Array<ResolvedDraw>& run = m_depthMerger.Open();
+                           Array<ResolvedDraw>& run = m_drawMerger.Open();
                            EmitDepthInstanced(ctx, sv.byteOffset, head, mesh, skinned, /*offsets*/ 0, /*count*/ 0,
                                               instances, pick, run);
-                           const i32 group = m_depthMerger.Join();
+                           const i32 group = m_drawMerger.Join();
                            if (group < 0)
                            {
                                return;
@@ -1045,18 +1074,18 @@ namespace foundation::render
                                {
                                    // Each instance writes its own entity (index + 1, generation).
                                    const u64 entity = scene.Description(objects[k]).entityId;
-                                   m_depthMerger.Add(group, GpuPickDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
+                                   m_drawMerger.Add(group, GpuPickDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
                                                                                EntityTag::Generation(entity),
                                                                                EntityTag::Index(entity) + 1u});
                                }
                                else
                                {
-                                   m_depthMerger.Add(group, GpuDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
+                                   m_drawMerger.Add(group, GpuDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
                                                                            bones != nullptr ? bones->prevBase : 0u, 0.0f});
                                }
                            }
                        });
-        m_sceneDraws += EmitMergedDepth(label, out);
+        m_sceneDraws += EmitMerged(label, out);
     }
 
     void MeshRenderer::ForgetMeshScene(const MeshScene& scene)
@@ -1087,6 +1116,147 @@ namespace foundation::render
         return m_instanceBG.IsValid();
     }
 
+    void MeshRenderer::PrepareMaterials(Span<const ExtractedScene* const> scenes)
+    {
+        PROFILE_SCOPE("mesh.materials");
+        // A submesh's draw has instance records of its own (each with its material's row), where a
+        // run's submeshes shared one set: room for them past what PrepareFrame counted.
+        u64 more = 0;
+        for (const ExtractedScene* scene : scenes)
+        {
+            if (scene == nullptr)
+            {
+                continue;
+            }
+            const MeshRenderData* last = nullptr;
+            for (const RenderData* data : scene->Items())
+            {
+                if (data == nullptr || data->rendererId != RendererId() ||
+                    data->category == RenderCategories::Transparent)
+                {
+                    continue;
+                }
+                const auto* md = static_cast<const MeshRenderData*>(data);
+                if (md->multiMesh)
+                {
+                    continue;
+                }
+                // Neighbours mostly draw with the same material, prepared already.
+                if (last == nullptr || md->overrideCount > 0 || md->submeshMaterialCount > 0 ||
+                    last->overrideCount > 0 || last->submeshMaterialCount > 0 || md->material != last->material)
+                {
+                    more += PrepareMeshMaterials(*md);
+                }
+                last = md;
+            }
+        }
+        for (const MeshScene* scene : m_frameMeshScenes)
+        {
+            for (u32 b = 0; b < scene->BatchIndexEnd(); ++b)
+            {
+                if (scene->IsBatch(b) && !scene->BatchMembers(b).IsEmpty() && BatchPathDraws(scene->Batch(b)))
+                {
+                    more += static_cast<u64>(PrepareMeshMaterials(BatchHead(*scene, b))) * scene->BatchMembers(b).Size();
+                }
+            }
+        }
+        if (more > 0)
+        {
+            const u64 slots = m_drawSlots + more * m_viewCount * (1u + m_captureFacePasses);
+            (void)m_offsetsRing.MakeRoom(static_cast<u32>(slots) * OffsetsAlignSlots());
+        }
+    }
+
+    u32 MeshRenderer::PrepareMeshMaterials(const MeshRenderData& md)
+    {
+        materials::Material* first = md.material != nullptr ? md.material : m_defaultMaterial.Get();
+        PrepareTableMaterial(*InstanceFor(md, 0, first));
+        for (u32 slot = 0; slot < md.submeshMaterialCount; ++slot)
+        {
+            if (materials::Material* material = md.submeshMaterials[slot].Get())
+            {
+                PrepareTableMaterial(*InstanceFor(md, slot, material));
+            }
+        }
+        const u32 submeshes = md.mesh != nullptr && md.submeshMaterialCount > 0
+                                  ? static_cast<u32>(md.mesh->subMeshes.Size())
+                                  : 1u;
+        return Max(submeshes, 1u) - 1u;
+    }
+
+    void MeshRenderer::PrepareTableMaterial(materials::MaterialInstance& instance)
+    {
+        materials::MaterialInstance::TableSlot& slot = instance.Table();
+        if (slot.revision == instance.Revision() && slot.shaderChanges == m_shaders->Changes())
+        {
+            return;
+        }
+        slot.revision = instance.Revision();
+        slot.shaderChanges = m_shaders->Changes();
+        slot.ready = false;
+        const materials::Material& material = *instance.GetMaterial();
+        const StringView shader = material.pipeline.shaderName;
+        constexpr shaders::ShaderFlags kTable = shaders::ShaderFlags::MaterialTable;
+        const u32 rows = MaterialTable::RowsFor(material.UniformDataSize());
+        if (rows == 0 || !shaders::HasFlag(m_shaders->DeclaredVariants(shader, shaders::ShaderStage::Vertex), kTable) ||
+            !shaders::HasFlag(m_shaders->DeclaredVariants(shader, shaders::ShaderStage::Fragment), kTable))
+        {
+            ReleaseTableRows(instance);
+            return;
+        }
+        if (slot.rowCount != rows)
+        {
+            ReleaseTableRows(instance);
+            slot.row = m_materialTable.Allocate(rows);
+            slot.rowCount = rows;
+        }
+        materials::MaterialSystem::EncodeConstants(instance, m_constants);
+        m_materialTable.Write(slot.row, m_constants.AsSpan());
+        slot.textures = m_materials->PrepareTextureGroup(instance);
+        slot.ready = slot.textures.IsValid() && slot.row + rows <= GpuTableDrawOffsets::kMaxRows;
+    }
+
+    const materials::MaterialInstance::TableSlot*
+    MeshRenderer::TableSlotOf(materials::MaterialInstance& instance) const noexcept
+    {
+        const materials::MaterialInstance::TableSlot& slot = instance.Table();
+        // An effect's values are in a buffer of the instance's own, which the shared group leaves out.
+        return slot.ready && slot.revision == instance.Revision() && slot.shaderChanges == m_shaders->Changes() &&
+                       MaterialEffectFlags(instance.GetMaterial()) == shaders::ShaderFlags::None
+                   ? &slot
+                   : nullptr;
+    }
+
+    bool MeshRenderer::DrawsFromTable(const MeshRenderData& md)
+    {
+        materials::Material* first = md.material != nullptr ? md.material : m_defaultMaterial.Get();
+        if (TableSlotOf(*InstanceFor(md, 0, first)) == nullptr)
+        {
+            return false;
+        }
+        for (u32 slot = 0; slot < md.submeshMaterialCount; ++slot)
+        {
+            materials::Material* material = md.submeshMaterials[slot].Get();
+            if (material != nullptr && TableSlotOf(*InstanceFor(md, slot, material)) == nullptr)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void MeshRenderer::ReleaseTableRows(materials::MaterialInstance& instance)
+    {
+        materials::MaterialInstance::TableSlot& slot = instance.Table();
+        if (slot.rowCount > 0)
+        {
+            m_materialTable.Free(slot.row, slot.rowCount);
+        }
+        slot.row = MaterialTable::kNoRow;
+        slot.rowCount = 0;
+        slot.ready = false;
+    }
+
     void MeshRenderer::UploadSkinning(Span<const ExtractedScene* const> scenes, rhi::CommandEncoder& encoder)
     {
         PROFILE_SCOPE("mesh.skinning");
@@ -1096,6 +1266,16 @@ namespace foundation::render
         if (!m_ready)
         {
             return;
+        }
+        PrepareMaterials(scenes);
+        m_materialTable.Upload(encoder, m_frameIndex); // their changed rows, before any pass reads one
+        // The table's buffer or the offsets ring may be a new one since the scenes' records went up.
+        for (const MeshScene* scene : m_frameMeshScenes)
+        {
+            if (UniquePtr<RetainedInstances>* retained = m_meshScenes.Find(scene))
+            {
+                EnsureMeshSceneGroup(**retained);
+            }
         }
         UploadInstances(scenes, encoder); // every plain mesh's record, before any pass reads one
         UploadMultiMeshes(scenes); // ensure and upload the persistent instanced-mesh buffers (once per frame)
@@ -1583,8 +1763,9 @@ namespace foundation::render
         // part bound at the draw's part by its dynamic offset. Made again when any of them changes.
         const rhi::BufferHandle offsets = set->skinned ? set->offsetsBuf : m_rampBuffer;
         const u64 window = static_cast<u64>(set->skinned ? set->offsetsCapacity : m_rampCapacity) * sizeof(GpuDrawOffsets);
+        const rhi::BufferHandle materials = MaterialRows();
         if (set->instanceBuf.IsValid() && offsets.IsValid() &&
-            (set->groupsOffsets != offsets || set->groupsWindow != window || !set->instanceBG[region].IsValid()))
+            (set->groupsOffsets != offsets || set->groupsMaterials != materials || set->groupsWindow != window || !set->instanceBG[region].IsValid()))
         {
             for (u32 r = 0; r < kMultiMeshMaxFiF; ++r)
             {
@@ -1603,10 +1784,11 @@ namespace foundation::render
                     rhi::BindGroupEntry::BufferEntry(set->setBuf, static_cast<u64>(r) * kViewSlot,
                                                      sizeof(GpuInstanceSet)),
                     rhi::BindGroupEntry::BufferEntry(offsets, 0, window),
+                    rhi::BindGroupEntry::BufferEntry(materials, 0, m_device->Describe(materials)->size),
                 };
                 rhi::BindGroupDesc bgd{};
                 bgd.layout = m_instanceLayout;
-                bgd.entries = Span<const rhi::BindGroupEntry>{be, 3};
+                bgd.entries = Span<const rhi::BindGroupEntry>{be, 4};
                 if (!m_device->CreateBindGroup(bgd, set->instanceBG[r]).IsOk())
                 {
                     set->instanceBG[r] = {};
@@ -1615,6 +1797,7 @@ namespace foundation::render
                 }
             }
             set->groupsOffsets = offsets;
+            set->groupsMaterials = materials;
             set->groupsWindow = window;
         }
         set->activeInstanceBG = set->instanceBG[region];
@@ -1885,6 +2068,7 @@ namespace foundation::render
         }
 
         const bool allowInstancing = (items[0].data->category != RenderCategories::Transparent);
+        m_drawMerger.Clear();
 
         usize i = 0;
         while (i < items.Size())
@@ -1938,6 +2122,7 @@ namespace foundation::render
             }
             i = j;
         }
+        (void)EmitMerged("forward", out);
     }
 
     void MeshRenderer::ResolveDepthOnly(const RenderRecordContext& ctx, Span<const DrawItem> items,
@@ -1989,7 +2174,7 @@ namespace foundation::render
 
         // Runs whose draws are the same but for their instances (items of different materials that a
         // depth-like pass draws alike) are joined into one draw, placed once every run is resolved.
-        m_depthMerger.Clear();
+        m_drawMerger.Clear();
         usize i = 0;
         while (i < items.Size())
         {
@@ -2039,7 +2224,7 @@ namespace foundation::render
             }
             i = j;
         }
-        (void)EmitMergedDepth("depth/shadow", out);
+        (void)EmitMerged("depth/shadow", out);
     }
 
     // What this frame wrote for the GPU, per kind, as profiler counters (a measurement reads them):
@@ -2107,53 +2292,34 @@ namespace foundation::render
             config.vertexLayout = materials::VertexLayoutType::SkinnedMesh;
             config.shaderFlags |= shaders::ShaderFlags::Skinned;
         }
-        // The camera depth prepass already filled this group's InstanceData and draw offsets (identical objects,
-        // same order) and cached the range; reuse it instead of allocating and filling again. Falls
-        // back to a fresh fill on a miss (no prepass, count mismatch, or ring exhausted). A faded run is
+        if (!RunHasSlots(items, first, count))
+        {
+            return;
+        }
+        m_runRecords.Resize(count);
+        for (u32 k = 0; k < count; ++k)
+        {
+            const auto* md = static_cast<const MeshRenderData*>(items[first + k].data);
+            const bool boned = skinned && md->boneSlotted;
+            m_runRecords[k] = GpuDrawOffsets{md->instanceSlot, boned ? md->boneBase : 0u, boned ? md->prevBoneBase : 0u,
+                                             md->fade};
+        }
+        // The camera depth prepass already wrote this run's records (identical objects, same order) and
+        // cached the range, which a draw with no material row in its records reuses. A faded run is
         // never prepassed, and a solid group of the same mesh and material must not lend it its range.
-        const bool faded = head.fade > 0.0f;
-        u64 offsByteOffset;
         const InstShare* shared =
-            faded ? nullptr : m_instShareCache.Find(InstShareKey(ctx.view, items[first].data));
-        if (shared != nullptr && shared->count == count)
-        {
-            offsByteOffset = shared->offsByteOffset;
-        }
-        else
-        {
-            if (!RunHasSlots(items, first, count))
-            {
-                return;
-            }
-            const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count, m_offsetsAlign);
-            if (!offs.ok)
-            {
-                WarnInstanceRingFull("forward", count, m_offsetsRing.FrameAllocatedSlots());
-                return;
-            }
-            GpuDrawOffsets* od = static_cast<GpuDrawOffsets*>(offs.ptr);
-            for (u32 k = 0; k < count; ++k)
-            {
-                const auto* md = static_cast<const MeshRenderData*>(items[first + k].data);
-                u32 boneBase = 0, prevBase = 0;
-                if (skinned && md->boneSlotted)
-                {
-                    boneBase = md->boneBase;
-                    prevBase = md->prevBoneBase;
-                }
-                od[k] = GpuDrawOffsets{md->instanceSlot, boneBase, prevBase, md->fade};
-            }
-            offsByteOffset = offs.byteOffset;
-        }
+            head.fade > 0.0f ? nullptr : m_instShareCache.Find(InstShareKey(ctx.view, items[first].data));
+        const u64* written = shared != nullptr && shared->count == count ? &shared->offsByteOffset : nullptr;
 
-        EmitInstanced(ctx, viewOffset, clusterBG, head, mesh, config, mat, skinned, offsByteOffset, count, m_instanceBG, out);
+        EmitInstanced(ctx, viewOffset, clusterBG, head, mesh, config, mat, skinned, m_runRecords.AsSpan(), written,
+                      m_instanceBG, out);
     }
 
     void MeshRenderer::EmitInstanced(const RenderRecordContext& ctx, u32 viewOffset, rhi::BindGroupHandle clusterBG,
                                      const MeshRenderData& head, const GpuMesh& mesh,
                                      const materials::PipelineConfig& config, materials::Material* mat, bool skinned,
-                                     u64 offsByteOffset, u32 count, rhi::BindGroupHandle instances,
-                                     Array<ResolvedDraw>& out)
+                                     Span<const GpuDrawOffsets> records, const u64* written,
+                                     rhi::BindGroupHandle instances, Array<ResolvedDraw>& out)
     {
         // Shared per-submesh draw state (view, instance and cluster sets, vertex and index buffers, skinning).
         ResolvedDraw base{};
@@ -2161,8 +2327,7 @@ namespace foundation::render
         base.viewOffset = viewOffset;
         base.viewDynamic = true; // set 0: view
         base.drawSet = instances;
-        base.drawDynamic = true;                         // set 1: instances (whole), and
-        base.drawOffset = static_cast<u32>(offsByteOffset); // this run's draw offsets (DrawOffsets)
+        base.drawDynamic = true; // set 1: instances (whole), and each draw's own offsets
         base.clusterSet = clusterBG; // set 3: cluster lists
         base.vertexBuffer0 = mesh.vertexBuffer;
         base.vertexOffset0 = mesh.vertexOffset;
@@ -2173,7 +2338,31 @@ namespace foundation::render
         }
         base.indexBuffer = mesh.indexBuffer;
         base.indexFormat = mesh.indexFormat;
-        base.instanceCount = count;
+        base.instanceCount = static_cast<u32>(records.Size());
+
+        // The records as they are, for the draws that bind their material's own constants: the
+        // prepass's range, else written once, by the first of them.
+        bool placed = written != nullptr;
+        u64 placedAt = placed ? *written : 0u;
+        const auto place = [&]() -> bool
+        {
+            if (!placed)
+            {
+                const u32 count = static_cast<u32>(records.Size());
+                const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count, m_offsetsAlign);
+                if (!offs.ok)
+                {
+                    WarnInstanceRingFull("forward", count, m_offsetsRing.FrameAllocatedSlots());
+                    return false;
+                }
+                MemCopy(offs.ptr, records.Data(), records.Size() * sizeof(GpuDrawOffsets));
+                placedAt = offs.byteOffset;
+                placed = true;
+            }
+            return true;
+        };
+        // A transparent draw keeps its place in the sorted order, so it does not join another.
+        const bool joins = head.category != RenderCategories::Transparent;
 
         // Emit one instanced draw for an index sub-range with `m`'s material (set 2 is its bind group):
         // the run's own instance of it when its mesh overrides properties in that `slot` (a mesh with
@@ -2187,7 +2376,13 @@ namespace foundation::render
             {
                 return;
             }
-            const materials::PipelineConfig own = SlotConfigFor(head, config, m, ctx, skinned);
+            materials::PipelineConfig own = SlotConfigFor(head, config, m, ctx, skinned);
+            materials::MaterialInstance& instance = *InstanceFor(head, slot, use);
+            const materials::MaterialInstance::TableSlot* table = joins ? TableSlotOf(instance) : nullptr;
+            if (table != nullptr)
+            {
+                own.shaderFlags |= shaders::ShaderFlags::MaterialTable;
+            }
             rhi::RenderPipelineHandle pso = m_psoCache->GetPipeline(own, plLayout, ctx.colorFormat);
             if (!pso.IsValid())
             {
@@ -2195,9 +2390,26 @@ namespace foundation::render
             }
             ResolvedDraw d = base;
             d.pso = pso;
-            d.materialSet = m_materials->PrepareInstance(*InstanceFor(head, slot, use), set2);
             d.indexOffset = indexOffset;
             d.indexCount = indexCount;
+            if (table != nullptr)
+            {
+                d.materialSet = table->textures;
+                m_drawMerger.Open().PushBack(d);
+                const i32 group = m_drawMerger.Join();
+                for (const GpuDrawOffsets& r : records)
+                {
+                    m_drawMerger.Add(group, GpuTableDrawOffsets{r.instanceIndex, r.boneBase, r.prevBoneBase,
+                                                                GpuTableDrawOffsets::Pack(table->row, r.fade)});
+                }
+                return;
+            }
+            if (!place())
+            {
+                return;
+            }
+            d.drawOffset = static_cast<u32>(placedAt);
+            d.materialSet = m_materials->PrepareInstance(instance, set2);
             out.PushBack(d);
         };
 
@@ -2236,22 +2448,22 @@ namespace foundation::render
         }
     }
 
-    u32 MeshRenderer::EmitMergedDepth(const char* label, Array<ResolvedDraw>& out)
+    u32 MeshRenderer::EmitMerged(const char* label, Array<ResolvedDraw>& out)
     {
         u32 placed = 0;
-        for (i32 g = 0; g < static_cast<i32>(m_depthMerger.GroupCount()); ++g)
+        for (i32 g = 0; g < static_cast<i32>(m_drawMerger.GroupCount()); ++g)
         {
-            const u32 count = m_depthMerger.CountOf(g);
+            const u32 count = m_drawMerger.CountOf(g);
             const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count, m_offsetsAlign);
             if (!offs.ok)
             {
                 WarnInstanceRingFull(label, count, m_offsetsRing.FrameAllocatedSlots());
                 continue;
             }
-            m_depthMerger.Place(g, offs.ptr, static_cast<u32>(offs.byteOffset));
+            m_drawMerger.Place(g, offs.ptr, static_cast<u32>(offs.byteOffset));
             ++placed;
         }
-        (void)m_depthMerger.Emit(out);
+        (void)m_drawMerger.Emit(out);
         return placed;
     }
 
@@ -2291,8 +2503,10 @@ namespace foundation::render
         // The camera's prepass feeds the forward (fillInstanceCache), which reuses each run's draw
         // offsets for its own draws, run by run: a run binds them at a dynamic offset, which has to
         // keep the ring's alignment, so it keeps a range of its own and is not joined. The pick's
-        // are its own, never shared with the forward, which reads the previous bone base from z.
-        if (ctx.fillInstanceCache)
+        // are its own, never shared with the forward, which reads the previous bone base from z. A
+        // run whose materials are in the material table has records of its own in the forward, with
+        // their rows, so its prepass is joined as a shadow's is.
+        if (ctx.fillInstanceCache && !DrawsFromTable(head))
         {
             const DynamicUniformRing::Range offs = m_offsetsRing.AllocateRange(count, m_offsetsAlign);
             if (!offs.ok)
@@ -2310,16 +2524,16 @@ namespace foundation::render
             return;
         }
 
-        Array<ResolvedDraw>& run = m_depthMerger.Open();
+        Array<ResolvedDraw>& run = m_drawMerger.Open();
         EmitDepthInstanced(ctx, shadowViewOffset, head, mesh, skinned, /*offsets*/ 0, /*count*/ 0, m_instanceBG, pick, run);
-        const i32 group = m_depthMerger.Join();
+        const i32 group = m_drawMerger.Join();
         if (group < 0)
         {
             return;
         }
         for (u32 k = 0; k < count; ++k)
         {
-            record(k, [&](const auto& r) { m_depthMerger.Add(group, r); });
+            record(k, [&](const auto& r) { m_drawMerger.Add(group, r); });
         }
     }
 
@@ -3042,6 +3256,7 @@ namespace foundation::render
         ReleaseBindGroup(m_materials->DetachBindGroup(&instance));
         ReleaseBuffer(m_materials->DetachUniformBuffer(&instance));
         ReleaseEffectBuffers(instance);
+        ReleaseTableRows(instance);
     }
 
     void MeshRenderer::ReleaseEffectBuffers(materials::MaterialInstance& instance)
@@ -3132,6 +3347,7 @@ namespace foundation::render
                 ReleaseBindGroup(m_materials->DetachBindGroup(inst));
                 ReleaseBuffer(m_materials->DetachUniformBuffer(inst));
                 ReleaseEffectBuffers(*inst);
+                ReleaseTableRows(*inst);
                 m_instances.Remove(material->uid);
                 continue; // dropping the UniquePtr slot destroys the instance (bind group already detached)
             }
@@ -3646,6 +3862,11 @@ namespace foundation::render
         {
             m_device->DestroyBuffer(m_noFadeSetBuf);
             m_noFadeSetBuf = {};
+        }
+        if (m_noMaterialsBuf)
+        {
+            m_device->DestroyBuffer(m_noMaterialsBuf);
+            m_noMaterialsBuf = {};
         }
         if (m_instanceBG)
         {

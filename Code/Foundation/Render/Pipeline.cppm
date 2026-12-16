@@ -493,6 +493,8 @@ export namespace foundation::render
         // of a scene draws its one list). A renderer that uploads each scene's lights once a frame
         // sizes its ring by it. Called before PrepareFrame.
         virtual void SetSceneLights(u32 lights) { (void)lights; }
+        // How many views this frame draws (before PrepareFrame): each draws its scene's meshes again.
+        virtual void SetViewCount(u32 views) { (void)views; }
 
         // The shadow passes' draws this frame: for each view, its scene's caster count (every
         // cascade and local tile of that view draws from it). Casters are camera-independent, so

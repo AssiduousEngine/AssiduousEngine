@@ -1570,6 +1570,7 @@ namespace foundation::render
             for (Renderer* r : m_registry->Unique())
             {
                 r->SetSceneLights(sceneLights);
+                r->SetViewCount(static_cast<u32>(m_views.ActiveCount()));
             }
             // Each view draws its own cascades from its scene's caster list.
             u32 casterDraws = 0;

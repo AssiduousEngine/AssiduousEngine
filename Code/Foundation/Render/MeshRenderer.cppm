@@ -31,10 +31,11 @@ import foundation.materials.pipelinecache;
 import :data;
 import :views;
 import :pipeline;
-import :draw_merger; // InstancedDrawMerger: the mesh scenes' depth-like draws joined
+import :draw_merger; // InstancedDrawMerger: draws that record alike joined
 import :cluster_system;
 import :resources;
 import :instance_table; // GpuInstance
+import :material_table; // MaterialTable: every material's constants
 import :mesh_scene;     // MeshScene: a retained scene's records (UploadMeshScene)
 import :bind_group_cache; // ViewSlots
 import :gpu_mesh;
@@ -140,6 +141,27 @@ export namespace foundation::render
     static_assert(offsetof(GpuDrawOffsets, boneBase) == 4);
     static_assert(offsetof(GpuDrawOffsets, prevBoneBase) == 8);
     static_assert(offsetof(GpuDrawOffsets, fade) == 12);
+    // The forward's under MATERIAL_TABLE (material_table.hlsli): the fade's lane holds the material's
+    // first row in the material table too.
+    struct GpuTableDrawOffsets
+    {
+        static constexpr u32 kRowBits = 22;
+        static constexpr u32 kMaxRows = 1u << kRowBits;
+        static constexpr u32 kFadeSteps = (1u << (32u - kRowBits)) - 1u;
+
+        u32 instanceIndex = 0;
+        u32 boneBase = 0;
+        u32 prevBoneBase = 0;
+        u32 material = 0; // the row in the low bits, the fade above it in kFadeSteps steps
+
+        [[nodiscard]] static constexpr u32 Pack(u32 row, f32 fade) noexcept
+        {
+            const f32 steps = Clamp(fade, 0.0f, 1.0f) * static_cast<f32>(kFadeSteps);
+            return row | (static_cast<u32>(steps + 0.5f) << kRowBits);
+        }
+    };
+    static_assert(sizeof(GpuTableDrawOffsets) == sizeof(GpuDrawOffsets), "both forms share one ring stride");
+    static_assert(offsetof(GpuTableDrawOffsets, material) == 12);
     // The pick pass's (pickOffsets in pick_ids_vs.hlsli): the instance and bone base, then the
     // entity id. Its instanced fill writes them per draw; a MultiMesh set's pick draw binds the
     // pick ramp or the set's pick offsets, whose ids are 0 (the set picks as its InstanceSet's).
@@ -205,7 +227,7 @@ export namespace foundation::render
               m_boneRing(device, framesInFlight, sizeof(Float4x4),
                          rhi::BufferUsage::CopySrc,
                          u8"mesh.bones.staging"),
-              m_instanceTable(allocator, device, framesInFlight)
+              m_instanceTable(allocator, device, framesInFlight), m_materialTable(allocator, device, framesInFlight)
         {
             m_clusterSlots.SetFramesInFlight(m_framesInFlight);
         }
@@ -230,6 +252,7 @@ export namespace foundation::render
         void SetCaptureFacePasses(u32 passes) override { m_captureFacePasses = passes; }
         void SetPickPasses(u32 passes) override { m_pickPasses = passes; }
         void SetSceneLights(u32 lights) override { m_sceneLights = lights; }
+        void SetViewCount(u32 views) override { m_viewCount = Max(views, 1u); }
         void SetShadowCasterDraws(u32 draws) override { m_shadowCasterDraws = draws; }
 
         /// The per-frame slots the offsets ring needs. Each camera pass (the
@@ -288,6 +311,8 @@ export namespace foundation::render
         void UploadMeshScene(const MeshScene& scene, rhi::CommandEncoder& encoder);
         /// The instance bind group over a mesh scene's records: invalid before its first upload.
         [[nodiscard]] rhi::BindGroupHandle MeshSceneInstances(const MeshScene& scene) const noexcept;
+        /// Every drawn material's constants, as the shaders read them (for tests and measures).
+        [[nodiscard]] const MaterialTable& Materials() const noexcept { return m_materialTable; }
         /// What the mesh scene's last upload did (for tests and measures).
         [[nodiscard]] InstanceTableFrameStats MeshSceneUploadStats(const MeshScene& scene) const noexcept;
         /// Lets go of a mesh scene's buffer and bind group: its scene is gone.
@@ -583,26 +608,49 @@ export namespace foundation::render
         // Culls, chooses levels of detail and sorts (SortBatchMembers) the batches' members for `ctx`.
         void BuildGrouping(const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly,
                            MeshSceneGrouping& grouping);
-        // The draws of an instanced run or batch, once its draw offsets are written at `offsByteOffset`
-        // (`count` of them): its submeshes with their materials, at the LOD the head selects (a forced
-        // level when the head says so), reading Instances from `instances` (the instance table's
-        // group, or a mesh scene's).
+        // The draws of an instanced run or batch of `records` (an instance each): its submeshes with
+        // their materials, at the LOD the head selects (a forced level when the head says so), reading
+        // Instances from `instances` (the instance table's group, or a mesh scene's). A submesh whose
+        // material is in the material table joins m_drawMerger, its instances after its group's; any
+        // other draws the records from the offsets ring, at `written` when they are there already.
         void EmitInstanced(const RenderRecordContext& ctx, u32 viewOffset, rhi::BindGroupHandle clusterBG,
                            const MeshRenderData& head, const GpuMesh& mesh, const materials::PipelineConfig& config,
-                           materials::Material* mat, bool skinned, u64 offsByteOffset, u32 count,
-                           rhi::BindGroupHandle instances, Array<ResolvedDraw>& out);
+                           materials::Material* mat, bool skinned, Span<const GpuDrawOffsets> records,
+                           const u64* written, rhi::BindGroupHandle instances, Array<ResolvedDraw>& out);
+        // Puts the constants of every material this frame's opaque and masked meshes draw with into the
+        // material table, and their textures in shared groups, where their shader reads them there.
+        void PrepareMaterials(Span<const ExtractedScene* const> scenes);
+        // The same for what one mesh draws with; answers its submesh slots past the first.
+        u32 PrepareMeshMaterials(const MeshRenderData& md);
+        void PrepareTableMaterial(materials::MaterialInstance& instance);
+        // The instance's place in the material table, or null: its draws bind its own buffer.
+        [[nodiscard]] const materials::MaterialInstance::TableSlot*
+        TableSlotOf(materials::MaterialInstance& instance) const noexcept;
+        // Whether every submesh `md` draws reads its material from the table.
+        [[nodiscard]] bool DrawsFromTable(const MeshRenderData& md);
+        // Gives back the instance's rows.
+        void ReleaseTableRows(materials::MaterialInstance& instance);
+        // What set 1 binds as the material table: a row nothing reads until there is one.
+        [[nodiscard]] rhi::BufferHandle MaterialRows() const noexcept
+        {
+            const rhi::BufferHandle table = m_materialTable.Buffer();
+            return table.IsValid() ? table : m_noMaterialsBuf;
+        }
+        // A mesh scene's stand-in head for a batch: the batch's mesh and materials, and its one
+        // member's overrides when it draws alone.
+        [[nodiscard]] static MeshRenderData BatchHead(const MeshScene& scene, u32 batch);
         // The depth-like pass's draws of the same (depth prepass, shadows, pick).
         void EmitDepthInstanced(const RenderRecordContext& ctx, u32 shadowViewOffset, const MeshRenderData& head,
                                 const GpuMesh& mesh, bool skinned, u64 offsByteOffset, u32 count,
                                 rhi::BindGroupHandle instances, bool pick, Array<ResolvedDraw>& out);
-        // A run of items: into m_depthMerger, its instances after its group's, unless the pass
+        // A run of items: into m_drawMerger, its instances after its group's, unless the pass
         // feeds the forward (the camera's prepass), whose runs keep ranges of their own (below).
         void ResolveDepthInstanced(const RenderRecordContext& ctx, u32 shadowViewOffset,
                                    Span<const DrawItem> items, usize first, u32 count,
                                    const GpuMesh& mesh, Array<ResolvedDraw>& out, bool pick);
-        // Places m_depthMerger's groups in the offsets ring and appends the joined draws; answers
+        // Places m_drawMerger's groups in the offsets ring and appends the joined draws; answers
         // how many groups were placed.
-        u32 EmitMergedDepth(const char* label, Array<ResolvedDraw>& out);
+        u32 EmitMerged(const char* label, Array<ResolvedDraw>& out);
 
         // The submeshes a depth-like draw of `md` resolves per slot: the view's LOD level of a chain,
         // every submesh when it has per-submesh materials, else none (its one material covers it).
@@ -809,12 +857,19 @@ export namespace foundation::render
         HashMap<const Float4x4*, BoneSlot> m_boneStart{*m_allocator};
         Array<SkinnedRef> m_skinnedScratch{*m_allocator};
         Array<DepthLikeRange> m_depthRanges{*m_allocator}; // a depth-like draw's ranges, reused
-        InstancedDrawMerger m_depthMerger{*m_allocator}; // a mesh scene's depth-like runs, joined
+        InstancedDrawMerger m_drawMerger{*m_allocator}; // the pass's runs, joined
 
         // Every plain mesh's record (world, last frame's world, tint), written once a frame before any
         // pass and only when it changed; its CPU mirror is the motion history. Every mesh draw reads
         // it by slot (GpuDrawOffsets::instanceIndex).
         InstanceTable m_instanceTable;
+        // Every drawn material's constants, for the shaders that read them there (MATERIAL_TABLE).
+        MaterialTable m_materialTable;
+        rhi::BufferHandle m_noMaterialsBuf{};
+        Array<u8> m_constants{*m_allocator};          // a material's constants, encoded
+        Array<GpuDrawOffsets> m_runRecords{*m_allocator}; // the run being resolved
+        u32 m_viewCount = 1;
+        u32 m_drawSlots = 0; // the offsets ring's slots for this frame's draws (PrepareFrame)
         // Each retained mesh scene's records on the GPU (UploadMeshScene).
         struct RetainedInstances
         {
@@ -826,6 +881,7 @@ export namespace foundation::render
             rhi::BindGroupHandle group{};
             u32 groupGeneration = 0;
             u32 groupOffsetsGeneration = 0; // the offsets ring's, which the group binds too
+            rhi::BufferHandle groupMaterials{}; // the material table's, likewise
             InstanceTableFrameStats stats;
             // A posed object's bone bases this frame, by object index, valid where `bonesFrame`
             // holds this frame's serial (UploadSkinning).
@@ -846,6 +902,8 @@ export namespace foundation::render
         Array<u32> m_sceneSkinnedSlots{*m_allocator}, m_sceneSkinnedObjects{*m_allocator};
         Array<u32> m_sceneBindSlots{*m_allocator}, m_sceneBindObjects{*m_allocator};
         HashMap<const MeshScene*, UniquePtr<RetainedInstances>> m_meshScenes{*m_allocator};
+        // Set 1 over a mesh scene's records, made again when a buffer it binds is.
+        void EnsureMeshSceneGroup(RetainedInstances& retained);
         HashMap<const MeshScene*, UniquePtr<MeshSceneBatches>> m_sceneBatches{*m_allocator};
         // GroupMeshScene's scratch: a batch's visible members' slots and objects, by level of detail.
         static constexpr u32 kMaxSceneLods = 8;
@@ -969,6 +1027,7 @@ export namespace foundation::render
         u32 m_shadowCasterDraws = 0;    // the shadow passes' caster draws this frame (all views)
         u32 m_instanceBGGen = 0;
         u32 m_instanceBGOffsetsGen = 0; // the offsets ring's generation m_instanceBG binds
+        rhi::BufferHandle m_instanceBGMaterials{}; // the material table it binds
         // The device's storage buffer offset alignment: where each draw's offsets run starts, since
         // a draw binds its run as a dynamic offset into the instance set (bytes).
         u32 m_offsetsAlign = 16;
@@ -1023,6 +1082,7 @@ export namespace foundation::render
             // The offsets buffer and window the bind groups bind (the set's own offsets when skinned,
             // the shared ramp when not): the groups are made again when either changes.
             rhi::BufferHandle groupsOffsets{};
+            rhi::BufferHandle groupsMaterials{};
             u64 groupsWindow = 0;
         };
         HashMap<u64, MultiMeshSet> m_multiMeshSets{*m_allocator};
