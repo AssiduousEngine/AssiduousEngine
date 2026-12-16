@@ -8,7 +8,9 @@
 // belong to the effect, not the material: the block below becomes
 // `ConstantBuffer<WindEffect> Wind : register(b1, space2)`, read as `Wind.Strength`, and a material
 // whose shader declares WIND carries them as its Wind group, which the material system binds at
-// that binding whatever the material's own layout is. The renderer selects this variant only for
+// that binding whatever the material's own layout is. Under MATERIAL_TABLE the same values are in the
+// material's rows of the table: a vertex stage calls LoadWindEffect(MaterialRowOf(...)) before the
+// first WindSway (forward_vs.hlsli does), which without the variant is nothing. The renderer selects this variant only for
 // a material whose gate (Strength) is above zero, so no other material pays for it. The same
 // offset is applied to the previous-frame position at the previous time, so motion vectors follow
 // the sway.
