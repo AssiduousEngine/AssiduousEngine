@@ -36,6 +36,7 @@ target_sources(Render
             ExtractContext.cppm
             Resources.cppm
             InstanceTable.cppm
+            MaterialTable.cppm
             MeshScene.cppm
             Pipeline.cppm
             DrawMerger.cppm
