@@ -17,44 +17,74 @@ need their counterparts found here.
 - Measure first: stress test modes for masked, multi-material and skinned meshes, and a switch
   forcing the extraction path.
 
-## Baseline on this engine (2026-12-16)
+## Measured on the RTX 2060 (2026-12-16)
 
-`scripts/perf-scenes.sh`, RelWithDebInfo, Vulkan, validation off unless said, 120 frames each.
+`scripts/perf-scenes.sh` scenes, RelWithDebInfo, Vulkan, validation off unless said, 120 frames
+each; three alternating rounds of the three builds (98439677f, e4198dd8e, aaea7ea97), each scene
+started with the GPU at 66 C or below (a set run back to back reached 85 C and throttled, adding up
+to 40 percent to its GPU times), the median of the three. Times in ms per frame; Recording is
+Compose.Execute, every pass; the retained mesh scene unless "extract" (`--no-mesh-scene`).
 
-**THE GPU AND FRAME TIMES BELOW ARE THE INTEL INTEGRATED GPU'S, not the laptop's RTX 2060:** the
-NVIDIA driver could not load (an update waiting for a reboot: `nvidia-smi` reports a
-driver/library version mismatch, and `vulkaninfo --summary` lists only the Intel UHD and llvmpipe).
-The draw, bind and pipeline counts and the CPU's recording times stand; the GPU times, the frame
-times and every conclusion drawn from them (that each scene is GPU bound, the UI's gui.window and
-gui.screen figures) are to be measured again on the 2060. For scale, a GTX 1060 desktop measured
-origin/performance-pass at f2490bda0 (Windows, 1280x720): GPU 2.50 ms for 2000 unique, 5.65 for
-8000 unique, 3.34 for 8000 shared, 2.40 for 2000 masked; 8000 unique is CPU bound there (9.44 ms
-recording against 5.65 GPU), so merging draws shows in the frame without validation. Times in ms per frame; Compose.Execute is the recording of every pass; the
-retained mesh scene unless "extract" (`--no-mesh-scene`). The draw counts match the C# version's.
+| Scene | Build | Frame | GPU | Recording | forward | depth | shadow.resolve | Draws | Pipeline binds | Bind group binds |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2000 unique | baseline | 3.66 | 1.95 | 3.29 | 0.94 | 0.84 | 1.23 | 6472 | 6473 | 16931 |
+| 2000 unique | bind skipping | 3.04 | 1.90 | 2.66 | 0.85 | 0.60 | 0.95 | 6472 | 38 | 8511 |
+| 2000 unique | draw merging | 2.78 | 1.78 | 2.40 | 0.80 | 0.52 | 0.84 | 2025 | 38 | 4064 |
+| 2000 unique, extract | baseline | 3.42 | 1.99 | 2.67 | 0.87 | 0.70 | 0.81 | 6472 | 6473 | 16931 |
+| 2000 unique, extract | bind skipping | 2.99 | 1.93 | 2.21 | 0.86 | 0.50 | 0.56 | 6472 | 38 | 8511 |
+| 2000 unique, extract | draw merging | 2.97 | 1.89 | 2.13 | 0.83 | 0.53 | 0.47 | 4024 | 38 | 6063 |
+| 2000 unique, validation | baseline | 66.54 | 13.16 | 65.16 | 21.57 | 19.21 | 23.14 | 6472 | 6473 | 16931 |
+| 2000 unique, validation | bind skipping | 31.81 | 7.07 | 30.46 | 11.44 | 7.88 | 9.75 | 6472 | 38 | 8511 |
+| 2000 unique, validation | draw merging | 17.20 | 3.36 | 15.33 | 11.97 | 0.66 | 1.24 | 2025 | 38 | 4064 |
+| 8000 unique | baseline | 14.15 | 4.46 | 13.02 | 4.58 | 3.39 | 4.79 | 25101 | 25102 | 66189 |
+| 8000 unique | bind skipping | 12.33 | 3.86 | 11.22 | 4.36 | 2.59 | 3.95 | 25101 | 37 | 33139 |
+| 8000 unique | draw merging | 11.14 | 3.58 | 10.06 | 4.16 | 2.17 | 3.44 | 8024 | 37 | 16062 |
+| 8000 unique, extract | baseline | 14.09 | 4.39 | 11.12 | 4.24 | 3.06 | 3.36 | 25101 | 25102 | 66189 |
+| 8000 unique, extract | bind skipping | 11.55 | 3.79 | 8.82 | 3.87 | 2.17 | 2.39 | 25101 | 37 | 33139 |
+| 8000 unique, extract | draw merging | 11.21 | 3.59 | 8.47 | 3.91 | 2.17 | 2.02 | 16023 | 37 | 24061 |
+| 8000 shared | baseline | 3.67 | 2.91 | 1.03 | 0.10 | 0.30 | 0.39 | 25 | 26 | 39 |
+| 8000 shared | bind skipping | 3.65 | 2.94 | 1.02 | 0.10 | 0.28 | 0.39 | 25 | 22 | 34 |
+| 8000 shared | draw merging | 3.67 | 2.92 | 1.09 | 0.09 | 0.33 | 0.44 | 25 | 22 | 34 |
+| 2000 unique, masked | baseline | 3.64 | 1.91 | 3.27 | 0.82 | 0.23 | 1.95 | 4472 | 4473 | 15381 |
+| 2000 unique, masked | bind skipping | 3.15 | 1.90 | 2.78 | 0.76 | 0.22 | 1.55 | 4472 | 41 | 8965 |
+| 2000 unique, masked | draw merging | 3.45 | 1.92 | 3.08 | 0.79 | 0.24 | 1.78 | 4472 | 41 | 8965 |
+| 2000 unique, masked, extract | baseline | 3.38 | 1.92 | 2.63 | 0.76 | 0.02 | 1.56 | 4472 | 4473 | 15381 |
+| 2000 unique, masked, extract | bind skipping | 3.03 | 1.91 | 2.26 | 0.72 | 0.02 | 1.24 | 4472 | 41 | 8965 |
+| 2000 unique, masked, extract | draw merging | 3.04 | 1.93 | 2.28 | 0.67 | 0.02 | 1.30 | 4472 | 41 | 8965 |
+| 2000 unique, two materials | baseline | 4.33 | 2.04 | 3.94 | 1.33 | 0.94 | 1.36 | 8472 | 8473 | 24931 |
+| 2000 unique, two materials | bind skipping | 3.64 | 1.96 | 3.28 | 1.19 | 0.73 | 1.10 | 8472 | 38 | 10518 |
+| 2000 unique, two materials | draw merging | 3.33 | 1.89 | 2.98 | 1.11 | 0.62 | 0.98 | 4025 | 38 | 6071 |
+| 2000 unique, two materials, extract | baseline | 4.17 | 2.05 | 3.35 | 1.29 | 0.81 | 0.94 | 8472 | 8473 | 24931 |
+| 2000 unique, two materials, extract | bind skipping | 3.76 | 2.01 | 2.94 | 1.23 | 0.65 | 0.74 | 8472 | 38 | 10519 |
+| 2000 unique, two materials, extract | draw merging | 3.43 | 1.98 | 2.66 | 1.14 | 0.62 | 0.60 | 6024 | 38 | 8070 |
+| 200 skinned | baseline | 2.51 | 1.73 | 0.41 | 0.05 | 0.06 | 0.07 | 48 | 49 | 105 |
+| 200 skinned | bind skipping | 2.53 | 1.73 | 0.43 | 0.05 | 0.06 | 0.07 | 48 | 27 | 65 |
+| 200 skinned | draw merging | 2.54 | 1.76 | 0.42 | 0.05 | 0.06 | 0.07 | 48 | 27 | 65 |
+| 200 skinned, extract | baseline | 2.55 | 1.76 | 0.33 | 0.04 | 0.02 | 0.03 | 48 | 49 | 105 |
+| 200 skinned, extract | bind skipping | 2.49 | 1.74 | 0.34 | 0.05 | 0.02 | 0.03 | 48 | 32 | 72 |
+| 200 skinned, extract | draw merging | 2.55 | 1.79 | 0.34 | 0.04 | 0.02 | 0.03 | 48 | 27 | 65 |
 
-| Scene | Frame | GPU | Compose.Execute | forward | depth | shadow.resolve | Draws | Pipeline binds | Bind group binds |
-|---|---|---|---|---|---|---|---|---|---|
-| 2000 unique | 23.1 | 23.0 | 7.6 | 2.6 | 1.8 | 2.8 | 6472 | 6473 | 16931 |
-| 2000 unique, extract | 23.0 | 22.9 | 6.3 | 2.2 | 1.6 | 2.1 | 6472 | 6473 | 16931 |
-| 2000 unique, validation | 81.6 | 20.6 | 79.7 | 23.8 | 23.4 | 30.7 | 6472 | 6473 | 16931 |
-| 8000 unique | 79.7 | 79.6 | 24.4 | 6.9 | 7.5 | 9.6 | 25101 | 25102 | 66189 |
-| 8000 unique, extract | 76.3 | 76.3 | 21.0 | 6.6 | 6.7 | 7.1 | 25101 | 25102 | 66189 |
-| 8000 shared | 34.2 | 34.2 | 1.6 | 0.2 | 0.4 | 0.6 | 25 | 26 | 39 |
-| 2000 unique, masked | 24.1 | 24.1 | 7.9 | 2.3 | 0.5 | 4.7 | 4472 | 4473 | 15381 |
-| 2000 unique, masked, extract | 24.2 | 24.2 | 6.7 | 2.3 | 0.0 | 3.8 | 4472 | 4473 | 15381 |
-| 2000 unique, two materials | 42.5 | 42.4 | 8.7 | 3.4 | 1.9 | 3.0 | 8472 | 8473 | 24931 |
-| 2000 unique, two materials, extract | 45.3 | 45.3 | 7.8 | 3.1 | 1.8 | 2.4 | 8472 | 8473 | 24931 |
-| 200 skinned | 21.6 | 21.4 | 0.8 | 0.1 | 0.1 | 0.1 | 50 | 50 | 107 |
-| 200 skinned, extract | 21.4 | 21.3 | 0.7 | 0.1 | 0.1 | 0.1 | 50 | 50 | 107 |
+What it says:
 
-On the integrated GPU every scene was GPU bound with validation off; on a discrete GPU the large
-scenes are not (see above), and recording is what the draw work below cuts.
+- The unique scenes are CPU bound: recording is most of the frame, so cutting it shows without
+  validation too. 8000 unique spheres: 14.15 to 11.14 ms a frame; 2000: 3.66 to 2.78. With
+  validation 2000 go from 66.5 to 17.2.
+- The shared and skinned scenes, whose draws were joined already, are unchanged.
+- Merging draws cuts recording far less than it cuts draws (8000 unique: a third of the draws,
+  11.2 to 10.1 ms). Grouping each pass's batches is what remains, the batch kinds' work (item 4).
+- Merging costs a scene that has nothing to join: 2000 masked spheres, 2.78 to 3.08 ms of
+  recording on the mesh scene path. Masked draws in the material table, and the batch kinds, are to
+  win it back.
+
+The same scenes were first measured on the laptop's integrated GPU, the NVIDIA driver not loading;
+those GPU and frame times are gone from here, and the times below that name that run are its.
 
 ## Built on the performance-pass branch
 
 - **7, the pack key,** bb585814a: the stage at bit 35; a test of every stage's every flag bit.
 - **9, the box shader's early fill,** 0f874e4d2, with a pixel test on Vulkan and WebGPU.
-  Measured once the UI's GPU time was (the next item): the editor's own UI on PaperKid,
+  Measured once the UI's GPU time was (the next item), on the integrated GPU, to be measured again
+  on the 2060: the editor's own UI on PaperKid,
   `gui.window`, 5.3 to 5.6 ms a frame before and 3.75 after (Debug build, the editor's MCP
   profiler_capture, two 5 s captures each); PaperKid's title menu in the player, `gui.screen`,
   0.684 to 0.50 ms with the same pipeline statistics (--measure 180).
@@ -66,15 +96,12 @@ scenes are not (see above), and recording is what the draw work below cuts.
 - **2, depth, shadow and pick draws merged across materials** (performance-pass-draws branch),
   InstancedDrawMerger, on the mesh scene path and on the extraction path's shadows and pick (its
   camera prepass stays apart: the forward reuses each run's offsets at a dynamic offset that has to
-  stay aligned). 2000 unique spheres: draws 6472 to 2025 (mesh scene) and 4024 (extraction);
-  recording 6.8 to 5.1 ms, 8000: 23.6 to 15.4; validated frame 46.0 to 23.7 ms. Masked
+  stay aligned). 2000 unique spheres: draws 6472 to 2025 (mesh scene) and 4024 (extraction). Masked
   materials stay apart, each binding its own (open case 5).
 - **The UI's GPU time,** as `gui.window` (a window's own UI, GuiHost) and `gui.screen` (a game's
   screen overlays, RenderSubsystem), timed by GpuPassTimer beside the render graph's passes.
 - **1, bind skipping,** e4198dd8e. 2000 unique spheres: pipeline binds 6473 to 38, bind group
-  binds 16931 to 8511; with validation the frame 81.6 to 46.0 ms and recording 79.7 to 43.8;
-  without, recording 7.6 to 6.8 ms. Every other scene's binds fall the same way; GPU time is
-  unchanged (8000 unique, three reruns: 79.8 ms, the baseline's).
+  binds 16931 to 8511; every other scene's binds fall the same way.
 
 ## Draws
 
