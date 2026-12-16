@@ -200,6 +200,37 @@ TEST_CASE("properties: the expanded source compiles, and keeps the author's line
     compiler->Destroy();
 }
 
+TEST_CASE("properties: the constants read from the material table keep their buffer's rows and lanes")
+{
+    String expanded;
+    const ShaderPropertiesBlock block = ExpandShaderProperties(View("properties\n"
+                                                                    "{\n"
+                                                                    "    Color   Tint;\n"
+                                                                    "    float   Strength = 2;\n"
+                                                                    "    float2  Scroll;\n"
+                                                                    "    int     Steps = 3;\n"
+                                                                    "    float3  Axis;\n"
+                                                                    "    float   Last;\n"
+                                                                    "    Texture Map;\n"
+                                                                    "}\n"),
+                                                               u8"a.hlsl", expanded);
+    REQUIRE(block.IsOk());
+    const StringView text = expanded.AsView();
+    CHECK(Contains(text, u8"Tint = MaterialRows[_materialRow + 0u].xyzw;"));
+    CHECK(Contains(text, u8"Strength = MaterialRows[_materialRow + 1u].x;"));
+    CHECK(Contains(text, u8"Scroll = MaterialRows[_materialRow + 1u].yz;"));
+    CHECK(Contains(text, u8"Steps = asint(MaterialRows[_materialRow + 1u].w);"));
+    CHECK(Contains(text, u8"Axis = MaterialRows[_materialRow + 2u].xyz;"));
+    CHECK(Contains(text, u8"Last = MaterialRows[_materialRow + 2u].w;"));
+    CHECK(Contains(text, u8"cbuffer Material : register(b0, space2)")); // without the variant
+    CHECK(Contains(text, u8"Texture2D Map : register(t0, space2);"));
+
+    // Textures alone: nothing to load, in either form.
+    (void)ExpandShaderProperties(View("properties\n{\n    Texture Map;\n}\n"), u8"a.hlsl", expanded);
+    CHECK(Contains(expanded.AsView(), u8"#define LOAD_MATERIAL(row)\n"));
+    CHECK_FALSE(Contains(expanded.AsView(), u8"MaterialRows"));
+}
+
 // --- Effect blocks: the properties grammar in an include, for
 // a vertex effect's own parameters, with a header naming the effect and its variant flag. ---
 

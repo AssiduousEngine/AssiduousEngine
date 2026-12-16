@@ -194,12 +194,15 @@ export namespace pipeline
 
     // A surface shader's lattices: the template's, the same for every surface shader. WIND in each
     // vertex lattice: the engine's vertex stages sway by the material's Wind group, so every surface
-    // shader can sway, its shadow and pick with it. NO_MOTION in both forward stages, as the
-    // engine's own forward pair: a view nothing reads motion vectors in skips them.
+    // shader can sway, its shadow and pick with it. NO_MOTION and MATERIAL_TABLE in both forward
+    // stages, as the engine's own forward pair: a view nothing reads motion vectors in skips them,
+    // and materials that differ only by their constants draw together.
     inline constexpr ShaderFlags kSurfaceForwardVertexMask =
-        ShaderFlags::Skinned | ShaderFlags::Instanced | ShaderFlags::Wind | ShaderFlags::NoMotion;
+        ShaderFlags::Skinned | ShaderFlags::Instanced | ShaderFlags::Wind | ShaderFlags::NoMotion |
+        ShaderFlags::MaterialTable;
     inline constexpr ShaderFlags kSurfaceForwardFragmentMask =
-        ShaderFlags::AlphaTest | ShaderFlags::GBuffer | ShaderFlags::Dither | ShaderFlags::NoMotion;
+        ShaderFlags::AlphaTest | ShaderFlags::GBuffer | ShaderFlags::Dither | ShaderFlags::NoMotion |
+        ShaderFlags::MaterialTable;
     inline constexpr ShaderFlags kSurfaceDepthVertexMask =
         ShaderFlags::Skinned | ShaderFlags::Instanced | ShaderFlags::AlphaTest | ShaderFlags::Wind;
     inline constexpr ShaderFlags kSurfaceDepthFragmentMask = ShaderFlags::AlphaTest;
@@ -394,6 +397,22 @@ export namespace pipeline
             {
                 fail(0, u8"declares NO_MOTION in one stage's variants only: declare it in both or "
                         u8"neither");
+                return check;
+            }
+            // MATERIAL_TABLE likewise: the vertex stage passes on the row the pixel stage reads. And a
+            // pixel stage that never loads its constants would draw with zeros.
+            if (HasFlag(check.vertexMask, ShaderFlags::MaterialTable) !=
+                HasFlag(check.fragmentMask, ShaderFlags::MaterialTable))
+            {
+                fail(0, u8"declares MATERIAL_TABLE in one stage's variants only: declare it in both or "
+                        u8"neither");
+                return check;
+            }
+            if (HasFlag(check.fragmentMask, ShaderFlags::MaterialTable) && check.block.uniformSize > 0u &&
+                !text.Contains(u8"LOAD_MATERIAL("))
+            {
+                fail(0, u8"declares MATERIAL_TABLE but never loads its properties: begin the pixel stage "
+                        u8"with LOAD_MATERIAL(input.materialRow);");
                 return check;
             }
             ShaderCheckProgram main;

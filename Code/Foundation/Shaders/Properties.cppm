@@ -785,6 +785,48 @@ export namespace foundation::shaders
             out += u8"};\n";
         }
 
+        // The same constants read from the material table (MATERIAL_TABLE, material_table.hlsli): a
+        // global of each property's name and type, and LOAD_MATERIAL(row), which fills them from the
+        // rows the block's buffer would hold. Without the variant, or constants, LOAD_MATERIAL is
+        // nothing and drops its argument, so a stage writes the one line either way.
+        inline void AppendMaterialConstants(String& out, const Array<ShaderProperty>& properties)
+        {
+            String globals;
+            String loads;
+            for (const ShaderProperty& p : properties)
+            {
+                if (p.size == 0u)
+                {
+                    continue;
+                }
+                const TypeInfoRow& type = RowOf(p.type);
+                globals += u8"static ";
+                globals += type.hlsl;
+                globals += u8" ";
+                globals += p.name;
+                globals += u8";\n";
+                const String value = Format(u8"MaterialRows[_materialRow + {}u].{}", p.offset / 16u,
+                                            StringView(u8"xyzw").SubStr((p.offset % 16u) / 4u, type.components));
+                loads += u8"    ";
+                loads += p.name;
+                loads += p.type == ShaderPropertyType::Int ? StringView(u8" = asint(") : StringView(u8" = ");
+                loads += value;
+                loads += p.type == ShaderPropertyType::Int ? StringView(u8");\n") : StringView(u8";\n");
+            }
+            if (globals.IsEmpty())
+            {
+                out += u8"#define LOAD_MATERIAL(row)\n";
+                return;
+            }
+            out += u8"#ifdef MATERIAL_TABLE\n#include \"material_table.hlsli\"\n";
+            out += globals;
+            out += u8"void LoadMaterialConstants(uint _materialRow) {\n";
+            out += loads;
+            out += u8"}\n#define LOAD_MATERIAL(row) LoadMaterialConstants(row)\n#else\n";
+            AppendCbuffer(out, u8"Material", u8"register(b0, space2)", properties);
+            out += u8"#define LOAD_MATERIAL(row)\n#endif\n";
+        }
+
         // `#line` so the lines after a replaced block keep the number (and file name) their
         // author sees.
         inline void AppendLineDirective(String& out, u32 line, StringView fileName)
@@ -818,12 +860,13 @@ export namespace foundation::shaders
         return block;
     }
 
-    // The set-2 declarations a block stands for: the `Material` cbuffer (members in order, which
-    // HLSL packs exactly as PackCbufferMember did), then each texture and sampler at its slot.
+    // The declarations a block stands for: its constants (the `Material` cbuffer, members in order,
+    // which HLSL packs exactly as PackCbufferMember did, or under MATERIAL_TABLE the same rows of the
+    // material table), then each texture and sampler at its slot of set 2.
     [[nodiscard]] inline String GenerateMaterialDeclarations(const ShaderPropertiesBlock& block)
     {
         String out;
-        detail::AppendCbuffer(out, u8"Material", u8"register(b0, space2)", block.properties);
+        detail::AppendMaterialConstants(out, block.properties);
         for (const ShaderProperty& p : block.properties)
         {
             if (p.size != 0u)

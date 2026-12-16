@@ -5,8 +5,8 @@
 // shadows and deferred targets. Every PBR material of the game uses it (Tools/toon.py), with its
 // colour and map carried over.
 
-// variants(vertex): SKINNED INSTANCED
-// variants(fragment): ALPHA_TEST GBUFFER DITHER
+// variants(vertex): SKINNED INSTANCED MATERIAL_TABLE
+// variants(fragment): ALPHA_TEST GBUFFER DITHER MATERIAL_TABLE
 // preserve-interface (the pixel stage keeps VSOutput's fade input when DITHER is off)
 
 #define FORWARD_VS_ENTRY VSMain
@@ -53,6 +53,7 @@ GBufferOutput PSMain(VSOutput input) {
 #else
 float4 PSMain(VSOutput input) : SV_Target0 {
 #endif
+    LOAD_MATERIAL(input.materialRow); // the properties, under MATERIAL_TABLE
 #ifdef DITHER
     ScreenDoorFade(input.clip.xy, input.fade);
 #endif

@@ -149,7 +149,12 @@ material parameters, of one of two kinds (`Documentation/Archive/custom-shaders-
   The engine's forward, phong and unlit shaders also declare `MATERIAL_TABLE` in both stages: their
   material's constants then come from the renderer's one buffer of every material's
   (`material_table.hlsli`), at the row each instance carries, so meshes whose materials differ only
-  by constants draw together. A shader that does not declare it binds its material's own block.
+  by constants draw together. A shader that does not declare it binds its material's own block. A
+  `properties` block writes both forms, and `LOAD_MATERIAL(row)`, which fills the properties from
+  their rows under the variant and is nothing without it: a low-level shader opts in by declaring
+  the flag in both stages and beginning its pixel stage with `LOAD_MATERIAL(input.materialRow);`
+  (the check refuses the flag in one stage, or without the line). Surface shaders do it through
+  their templates, for `Surface()` and `Vertex()` both.
 - **Surface** (`// surface: lit` or `unlit`): a `Surface()` and an optional `Vertex()`, which
   the cook wraps in the `surface/` templates as three programs (forward, `.depth`, `.pick`) with
   the templates' lattices.
