@@ -143,10 +143,14 @@ export namespace foundation::vg::renderer
             i32 skipped = 0;
             i32 clippedOut = 0; // under a clip that leaves nothing of the target: not drawn
             i32 layers = 0; // offscreen layers drawn (RenderLayers)
+            i32 scissors = 0; // scissors set: one only where the clip is not the one already set
         };
         [[nodiscard]] RenderStats LastRenderStats() const { return m_lastRenderStats; }
         /// What the last RenderLayers did: the layers it drew and their commands.
         [[nodiscard]] RenderStats LastLayerStats() const { return m_lastLayerStats; }
+        /// How many Prepares uploaded geometry. One that found its batch already in the slot's
+        /// buffers is not counted, which is what lets a test see the skip fire.
+        [[nodiscard]] u64 GeometryUploadCount() const noexcept { return m_geometryUploads; }
 
         /// True when Initialize was given a stencil-capable target (hosts gate
         /// VGContext::SetStencilFills on this).
@@ -266,6 +270,10 @@ export namespace foundation::vg::renderer
             m_frameVertexOffsets.Resize(static_cast<usize>(frameCount));
             m_frameIndexOffsets.Resize(static_cast<usize>(frameCount));
             m_frameUniformSlotCount.Resize(static_cast<usize>(frameCount));
+            m_frameSliceCount.Resize(static_cast<usize>(frameCount));
+            m_frameUploads.Clear();
+            for (i32 i = 0; i < frameCount; ++i)
+                m_frameUploads.PushBack(Array<UploadedGeometry>(*m_allocator));
 
             m_initialized = true;
             return ErrorCode::Ok;
@@ -277,6 +285,7 @@ export namespace foundation::vg::renderer
             m_frameVertexOffsets[static_cast<usize>(frameIndex)] = 0;
             m_frameIndexOffsets[static_cast<usize>(frameIndex)] = 0;
             m_frameUniformSlotCount[static_cast<usize>(frameIndex)] = 0;
+            m_frameSliceCount[static_cast<usize>(frameIndex)] = 0;
             // Apply any pending capacity growth to this slot now that it is free for reuse.
             GrowFrameBuffers(frameIndex);
             m_drawCommands.Clear();
@@ -285,7 +294,9 @@ export namespace foundation::vg::renderer
             ReleaseLayerTargets(frameIndex);
         }
 
-        /// Upload one batch into the shared frame buffers; returns a slice token.
+        /// Upload one batch into the shared frame buffers; returns a slice token. A batch whose
+        /// geometry the slot already holds there, from the last frame that used it, is not uploaded
+        /// again.
         VGRenderSlice Prepare(foundation::vg::VGBatch& batch, i32 frameIndex, u32 width, u32 height)
         {
             // The batch's eviction list is the invalidation signal for the identity-keyed
@@ -355,20 +366,14 @@ export namespace foundation::vg::renderer
             const i32 sliceCmdStart = static_cast<i32>(m_drawCommands.Size());
             const i32 textureBase = static_cast<i32>(m_batchTextures.Size());
 
-            // Convert and upload this slice's vertices.
-            Array<VGRenderVertex> renderVerts;
-            renderVerts.Reserve(batch.vertices.Size());
-            for (usize i = 0; i < batch.vertices.Size(); ++i)
-                renderVerts.PushBack(VGRenderVertex(batch.vertices[i]));
-
             // The slice's layers: each kept to its parent (the canvas for the outermost), given a
             // uniform slot of its own (its projection over its bounds) and a target size. Parents go
             // first, by nesting depth: a backdrop blur makes a layer the parent of earlier ones.
             const i32 layerBase = static_cast<i32>(m_layers.Size());
             u32 nextUniformSlot = sliceUniformSlot + 1;
             m_layers.Resize(m_layers.Size() + batch.layers.Size());
-            Array<i32> order;
-            order.Reserve(batch.layers.Size());
+            Array<i32>& order = m_layerOrder;
+            order.Clear();
             for (usize l = 0; l < batch.layers.Size(); ++l)
             {
                 i32 depth = 0;
@@ -427,37 +432,10 @@ export namespace foundation::vg::renderer
                     }
                 }
             }
-            // A composite samples its layer's target where its geometry lies: texcoords from
-            // positions, over the target's (bucketed) size.
-            for (usize i = 0; i < batch.commands.Size(); ++i)
-            {
-                const vg::VGCommand& cmd = batch.commands[i];
-                if (cmd.drawMode != vg::VGDrawMode::Layer || cmd.compositeLayer < 0)
-                    continue;
-                const PreparedLayer& layer = m_layers[static_cast<usize>(cmd.compositeLayer + layerBase)];
-                if (!layer.valid)
-                    continue; // the composite is skipped at Render
-                for (i32 k = 0; k < cmd.indexCount; ++k)
-                {
-                    const u32 at = batch.indices[static_cast<usize>(cmd.startIndex + k)];
-                    if (at >= renderVerts.Size())
-                        continue;
-                    VGRenderVertex& vertex = renderVerts[at];
-                    vertex.texCoord[0] = (vertex.position[0] - layer.bounds.x) / static_cast<f32>(layer.targetWidth);
-                    vertex.texCoord[1] = (vertex.position[1] - layer.bounds.y) / static_cast<f32>(layer.targetHeight);
-                }
-            }
-            if (vertByteSize > 0)
-                WriteBuffer(m_vertexBuffers[static_cast<usize>(frameIndex)], sliceVertOffset,
-                            renderVerts.Data(), vertByteSize);
-            if (boxByteSize > 0)
-                WriteBuffer(m_vertexBuffers[static_cast<usize>(frameIndex)], sliceVertOffset + vertByteSize,
-                            batch.boxVertices.Data(), boxByteSize);
-
-            // Upload indices verbatim (relative to the slice's vertex base).
-            if (idxByteSize > 0)
-                WriteBuffer(m_indexBuffers[static_cast<usize>(frameIndex)], sliceIdxOffset,
-                            batch.indices.Data(), idxByteSize);
+            UploadGeometry(batch, frameIndex,
+                           UploadedGeometry{batch.Revision(), vertCountIn, idxCountIn, boxCountIn, sliceVertOffset,
+                                            sliceIdxOffset, sliceUniformSlot, width, height},
+                           vertByteSize, layerBase);
 
             // Append textures (commands index into the shared batch-texture list).
             for (usize i = 0; i < batch.textures.Size(); ++i)
@@ -537,6 +515,8 @@ export namespace foundation::vg::renderer
         {
             i32 x = 0, y = 0;
             u32 width = 0, height = 0;
+
+            friend bool operator==(const ScissorRect&, const ScissorRect&) noexcept = default;
         };
 
         /// Map a command's content-space clip rect into framebuffer coordinates for a
@@ -592,8 +572,8 @@ export namespace foundation::vg::renderer
             if (!slice.isValid || slice.layerCount == 0 || !m_layerPipeline.IsValid())
                 return;
             // A parent draws its children's composites, so the deepest layers go first.
-            Array<i32> order;
-            order.Reserve(static_cast<usize>(slice.layerCount));
+            Array<i32>& order = m_layerOrder;
+            order.Clear();
             for (i32 l = slice.layerStart; l < slice.layerStart + slice.layerCount; ++l)
                 order.PushBack(l);
             for (usize i = 1; i < order.Size(); ++i)
@@ -874,6 +854,8 @@ export namespace foundation::vg::renderer
             rhi::RenderPipelineHandle currentPipeline = m_pipeline;
             i32 currentStencilRef = -1; // sentinel: set on first stencil-relevant command
             bool boxesBound = false;    // the vertex buffer sits at the slice's boxes
+            ScissorRect currentScissor{};
+            bool scissorSet = false; // none yet, so the first command sets its own
             if (m_coverPipeline.IsValid())
             {
                 renderPass.SetStencilReference(0); // cover tests NotEqual 0
@@ -907,8 +889,7 @@ export namespace foundation::vg::renderer
                 // Pipeline per (fill phase, draw mode); falls back to the default pipeline
                 // when a variant was not built. Stencil-phase commands are skipped entirely
                 // without stencil pipelines (a context should not emit them then, but a
-                // stale batch must not draw winding fans as visible color). A pipeline swap
-                // forces a bind-group rebind.
+                // stale batch must not draw winding fans as visible color).
                 rhi::RenderPipelineHandle pipeline = PipelineFor(cmd);
                 if (!pipeline.IsValid())
                 {
@@ -917,9 +898,10 @@ export namespace foundation::vg::renderer
                 }
                 if (pipeline != currentPipeline)
                 {
+                    // The bind group stays: every pipeline here is built over the one layout, and a
+                    // swap under the same layout keeps what is bound.
                     renderPass.SetPipeline(pipeline);
                     currentPipeline = pipeline;
-                    currentTextureIndex = -2;
                 }
 
                 // Dynamic stencil reference: 0x80 whenever the clip mask is involved
@@ -961,9 +943,10 @@ export namespace foundation::vg::renderer
                 // A clip that leaves nothing of the target (an empty rect, or one wholly off it) draws
                 // nothing: the draw is not issued, since an empty scissor under a non-empty viewport is
                 // a validation warning on D3D12.
+                ScissorRect scissor{viewportX, viewportY, width, height}; // the whole viewport
                 if (scissored)
                 {
-                    ScissorRect scissor{};
+                    scissor = ScissorRect{};
                     if (cmd.clipRect.width > 0.0f && cmd.clipRect.height > 0.0f)
                     {
                         const Rectangle clip{cmd.clipRect.x - originX, cmd.clipRect.y - originY, cmd.clipRect.width,
@@ -975,11 +958,14 @@ export namespace foundation::vg::renderer
                         ++stats.clippedOut;
                         continue;
                     }
-                    renderPass.SetScissor(scissor.x, scissor.y, scissor.width, scissor.height);
                 }
-                else
+                // The scissor is pass state rather than per draw, so it is set only where it differs.
+                if (!scissorSet || !(scissor == currentScissor))
                 {
-                    renderPass.SetScissor(viewportX, viewportY, width, height);
+                    renderPass.SetScissor(scissor.x, scissor.y, scissor.width, scissor.height);
+                    currentScissor = scissor;
+                    scissorSet = true;
+                    ++stats.scissors;
                 }
 
                 // Analytic boxes draw unindexed from their own part of the vertex buffer.
@@ -1074,15 +1060,98 @@ export namespace foundation::vg::renderer
         static constexpr i32 UniformSlotSize =
             256; // dynamic-offset alignment (>= sizeof(VGUniforms) = 80)
 
-        void WriteBuffer(rhi::BufferHandle buf, u64 offset, const void* data, usize size)
+        // What one slice of a frame slot's buffers holds: everything its uploaded bytes depend on,
+        // the batch's content, where they went, and the extent and uniform slot that decide its
+        // layers' bounds, which a composite's texcoords come from.
+        struct UploadedGeometry
         {
-            if (!buf.IsValid() || size == 0)
-                return;
+            u64 revision = 0;
+            u32 vertexCount = 0, indexCount = 0, boxCount = 0;
+            u32 vertexOffset = 0, indexOffset = 0;
+            u32 uniformSlot = 0;
+            u32 width = 0, height = 0;
+
+            friend bool operator==(const UploadedGeometry&, const UploadedGeometry&) noexcept = default;
+        };
+        // False when it could not be written; nothing to write is written.
+        bool WriteBuffer(rhi::BufferHandle buf, u64 offset, const void* data, usize size)
+        {
+            if (size == 0)
+                return true;
+            if (!buf.IsValid())
+                return false;
             if (u8* p = static_cast<u8*>(m_device->Map(buf)))
             {
                 MemCopy(p + offset, data, size);
                 m_device->Unmap(buf);
+                return true;
             }
+            return false;
+        }
+
+        // The batch's vertices into the mapped buffer, copied as they are (a VGVertex and a
+        // VGRenderVertex have one layout), then each layer composite's texcoords, from positions
+        // over its target's bucketed size. `layerBase` is where the batch's layers start in
+        // m_layers.
+        bool WriteVertices(const foundation::vg::VGBatch& batch, rhi::BufferHandle buf, u64 offset, i32 layerBase)
+        {
+            static_assert(sizeof(foundation::vg::VGVertex) == sizeof(VGRenderVertex),
+                          "a batch's vertices are copied into the buffer as they are");
+            const usize count = batch.vertices.Size();
+            if (count == 0)
+                return true;
+            if (!buf.IsValid())
+                return false;
+            u8* mapped = static_cast<u8*>(m_device->Map(buf));
+            if (mapped == nullptr)
+                return false;
+            VGRenderVertex* vertices = reinterpret_cast<VGRenderVertex*>(mapped + offset);
+            MemCopy(vertices, batch.vertices.Data(), count * sizeof(VGRenderVertex));
+            for (usize i = 0; i < batch.commands.Size(); ++i)
+            {
+                const vg::VGCommand& cmd = batch.commands[i];
+                if (cmd.drawMode != vg::VGDrawMode::Layer || cmd.compositeLayer < 0)
+                    continue;
+                const PreparedLayer& layer = m_layers[static_cast<usize>(cmd.compositeLayer + layerBase)];
+                if (!layer.valid)
+                    continue; // the composite is skipped at Render
+                for (i32 k = 0; k < cmd.indexCount; ++k)
+                {
+                    const u32 at = batch.indices[static_cast<usize>(cmd.startIndex + k)];
+                    if (at >= count)
+                        continue;
+                    // Read from the batch, never from the mapping, which may be write combined.
+                    const Float2 position = batch.vertices[at].position;
+                    vertices[at].texCoord[0] = (position.x - layer.bounds.x) / static_cast<f32>(layer.targetWidth);
+                    vertices[at].texCoord[1] = (position.y - layer.bounds.y) / static_cast<f32>(layer.targetHeight);
+                }
+            }
+            m_device->Unmap(buf);
+            return true;
+        }
+
+        // Writes `batch`'s geometry where `geometry` says, unless the slot holds exactly that
+        // already. A slice that differs forgets the ones after it, whose bytes it may write over.
+        void UploadGeometry(const foundation::vg::VGBatch& batch, i32 frameIndex, const UploadedGeometry& geometry,
+                            u32 vertByteSize, i32 layerBase)
+        {
+            const usize fi = static_cast<usize>(frameIndex);
+            Array<UploadedGeometry>& uploads = m_frameUploads[fi];
+            const usize slice = m_frameSliceCount[fi]++;
+            if (slice < uploads.Size() && uploads[slice] == geometry)
+                return;
+            while (uploads.Size() > slice)
+                uploads.PopBack();
+            ++m_geometryUploads;
+            bool written = WriteVertices(batch, m_vertexBuffers[fi], geometry.vertexOffset, layerBase);
+            written &= WriteBuffer(m_vertexBuffers[fi], geometry.vertexOffset + vertByteSize, batch.boxVertices.Data(),
+                                   batch.boxVertices.Size() * sizeof(foundation::vg::VGBoxVertex));
+            // Verbatim: relative to the slice's own vertex base, which the vertex buffer offset supplies.
+            written &= WriteBuffer(m_indexBuffers[fi], geometry.indexOffset, batch.indices.Data(),
+                                   batch.indices.Size() * sizeof(u32));
+            // Only at its own place: a slice after one that failed is not remembered.
+            if (written && uploads.Size() == slice)
+                uploads.PushBack(geometry);
         }
 
         // The projection of a layer: device content from (x, y) over width by height onto its target.
@@ -1660,6 +1729,7 @@ export namespace foundation::vg::renderer
             m_vertexBuffers[fi] = newVert;
             m_indexBuffers[fi] = newIdx;
             m_frameVertexCapacity[fi] = m_targetVertexCapacity;
+            m_frameUploads[fi].Clear(); // new buffers hold nothing
         }
 
         CachedTexture* GetOrCreateCachedTexture(const image::ImageData* texture)
@@ -2059,6 +2129,13 @@ export namespace foundation::vg::renderer
         Array<u32> m_frameVertexOffsets;
         Array<u32> m_frameIndexOffsets;
         Array<u32> m_frameUniformSlotCount;
+
+        // What each frame slot's buffers hold, slice by slice in the order Prepare was called. It
+        // outlives the frame: a slot's buffers keep their bytes until something writes over them.
+        Array<Array<UploadedGeometry>> m_frameUploads{*m_allocator};
+        Array<usize> m_frameSliceCount{*m_allocator}; // slices prepared in each slot this frame
+        Array<i32> m_layerOrder{*m_allocator};         // the layers by depth, its storage reused
+        u64 m_geometryUploads = 0;
 
         bool m_initialized = false;
 

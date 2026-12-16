@@ -70,6 +70,12 @@ export namespace foundation::vg
         f32 brightness = 1.0f;
     };
 
+    namespace detail
+    {
+        /// Process-wide batch revisions (VGImpl.cpp: one counter per process, as the path ids).
+        u64 NextBatchRevision() noexcept;
+    }
+
     /// Batched vector-graphics geometry and draw commands. The output of
     /// VGContext that an external renderer consumes. Fields are public for the
     /// tessellation and clip code that writes into them.
@@ -98,6 +104,16 @@ export namespace foundation::vg
         f32 distanceFieldAtlasWidth = 512.0f;
         f32 distanceFieldAtlasHeight = 512.0f;
 
+        /// Which content this is: unique among every batch, and new at each Clear. With the same
+        /// revision and the same counts a batch holds the same geometry, so a renderer that
+        /// uploaded it need not upload it again (a window whose GUI did not change draws its last
+        /// batch again). Appending changes the counts; a writer that edits geometry in place
+        /// after it was drawn calls MarkChanged.
+        [[nodiscard]] u64 Revision() const noexcept { return m_revision; }
+
+        /// Says the geometry is no longer what was uploaded: an edit that leaves the counts alone.
+        void MarkChanged() noexcept { m_revision = detail::NextBatchRevision(); }
+
         /// Vertex data as a span for GPU upload.
         [[nodiscard]] Span<VGVertex> GetVertexData()
         {
@@ -125,6 +141,7 @@ export namespace foundation::vg
         /// re-adds required textures (e.g. the white fallback at index 0).
         void Clear()
         {
+            MarkChanged();
             vertices.Clear();
             indices.Clear();
             commands.Clear();
@@ -149,6 +166,9 @@ export namespace foundation::vg
         {
             return commands.IsEmpty() || ((vertices.IsEmpty() || indices.IsEmpty()) && boxVertices.IsEmpty());
         }
+
+    private:
+        u64 m_revision = detail::NextBatchRevision();
     };
 
     /// Manages a stencil-based clip path stack, emitting stencil-write geometry.

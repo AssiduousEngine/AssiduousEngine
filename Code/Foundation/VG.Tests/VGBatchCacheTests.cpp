@@ -45,6 +45,27 @@ TEST_CASE("vg.batch: command/texture bookkeeping")
     CHECK(batch.IndexCount() == 0u);
 }
 
+TEST_CASE("vg.batch: a revision names the content, new at each Clear and unique among batches")
+{
+    // A renderer that uploaded a batch compares its revision and counts to skip uploading it again,
+    // so two batches never share one, and a Clear or an in-place edit always gives a new one.
+    VGBatch a;
+    VGBatch b;
+    CHECK(a.Revision() != b.Revision());
+
+    const u64 first = a.Revision();
+    a.vertices.PushBack(VGVertex::Solid(Float2{1.0f, 2.0f}, Color::White));
+    CHECK(a.Revision() == first); // appending changes the counts, which are compared too
+
+    a.Clear();
+    const u64 cleared = a.Revision();
+    CHECK(cleared != first);
+    CHECK(cleared != b.Revision());
+
+    a.MarkChanged();
+    CHECK(a.Revision() != cleared);
+}
+
 TEST_CASE("vg.cache: fill is tessellated once then reused")
 {
     const Path square = Square();
