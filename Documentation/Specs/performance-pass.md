@@ -44,9 +44,13 @@ draw work below cuts, and with validation on it is the frame.
 ## Built on the performance-pass branch
 
 - **7, the pack key,** bb585814a: the stage at bit 35; a test of every stage's every flag bit.
-- **9, the box shader's early fill,** 0f874e4d2, with a pixel test on Vulkan and WebGPU. Not
-  measured here: neither the editor's window nor a game's UI is drawn in a profiled render graph
-  pass, so no UI GPU time is recorded (a gap worth closing on its own).
+- **9, the box shader's early fill,** 0f874e4d2, with a pixel test on Vulkan and WebGPU.
+  Measured once the UI's GPU time was (the next item): the editor's own UI on PaperKid,
+  `gui.window`, 5.3 to 5.6 ms a frame before and 3.75 after (Debug build, the editor's MCP
+  profiler_capture, two 5 s captures each); PaperKid's title menu in the player, `gui.screen`,
+  0.684 to 0.50 ms with the same pipeline statistics (--measure 180).
+- **The UI's GPU time,** as `gui.window` (a window's own UI, GuiHost) and `gui.screen` (a game's
+  screen overlays, RenderSubsystem), timed by GpuPassTimer beside the render graph's passes.
 - **1, bind skipping,** e4198dd8e. 2000 unique spheres: pipeline binds 6473 to 38, bind group
   binds 16931 to 8511; with validation the frame 81.6 to 46.0 ms and recording 79.7 to 43.8;
   without, recording 7.6 to 6.8 ms. Every other scene's binds fall the same way; GPU time is
