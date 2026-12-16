@@ -110,6 +110,12 @@ TEST_CASE("surface shader: a lit surface with Vertex() is three programs, every 
     CHECK(check.programs[2].suffix == kPickProgramSuffix);
     CHECK(check.programs[0].fragmentMask == kSurfaceForwardFragmentMask);
     CHECK(check.programs[1].vertexMask == kSurfaceDepthVertexMask);
+    CHECK(check.programs[1].fragmentMask == kSurfaceDepthFragmentMask);
+    CHECK(check.programs[2].vertexMask == kSurfacePickVertexMask);
+    CHECK(check.programs[2].fragmentMask == kSurfacePickFragmentMask);
+    // The depth program reads the material table; the pick, whose records have no room for the row, not.
+    CHECK(HasFlag(check.programs[1].vertexMask, ShaderFlags::MaterialTable));
+    CHECK_FALSE(HasFlag(check.programs[2].vertexMask, ShaderFlags::MaterialTable));
     CHECK(Has(check.programs[0].text.AsView(), u8"#define SURFACE_HAS_VERTEX 1"));
     CHECK(Has(check.programs[0].text.AsView(), u8"#line 1 \"Waves.hlsl\""));
     CHECK(check.block.properties.Size() == 4u);

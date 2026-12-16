@@ -156,7 +156,10 @@ material parameters, of one of two kinds (`Documentation/Archive/custom-shaders-
   their rows under the variant and is nothing without it: a low-level shader opts in by declaring
   the flag in both stages and beginning its pixel stage with `LOAD_MATERIAL(input.materialRow);`
   (the check refuses the flag in one stage, or without the line). Surface shaders do it through
-  their templates, for `Surface()` and `Vertex()` both.
+  their templates, for `Surface()` and `Vertex()` both, in the forward and the `.depth` program. The
+  depth prepass and the shadows read the table as well (`shadow_depth`): an instance's record there
+  holds the cut-out's threshold and the material's row (`GpuDepthTableDrawOffsets`). The pick
+  programs bind each material's own constants.
 - **Surface** (`// surface: lit` or `unlit`): a `Surface()` and an optional `Vertex()`, which
   the cook wraps in the `surface/` templates as three programs (forward, `.depth`, `.pick`) with
   the templates' lattices.
