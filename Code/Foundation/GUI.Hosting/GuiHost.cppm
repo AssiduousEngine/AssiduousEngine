@@ -40,6 +40,7 @@ export module foundation.gui.hosting:gui_host;
 
 import foundation.core;
 import foundation.profiler; // PROFILE_SCOPE
+import foundation.rendergraph; // GpuPassTimer: the window's UI as a GPU pass
 import foundation.rhi;
 import foundation.shell;
 import foundation.graphics;
@@ -95,6 +96,9 @@ export namespace foundation::gui
         bool Encoded = false; ///< blends encoded values, through the backbuffer's UNORM view
         rhi::TextureFormat DrawFormat = rhi::TextureFormat::Undefined;
         bool NeedsFrame = true; ///< set by Update: the panes draw this frame, otherwise the last batch is encoded again
+        /// The window's UI on the GPU (its layers and its pass) as the profiler's `gui.window`, made
+        /// when first drawn: one a window, since a timer measures one pass a frame.
+        UniquePtr<foundation::rendergraph::GpuPassTimer> GpuTimer;
         u32 LoggedWidth = 0, LoggedHeight = 0; ///< the frame size its sizes were last logged at
 
         [[nodiscard]] SceneRoot* Root() const noexcept { return Panes.IsEmpty() ? nullptr : Panes[0]->Root.Get(); }
@@ -644,6 +648,19 @@ export namespace foundation::gui
             }
             vg::VGBatch& batch = data->Canvas->GetBatch();
             const i32 slot = static_cast<i32>(frame.frameIndex);
+            // The UI's GPU work from here (its layers, then its pass) is `gui.window` in the
+            // profiler; what the window's nodes recorded above (a hosted view) is their own.
+            if (data->GpuTimer.Get() == nullptr)
+                data->GpuTimer = MakeUnique<foundation::rendergraph::GpuPassTimer>(m_allocator, m_allocator, StringView(u8"gui.window"));
+            struct TimedPass
+            {
+                foundation::rendergraph::GpuPassTimer& Timer;
+                rhi::CommandEncoder& Encoder;
+                ~TimedPass() { Timer.End(Encoder); }
+            };
+            if (m_device.Raw() != nullptr)
+                data->GpuTimer->Begin(*m_device.Raw(), *frame.encoder, frame.frameIndex, m_device.FramesInFlight());
+            const TimedPass timed{*data->GpuTimer, *frame.encoder};
             data->Renderer.BeginFrame(slot);
             vg::renderer::VGRenderSlice slice;
             {

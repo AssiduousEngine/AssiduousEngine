@@ -22,6 +22,10 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 - Import: an imported clip plays once unless set to loop: a Loop setting in the import window's clip
   details, prefilled from the clip's earlier import. `asset_import` takes `parts`, each part's own
   settings by its name in the file (`{"Walk": {"Loop": true}}`).
+- Profiler: the UI's GPU time is measured, as two passes beside the render graph's: `gui.window`,
+  a window's own UI (in the editor, the editor's), and `gui.screen`, a game's screen UI (menus and
+  HUD, in the player and in the editor's Game tab). They show in the profiler, in `--measure` and
+  in `profiler_capture`.
 
 ### Changed
 

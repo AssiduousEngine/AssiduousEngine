@@ -5,7 +5,7 @@ util_add_engine_library(GUI.Hosting ALIAS Foundation::GUI.Hosting)
 target_link_libraries(GUI.Hosting
     PUBLIC Foundation::Core Foundation::Profiler Foundation::GUI Foundation::GUI.Shell Foundation::RHI Foundation::Image Foundation::Fonts
            Foundation::VG Foundation::VG.SVG Foundation::VG.Renderer Foundation::Graphics Foundation::Shell Foundation::Input Foundation::VFS
-           Foundation::Shaders Foundation::Shaders.System Foundation::RHI.Capture Foundation::Policy)
+           Foundation::Shaders Foundation::Shaders.System Foundation::RHI.Capture Foundation::Policy Foundation::RenderGraph)
 
 target_sources(GUI.Hosting
     PUBLIC

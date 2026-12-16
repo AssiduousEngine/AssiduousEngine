@@ -427,4 +427,72 @@ export namespace foundation::rendergraph
         u64 m_cpuOrigin = 0;
         u64 m_lastCalibration = 0;
     };
+
+    /// Times GPU work recorded outside any render graph as one named pass of the profiler's frame:
+    /// a window's UI (`gui.window`), a game's screen overlays (`gui.screen`). The same queries and
+    /// clock a graph's passes use (GraphProfiler), so the pass sits among them in a capture, a
+    /// --measure and the profiler panel.
+    ///
+    /// ONE Begin and End a frame: a timer's slot holds one frame's queries. Code that records the
+    /// same kind of work more than once a frame (two windows, two views of one game) keeps a timer
+    /// for each, and the profiler adds up the passes of one name. Nothing is made or written while
+    /// the profiler is not armed, and a device without timestamps (a browser) measures nothing.
+    /// Destroyed before its device.
+    class GpuPassTimer
+    {
+    public:
+        GpuPassTimer(IAllocator& allocator, StringView name)
+            : m_allocator(&allocator), m_names(allocator), m_name(name, allocator)
+        {
+        }
+        GpuPassTimer(const GpuPassTimer&) = delete;
+        GpuPassTimer& operator=(const GpuPassTimer&) = delete;
+
+        /// Before the work, outside any render pass. `frameIndex` is the device's ring index and
+        /// `slots` its frames in flight: a slot's results are read when it comes round.
+        void Begin(rhi::Device& device, rhi::CommandEncoder& encoder, u32 frameIndex, u32 slots)
+        {
+            m_active = false;
+            if (m_profiler.Get() == nullptr)
+            {
+                if (m_unavailable || slots == 0 || !profiler::Profiler::Get().Armed())
+                {
+                    return;
+                }
+                m_profiler = MakeUnique<GraphProfiler>(*m_allocator, *m_allocator);
+                if (!m_profiler->Init(device, slots).IsOk())
+                {
+                    m_profiler.Reset();
+                    m_unavailable = true;
+                    return;
+                }
+            }
+            if (!m_profiler->BeginFrame(encoder, frameIndex % slots))
+            {
+                return;
+            }
+            m_profiler->BeginPass(encoder, m_names.NameFor(m_name.AsView()));
+            m_active = true;
+        }
+
+        /// After the work, outside any render pass.
+        void End(rhi::CommandEncoder& encoder)
+        {
+            if (!m_active)
+            {
+                return;
+            }
+            m_profiler->EndPass(encoder);
+            m_profiler->EndFrame(encoder);
+            m_active = false;
+        }
+
+    private:
+        IAllocator* m_allocator;
+        ProfileNames m_names;
+        String m_name;
+        UniquePtr<GraphProfiler> m_profiler;
+        bool m_unavailable = false;
+        bool m_active = false;
+    };
 }

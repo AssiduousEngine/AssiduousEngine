@@ -32,6 +32,7 @@ import foundation.vfs;             // IFileSystem: the application's data mount 
 import foundation.materials;       // MaterialSystem
 import foundation.materials.pipelinecache;   // PipelineStateCache
 import foundation.render;          // MeshRenderer, RendererRegistry, RenderFrame, ExtractedScene
+import foundation.rendergraph;     // GpuPassTimer: the screen overlays as a GPU pass
 import foundation.script;           // IScriptContext (the DebugDraw facade's per-context service)
 import :components;
 import :extract;
@@ -404,6 +405,8 @@ export namespace engine::render
     private:
         // Destroys the overlay pass's depth target now (the GPU is idle or never used it).
         void ReleaseOverlayDepth();
+        // This RenderOverlays call's timer: the frame's next, made when first needed.
+        [[nodiscard]] foundation::rendergraph::GpuPassTimer& OverlayTimer();
 
         // Empty every debug list (EndRendering, and EndFrame for an iteration that rendered none).
         void ClearDebugLists();
@@ -517,6 +520,12 @@ export namespace engine::render
         u32 m_overlayDsHeight = 0;
         rhi::TextureFormat m_overlayDsFormat = rhi::TextureFormat::Undefined;
         bool m_overlayDsProbed = false;
+        // The screen overlays on the GPU as the profiler's `gui.screen`: a timer for each
+        // RenderOverlays call of a frame, in call order (an editor draws a game's overlays once for
+        // each view of it), since a timer measures one pass a frame.
+        Array<UniquePtr<foundation::rendergraph::GpuPassTimer>> m_overlayTimers{m_allocator};
+        u64 m_overlayTimerFrame = ~0ull;
+        u32 m_overlayTimersUsed = 0;
         UniquePtr<RenderFrame> m_frame;
 
         Array<UniquePtr<ExtractedScene>> m_scenes; // snapshot pool
