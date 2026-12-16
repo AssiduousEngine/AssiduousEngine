@@ -41,6 +41,17 @@ retained mesh scene unless "extract" (`--no-mesh-scene`). The draw counts match 
 Every scene is GPU bound with validation off (the frame is the GPU's); recording is what the
 draw work below cuts, and with validation on it is the frame.
 
+## Built on the performance-pass branch
+
+- **7, the pack key,** bb585814a: the stage at bit 35; a test of every stage's every flag bit.
+- **9, the box shader's early fill,** 0f874e4d2, with a pixel test on Vulkan and WebGPU. Not
+  measured here: neither the editor's window nor a game's UI is drawn in a profiled render graph
+  pass, so no UI GPU time is recorded (a gap worth closing on its own).
+- **1, bind skipping,** e4198dd8e. 2000 unique spheres: pipeline binds 6473 to 38, bind group
+  binds 16931 to 8511; with validation the frame 81.6 to 46.0 ms and recording 79.7 to 43.8;
+  without, recording 7.6 to 6.8 ms. Every other scene's binds fall the same way; GPU time is
+  unchanged (8000 unique, three reruns: 79.8 ms, the baseline's).
+
 ## Draws
 
 1. **Bind skipping.** `EmitDraw` (`Code/Foundation/Render/Pipeline.cppm:263`) rebinds everything on
