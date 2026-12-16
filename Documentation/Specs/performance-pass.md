@@ -103,9 +103,13 @@ What it says:
   scene and extraction, skinned, with several materials a mesh, and with overrides of their own.
   The extraction path's camera prepass joins them too. The material's first row shares the fade's
   lane in the per-instance record (22 bits and 10), so the record stays 16 bytes; a submesh's draw
-  has records of its own. Not yet: transparent draws, wind, MultiMesh sets, custom shaders, and the
-  cut-outs of the depth, shadow and pick passes. The variant doubles the built-in forward shaders'
-  count in a cooked pack while both forms are used.
+  has records of its own. Custom shaders too: a `properties` block
+  expands to both forms, surface shaders use it through their templates (`Surface()` and
+  `Vertex()`), and a low-level shader opts in with the flag and `LOAD_MATERIAL`. The surface PBR
+  drawn from the table and from its own buffers is the same picture, to the channel value, on
+  Vulkan and WebGPU (Integration.Shaders). Not yet: transparent draws, wind, MultiMesh sets, and
+  the cut-outs of the depth, shadow and pick passes. The variant doubles the count of each forward
+  stage that declares it in a cooked pack while both forms are used.
   Measured on the 2060 (RelWithDebInfo, mesh scene, the same binary with the variant taken out of
   the shaders' directives and put back, medians of three alternating rounds). Reading the table
   costs next to nothing: 8000 shared spheres, nothing to join, 1.46 to 1.50 ms of forward GPU time,

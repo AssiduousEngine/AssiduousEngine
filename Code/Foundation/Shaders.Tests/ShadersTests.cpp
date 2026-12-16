@@ -266,8 +266,8 @@ TEST_CASE("cook: a one-file project shader cooks both stages into the pack")
     CHECK(pack.EntryPoint(toon, ShaderStage::Vertex) == StringView(u8"VSMain"));
     CHECK(pack.EntryPoint(toon, ShaderStage::Fragment) == StringView(u8"PSMain"));
     CHECK(pack.DeclaredMask(toon, ShaderStage::Fragment) == fragmentMask);
-    // Every variant of every stage, in every format: 4 vertex + 8 fragment per format.
-    CHECK(report.variantsCooked == 12u * formats.Size());
+    // Every variant of every stage, in every format: 8 vertex + 16 fragment per format.
+    CHECK(report.variantsCooked == 24u * formats.Size());
     for (const CookedShaderFormat format : formats)
     {
         CHECK(pack.Find(toon, ShaderStage::Vertex, ShaderFlags::Skinned | ShaderFlags::Instanced,

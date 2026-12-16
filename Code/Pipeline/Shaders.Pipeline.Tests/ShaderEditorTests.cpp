@@ -310,9 +310,9 @@ TEST_CASE("shader cook: the toon sample's shader cooks against the engine's shad
     const ShaderSource* source = Cast<ShaderSource>(object.Get());
     REQUIRE(source != nullptr);
     CHECK(source->vertexVariantMask ==
-          static_cast<u32>(ShaderFlags::Skinned | ShaderFlags::Instanced));
-    CHECK(source->fragmentVariantMask ==
-          static_cast<u32>(ShaderFlags::AlphaTest | ShaderFlags::GBuffer | ShaderFlags::Dither));
+          static_cast<u32>(ShaderFlags::Skinned | ShaderFlags::Instanced | ShaderFlags::MaterialTable));
+    CHECK(source->fragmentVariantMask == static_cast<u32>(ShaderFlags::AlphaTest | ShaderFlags::GBuffer |
+                                                          ShaderFlags::Dither | ShaderFlags::MaterialTable));
     CHECK(source->Properties().Size() > 0u);
 }
 

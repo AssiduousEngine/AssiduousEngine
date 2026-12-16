@@ -132,7 +132,7 @@ namespace foundation::render
                                                          /*stride*/ sizeof(GpuInstance)), // StructuredBuffer<InstanceData>
                 rhi::BindGroupLayoutEntry::UniformBuffer(1, rhi::ShaderStage::Vertex),    // cbuffer InstanceSet
                 offsets,                                                                   // StructuredBuffer<uint4> DrawOffsets
-                rhi::BindGroupLayoutEntry::StorageBuffer(3, rhi::ShaderStage::Fragment, /*readOnly*/ true,
+                rhi::BindGroupLayoutEntry::StorageBuffer(3, rhi::ShaderStage::Vertex | rhi::ShaderStage::Fragment, true,
                                                          /*stride*/ MaterialTable::kRowBytes), // MaterialRows
             };
             rhi::BindGroupLayoutDesc d{};

@@ -29,6 +29,12 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Changed
 
+- Rendering: meshes whose materials differ only by their values (colour, roughness and so on, not
+  their textures) are drawn together, so a scene of many such materials costs far fewer draws. It
+  holds for the built-in materials and every surface shader. A low-level shader joins in by
+  declaring `MATERIAL_TABLE` in both stages' variants and beginning its pixel stage with
+  `LOAD_MATERIAL(input.materialRow);`; one that does not draws as before. Projects' custom shaders
+  cook again once.
 - Player: the player is its own part of the engine's source, `Code/Player/Player`, and its
   build is named `Player` (`Player.exe`, `libPlayer.so`, `Player.html` on the web), with
   `GamePlayer` for a project's own player. Export templates built before this name
