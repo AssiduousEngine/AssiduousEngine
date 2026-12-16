@@ -1011,3 +1011,123 @@ TEST_CASE("vg.renderer: a premultiplied image draws through the composite shader
     device.DestroyShaderModule(fs);
     device.DestroyShaderModule(vs);
 }
+
+TEST_CASE("vg.renderer: a batch the slot already holds is not uploaded again")
+{
+    // A window whose GUI did not change draws its last batch again: the slot's buffers hold it from
+    // the last frame that used the slot, so nothing is written. What changes the bytes (a Clear and
+    // a redraw, another extent) uploads, and a slice that differs forgets the ones after it, whose
+    // bytes it may write over.
+    rhi::null::NullDevice device{DefaultAllocator()};
+    rhi::ShaderModuleHandle vs = MakeModule(device);
+    rhi::ShaderModuleHandle fs = MakeModule(device);
+    VGRenderer renderer{DefaultAllocator()};
+    REQUIRE(renderer.Initialize(device, vs, fs, rhi::TextureFormat::BGRA8UnormSrgb, /*frameCount*/ 2).IsOk());
+
+    VGContext window;
+    window.FillRect(Rectangle{10, 10, 100, 50}, Color::Red);
+    window.FillCircle(Float2{50, 50}, 20, Color::Blue);
+    VGContext popup;
+    popup.FillRect(Rectangle{0, 0, 10, 10}, Color::Green);
+
+    renderer.BeginFrame(0);
+    const VGRenderSlice first = renderer.Prepare(window.GetBatch(), 0, 800, 600);
+    REQUIRE(first.isValid);
+    CHECK(renderer.GeometryUploadCount() == 1u);
+    renderer.BeginFrame(1); // the other slot holds nothing yet
+    (void)renderer.Prepare(window.GetBatch(), 1, 800, 600);
+    CHECK(renderer.GeometryUploadCount() == 2u);
+
+    // The same batch in slot 0 again: already there, and the slice is the same.
+    renderer.BeginFrame(0);
+    const VGRenderSlice again = renderer.Prepare(window.GetBatch(), 0, 800, 600);
+    CHECK(renderer.GeometryUploadCount() == 2u);
+    CHECK(again.isValid);
+    CHECK(again.vertexByteOffset == first.vertexByteOffset);
+    CHECK(again.indexByteOffset == first.indexByteOffset);
+    CHECK(again.drawCommandCount == first.drawCommandCount);
+
+    // Another extent decides its layers' bounds: uploaded.
+    renderer.BeginFrame(0);
+    (void)renderer.Prepare(window.GetBatch(), 0, 640, 480);
+    CHECK(renderer.GeometryUploadCount() == 3u);
+
+    // Two slices in slot 1, both kept; then the first redrawn, which forgets the second.
+    renderer.BeginFrame(1);
+    (void)renderer.Prepare(window.GetBatch(), 1, 800, 600);
+    (void)renderer.Prepare(popup.GetBatch(), 1, 800, 600);
+    CHECK(renderer.GeometryUploadCount() == 4u); // the window held, the popup written
+    renderer.BeginFrame(1);
+    (void)renderer.Prepare(window.GetBatch(), 1, 800, 600);
+    (void)renderer.Prepare(popup.GetBatch(), 1, 800, 600);
+    CHECK(renderer.GeometryUploadCount() == 4u); // both held
+    window.Clear();
+    window.FillRect(Rectangle{10, 10, 100, 50}, Color::Red);
+    window.FillCircle(Float2{50, 50}, 20, Color::Blue);
+    renderer.BeginFrame(1);
+    (void)renderer.Prepare(window.GetBatch(), 1, 800, 600);
+    (void)renderer.Prepare(popup.GetBatch(), 1, 800, 600);
+    CHECK(renderer.GeometryUploadCount() == 6u); // a new revision, and the popup after it
+
+    renderer.Dispose();
+    device.DestroyShaderModule(vs);
+    device.DestroyShaderModule(fs);
+}
+
+TEST_CASE("vg.renderer: the scissor is set only where the clip changes, and binds survive a pipeline switch")
+{
+    rhi::null::NullDevice device{DefaultAllocator()};
+    rhi::ShaderModuleHandle vs = MakeModule(device);
+    rhi::ShaderModuleHandle fs = MakeModule(device);
+    rhi::ShaderModuleHandle boxVs = MakeModule(device);
+    rhi::ShaderModuleHandle boxFs = MakeModule(device);
+    VGRenderer renderer{DefaultAllocator()};
+    VGTargetConfig config;
+    REQUIRE(renderer
+                .Initialize(device, vs, fs, rhi::TextureFormat::BGRA8UnormSrgb, 1, {}, {}, {}, config, {}, boxVs, boxFs)
+                .IsOk());
+
+    // Three unclipped shapes, then two inside one clip rect, then one unclipped again: three
+    // scissors (the viewport, the clip, the viewport).
+    VGContext ctx;
+    ctx.FillRect(Rectangle{0, 0, 8, 8}, Color::Red);
+    ctx.FillCircle(Float2{20, 20}, 4, Color::Blue);
+    ctx.FillRect(Rectangle{30, 0, 8, 8}, Color::Green);
+    ctx.PushClipRect(Rectangle{0, 32, 32, 32});
+    ctx.FillRect(Rectangle{0, 32, 8, 8}, Color::Red);
+    ctx.FillCircle(Float2{20, 50}, 4, Color::Blue);
+    ctx.PopClip();
+    ctx.FillRect(Rectangle{40, 40, 8, 8}, Color::Green);
+
+    renderer.BeginFrame(0);
+    const VGRenderSlice slice = renderer.Prepare(ctx.GetBatch(), 0, 64, 64);
+    REQUIRE(slice.isValid);
+    NullPass pass;
+    REQUIRE(pass.Begin(device));
+    renderer.Render(*pass.pass, 64, 64, 0, slice);
+    CHECK(renderer.LastRenderStats().drawn >= 3);
+    CHECK(renderer.LastRenderStats().scissors == 3);
+
+    // A box between two fills switches pipeline twice; the one texture stays bound throughout.
+    VGContext boxes;
+    boxes.SetAnalyticBoxes(true);
+    boxes.FillRect(Rectangle{0, 0, 8, 8}, Color::Red);
+    boxes.DrawBox(Rectangle{10, 10, 20, 20}, CornerRadii(4.0f), Color::Blue);
+    boxes.FillRect(Rectangle{40, 40, 8, 8}, Color::Green);
+    renderer.BeginFrame(0);
+    const VGRenderSlice mixed = renderer.Prepare(boxes.GetBatch(), 0, 64, 64);
+    REQUIRE(mixed.isValid);
+    const u64 pipelinesBefore = device.Counters().pipelineBinds;
+    const u64 bindsBefore = device.Counters().bindGroupBinds;
+    renderer.Render(*pass.pass, 64, 64, 0, mixed);
+    CHECK(renderer.LastRenderStats().drawn == 3);
+    CHECK(device.Counters().pipelineBinds - pipelinesBefore >= 3u);
+    CHECK(device.Counters().bindGroupBinds - bindsBefore == 1u);
+    pass.End(device);
+
+    renderer.Dispose();
+    device.DestroyShaderModule(boxFs);
+    device.DestroyShaderModule(boxVs);
+    device.DestroyShaderModule(fs);
+    device.DestroyShaderModule(vs);
+}
