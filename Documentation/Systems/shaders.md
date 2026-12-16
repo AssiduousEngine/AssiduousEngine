@@ -96,7 +96,9 @@ the pick with the shader's `.depth` and `.pick` programs (`Material::depthShader
 **Effect blocks.** An include can declare a vertex effect's own parameters with the properties
 grammar: `effect Wind : WIND { float Strength = 0 [0, 2] (gate); ... }` names the effect and the
 variant flag its code compiles in, takes uniforms only and exactly one float marked `(gate)`. It
-expands to `struct WindEffect { ... };` and `ConstantBuffer<WindEffect> Wind : register(b1, space2)`,
+expands to `struct WindEffect { ... };` and `ConstantBuffer<WindEffect> Wind : register(b1, space2)`
+(under `MATERIAL_TABLE`, a global that `LoadWindEffect(row)` fills from the rows before the
+material's constants; a vertex stage calls it before the first `WindSway`),
 so its code reads `Wind.Strength`; the compiler's include handler expands it wherever the include
 is served. The pack records each effect (pack format v4) and `ShaderSystem` serves them by name and
 by flag (`FindEffect`, `EffectForFlag`); a material carries the effect groups its shader's vertex
