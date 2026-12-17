@@ -43,6 +43,9 @@ export namespace foundation::shaders
         // instructions (OpCopyLogical) that DXC emits when targeting vulkan1.3; a 1.3 pack
         // panics wgpu-native at pipeline creation. Matches the dev-mode WebGPU compile.
         StringView spirvTargetEnv = u8"vulkan1.1";
+        // How many threads cook variants, the calling one included: 0 for one a core, 1 for the
+        // calling thread alone. The pack's bytes are the same either way.
+        u32 threads = 0;
     };
 
     struct ShaderCookReport
@@ -57,11 +60,44 @@ export namespace foundation::shaders
     [[nodiscard]] bool ParseStageFile(StringView fileName, ShaderStage& outStage,
                                       StringView& outStem);
     [[nodiscard]] String FormatError(StringView file, StringView msg);
-    bool CookOne(Compiler& compiler, WgslTranslator& translator, StringView source,
-                 ShaderStage stage, StringView entryPoint, ShaderFlags flags,
-                 CookedShaderFormat format, const ShaderCookOptions& opts,
-                 Span<const StringView> includePaths, StringView stem, StringView fileName,
-                 CookedShaderPack& pack, ShaderCookReport& report);
+
+    // One stage to cook: what its variants share. The source is the stage's own copy, so a gathered
+    // file outlives its reading; the include folders are the caller's.
+    struct StageCook
+    {
+        String name;
+        ShaderStage stage = ShaderStage::Vertex;
+        String source;
+        String entryPoint;
+        String sourceName;
+        Array<StringView> includePaths;
+    };
+
+    // One variant of a gathered stage in one format: what to cook, then its blob or its error.
+    struct VariantCook
+    {
+        usize stage = 0; // into ShaderCooks::stages
+        ShaderFlags flags = ShaderFlags::None;
+        CookedShaderFormat format = CookedShaderFormat::SpirV;
+        bool success = false;
+        Array<byte> blob;
+        String error;
+    };
+
+    struct ShaderCooks
+    {
+        Array<StageCook> stages;
+        Array<VariantCook> variants;
+    };
+
+    void GatherShaderStage(StringView name, ShaderStage stage, StringView source,
+                           StringView entryPoint, ShaderFlags mask, StringView sourceName,
+                           const ShaderCookOptions& opts, Span<const StringView> includePaths,
+                           ShaderCooks& cooks, CookedShaderPack& pack);
+    bool CookVariants(Compiler& compiler, WgslTranslator& translator, const ShaderCookOptions& opts,
+                      ShaderCooks& cooks, CookedShaderPack& pack, ShaderCookReport& report);
+    void CookOne(Compiler& compiler, WgslTranslator& translator, const ShaderCookOptions& opts,
+                 const StageCook& stage, VariantCook& cook);
 
     // Cook one shader stage into the pack: record its lattice and entry point, then emit a blob
     // for every declared variant in every requested format. What the corpus cook does per stage file, and
@@ -338,10 +374,10 @@ export namespace foundation::shaders
         return ok;
     }
 
-    // Cooks every stage file in `folder` into `pack` (sorted for determinism), with `folder` and then
+    // Adds every stage file in `folder` to `cooks` (sorted for determinism), with `folder` and then
     // the engine's shader folder on the include path. False when the folder cannot be listed.
-    inline bool CookShaderFolder(Compiler& compiler, WgslTranslator& translator, StringView folder,
-                                 const ShaderCookOptions& opts, CookedShaderPack& pack, ShaderCookReport& report)
+    inline bool GatherShaderFolder(StringView folder, const ShaderCookOptions& opts, ShaderCooks& cooks,
+                                   CookedShaderPack& pack, ShaderCookReport& report)
     {
         struct Collector
         {
@@ -412,8 +448,8 @@ export namespace foundation::shaders
             }
 
             ++report.filesCooked;
-            (void)CookShaderStage(compiler, translator, stem, stage, source, kCorpusEntryPoint,
-                                  directive.mask, fileName.AsView(), opts, includePaths, pack, report);
+            GatherShaderStage(stem, stage, source, kCorpusEntryPoint, directive.mask,
+                              fileName.AsView(), opts, includePaths, cooks, pack);
         }
         return true;
     }
@@ -432,19 +468,22 @@ export namespace foundation::shaders
         WgslTranslator translator(compiler, opts.scratchDir);
         translator.SetValidateWithTint(opts.validateWgsl);
 
-        // The engine's folder, then each plugin's, its own folder first on the include path.
-        if (!CookShaderFolder(compiler, translator, opts.shaderDir, opts, pack, report))
+        // The engine's folder, then each plugin's, its own folder first on the include path: every
+        // variant gathered, then all of them cooked together.
+        ShaderCooks cooks;
+        if (!GatherShaderFolder(opts.shaderDir, opts, cooks, pack, report))
         {
             report.errors.PushBack(String(u8"could not list the shader directory"));
             return report;
         }
         for (const StringView folder : opts.pluginShaderDirs)
         {
-            if (!CookShaderFolder(compiler, translator, folder, opts, pack, report))
+            if (!GatherShaderFolder(folder, opts, cooks, pack, report))
             {
                 report.errors.PushBack(Format(u8"could not list the plugin shader directory '{}'", folder));
             }
         }
+        (void)CookVariants(compiler, translator, opts, cooks, pack, report);
 
         report.success = report.errors.IsEmpty();
         return report;
@@ -703,68 +742,172 @@ export namespace foundation::shaders
                                 const ShaderCookOptions& opts, Span<const StringView> includePaths,
                                 CookedShaderPack& pack, ShaderCookReport& report)
     {
+        ShaderCooks cooks;
+        GatherShaderStage(name, stage, source, entryPoint, mask, sourceName, opts, includePaths,
+                          cooks, pack);
+        return CookVariants(compiler, translator, opts, cooks, pack, report);
+    }
+
+    // Records a stage in the pack and adds a cook for each of its variants in each format.
+    inline void GatherShaderStage(StringView name, ShaderStage stage, StringView source,
+                                  StringView entryPoint, ShaderFlags mask, StringView sourceName,
+                                  const ShaderCookOptions& opts,
+                                  Span<const StringView> includePaths, ShaderCooks& cooks,
+                                  CookedShaderPack& pack)
+    {
         // The lattice and entry, so the dist runtime canonicalizes requests onto the cooked
         // variants (dev == dist behaviour) and its modules run the stage's function.
         pack.AddDeclaredMask(name, stage, mask);
         pack.AddEntryPoint(name, stage, entryPoint);
 
+        StageCook shared;
+        shared.name = String(name);
+        shared.stage = stage;
+        shared.source = String(source);
+        shared.entryPoint = String(entryPoint);
+        shared.sourceName = String(sourceName);
+        for (const StringView folder : includePaths)
+        {
+            shared.includePaths.PushBack(folder);
+        }
+        cooks.stages.PushBack(Move(shared));
+
         Array<ShaderFlags> variants;
         EnumerateVariants(mask, variants);
-        bool ok = true;
         for (const ShaderFlags flags : variants)
         {
             for (const CookedShaderFormat format : opts.formats)
             {
-                if (CookOne(compiler, translator, source, stage, entryPoint, flags, format, opts,
-                            includePaths, name, sourceName, pack, report))
+                VariantCook cook;
+                cook.stage = cooks.stages.Size() - 1;
+                cook.flags = flags;
+                cook.format = format;
+                cooks.variants.PushBack(Move(cook));
+            }
+        }
+    }
+
+    // Cooks the gathered variants across threads, then puts them in the pack in the order they were
+    // gathered, so its bytes are the same however many threads cooked them. A DXC compiler serves
+    // one thread at a time, so each worker has its own, with a translator over it; the calling
+    // thread uses those given. False when any variant failed, each with its error in the report.
+    inline bool CookVariants(Compiler& compiler, WgslTranslator& translator,
+                             const ShaderCookOptions& opts, ShaderCooks& cooks,
+                             CookedShaderPack& pack, ShaderCookReport& report)
+    {
+        const u32 count = static_cast<u32>(cooks.variants.Size());
+        const u32 threads = opts.threads != 0 ? opts.threads : LogicalCoreCount();
+        if (threads <= 1 || count <= 1)
+        {
+            for (VariantCook& cook : cooks.variants)
+            {
+                CookOne(compiler, translator, opts, cooks.stages[cook.stage], cook);
+            }
+        }
+        else
+        {
+            struct Worker
+            {
+                Compiler* compiler = nullptr;
+                UniquePtr<WgslTranslator> translator;
+            };
+            IAllocator& allocator = *compiler.m_allocator;
+            JobSystem jobs(allocator, threads - 1);
+            Array<Worker> workers(allocator);
+            workers.Resize(jobs.WorkerCount());
+            jobs.ParallelFor(
+                count,
+                [&](u32 i)
                 {
-                    ++report.variantsCooked;
-                }
-                else
+                    VariantCook& cook = cooks.variants[i];
+                    const StageCook& stage = cooks.stages[cook.stage];
+                    const u32 slot = jobs.CurrentSlot();
+                    if (slot == jobs.WorkerCount())
+                    {
+                        CookOne(compiler, translator, opts, stage, cook);
+                        return;
+                    }
+                    Worker& worker = workers[slot];
+                    if (worker.compiler == nullptr)
+                    {
+                        if (!createCompiler(CompilerDesc{}, worker.compiler, allocator).IsOk())
+                        {
+                            worker.compiler = nullptr;
+                            cook.error = String(u8"the DXC compiler is unavailable");
+                            return;
+                        }
+                        worker.translator = MakeUnique<WgslTranslator>(allocator, translator.Over(*worker.compiler));
+                    }
+                    CookOne(*worker.compiler, *worker.translator, opts, stage, cook);
+                },
+                1);
+            for (Worker& worker : workers)
+            {
+                if (worker.compiler != nullptr)
                 {
-                    ok = false;
+                    worker.compiler->Destroy();
                 }
             }
+        }
+
+        bool ok = true;
+        for (const VariantCook& cook : cooks.variants)
+        {
+            const StageCook& stage = cooks.stages[cook.stage];
+            if (!cook.success)
+            {
+                report.errors.PushBack(FormatError(stage.sourceName.AsView(), cook.error.AsView()));
+                ok = false;
+                continue;
+            }
+            pack.Add(stage.name.AsView(), stage.stage, cook.flags, cook.format,
+                     Span<const byte>(cook.blob.Data(), cook.blob.Size()));
+            ++report.variantsCooked;
         }
         return ok;
     }
 
-    // Compile or translate the blob for one variant and format and Add it to the pack. On failure,
-    // records an error and returns false.
-    inline bool CookOne(Compiler& compiler, WgslTranslator& translator, StringView source,
-                        ShaderStage stage, StringView entryPoint, ShaderFlags flags,
-                        CookedShaderFormat format, const ShaderCookOptions& opts,
-                        Span<const StringView> includePaths, StringView stem,
-                        StringView fileName, CookedShaderPack& pack, ShaderCookReport& report)
+    // Compiles or translates one variant: its blob, or why there is none.
+    inline void CookOne(Compiler& compiler, WgslTranslator& translator, const ShaderCookOptions& opts,
+                        const StageCook& stage, VariantCook& cook)
     {
-        if (format == CookedShaderFormat::Wgsl)
+        const auto keep = [&cook](const void* data, usize size)
         {
-            const WgslCookResult wr =
-                translator.Translate(source, stage, entryPoint, flags, includePaths);
+            cook.blob.Resize(size);
+            if (size != 0)
+            {
+                MemCopy(cook.blob.Data(), data, size);
+            }
+            cook.success = true;
+        };
+        const StringView source = stage.source.AsView();
+        const Span<const StringView> includePaths(stage.includePaths.Data(), stage.includePaths.Size());
+        if (cook.format == CookedShaderFormat::Wgsl)
+        {
+            WgslCookResult wr = translator.Translate(source, stage.stage, stage.entryPoint.AsView(),
+                                                     cook.flags, includePaths);
             if (!wr.success)
             {
-                report.errors.PushBack(FormatError(fileName, wr.error.AsView()));
-                return false;
+                cook.error = Move(wr.error);
+                return;
             }
-            pack.Add(stem, stage, flags, format,
-                     Span<const byte>(reinterpret_cast<const byte*>(wr.wgsl.Data()),
-                                      wr.wgsl.Size()));
-            return true;
+            keep(wr.wgsl.Data(), wr.wgsl.Size());
+            return;
         }
 
         // SPIR-V (Vulkan) or DXIL (DX12) through DXC.
         Array<ShaderDefine> defines;
-        AppendDefines(flags, defines);
+        AppendDefines(cook.flags, defines);
         CompileOptions co{};
         co.shaderModel = u8"6_0";
         co.optimizationLevel = 3;
         co.defines = Span<const ShaderDefine>(defines.Data(), defines.Size());
         co.includePaths = includePaths;
         co.preserveInterface = ParsePreserveInterfaceDirective(source);
-        co.sourceName = fileName;
+        co.sourceName = stage.sourceName.AsView();
 
         ShaderTarget target = ShaderTarget::SPIRV;
-        if (format == CookedShaderFormat::SpirV)
+        if (cook.format == CookedShaderFormat::SpirV)
         {
             co.spirvTargetEnvironment = opts.spirvTargetEnv;
             co.bindingShifts = BindingShifts::Standard();
@@ -777,20 +920,17 @@ export namespace foundation::shaders
 
         CompileResult cr{};
         const Status st =
-            compiler.compile(reinterpret_cast<const u8*>(source.Data()), source.Size(), stage,
-                             entryPoint, target, co, cr);
+            compiler.compile(reinterpret_cast<const u8*>(source.Data()), source.Size(), stage.stage,
+                             stage.entryPoint.AsView(), target, co, cr);
         if (st != ErrorCode::Ok || !cr.success)
         {
-            report.errors.PushBack(FormatError(
-                fileName, cr.messages != nullptr
-                              ? StringView(reinterpret_cast<const char8_t*>(cr.messages))
-                              : StringView(u8"DXC compile failed")));
+            cook.error = cr.messages != nullptr
+                             ? String(reinterpret_cast<const char8_t*>(cr.messages))
+                             : String(u8"DXC compile failed");
             compiler.freeResult(cr);
-            return false;
+            return;
         }
-        pack.Add(stem, stage, flags, format,
-                 Span<const byte>(reinterpret_cast<const byte*>(cr.bytecode), cr.bytecodeSize));
+        keep(cr.bytecode, cr.bytecodeSize);
         compiler.freeResult(cr);
-        return true;
     }
 }

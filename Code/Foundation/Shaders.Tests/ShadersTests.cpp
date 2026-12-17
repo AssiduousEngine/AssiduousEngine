@@ -1517,3 +1517,68 @@ TEST_CASE("cook: a plugin's shader folder cooks beside the engine's, including f
     compiler->Destroy();
     (void)RemoveDirectoryRecursive(root);
 }
+
+TEST_CASE("cook: however many threads cook, the pack's bytes and the errors are the same, in the same order")
+{
+    Compiler* compiler = MakeCompiler();
+    if (compiler == nullptr)
+    {
+        MESSAGE("DXC runtime unavailable; skipping cook test");
+        return;
+    }
+    const StringView root = u8".test-scratch/cook-threads";
+    (void)RemoveDirectoryRecursive(root);
+    REQUIRE(CreateDirectories(root));
+    const auto write = [root](StringView name, const String& text)
+    {
+        REQUIRE(WriteFile(PathJoin(root, name).AsView(),
+                          Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size()))
+                    .IsOk());
+    };
+    for (u32 i = 0; i < 6; ++i)
+    {
+        String text(u8"// variants: SKINNED INSTANCED\n"
+                    u8"float4 main(uint id : SV_VertexID) : SV_Position\n{\n    float w = 0;\n"
+                    u8"#ifdef SKINNED\n    w += 2;\n#endif\n#ifdef INSTANCED\n    w += 1;\n#endif\n");
+        text += Format(u8"    return float4(id, {}, w, 1);\n", i).AsView();
+        text += u8"}\n";
+        write(Format(u8"stage{}.vs.hlsl", i).AsView(), text);
+    }
+    // A shader whose every variant fails, gathered before the good ones.
+    write(u8"broken.vs.hlsl", String(u8"// variants: SKINNED INSTANCED\n"
+                                     u8"#if defined(SKINNED) || defined(INSTANCED)\n#endif\nnot hlsl @#$\n"));
+
+    const CookedShaderFormat formats[] = {CookedShaderFormat::SpirV, CookedShaderFormat::Dxil, CookedShaderFormat::Wgsl};
+    const auto cook = [&](u32 threads, MemoryStream& bytes)
+    {
+        ShaderCookOptions opts;
+        opts.shaderDir = root;
+        opts.scratchDir = root;
+        opts.formats = Span<const CookedShaderFormat>(formats, 3);
+        opts.validateWgsl = false;
+        opts.threads = threads;
+        CookedShaderPack pack;
+        ShaderCookReport report = CookEngineShaders(*compiler, opts, pack);
+        CHECK(pack.Write(bytes).IsOk());
+        return report;
+    };
+    MemoryStream oneBytes;
+    MemoryStream manyBytes;
+    const ShaderCookReport one = cook(1, oneBytes);
+    const ShaderCookReport many = cook(9, manyBytes);
+
+    // Two formats at least cook wherever DXC is (WGSL wants its tool too).
+    CHECK(one.variantsCooked >= 48u);
+    CHECK(one.errors.Size() >= 12u);
+    CHECK(many.variantsCooked == one.variantsCooked);
+    REQUIRE(many.errors.Size() == one.errors.Size());
+    for (usize i = 0; i < one.errors.Size(); ++i)
+    {
+        CHECK(many.errors[i] == one.errors[i]);
+    }
+    REQUIRE(manyBytes.Bytes().Size() == oneBytes.Bytes().Size());
+    CHECK(std::memcmp(manyBytes.Bytes().Data(), oneBytes.Bytes().Data(), oneBytes.Bytes().Size()) == 0);
+
+    compiler->Destroy();
+    (void)RemoveDirectoryRecursive(root);
+}

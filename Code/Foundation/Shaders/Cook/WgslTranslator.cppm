@@ -19,6 +19,7 @@
 
 module;
 #include "Core/Prelude.h"
+#include <atomic>
 
 export module foundation.shaders:wgsl_cook;
 
@@ -163,6 +164,14 @@ export namespace foundation::shaders
         // Run tint over naga's output (default true). Off translates only, with no conformance gate.
         void SetValidateWithTint(bool v) { m_validate = v; }
 
+        // A translator like this one over another compiler, for another thread.
+        [[nodiscard]] WgslTranslator Over(Compiler& compiler) const
+        {
+            WgslTranslator other(*this);
+            other.m_compiler = &compiler;
+            return other;
+        }
+
         [[nodiscard]] bool HasNaga() const noexcept { return !m_naga.IsEmpty(); }
         [[nodiscard]] bool HasTint() const noexcept { return !m_tint.IsEmpty(); }
 
@@ -216,7 +225,7 @@ export namespace foundation::shaders
                 return result;
             }
 
-            const u64 id = m_counter++;
+            const u64 id = s_counter.fetch_add(1, std::memory_order_relaxed);
             const String spvPath = ScratchPath(id, u8".spv");
             const String wgslPath = ScratchPath(id, u8".wgsl");
 
@@ -361,6 +370,7 @@ export namespace foundation::shaders
         String m_naga;
         String m_tint;
         bool m_validate = true;
-        u64 m_counter = 0;
+        // Every translator's, so two over one scratch folder never share a path.
+        inline static std::atomic<u64> s_counter{0};
     };
 }

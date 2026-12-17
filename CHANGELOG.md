@@ -13,6 +13,8 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   build is named `Player` (`Player.exe`, `libPlayer.so`, `Player.html` on the web), with
   `GamePlayer` for a project's own player. Export templates built before this name
   `Engine.Player` and need building again.
+- Export: an export compiles its shaders on every processor core rather than one. The shader
+  pack's bytes are the same.
 
 ### Fixed
 
