@@ -267,6 +267,9 @@ Found by reading the code, not a full audit.
     mid-frame, so the likely costs are hitches while loading or growing and the driver's
     `maxMemoryAllocationCount`. The usual answer is sub-allocating from larger blocks; unmeasured,
     and the largest change here.
+13. **The render graph's compile made its arrays anew every frame**: each pass's reads and writes,
+    and the ordering's working arrays. Fixed: they are kept between frames and gathered once, with
+    a test that compiling again allocates nothing.
 
 The pipeline config hash, which allocates on every lookup in C#, hashes the name in place here
 (`Code/Foundation/Materials/PipelineConfig.cppm:85`).
