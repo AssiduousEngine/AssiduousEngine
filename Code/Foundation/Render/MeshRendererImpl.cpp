@@ -655,7 +655,7 @@ namespace foundation::render
         return *stale;
     }
 
-    const MeshRenderer::MeshSceneBatches& MeshRenderer::BatchesFor(const MeshScene& scene)
+    MeshRenderer::MeshSceneBatches& MeshRenderer::BatchesFor(const MeshScene& scene)
     {
         UniquePtr<MeshSceneBatches>* found = m_sceneBatches.Find(&scene);
         if (found == nullptr)
@@ -702,6 +702,9 @@ namespace foundation::render
         SplitByWeight(static_cast<u32>(batches.chunks.Size()), kGroupChunkMembers,
                       [&](u32 c) { return batches.chunks[c].members; }, batches.chunkJobs);
         batches.members = total;
+        batches.kinds.Clear(); // none until their materials are prepared (PrepareMaterials)
+        batches.kinds.Resize(batches.runs.Size());
+        batches.slotValues.Clear();
         return batches;
     }
 
@@ -872,69 +875,76 @@ namespace foundation::render
         return head;
     }
 
-    void MeshRenderer::GroupMeshScene(
-        const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly,
-        const Function<void(const MeshRenderData& head, const GpuMesh& mesh, bool skinned, Span<const u32> slots,
-                            Span<const u32> objects)>& each)
+    MeshRenderData MeshRenderer::BatchHead(const MeshScene& scene, const SceneBatchDraw& draw) const
+    {
+        MeshRenderData head = BatchHead(scene, draw.batch);
+        head.rendererId = RendererId();
+        head.forceLod = static_cast<i32>(draw.level);
+        head.category = draw.category;
+        head.categorySlots = draw.split;
+        return head;
+    }
+
+    void MeshRenderer::GroupMeshScene(const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly,
+                                      const Function<void(const SceneBatchDraw& draw)>& each)
     {
         const UniquePtr<RetainedInstances>* found = m_meshScenes.Find(&scene);
         const RetainedInstances* retained = found != nullptr ? found->Get() : nullptr;
         const MeshSceneGrouping& grouping = GroupingFor(ctx, scene, castersOnly);
-        for (const MeshSceneGrouping::Run& run : grouping.runs)
+        for (u32 r = 0; r < grouping.runs.Size(); ++r)
         {
+            const MeshSceneGrouping::Run& run = grouping.runs[r];
             if (run.count == 0)
             {
                 continue;
             }
             const MeshBatchView batch = scene.Batch(run.batch);
-            // Looked up again rather than kept: an upload between the passes may move what it points at.
-            const GpuMesh* gpu = m_meshes.GetOrUpload(batch.mesh);
-            if (gpu == nullptr)
+            bool skinned = false;
+            if (batch.skinned)
             {
-                continue;
-            }
-            const Span<const u32> members = scene.BatchMembers(run.batch);
-            for (u32 level = 0; level < kMaxSceneLods; ++level)
-            {
-                m_sceneLodSlots[level].Clear();
-                m_sceneLodObjects[level].Clear();
-            }
-            for (u32 i = 0; i < run.count; ++i)
-            {
-                const u64 key = grouping.keys[run.base + i];
-                const u32 k = MemberKeyIndex(key);
-                m_sceneLodSlots[MemberKeyLevel(key)].PushBack(batch.firstSlot + k);
-                m_sceneLodObjects[MemberKeyLevel(key)].PushBack(members[k]);
-            }
-            for (u32 level = 0; level < kMaxSceneLods; ++level)
-            {
-                const Array<u32>& slots = m_sceneLodSlots[level];
-                if (slots.IsEmpty())
+                const GpuMesh* gpu = m_meshes.GetOrUpload(batch.mesh);
+                if (gpu == nullptr)
                 {
                     continue;
                 }
-                // What every member shares: the batch's mesh, materials and category, the level forced.
-                MeshRenderData head = BatchHead(scene, run.batch);
-                head.rendererId = RendererId();
-                head.forceLod = static_cast<i32>(level);
-                const Array<u32>& objects = m_sceneLodObjects[level];
-                // A mesh split by category draws once per opaque or masked category, each its own
-                // slots' submeshes (categorySlots), as extraction's items of it do; its blended
-                // slots are the items'.
-                const bool split = BatchSplitsCategories(batch);
+                skinned = gpu->skinBuffer.IsValid();
+            }
+            SceneBatchDraw draw;
+            draw.run = r;
+            draw.batch = run.batch;
+            // A mesh split by category draws once per opaque or masked category, each its own slots'
+            // submeshes (categorySlots), as extraction's items of it do; its blended slots are the
+            // items'.
+            draw.split = BatchSplitsCategories(batch);
+            draw.faded = batch.faded;
+            const Span<const u32> members = scene.BatchMembers(run.batch);
+            const u64* const keys = grouping.keys.Data() + run.base;
+            // The keys are sorted by level first: each level's members are together.
+            for (u32 first = 0; first < run.count;)
+            {
+                draw.level = MemberKeyLevel(keys[first]);
+                m_sceneSlots.Clear();
+                m_sceneObjects.Clear();
+                for (; first < run.count && MemberKeyLevel(keys[first]) == draw.level; ++first)
+                {
+                    const u32 k = MemberKeyIndex(keys[first]);
+                    m_sceneSlots.PushBack(batch.firstSlot + k);
+                    m_sceneObjects.PushBack(members[k]);
+                }
                 const RenderCategory drawn[] = {RenderCategories::Opaque, RenderCategories::Masked};
                 for (const RenderCategory category : drawn)
                 {
-                    if (split ? !BatchDrawsIn(batch, category) : category != batch.category)
+                    if (draw.split ? !BatchDrawsIn(batch, category) : category != batch.category)
                     {
                         continue;
                     }
-                    head.category = category;
-                    head.categorySlots = split;
-                    if (!batch.skinned || !gpu->skinBuffer.IsValid())
+                    draw.category = category;
+                    if (!skinned)
                     {
-                        each(head, *gpu, false, Span<const u32>{slots.Data(), slots.Size()},
-                             Span<const u32>{objects.Data(), objects.Size()});
+                        draw.skinned = false;
+                        draw.slots = m_sceneSlots.AsSpan();
+                        draw.objects = m_sceneObjects.AsSpan();
+                        each(draw);
                         continue;
                     }
                     // Skinned: the members with bones this frame draw skinned; any the bone pool
@@ -943,25 +953,225 @@ namespace foundation::render
                     m_sceneSkinnedObjects.Clear();
                     m_sceneBindSlots.Clear();
                     m_sceneBindObjects.Clear();
-                    for (usize k = 0; k < objects.Size(); ++k)
+                    for (usize k = 0; k < m_sceneObjects.Size(); ++k)
                     {
-                        const bool boned = SceneBones(retained, objects[k]) != nullptr;
-                        (boned ? m_sceneSkinnedSlots : m_sceneBindSlots).PushBack(slots[k]);
-                        (boned ? m_sceneSkinnedObjects : m_sceneBindObjects).PushBack(objects[k]);
+                        const bool boned = SceneBones(retained, m_sceneObjects[k]) != nullptr;
+                        (boned ? m_sceneSkinnedSlots : m_sceneBindSlots).PushBack(m_sceneSlots[k]);
+                        (boned ? m_sceneSkinnedObjects : m_sceneBindObjects).PushBack(m_sceneObjects[k]);
                     }
                     if (!m_sceneSkinnedSlots.IsEmpty())
                     {
-                        each(head, *gpu, true, Span<const u32>{m_sceneSkinnedSlots.Data(), m_sceneSkinnedSlots.Size()},
-                             Span<const u32>{m_sceneSkinnedObjects.Data(), m_sceneSkinnedObjects.Size()});
+                        draw.skinned = true;
+                        draw.slots = m_sceneSkinnedSlots.AsSpan();
+                        draw.objects = m_sceneSkinnedObjects.AsSpan();
+                        each(draw);
                     }
                     if (!m_sceneBindSlots.IsEmpty())
                     {
-                        each(head, *gpu, false, Span<const u32>{m_sceneBindSlots.Data(), m_sceneBindSlots.Size()},
-                             Span<const u32>{m_sceneBindObjects.Data(), m_sceneBindObjects.Size()});
+                        draw.skinned = false;
+                        draw.slots = m_sceneBindSlots.AsSpan();
+                        draw.objects = m_sceneBindObjects.AsSpan();
+                        each(draw);
                     }
                 }
             }
         }
+    }
+
+    bool MeshRenderer::IsKind(const MaterialKind& kind, const materials::Material& material,
+                              const materials::MaterialInstance::TableSlot& slot) noexcept
+    {
+        if (kind.textures != slot.textures || kind.depth != slot.depth || kind.effects != MaterialEffectFlags(&material))
+        {
+            return false;
+        }
+        materials::PipelineConfig config = material.pipeline;
+        config.shaderName = StringView{};
+        return kind.config == config && kind.shaderName.AsView() == material.pipeline.shaderName &&
+               kind.depthShaderName.AsView() == material.depthShaderName.AsView();
+    }
+
+    u32 MeshRenderer::MaterialKindOf(materials::MaterialInstance& instance)
+    {
+        if (TableSlotOf(instance) == nullptr)
+        {
+            return kNoKind;
+        }
+        materials::MaterialInstance::TableSlot& slot = instance.Table();
+        const materials::Material& material = *instance.GetMaterial();
+        if (slot.kind < m_materialKinds.Size() && IsKind(m_materialKinds[slot.kind], material, slot))
+        {
+            return slot.kind;
+        }
+        const shaders::ShaderFlags effects = MaterialEffectFlags(&material);
+        const u64 identity[4] = {material.pipeline.HashCode(), slot.textures.Key(), static_cast<u64>(effects),
+                                 HashBytes(material.depthShaderName.AsView().Data(), material.depthShaderName.AsView().Size())};
+        const u64 hash = HashBytes(identity, sizeof(identity));
+        const u32* const head = m_materialKindByHash.Find(hash);
+        const u32 first = head != nullptr ? *head : kNoKind;
+        for (u32 k = first; k != kNoKind; k = m_materialKinds[k].nextOfHash)
+        {
+            if (IsKind(m_materialKinds[k], material, slot))
+            {
+                slot.kind = k;
+                return k;
+            }
+        }
+        MaterialKind added;
+        added.config = material.pipeline;
+        added.config.shaderName = StringView{};
+        added.shaderName = String(material.pipeline.shaderName);
+        added.depthShaderName = String(material.depthShaderName.AsView());
+        added.effects = effects;
+        added.textures = slot.textures;
+        added.depth = slot.depth;
+        added.nextOfHash = first;
+        slot.kind = static_cast<u32>(m_materialKinds.Size());
+        m_materialKinds.PushBack(Move(added));
+        m_materialKindByHash.InsertOrAssign(hash, slot.kind);
+        return slot.kind;
+    }
+
+    u32 MeshRenderer::DepthKindOf(const materials::Material& material, u32 materialKind) const noexcept
+    {
+        constexpr u32 kPlainKinds = 256;
+        const bool plain = material.pipeline.blendMode != materials::BlendMode::Masked && material.depthShaderName.IsEmpty() &&
+                           MaterialEffectFlags(&material) == shaders::ShaderFlags::None;
+        if (plain)
+        {
+            // The built-in program over no material (DepthLikeFor): its faces are all it takes from
+            // one. The blend mode is in the kind for a split mesh, whose blended slots do not draw.
+            return static_cast<u32>(material.pipeline.cullMode) | (static_cast<u32>(material.pipeline.blendMode) << 4u);
+        }
+        return materialKind != kNoKind && m_materialKinds[materialKind].depth ? kPlainKinds + materialKind : kNoKind;
+    }
+
+    u32 MeshRenderer::BatchKindOf(const geometry::StaticMesh* mesh, u32 flags, Span<const u64> slots)
+    {
+        const auto same = [&](const BatchKind& kind)
+        {
+            return kind.mesh == mesh && kind.flags == flags && kind.slotCount == slots.Size() &&
+                   MemCompare(m_batchKindSlots.Data() + kind.firstSlot, slots.Data(), slots.Size() * sizeof(u64)) == 0;
+        };
+        const u64 identity[3] = {static_cast<u64>(reinterpret_cast<usize>(mesh)), flags,
+                                 HashBytes(slots.Data(), slots.Size() * sizeof(u64))};
+        const u64 hash = HashBytes(identity, sizeof(identity));
+        const u32* const head = m_batchKindByHash.Find(hash);
+        const u32 first = head != nullptr ? *head : kNoKind;
+        for (u32 k = first; k != kNoKind; k = m_batchKinds[k].nextOfHash)
+        {
+            if (same(m_batchKinds[k]))
+            {
+                return k;
+            }
+        }
+        BatchKind added;
+        added.mesh = mesh;
+        added.flags = flags;
+        added.firstSlot = static_cast<u32>(m_batchKindSlots.Size());
+        added.slotCount = static_cast<u32>(slots.Size());
+        added.nextOfHash = first;
+        for (const u64 slot : slots)
+        {
+            m_batchKindSlots.PushBack(slot);
+        }
+        const u32 id = static_cast<u32>(m_batchKinds.Size());
+        m_batchKinds.PushBack(added);
+        m_batchKindByHash.InsertOrAssign(hash, id);
+        return id;
+    }
+
+    void MeshRenderer::FindRunKinds(MeshSceneBatches& batches, u32 run, const MeshBatchView& batch)
+    {
+        MeshSceneBatches::RunKind& found = batches.kinds[run];
+        found.firstValue = static_cast<u32>(batches.slotValues.Size());
+        const usize count = m_slotInstances.Size();
+        const u32 flags = static_cast<u32>(batch.category) | (batch.skinned ? 1u << 16u : 0u) |
+                          (batch.faded ? 1u << 17u : 0u) | (BatchSplitsCategories(batch) ? 1u << 18u : 0u);
+        constexpr u32 kDepthFlag = 1u << 19u;
+        constexpr u32 kUnresolved = kNoKind - 1u; // a slot that draws as the first
+        // The forward's kind of each slot, then the depth passes'.
+        m_kindSlots.Clear();
+        m_kindSlots.Resize(count * 2u);
+        bool forward = true;
+        bool depth = true;
+        for (usize i = 0; i < count; ++i)
+        {
+            materials::MaterialInstance* const instance = m_slotInstances[i];
+            MeshSceneBatches::SlotValue value;
+            u32 kind = kUnresolved;
+            u32 depthKind = kUnresolved;
+            u32 firstSame = static_cast<u32>(i);
+            if (instance != nullptr)
+            {
+                const materials::Material& material = *instance->GetMaterial();
+                kind = MaterialKindOf(*instance);
+                // A depth pass draws with the shared material, whatever this object overrides.
+                depthKind = DepthKindOf(material, batch.alone ? kNoKind : kind);
+                value = MeshSceneBatches::SlotValue{instance->Table().constantsRow, instance->Table().cutoff};
+                for (u32 k = 0; k < firstSame; ++k)
+                {
+                    if (m_slotInstances[k] != nullptr && m_slotInstances[k]->GetMaterial() == &material)
+                    {
+                        firstSame = k;
+                    }
+                }
+            }
+            forward = forward && kind != kNoKind;
+            depth = depth && depthKind != kNoKind;
+            const u64 place = static_cast<u64>(firstSame) << 32u;
+            m_kindSlots[i] = place | kind;
+            m_kindSlots[count + i] = place | depthKind;
+            batches.slotValues.PushBack(value);
+        }
+        if (forward)
+        {
+            found.forward = BatchKindOf(batch.mesh, flags, Span<const u64>{m_kindSlots.Data(), count});
+        }
+        if (depth)
+        {
+            found.depth = BatchKindOf(batch.mesh, flags | kDepthFlag, Span<const u64>{m_kindSlots.Data() + count, count});
+        }
+    }
+
+    void MeshRenderer::BeginKindDraws()
+    {
+        m_kindDrawsOf.Clear();
+        m_kindDrawsOf.Resize(m_batchKinds.Size(), kNoKind);
+        m_kindDrawsKept.Clear();
+        m_kindDraws.Clear();
+        m_keepKindDraws = true;
+    }
+
+    const MeshRenderer::KindDraws* MeshRenderer::FindKindDraws(u32 kind, const SceneBatchDraw& draw) const noexcept
+    {
+        for (u32 k = kind != kNoKind ? m_kindDrawsOf[kind] : kNoKind; k != kNoKind; k = m_kindDrawsKept[k].next)
+        {
+            const KindDraws& kept = m_kindDrawsKept[k];
+            if (kept.level == draw.level && kept.category == draw.category && kept.skinned == draw.skinned)
+            {
+                return &kept;
+            }
+        }
+        return nullptr;
+    }
+
+    void MeshRenderer::KeepKindDraws(u32 kind, const SceneBatchDraw& draw, usize firstDraw)
+    {
+        if (kind == kNoKind)
+        {
+            m_kindDraws.Resize(firstDraw);
+            return;
+        }
+        KindDraws kept;
+        kept.level = draw.level;
+        kept.category = draw.category;
+        kept.skinned = draw.skinned;
+        kept.first = static_cast<u32>(firstDraw);
+        kept.count = static_cast<u32>(m_kindDraws.Size() - firstDraw);
+        kept.next = m_kindDrawsOf[kind];
+        m_kindDrawsOf[kind] = static_cast<u32>(m_kindDrawsKept.Size());
+        m_kindDrawsKept.PushBack(kept);
     }
 
     void MeshRenderer::ResolveMeshScene(const RenderRecordContext& ctx, const MeshScene& scene, Array<ResolvedDraw>& out)
@@ -981,30 +1191,57 @@ namespace foundation::render
         const RetainedInstances* retained = found != nullptr ? found->Get() : nullptr;
         m_drawMerger.Clear();
         const usize drawnBefore = out.Size();
+        const MeshSceneBatches& batches = BatchesFor(scene);
+        BeginKindDraws();
         GroupMeshScene(ctx, scene, /*castersOnly*/ false,
-                       [&](const MeshRenderData& head, const GpuMesh& mesh, bool skinned, Span<const u32> slots,
-                           Span<const u32> objects)
+                       [&](const SceneBatchDraw& draw)
                        {
-                           const u32 count = static_cast<u32>(slots.Size());
+                           const u32 count = static_cast<u32>(draw.slots.Size());
                            m_runRecords.Resize(count);
                            for (u32 k = 0; k < count; ++k)
                            {
-                               // Each member's own fade (0 in an unfaded batch) and bones, as an item's.
-                               const BoneSlot* bones = skinned ? SceneBones(retained, objects[k]) : nullptr;
-                               m_runRecords[k] = GpuDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
+                               // Each member's own fade and bones, as an item's.
+                               const BoneSlot* bones = draw.skinned ? SceneBones(retained, draw.objects[k]) : nullptr;
+                               m_runRecords[k] = GpuDrawOffsets{draw.slots[k], bones != nullptr ? bones->base : 0u,
                                                                 bones != nullptr ? bones->prevBase : 0u,
-                                                                scene.Description(objects[k]).fade};
+                                                                draw.faded ? scene.Description(draw.objects[k]).fade : 0.0f};
+                           }
+                           const MeshSceneBatches::RunKind& kind = batches.kinds[draw.run];
+                           if (const KindDraws* kept = FindKindDraws(kind.forward, draw))
+                           {
+                               for (u32 i = kept->first; i < kept->first + kept->count; ++i)
+                               {
+                                   const KindDraw& as = m_kindDraws[i];
+                                   const u32 row = batches.slotValues[kind.firstValue + as.slot].row;
+                                   for (const GpuDrawOffsets& r : m_runRecords)
+                                   {
+                                       m_drawMerger.Add(as.group,
+                                                        GpuTableDrawOffsets{r.instanceIndex, r.boneBase, r.prevBoneBase,
+                                                                            GpuTableDrawOffsets::Pack(row, r.fade)});
+                                   }
+                               }
+                               return;
+                           }
+                           const MeshRenderData head = BatchHead(scene, draw);
+                           // Looked up for each rather than kept: an upload may move what it points at.
+                           const GpuMesh* gpu = m_meshes.GetOrUpload(head.mesh);
+                           if (gpu == nullptr)
+                           {
+                               return;
                            }
                            materials::Material* mat = head.material != nullptr ? head.material : m_defaultMaterial.Get();
                            materials::PipelineConfig config = ConfigFor(head, ctx);
-                           if (skinned)
+                           if (draw.skinned)
                            {
                                config.vertexLayout = materials::VertexLayoutType::SkinnedMesh;
                                config.shaderFlags |= shaders::ShaderFlags::Skinned;
                            }
-                           EmitInstanced(ctx, viewOffset, clusterBG, head, mesh, config, mat, skinned,
+                           const usize firstDraw = m_kindDraws.Size();
+                           EmitInstanced(ctx, viewOffset, clusterBG, head, *gpu, config, mat, draw.skinned,
                                          m_runRecords.AsSpan(), nullptr, instances, out);
+                           KeepKindDraws(kind.forward, draw, firstDraw);
                        });
+        m_keepKindDraws = false;
         (void)EmitMerged("forward (mesh scene)", out);
         m_sceneDraws += static_cast<u32>(out.Size() - drawnBefore);
     }
@@ -1050,23 +1287,16 @@ namespace foundation::render
         // materials that a depth-like pass draws alike) are joined: one draw over all their
         // instances, which go into the offsets ring together.
         m_drawMerger.Clear();
+        const MeshSceneBatches& batches = BatchesFor(scene);
+        BeginKindDraws();
         GroupMeshScene(ctx, scene, /*castersOnly*/ pass == MeshSceneDepthPass::Shadow,
-                       [&](const MeshRenderData& head, const GpuMesh& mesh, bool skinned, Span<const u32> slots,
-                           Span<const u32> objects)
+                       [&](const SceneBatchDraw& draw)
                        {
-                           if (pass == MeshSceneDepthPass::Prepass && head.category != RenderCategories::Opaque)
+                           if (pass == MeshSceneDepthPass::Prepass && draw.category != RenderCategories::Opaque)
                            {
                                return; // the prepass draws opaque meshes only, as for items
                            }
-                           m_depthDraws.Clear();
-                           m_depthReads.Clear();
-                           EmitDepthInstanced(ctx, sv.byteOffset, head, mesh, skinned, /*offsets*/ 0, /*count*/ 0,
-                                              instances, pick, m_depthDraws, pick ? nullptr : &m_depthReads);
-                           if (m_depthDraws.IsEmpty())
-                           {
-                               return;
-                           }
-                           const u32 count = static_cast<u32>(slots.Size());
+                           const u32 count = static_cast<u32>(draw.slots.Size());
                            m_depthRecords.Resize(count);
                            const auto write = [&](u32 k, const auto& record)
                            {
@@ -1075,22 +1305,59 @@ namespace foundation::render
                            };
                            for (u32 k = 0; k < count; ++k)
                            {
-                               const BoneSlot* bones = skinned ? SceneBones(retained, objects[k]) : nullptr;
+                               const BoneSlot* bones = draw.skinned ? SceneBones(retained, draw.objects[k]) : nullptr;
                                if (pick)
                                {
                                    // Each instance writes its own entity (index + 1, generation).
-                                   const u64 entity = scene.Description(objects[k]).entityId;
-                                   write(k, GpuPickDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
+                                   const u64 entity = scene.Description(draw.objects[k]).entityId;
+                                   write(k, GpuPickDrawOffsets{draw.slots[k], bones != nullptr ? bones->base : 0u,
                                                                EntityTag::Generation(entity), EntityTag::Index(entity) + 1u});
                                }
                                else
                                {
-                                   write(k, GpuDrawOffsets{slots[k], bones != nullptr ? bones->base : 0u,
+                                   write(k, GpuDrawOffsets{draw.slots[k], bones != nullptr ? bones->base : 0u,
                                                            bones != nullptr ? bones->prevBase : 0u, 0.0f});
                                }
                            }
+                           // The pick binds each material's own set, so it resolves each batch.
+                           const MeshSceneBatches::RunKind& kinds = batches.kinds[draw.run];
+                           const u32 kind = pick ? kNoKind : kinds.depth;
+                           if (const KindDraws* kept = FindKindDraws(kind, draw))
+                           {
+                               for (u32 i = kept->first; i < kept->first + kept->count; ++i)
+                               {
+                                   const KindDraw& as = m_kindDraws[i];
+                                   const MeshSceneBatches::SlotValue& value = batches.slotValues[kinds.firstValue + as.slot];
+                                   for (const MergedInstance& record : m_depthRecords)
+                                   {
+                                       if (as.table)
+                                       {
+                                           m_drawMerger.Add(as.group, GpuDepthTableDrawOffsets{record.words[0], record.words[1],
+                                                                                               value.cutoff, value.row});
+                                       }
+                                       else
+                                       {
+                                           m_drawMerger.Add(as.group, record);
+                                       }
+                                   }
+                               }
+                               return;
+                           }
+                           const MeshRenderData head = BatchHead(scene, draw);
+                           const GpuMesh* gpu = m_meshes.GetOrUpload(head.mesh);
+                           if (gpu == nullptr)
+                           {
+                               return;
+                           }
+                           m_depthDraws.Clear();
+                           m_depthReads.Clear();
+                           EmitDepthInstanced(ctx, sv.byteOffset, head, *gpu, draw.skinned, /*offsets*/ 0, /*count*/ 0,
+                                              instances, pick, m_depthDraws, pick ? nullptr : &m_depthReads);
+                           const usize firstDraw = m_kindDraws.Size();
                            MergeDepthRun();
+                           KeepKindDraws(kind, draw, firstDraw);
                        });
+        m_keepKindDraws = false;
         m_sceneDraws += EmitMerged(label, out);
     }
 
@@ -1175,17 +1442,30 @@ namespace foundation::render
                 last = md;
             }
         }
+        // This frame's kinds, from nothing: what a mesh or a material draws with may have changed.
+        m_batchKinds.Clear();
+        m_batchKindSlots.Clear();
+        m_batchKindByHash.Clear();
+        if (m_materialKinds.Size() > kMaxMaterialKinds)
+        {
+            m_materialKinds.Clear();
+            m_materialKindByHash.Clear();
+        }
         for (const MeshScene* scene : m_frameMeshScenes)
         {
-            for (u32 b = 0; b < scene->BatchIndexEnd(); ++b)
+            MeshSceneBatches& batches = BatchesFor(*scene);
+            for (u32 r = 0; r < batches.runs.Size(); ++r)
             {
-                if (scene->IsBatch(b) && !scene->BatchMembers(b).IsEmpty() && BatchPathDraws(scene->Batch(b)))
+                const u32 b = batches.runs[r].batch;
+                const u64 members = scene->BatchMembers(b).Size();
+                if (members == 0)
                 {
-                    const ExtraRecords extra = PrepareMeshMaterials(BatchHead(*scene, b));
-                    const u64 members = scene->BatchMembers(b).Size();
-                    more += extra.forward * members;
-                    moreDepth += extra.depth * members;
+                    continue;
                 }
+                const ExtraRecords extra = PrepareMeshMaterials(BatchHead(*scene, b));
+                more += extra.forward * members;
+                moreDepth += extra.depth * members;
+                FindRunKinds(batches, r, scene->Batch(b));
             }
         }
         if (more > 0)
@@ -1221,6 +1501,9 @@ namespace foundation::render
         materials::MaterialInstance& own = *InstanceFor(md, 0, first);
         PrepareTableMaterial(own);
         bool depth = inDepth(own);
+        m_slotInstances.Clear();
+        m_slotInstances.Resize(Max(md.submeshMaterialCount, 1u), nullptr);
+        m_slotInstances[0] = &own;
         for (u32 slot = 0; slot < md.submeshMaterialCount; ++slot)
         {
             if (materials::Material* material = md.submeshMaterials[slot].Get())
@@ -1228,6 +1511,7 @@ namespace foundation::render
                 materials::MaterialInstance& instance = *InstanceFor(md, slot, material);
                 PrepareTableMaterial(instance);
                 depth = depth || inDepth(instance);
+                m_slotInstances[slot] = &instance;
             }
         }
         // A level of a LOD chain draws its submeshes one by one too.
@@ -2462,6 +2746,10 @@ namespace foundation::render
                 d.materialSet = table->textures;
                 m_drawMerger.Open().PushBack(d);
                 const i32 group = m_drawMerger.Join();
+                if (m_keepKindDraws)
+                {
+                    m_kindDraws.PushBack(KindDraw{group, slot, true});
+                }
                 for (const GpuDrawOffsets& r : records)
                 {
                     m_drawMerger.Add(group, GpuTableDrawOffsets{r.instanceIndex, r.boneBase, r.prevBoneBase,
@@ -2618,6 +2906,10 @@ namespace foundation::render
         }
         if (const i32 group = m_drawMerger.Join(); group >= 0)
         {
+            if (m_keepKindDraws)
+            {
+                m_kindDraws.PushBack(KindDraw{group, 0, false});
+            }
             for (const MergedInstance& record : m_depthRecords)
             {
                 m_drawMerger.Add(group, record);
@@ -2631,6 +2923,10 @@ namespace foundation::render
             }
             m_drawMerger.Open().PushBack(m_depthDraws[i]);
             const i32 group = m_drawMerger.Join();
+            if (m_keepKindDraws)
+            {
+                m_kindDraws.PushBack(KindDraw{group, m_depthReads[i].slot, true});
+            }
             for (const MergedInstance& record : m_depthRecords)
             {
                 m_drawMerger.Add(group, GpuDepthTableDrawOffsets{record.words[0], record.words[1], m_depthReads[i].cutoff,
@@ -2859,11 +3155,12 @@ namespace foundation::render
                                       static_cast<u32>(sub.materialIndex) < slotCount)
                                          ? slots[sub.materialIndex].Get()
                                          : nullptr;
+            const u32 slot = m != nullptr ? static_cast<u32>(sub.materialIndex) : 0u;
             if (m == nullptr)
                 m = slot0; // an unresolved slot draws as slot 0, as the forward does
             if (filter && MeshSlotCategory(m, only->fade) != only->category)
                 continue; // another of the mesh's items draws it (in its own pass, or none)
-            out.PushBack(DepthLikeRange{m, static_cast<u32>(sub.startIndex), static_cast<u32>(sub.indexCount), false});
+            out.PushBack(DepthLikeRange{m, static_cast<u32>(sub.startIndex), static_cast<u32>(sub.indexCount), false, slot});
         }
         if (chain || filter || out.IsEmpty())
             return; // a LOD level is its ranges (the buffer holds every level), as is a filtered mesh's
@@ -3014,6 +3311,7 @@ namespace foundation::render
             out.PushBack(d);
             if (reads != nullptr)
             {
+                read.slot = range.slot;
                 reads->PushBack(read);
             }
         }
