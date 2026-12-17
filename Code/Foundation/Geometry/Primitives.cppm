@@ -126,7 +126,9 @@ export namespace foundation::geometry
                         StaticMeshVertex{n * radius, n, Float2{u, v}, white, Float3{1, 0, 0}});
                 }
             }
-            mesh->indices.Resize(seg * rng * 6);
+            // Two triangles a quad, and one in the rings at the poles, where a quad's pole edge has
+            // no length.
+            mesh->indices.Resize(seg * (rng - 1) * 6);
             const u32 rowStride = seg + 1;
             for (u32 r = 0; r < rng; ++r)
             {
@@ -135,8 +137,14 @@ export namespace foundation::geometry
                     const u32 i0 = r * rowStride + s, i1 = i0 + 1, i2 = i0 + rowStride, i3 = i2 + 1;
                     // Counter-clockwise seen from outside, so back-face culling keeps the outer
                     // shell: (i0, i1, i2) and (i1, i3, i2).
-                    mesh->indices.AddTriangle(i0, i1, i2);
-                    mesh->indices.AddTriangle(i1, i3, i2);
+                    if (r != 0)
+                    {
+                        mesh->indices.AddTriangle(i0, i1, i2);
+                    }
+                    if (r != rng - 1)
+                    {
+                        mesh->indices.AddTriangle(i1, i3, i2);
+                    }
                 }
             }
             Finish(*mesh);
