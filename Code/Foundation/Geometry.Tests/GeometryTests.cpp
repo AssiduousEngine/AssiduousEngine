@@ -120,7 +120,18 @@ TEST_CASE("primitives: cube + sphere + plane are well-formed")
 
     RefPtr<StaticMesh> sphere = Primitives::Sphere(DefaultAllocator(), 1.0f, 16, 8);
     REQUIRE(sphere);
-    CHECK(sphere->IndexCount() == 16 * 8 * 6);
+    // One triangle a segment in each ring at a pole, two in the others; each has an area and faces out.
+    CHECK(sphere->IndexCount() == 16 * 7 * 6);
+    for (u32 t = 0; t < sphere->IndexCount(); t += 3)
+    {
+        const Float3 p0 = sphere->vertices[sphere->indices.Get(t)].position;
+        const Float3 p1 = sphere->vertices[sphere->indices.Get(t + 1)].position;
+        const Float3 p2 = sphere->vertices[sphere->indices.Get(t + 2)].position;
+        const Float3 face = Cross(p1 - p0, p2 - p0);
+        CHECK(Length(face) > 0.001f);
+        CHECK(Dot(face, p0 + p1 + p2) > 0.0f);
+    }
+    CHECK(Primitives::Sphere(DefaultAllocator(), 1.0f, 0, 0)->IndexCount() == 3 * 1 * 6); // clamped to 3 by 2
     // every surface point is ~radius from the origin
     for (const StaticMeshVertex& v : sphere->vertices)
     {
