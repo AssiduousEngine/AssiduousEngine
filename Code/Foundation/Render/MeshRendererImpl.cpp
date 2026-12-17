@@ -1027,14 +1027,14 @@ namespace foundation::render
         added.depth = slot.depth;
         added.nextOfHash = first;
         slot.kind = static_cast<u32>(m_materialKinds.Size());
+        added.depthKind = DepthKindOf(material, slot.kind, slot.depth);
         m_materialKinds.PushBack(Move(added));
         m_materialKindByHash.InsertOrAssign(hash, slot.kind);
         return slot.kind;
     }
 
-    u32 MeshRenderer::DepthKindOf(const materials::Material& material, u32 materialKind) const noexcept
+    u32 MeshRenderer::DepthKindOf(const materials::Material& material, u32 materialKind, bool depthProgramReads) noexcept
     {
-        constexpr u32 kPlainKinds = 256;
         const bool plain = material.pipeline.blendMode != materials::BlendMode::Masked && material.depthShaderName.IsEmpty() &&
                            MaterialEffectFlags(&material) == shaders::ShaderFlags::None;
         if (plain)
@@ -1043,16 +1043,20 @@ namespace foundation::render
             // one. The blend mode is in the kind for a split mesh, whose blended slots do not draw.
             return static_cast<u32>(material.pipeline.cullMode) | (static_cast<u32>(material.pipeline.blendMode) << 4u);
         }
-        return materialKind != kNoKind && m_materialKinds[materialKind].depth ? kPlainKinds + materialKind : kNoKind;
+        return materialKind != kNoKind && depthProgramReads ? kPlainDepthKinds + materialKind : kNoKind;
     }
 
-    u32 MeshRenderer::BatchKindOf(const geometry::StaticMesh* mesh, u32 flags, Span<const u64> slots)
+    u32 MeshRenderer::BatchKindOf(const geometry::StaticMesh* mesh, u32 flags, Span<const u64> slots, u32& last)
     {
         const auto same = [&](const BatchKind& kind)
         {
             return kind.mesh == mesh && kind.flags == flags && kind.slotCount == slots.Size() &&
                    MemCompare(m_batchKindSlots.Data() + kind.firstSlot, slots.Data(), slots.Size() * sizeof(u64)) == 0;
         };
+        if (last != kNoKind && same(m_batchKinds[last]))
+        {
+            return last;
+        }
         const u64 identity[3] = {static_cast<u64>(reinterpret_cast<usize>(mesh)), flags,
                                  HashBytes(slots.Data(), slots.Size() * sizeof(u64))};
         const u64 hash = HashBytes(identity, sizeof(identity));
@@ -1062,6 +1066,7 @@ namespace foundation::render
         {
             if (same(m_batchKinds[k]))
             {
+                last = k;
                 return k;
             }
         }
@@ -1078,6 +1083,7 @@ namespace foundation::render
         const u32 id = static_cast<u32>(m_batchKinds.Size());
         m_batchKinds.PushBack(added);
         m_batchKindByHash.InsertOrAssign(hash, id);
+        last = id;
         return id;
     }
 
@@ -1107,7 +1113,11 @@ namespace foundation::render
                 const materials::Material& material = *instance->GetMaterial();
                 kind = MaterialKindOf(*instance);
                 // A depth pass draws with the shared material, whatever this object overrides.
-                depthKind = DepthKindOf(material, batch.alone ? kNoKind : kind);
+                depthKind = kind != kNoKind ? m_materialKinds[kind].depthKind : DepthKindOf(material, kNoKind, false);
+                if (batch.alone && depthKind >= kPlainDepthKinds)
+                {
+                    depthKind = kNoKind;
+                }
                 value = MeshSceneBatches::SlotValue{instance->Table().constantsRow, instance->Table().cutoff};
                 for (u32 k = 0; k < firstSame; ++k)
                 {
@@ -1126,11 +1136,12 @@ namespace foundation::render
         }
         if (forward)
         {
-            found.forward = BatchKindOf(batch.mesh, flags, Span<const u64>{m_kindSlots.Data(), count});
+            found.forward = BatchKindOf(batch.mesh, flags, Span<const u64>{m_kindSlots.Data(), count}, m_lastBatchKind[0]);
         }
         if (depth)
         {
-            found.depth = BatchKindOf(batch.mesh, flags | kDepthFlag, Span<const u64>{m_kindSlots.Data() + count, count});
+            found.depth = BatchKindOf(batch.mesh, flags | kDepthFlag, Span<const u64>{m_kindSlots.Data() + count, count},
+                                      m_lastBatchKind[1]);
         }
     }
 
@@ -1446,6 +1457,8 @@ namespace foundation::render
         m_batchKinds.Clear();
         m_batchKindSlots.Clear();
         m_batchKindByHash.Clear();
+        m_lastBatchKind[0] = kNoKind;
+        m_lastBatchKind[1] = kNoKind;
         if (m_materialKinds.Size() > kMaxMaterialKinds)
         {
             m_materialKinds.Clear();
@@ -1500,7 +1513,12 @@ namespace foundation::render
         materials::Material* first = md.material != nullptr ? md.material : m_defaultMaterial.Get();
         materials::MaterialInstance& own = *InstanceFor(md, 0, first);
         PrepareTableMaterial(own);
-        bool depth = inDepth(own);
+        // A level of a LOD chain draws its submeshes one by one too.
+        const u32 submeshes = md.mesh != nullptr && (md.submeshMaterialCount > 0 || md.mesh->lodCount > 1)
+                                  ? static_cast<u32>(md.mesh->subMeshes.Size())
+                                  : 1u;
+        const u32 extra = Max(submeshes, 1u) - 1u;
+        bool depth = extra > 0 && inDepth(own);
         m_slotInstances.Clear();
         m_slotInstances.Resize(Max(md.submeshMaterialCount, 1u), nullptr);
         m_slotInstances[0] = &own;
@@ -1510,15 +1528,10 @@ namespace foundation::render
             {
                 materials::MaterialInstance& instance = *InstanceFor(md, slot, material);
                 PrepareTableMaterial(instance);
-                depth = depth || inDepth(instance);
+                depth = depth || (extra > 0 && inDepth(instance));
                 m_slotInstances[slot] = &instance;
             }
         }
-        // A level of a LOD chain draws its submeshes one by one too.
-        const u32 submeshes = md.mesh != nullptr && (md.submeshMaterialCount > 0 || md.mesh->lodCount > 1)
-                                  ? static_cast<u32>(md.mesh->subMeshes.Size())
-                                  : 1u;
-        const u32 extra = Max(submeshes, 1u) - 1u;
         return ExtraRecords{extra, depth ? extra : 0u};
     }
 
