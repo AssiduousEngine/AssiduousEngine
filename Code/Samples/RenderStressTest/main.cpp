@@ -19,6 +19,7 @@
 // starts them moving (`--bob-count N` moves only the first N, the rest at rest), `--unique` gives
 // each its own material (no batching), `--taa` starts with TAA on (motion vectors written),
 // `--masked` makes the sphere materials alpha tested (the masked depth and shadow variants),
+// `--blended` makes them transparent (sorted by depth, no shadows),
 // `--multi-material` draws each sphere as two submeshes with a material each, and the base app's
 // `--measure N` (with `--measure-out <file>`) averages N frames from the profiler and exits, and
 // its `--no-mesh-scene` draws through per-frame extraction instead of the retained mesh scene.
@@ -124,10 +125,7 @@ namespace
             m_sharedMat = materials::CreatePBR(u8"stress.shared",
                                                core::Float4{0.7f, 0.7f, 0.7f, 1.0f}, 0.1f, 0.4f);
 
-            if (m_masked)
-            {
-                m_sharedMat->pipeline.blendMode = materials::BlendMode::Masked;
-            }
+            ApplyBlend(*m_sharedMat);
 
             // One sphere mesh, shared by all instances (radius 0.5, 16x8).
             m_sphere = geometry::Primitives::Sphere(AppRoot(), 0.5f, 16, 8);
@@ -143,10 +141,7 @@ namespace
                     half, indices - half, 1, geometry::PrimitiveType::Triangles});
                 m_secondMat = materials::CreatePBR(u8"stress.second",
                                                    core::Float4{0.9f, 0.5f, 0.2f, 1.0f}, 0.0f, 0.6f);
-                if (m_masked)
-                {
-                    m_secondMat->pipeline.blendMode = materials::BlendMode::Masked;
-                }
+                ApplyBlend(*m_secondMat);
             }
 
             // Large ground plane so the bobbing spheres read against a surface.
@@ -569,6 +564,19 @@ namespace
             PrintCounts();
         }
 
+        void ApplyBlend(materials::Material& material) const
+        {
+            if (m_blended)
+            {
+                material.pipeline.blendMode = materials::BlendMode::AlphaBlend;
+                material.pipeline.depthMode = materials::DepthMode::ReadOnly;
+            }
+            else if (m_masked)
+            {
+                material.pipeline.blendMode = materials::BlendMode::Masked;
+            }
+        }
+
         // Point a sphere's mesh component at the right material for the current mode: its own or
         // the shared one, and with --multi-material the second for its other half.
         void AssignSphereMaterial(engine::render::MeshComponent& mc, core::i32 index)
@@ -580,10 +588,7 @@ namespace
                 const core::Float3 c = HsvToRgb(hue, 0.8f, 0.9f);
                 first = materials::CreatePBR(u8"stress.unique", core::Float4{c.x, c.y, c.z, 1.0f},
                                              0.1f, 0.4f);
-                if (m_masked)
-                {
-                    first->pipeline.blendMode = materials::BlendMode::Masked;
-                }
+                ApplyBlend(*first);
                 m_uniqueMats.PushBack(first);
             }
 
@@ -866,6 +871,7 @@ namespace
         core::i32 m_gridSize = 0;
         bool m_uniqueMaterials = false;
         bool m_masked = false;        // --masked: alpha tested sphere materials
+        bool m_blended = false;       // --blended: transparent sphere materials
         bool m_multiMaterial = false; // --multi-material: two submeshes, two materials
         bool m_bob = false;
         core::i32 m_bobCount = 0; // how many spheres the bob moves, the first ones; 0 is all
@@ -915,6 +921,10 @@ namespace
                 else if (arg == core::StringView(u8"--masked"))
                 {
                     m_masked = true;
+                }
+                else if (arg == core::StringView(u8"--blended"))
+                {
+                    m_blended = true;
                 }
                 else if (arg == core::StringView(u8"--multi-material"))
                 {
