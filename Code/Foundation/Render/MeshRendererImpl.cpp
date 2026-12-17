@@ -753,14 +753,9 @@ namespace foundation::render
                 {
                     continue;
                 }
-                MeshRenderData lodItem;
-                lodItem.mesh = batch.mesh;
-                lodItem.worldCenter = Float3{sphere.x, sphere.y, sphere.z};
-                lodItem.worldRadius = sphere.w;
-                lodItem.lodBias = description.lodBias;
-                lodItem.forceLod = description.forceLod;
-                lodItem.entityId = description.entityId;
-                const LodChoice choice = ChooseLod(ctx, lodItem);
+                const LodChoice choice =
+                    ChooseLod(ctx, LodSubject{batch.mesh, Float3{sphere.x, sphere.y, sphere.z}, sphere.w,
+                                              description.lodBias, description.forceLod, description.entityId});
                 if (choice.remember)
                 {
                     remembered[rememberedCount++] = MeshSceneGrouping::Remembered{choice.key, choice.level};
@@ -4475,17 +4470,17 @@ namespace foundation::render
                                                          rawSelection, last);
     }
 
-    MeshRenderer::LodChoice MeshRenderer::ChooseLod(const RenderRecordContext& ctx, const MeshRenderData& md) const
+    MeshRenderer::LodChoice MeshRenderer::ChooseLod(const RenderRecordContext& ctx, const LodSubject& subject) const
     {
-        const geometry::StaticMesh* mesh = md.mesh;
+        const geometry::StaticMesh* mesh = subject.mesh;
         if (mesh == nullptr || mesh->lodCount <= 1)
         {
             return {};
         }
         const u32 maxLod = mesh->lodCount - 1;
-        if (md.forceLod >= 0)
+        if (subject.forceLod >= 0)
         {
-            return {(static_cast<u32>(md.forceLod) < maxLod) ? static_cast<u32>(md.forceLod) : maxLod};
+            return {(static_cast<u32>(subject.forceLod) < maxLod) ? static_cast<u32>(subject.forceLod) : maxLod};
         }
         if (ctx.view == nullptr)
         {
@@ -4495,11 +4490,11 @@ namespace foundation::render
             return {maxLod};
         }
         const f32 coverage =
-            LodCoverageFor(ctx.view->Camera(), md.worldCenter, md.worldRadius, md.lodBias);
+            LodCoverageFor(ctx.view->Camera(), subject.worldCenter, subject.worldRadius, subject.lodBias);
         u32 sel = PickLodLevel(*mesh, coverage);
         // Keyed per (view pointer, item): entityId when there is one, else the mesh uid
         // (page-local previews). Kept across frames, as hysteresis needs.
-        const u64 itemId = (md.entityId != 0) ? md.entityId : mesh->uid;
+        const u64 itemId = (subject.entityId != 0) ? subject.entityId : mesh->uid;
         u64 key = kFnv1a64OffsetBasis; // FNV-1a
         key = (key ^ static_cast<u64>(reinterpret_cast<usize>(ctx.view))) * kFnv1a64Prime;
         key = (key ^ itemId) * kFnv1a64Prime;
@@ -4521,7 +4516,8 @@ namespace foundation::render
 
     u32 MeshRenderer::SelectLod(const RenderRecordContext& ctx, const MeshRenderData& md)
     {
-        const LodChoice choice = ChooseLod(ctx, md);
+        const LodChoice choice =
+            ChooseLod(ctx, LodSubject{md.mesh, md.worldCenter, md.worldRadius, md.lodBias, md.forceLod, md.entityId});
         if (choice.remember)
         {
             RememberLod(choice.key, choice.level);

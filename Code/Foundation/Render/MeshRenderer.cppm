@@ -527,7 +527,18 @@ export namespace foundation::render
             u64 key = 0;
             bool remember = false;
         };
-        [[nodiscard]] LodChoice ChooseLod(const RenderRecordContext& ctx, const MeshRenderData& md) const;
+        // What choosing a level reads of an item, so a mesh scene's member asks without filling a
+        // whole MeshRenderData.
+        struct LodSubject
+        {
+            const geometry::StaticMesh* mesh = nullptr;
+            Float3 worldCenter;
+            f32 worldRadius = 0.0f;
+            f32 lodBias = 0.0f;
+            i32 forceLod = -1;
+            u64 entityId = 0;
+        };
+        [[nodiscard]] LodChoice ChooseLod(const RenderRecordContext& ctx, const LodSubject& subject) const;
         void RememberLod(u64 key, u32 level);
 
         bool GrowBonePool(u32 needed); // impl unit; see kInitialBoneMatrices
