@@ -663,6 +663,7 @@ export namespace foundation::render
             shaders::ShaderFlags effects = shaders::ShaderFlags::None;
             rhi::BindGroupHandle textures{};
             bool depth = false;
+            u32 depthKind = kNoKind; // DepthKindOf a material of this kind
             u32 nextOfHash = kNoKind;
         };
         static constexpr u32 kMaxMaterialKinds = 4096; // past it they are found anew
@@ -670,7 +671,8 @@ export namespace foundation::render
         [[nodiscard]] static bool IsKind(const MaterialKind& kind, const materials::Material& material,
                                          const materials::MaterialInstance::TableSlot& slot) noexcept;
         // Likewise in a depth or shadow pass, where a plain opaque material binds nothing.
-        [[nodiscard]] u32 DepthKindOf(const materials::Material& material, u32 materialKind) const noexcept;
+        [[nodiscard]] static u32 DepthKindOf(const materials::Material& material, u32 materialKind, bool depthProgramReads) noexcept;
+        static constexpr u32 kPlainDepthKinds = 256; // the depth kinds below it bind no material
         // This frame's batch kinds: the mesh, how it is drawn, and each slot's material kind, with the
         // first slot that has the same material (a depth pass draws a mesh of one material whole).
         struct BatchKind
@@ -681,7 +683,7 @@ export namespace foundation::render
             u32 slotCount = 0;
             u32 nextOfHash = kNoKind;
         };
-        [[nodiscard]] u32 BatchKindOf(const geometry::StaticMesh* mesh, u32 flags, Span<const u64> slots);
+        [[nodiscard]] u32 BatchKindOf(const geometry::StaticMesh* mesh, u32 flags, Span<const u64> slots, u32& last);
         // Finds the kinds of a run of `batches`, whose materials PrepareMeshMaterials has just prepared.
         void FindRunKinds(MeshSceneBatches& batches, u32 run, const MeshBatchView& batch);
         // What a pass's first batch of a kind resolved to, at a level of detail: the merger's groups
@@ -1044,6 +1046,8 @@ export namespace foundation::render
         Array<BatchKind> m_batchKinds{*m_allocator};
         Array<u64> m_batchKindSlots{*m_allocator};
         HashMap<u64, u32> m_batchKindByHash{*m_allocator};
+        // The last forward and depth kinds found: batches made together are mostly alike.
+        u32 m_lastBatchKind[2] = {kNoKind, kNoKind};
         Array<materials::MaterialInstance*> m_slotInstances{*m_allocator}; // PrepareMeshMaterials' last mesh's, by slot
         Array<u64> m_kindSlots{*m_allocator};                              // FindRunKinds' scratch
         // What this pass has resolved of each kind (KindDraws): the first by kind, then linked.
