@@ -117,8 +117,11 @@ What it says:
   lanes of the record those passes do not use (`GpuDepthTableDrawOffsets`). A swaying opaque
   material's depth draw binds no textures, so it joins whatever they are. The pick keeps each
   material's buffer: its record is full with the entity, and it runs only when the editor picks. So
-  do a MultiMesh set's depth draws, which read the set's own instances and could not join. Not yet:
-  transparent draws. The variant doubles the count of each forward
+  do a MultiMesh set's depth draws, which read the set's own instances and could not join. A
+  transparent draw joins only the one sorted just before it, since instances of one draw keep their
+  order; one that cannot join (a material with its own buffer, a MultiMesh set) first emits what is
+  merged. 2000 blended spheres, unique materials, one run each: 2022 draws to 23, `transparent` 0.66 to
+  0.49 ms of CPU and 0.48 to 0.27 ms of GPU, the frame 2.22 to 1.97 ms. The variant doubles the count of each forward
   stage that declares it in a cooked pack while both forms are used.
   Measured on the 2060 (RelWithDebInfo, mesh scene, the same binary with the variant taken out of
   the shaders' directives and put back, medians of three alternating rounds). Reading the table
@@ -145,7 +148,8 @@ What it says:
   skinning, and adds every other's instances to those draws, with its own materials' rows and
   thresholds. It covers several materials a mesh, cut-outs, swaying and skinned meshes, and overrides;
   a batch with a material outside the table, and the pick, resolve as before. The extraction path
-  does not use it yet. One run each on the 2060 (RelWithDebInfo), after the cut-outs joined:
+  does not use it: by default it draws only blended meshes, which keep their sorted order. With
+  `--no-mesh-scene` it draws every mesh, 8000 unique in 9.41 ms a frame (one run). One run each on the 2060 (RelWithDebInfo), after the cut-outs joined:
 
   | spheres | kinds | frame ms | `shadow.resolve` | `forward` | `depth.prepass` | `mesh.materials` |
   |---|---|---|---|---|---|---|

@@ -12,8 +12,8 @@
 /// view-projection from a shared per-view UBO (set 0) and the instance table
 /// (`StructuredBuffer<GpuInstance>` at set 1, every mesh's record, kept across frames) indexed by
 /// a uint4 draw offsets vertex stream (location 5, instance-stepped). That is portable
-/// base-plus-offset addressing; SV_InstanceID differs between DX12 and Vulkan. Transparent draws
-/// are never instanced, since back-to-front order must win.
+/// base-plus-offset addressing; SV_InstanceID differs between DX12 and Vulkan. A transparent
+/// draw joins only the one sorted just before it, since back-to-front order must win.
 
 module;
 #include "Core/Prelude.h"
@@ -781,6 +781,9 @@ export namespace foundation::render
         // Places m_drawMerger's groups in the offsets ring and appends the joined draws; answers
         // how many groups were placed.
         u32 EmitMerged(const char* label, Array<ResolvedDraw>& out);
+        // Appends the forward draws merged until now and starts over: before a draw that joins none,
+        // where the order is seen (transparent).
+        void EmitMergedSoFar(Array<ResolvedDraw>& out);
 
         // The submeshes a depth-like draw of `md` resolves per slot: the view's LOD level of a chain,
         // every submesh when it has per-submesh materials, else none (its one material covers it).
