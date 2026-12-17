@@ -276,6 +276,7 @@ export namespace foundation::materials
             bool ready = false;       // both were made, and the shader reads them
             bool depth = false;       // and so does the program its depth and shadow draws run
             f32 cutoff = 0.5f;        // the threshold the built-in one cuts out at
+            u32 kind = 0xFFFFFFFFu;   // the renderer's last answer to how it draws, its values apart
             rhi::BindGroupHandle textures{};
         };
         [[nodiscard]] TableSlot& Table() noexcept { return m_table; }

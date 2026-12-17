@@ -136,8 +136,27 @@ What it says:
   to 25, bind group binds 4937 to 41, `shadow.resolve` 1.59 to 1.06 ms, the frame 3.08 to 2.65 ms.
 
   Screenshots with the table on and off are the same outside the frame rate's text (2000 unique
-  spheres: plain, masked, and two materials a mesh on both paths). What remains of the forward's
-  CPU time is resolving each batch, the batch kinds' work (item 4).
+  spheres: plain, masked, and two materials a mesh on both paths). What remained of the forward's
+  CPU time was resolving each batch, the batch kinds' work (item 4).
+- **4, batch kinds, on the mesh scene path** (performance-pass-draws branch). Once a frame each batch
+  gets two kinds, one for the forward and one for the depth prepass and shadows: its mesh, flags, and
+  each slot's material kind (its pipeline, effects, textures and depth program) with the slots that
+  share a material. A pass resolves the first batch of a kind at each level of detail, category and
+  skinning, and adds every other's instances to those draws, with its own materials' rows and
+  thresholds. It covers several materials a mesh, cut-outs, swaying and skinned meshes, and overrides;
+  a batch with a material outside the table, and the pick, resolve as before. The extraction path
+  does not use it yet. One run each on the 2060 (RelWithDebInfo), after the cut-outs joined:
+
+  | spheres | kinds | frame ms | `shadow.resolve` | `forward` | `depth.prepass` | `mesh.materials` |
+  |---|---|---|---|---|---|---|
+  | 2000 unique | off | 2.72 | 0.82 | 0.61 | 0.52 | 0.16 |
+  | 2000 unique | on | 2.17 | 0.39 | 0.13 | 0.22 | 0.39 |
+  | 2000 unique masked | off | 2.65 | 1.06 | 0.55 | 0.21 | 0.15 |
+  | 2000 unique masked | on | 2.39 | 0.42 | 0.13 | 0.18 | 0.50 |
+  | 8000 unique | off | 10.14 | 2.96 | 3.23 | 2.04 | 0.72 |
+  | 8000 unique | on | 5.84 | 1.24 | 0.44 | 0.80 | 2.24 |
+
+  8000 shared, nothing to gain: 3.59, with 3.58 to 3.69 in the runs before.
 - **The UI's GPU time,** as `gui.window` (a window's own UI, GuiHost) and `gui.screen` (a game's
   screen overlays, RenderSubsystem), timed by GpuPassTimer beside the render graph's passes.
 - **1, bind skipping,** e4198dd8e. 2000 unique spheres: pipeline binds 6473 to 38, bind group

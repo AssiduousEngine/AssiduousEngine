@@ -397,6 +397,7 @@ export namespace foundation::render
             u32 startIndex = 0;
             u32 indexCount = 0;
             bool whole = false;
+            u32 slot = 0; // the material's, 0 where its own is unresolved
         };
         // The ranges of a mesh's depth-like draw (depth prepass, shadows, or `pick`): each of
         // `subMeshes` with its slot's material (`slots[materialIndex]`, else `slot0`), as the forward
@@ -555,14 +556,24 @@ export namespace foundation::render
         // The forward's view state for a camera view (lights, clusters, the GpuView in the view
         // ring): its slot and cluster bind group. False when it cannot be had.
         bool PrepareForwardView(const RenderRecordContext& ctx, u32& viewOffset, rhi::BindGroupHandle& clusterBG);
+        // Members of one batch a pass draws together: at one level of detail, in one category, and
+        // all with bones this frame (`skinned`) or none.
+        struct SceneBatchDraw
+        {
+            u32 run = 0;   // the batch's, in MeshSceneBatches
+            u32 batch = 0; // the scene's batch index
+            u32 level = 0;
+            RenderCategory category = RenderCategories::Opaque;
+            bool split = false; // its slots draw in several categories: this one's alone
+            bool skinned = false;
+            bool faded = false;
+            Span<const u32> slots; // the members' instance slots, and their objects
+            Span<const u32> objects;
+        };
         // A mesh scene's batches the batch path draws, culled against `ctx`'s view (shadow casters
-        // alone when `castersOnly`): for each batch and level of detail with visible members, a
-        // stand-in head (the batch's mesh, materials and category, the level forced), the members'
-        // slots and their objects.
-        // A skinned batch's members with bones this frame draw `skinned`, apart from any without.
+        // alone when `castersOnly`), each batch's visible members by level of detail and category.
         void GroupMeshScene(const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly,
-                            const Function<void(const MeshRenderData& head, const GpuMesh& mesh, bool skinned,
-                                                Span<const u32> slots, Span<const u32> objects)>& each);
+                            const Function<void(const SceneBatchDraw& draw)>& each);
         // A pass's grouping of a mesh scene: each drawn batch's visible members (MemberKey), sorted.
         struct MeshSceneGrouping
         {
@@ -611,7 +622,8 @@ export namespace foundation::render
         // and every other copies them, rather than asking each batch's materials and mesh again.
         struct MeshSceneBatches
         {
-            explicit MeshSceneBatches(IAllocator& allocator) : runs(allocator), chunks(allocator), chunkJobs(allocator)
+            explicit MeshSceneBatches(IAllocator& allocator)
+                : runs(allocator), chunks(allocator), chunkJobs(allocator), kinds(allocator), slotValues(allocator)
             {
             }
             Array<MeshSceneGrouping::Run> runs;
@@ -619,8 +631,81 @@ export namespace foundation::render
             Array<u32> chunkJobs; // the chunks as jobs (SplitByWeight)
             u32 members = 0;      // the runs' members, together
             u64 frame = ~0ull;
+            // What each run's draws differ by from another's of its kind: its materials' places in
+            // the material table, a slot each from `firstValue`.
+            struct RunKind
+            {
+                u32 forward = kNoKind;
+                u32 depth = kNoKind;
+                u32 firstValue = 0;
+            };
+            struct SlotValue
+            {
+                u32 row = 0;
+                f32 cutoff = 0.0f;
+            };
+            Array<RunKind> kinds; // by run
+            Array<SlotValue> slotValues;
         };
-        const MeshSceneBatches& BatchesFor(const MeshScene& scene);
+        // Batches of one kind resolve to the same draws in a pass, but for the instances and the
+        // material rows their records carry: the same mesh, drawn the same way, with materials that
+        // differ by their values alone. Found once a frame, so a pass resolves its first batch of a
+        // kind and adds every other's instances to what that one made. No kind: a material of it
+        // binds a set of its own, and it is resolved by itself.
+        static constexpr u32 kNoKind = 0xFFFFFFFFu;
+        // How a material draws, its values apart: an index into m_materialKinds, kept between frames
+        // and checked against the material each time (its pipeline can change unannounced).
+        struct MaterialKind
+        {
+            materials::PipelineConfig config; // its name empty, kept below
+            String shaderName;
+            String depthShaderName;
+            shaders::ShaderFlags effects = shaders::ShaderFlags::None;
+            rhi::BindGroupHandle textures{};
+            bool depth = false;
+            u32 nextOfHash = kNoKind;
+        };
+        static constexpr u32 kMaxMaterialKinds = 4096; // past it they are found anew
+        [[nodiscard]] u32 MaterialKindOf(materials::MaterialInstance& instance);
+        [[nodiscard]] static bool IsKind(const MaterialKind& kind, const materials::Material& material,
+                                         const materials::MaterialInstance::TableSlot& slot) noexcept;
+        // Likewise in a depth or shadow pass, where a plain opaque material binds nothing.
+        [[nodiscard]] u32 DepthKindOf(const materials::Material& material, u32 materialKind) const noexcept;
+        // This frame's batch kinds: the mesh, how it is drawn, and each slot's material kind, with the
+        // first slot that has the same material (a depth pass draws a mesh of one material whole).
+        struct BatchKind
+        {
+            const geometry::StaticMesh* mesh = nullptr;
+            u32 flags = 0;
+            u32 firstSlot = 0; // into m_batchKindSlots
+            u32 slotCount = 0;
+            u32 nextOfHash = kNoKind;
+        };
+        [[nodiscard]] u32 BatchKindOf(const geometry::StaticMesh* mesh, u32 flags, Span<const u64> slots);
+        // Finds the kinds of a run of `batches`, whose materials PrepareMeshMaterials has just prepared.
+        void FindRunKinds(MeshSceneBatches& batches, u32 run, const MeshBatchView& batch);
+        // What a pass's first batch of a kind resolved to, at a level of detail: the merger's groups
+        // its draws are in, and the slot whose material each reads from the table.
+        struct KindDraw
+        {
+            i32 group = -1;
+            u32 slot = 0;
+            bool table = false;
+        };
+        struct KindDraws
+        {
+            u32 level = 0;
+            RenderCategory category = RenderCategories::Opaque;
+            bool skinned = false;
+            u32 first = 0; // into m_kindDraws
+            u32 count = 0;
+            u32 next = kNoKind; // the kind's draws at another level
+        };
+        // Between the two, what a pass resolves is kept for its other batches of the kind.
+        void BeginKindDraws();
+        [[nodiscard]] const KindDraws* FindKindDraws(u32 kind, const SceneBatchDraw& draw) const noexcept;
+        void KeepKindDraws(u32 kind, const SceneBatchDraw& draw, usize firstDraw);
+        MeshSceneBatches& BatchesFor(const MeshScene& scene);
         // The grouping for `ctx`'s pass: a camera view's from earlier this frame when it has one,
         // else grouped now (BuildGrouping).
         MeshSceneGrouping& GroupingFor(const RenderRecordContext& ctx, const MeshScene& scene, bool castersOnly);
@@ -665,6 +750,8 @@ export namespace foundation::render
         // A mesh scene's stand-in head for a batch: the batch's mesh and materials, and its one
         // member's overrides when it draws alone.
         [[nodiscard]] static MeshRenderData BatchHead(const MeshScene& scene, u32 batch);
+        // The same for members of it drawn together: its level forced, its category's slots alone.
+        [[nodiscard]] MeshRenderData BatchHead(const MeshScene& scene, const SceneBatchDraw& draw) const;
         // What a depth or shadow draw reads of its material from the material table (`table` false:
         // it binds the material's own set, or none): the lanes its instances' records carry.
         struct DepthTableRead
@@ -672,6 +759,7 @@ export namespace foundation::render
             bool table = false;
             f32 cutoff = 0.0f;
             u32 row = 0;
+            u32 slot = 0; // the material's, in its mesh
         };
         // The depth-like pass's draws of the same (depth prepass, shadows, pick). With `reads`, which
         // takes an entry a draw, a draw reads its material from the table where it can.
@@ -680,7 +768,7 @@ export namespace foundation::render
                                 rhi::BindGroupHandle instances, bool pick, Array<ResolvedDraw>& out,
                                 Array<DepthTableRead>* reads = nullptr);
         // Puts a run's draws (m_depthDraws, m_depthReads) and its instances' records
-        // (m_depthRecords) into m_drawMerger: the draws that read the material table each with
+        // (m_depthRecords) into m_drawMerger, noting their groups in a mesh scene's pass (KindDraw): the draws that read the material table each with
         // records of its own, which carry its material, the rest over one set.
         void MergeDepthRun();
         // A run of items: into m_drawMerger, its instances after its group's, unless the pass
@@ -950,16 +1038,23 @@ export namespace foundation::render
         // Set 1 over a mesh scene's records, made again when a buffer it binds is.
         void EnsureMeshSceneGroup(RetainedInstances& retained);
         HashMap<const MeshScene*, UniquePtr<MeshSceneBatches>> m_sceneBatches{*m_allocator};
-        // GroupMeshScene's scratch: a batch's visible members' slots and objects, by level of detail.
+        // The kinds (BatchKindOf, MaterialKindOf), each found by a hash and compared whole.
+        Array<MaterialKind> m_materialKinds{*m_allocator};
+        HashMap<u64, u32> m_materialKindByHash{*m_allocator};
+        Array<BatchKind> m_batchKinds{*m_allocator};
+        Array<u64> m_batchKindSlots{*m_allocator};
+        HashMap<u64, u32> m_batchKindByHash{*m_allocator};
+        Array<materials::MaterialInstance*> m_slotInstances{*m_allocator}; // PrepareMeshMaterials' last mesh's, by slot
+        Array<u64> m_kindSlots{*m_allocator};                              // FindRunKinds' scratch
+        // What this pass has resolved of each kind (KindDraws): the first by kind, then linked.
+        Array<u32> m_kindDrawsOf{*m_allocator};
+        Array<KindDraws> m_kindDrawsKept{*m_allocator};
+        Array<KindDraw> m_kindDraws{*m_allocator};
+        bool m_keepKindDraws = false; // a mesh scene's pass is resolving
+        // GroupMeshScene's scratch: the slots and objects of a batch's visible members at one level.
         static constexpr u32 kMaxSceneLods = 8;
-        Array<u32> m_sceneLodSlots[kMaxSceneLods] = {Array<u32>(*m_allocator), Array<u32>(*m_allocator),
-                                                     Array<u32>(*m_allocator), Array<u32>(*m_allocator),
-                                                     Array<u32>(*m_allocator), Array<u32>(*m_allocator),
-                                                     Array<u32>(*m_allocator), Array<u32>(*m_allocator)};
-        Array<u32> m_sceneLodObjects[kMaxSceneLods] = {Array<u32>(*m_allocator), Array<u32>(*m_allocator),
-                                                       Array<u32>(*m_allocator), Array<u32>(*m_allocator),
-                                                       Array<u32>(*m_allocator), Array<u32>(*m_allocator),
-                                                       Array<u32>(*m_allocator), Array<u32>(*m_allocator)};
+        Array<u32> m_sceneSlots{*m_allocator};
+        Array<u32> m_sceneObjects{*m_allocator};
         // The camera views' groupings, reused by their own view's other pass in a frame (and kept
         // between frames for their capacity), and the one every other pass groups into.
         Array<UniquePtr<MeshSceneGrouping>> m_viewGroupings{*m_allocator};
