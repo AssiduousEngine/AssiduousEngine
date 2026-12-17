@@ -109,6 +109,7 @@ export namespace foundation::rendergraph
             }
 
             BuildResourceReferences();
+            GatherAccesses();
             CullPasses();
             BuildDependencies();
             if (!TopologicalSort().IsOk())
@@ -684,6 +685,32 @@ export namespace foundation::rendergraph
             }
         }
 
+        // Each pass's reads and writes, gathered once for the culling and the ordering.
+        void GatherAccesses()
+        {
+            ClearEach(m_inputs, m_passes.Size());
+            ClearEach(m_outputs, m_passes.Size());
+            for (usize i = 0; i < m_passes.Size(); ++i)
+            {
+                m_passes[i]->GetInputs(m_inputs[i]);
+                m_passes[i]->GetOutputs(m_outputs[i]);
+            }
+        }
+
+        // Empties the first `count` arrays, adding those missing; each keeps its capacity.
+        template <typename T>
+        void ClearEach(Array<Array<T>>& arrays, usize count)
+        {
+            while (arrays.Size() < count)
+            {
+                arrays.PushBack(Array<T>(*m_allocator));
+            }
+            for (usize i = 0; i < count; ++i)
+            {
+                arrays[i].Clear();
+            }
+        }
+
         void CullPasses()
         {
             for (RenderGraphPass* pass : m_passes)
@@ -699,15 +726,14 @@ export namespace foundation::rendergraph
             }
 
             // Passes writing imported resources with a final state stay alive.
-            for (RenderGraphPass* pass : m_passes)
+            for (usize passIdx = 0; passIdx < m_passes.Size(); ++passIdx)
             {
+                RenderGraphPass* pass = m_passes[passIdx];
                 if (!pass->isCulled)
                 {
                     continue;
                 }
-                Array<RGResourceAccess> outputs;
-                pass->GetOutputs(outputs);
-                for (const RGResourceAccess& output : outputs)
+                for (const RGResourceAccess& output : m_outputs[passIdx])
                 {
                     if (output.handle.IsValid() && output.handle.index < m_resources.Size())
                     {
@@ -726,16 +752,14 @@ export namespace foundation::rendergraph
             while (changed)
             {
                 changed = false;
-                for (RenderGraphPass* pass : m_passes)
+                for (usize passIdx = 0; passIdx < m_passes.Size(); ++passIdx)
                 {
-                    if (pass->isCulled)
+                    if (m_passes[passIdx]->isCulled)
                     {
                         continue;
                     }
-                    Array<RGResourceAccess> inputs;
-                    pass->GetInputs(inputs);
 
-                    for (const RGResourceAccess& input : inputs)
+                    for (const RGResourceAccess& input : m_inputs[passIdx])
                     {
                         if (!input.handle.IsValid() || input.handle.index >= m_resources.Size())
                         {
@@ -748,11 +772,9 @@ export namespace foundation::rendergraph
                             {
                                 continue;
                             }
-                            Array<RGResourceAccess> candidateOutputs;
-                            candidate->GetOutputs(candidateOutputs);
                             // The resource's own mip and layer counts: a range's count of 0 means
                             // "to the end", which the default of one mip read as nothing past mip 0.
-                            if (AnyOverlap(candidateOutputs, input))
+                            if (AnyOverlap(m_outputs[i], input))
                             {
                                 candidate->isCulled = false;
                                 changed = true;
@@ -771,19 +793,6 @@ export namespace foundation::rendergraph
         void BuildDependencies()
         {
             const usize passCount = m_passes.Size();
-            Array<Array<RGResourceAccess>> inputs(*m_allocator);
-            Array<Array<RGResourceAccess>> outputs(*m_allocator);
-            for (usize i = 0; i < passCount; ++i)
-            {
-                inputs.PushBack(Array<RGResourceAccess>(*m_allocator));
-                outputs.PushBack(Array<RGResourceAccess>(*m_allocator));
-                if (!m_passes[i]->isCulled)
-                {
-                    m_passes[i]->GetInputs(inputs[i]);
-                    m_passes[i]->GetOutputs(outputs[i]);
-                }
-            }
-
             for (usize passIdx = 0; passIdx < passCount; ++passIdx)
             {
                 RenderGraphPass* pass = m_passes[passIdx];
@@ -792,7 +801,7 @@ export namespace foundation::rendergraph
                     continue;
                 }
 
-                for (const RGResourceAccess& readAccess : inputs[passIdx])
+                for (const RGResourceAccess& readAccess : m_inputs[passIdx])
                 {
                     if (!IsTrackedAccess(readAccess))
                     {
@@ -801,17 +810,17 @@ export namespace foundation::rendergraph
                     // Every writer it reads from, nearest first, until each subresource it reads
                     // has its last one: a range written in parts by several passes (a mip each)
                     // orders the reader after all of them, not after the nearest alone.
-                    ReadCoverage coverage = CoverageOf(readAccess);
-                    for (usize j = passIdx; j-- > 0 && coverage.left > 0;)
+                    CoverageOf(readAccess, m_coverage);
+                    for (usize j = passIdx; j-- > 0 && m_coverage.left > 0;)
                     {
-                        if (!m_passes[j]->isCulled && Cover(coverage, outputs[j], readAccess))
+                        if (!m_passes[j]->isCulled && Cover(m_coverage, m_outputs[j], readAccess))
                         {
                             AddDependencyIfNew(*pass, PassHandle{static_cast<u32>(j)});
                         }
                     }
                 }
 
-                for (const RGResourceAccess& writeAccess : outputs[passIdx])
+                for (const RGResourceAccess& writeAccess : m_outputs[passIdx])
                 {
                     if (!IsTrackedAccess(writeAccess))
                     {
@@ -823,8 +832,8 @@ export namespace foundation::rendergraph
                         {
                             continue;
                         }
-                        const bool wrote = AnyOverlap(outputs[j], writeAccess);
-                        if (wrote || AnyOverlap(inputs[j], writeAccess))
+                        const bool wrote = AnyOverlap(m_outputs[j], writeAccess);
+                        if (wrote || AnyOverlap(m_inputs[j], writeAccess))
                         {
                             AddDependencyIfNew(*pass, PassHandle{static_cast<u32>(j)});
                         }
@@ -853,20 +862,20 @@ export namespace foundation::rendergraph
             Array<u8> open; // one per cell, mip-major; 1 while no writer covers it
             usize left = 0;
         };
-        [[nodiscard]] ReadCoverage CoverageOf(const RGResourceAccess& read) const
+        // Sets `c` to the cells `read` covers, every one still open.
+        void CoverageOf(const RGResourceAccess& read, ReadCoverage& c) const
         {
             const RenderGraphResource* res = m_resources[read.handle.index];
             const u32 totalMips = res != nullptr ? res->TotalMipLevels() : 1u;
             const u32 totalLayers = res != nullptr ? res->TotalArrayLayers() : 1u;
             const RGSubresourceRange& r = read.subresource;
-            ReadCoverage c;
             c.baseMip = r.baseMipLevel;
             c.mips = r.mipLevelCount == 0 ? (totalMips > r.baseMipLevel ? totalMips - r.baseMipLevel : 1u) : r.mipLevelCount;
             c.baseLayer = r.baseArrayLayer;
             c.layers = r.arrayLayerCount == 0 ? (totalLayers > r.baseArrayLayer ? totalLayers - r.baseArrayLayer : 1u) : r.arrayLayerCount;
             c.left = static_cast<usize>(c.mips) * c.layers;
+            c.open.Clear();
             c.open.Resize(c.left, u8{1});
-            return c;
         }
         // Marks the cells of `coverage` that `outputs` write (same resource); true when it found
         // any still open, that is, this pass is the last writer of some of what is read.
@@ -949,13 +958,9 @@ export namespace foundation::rendergraph
             m_executionOrder.Clear();
             const usize passCount = m_passes.Size();
 
-            Array<i32> inDegree;
-            inDegree.Resize(passCount);
-            Array<Array<i32>> adjacency;
-            for (usize i = 0; i < passCount; ++i)
-            {
-                adjacency.PushBack(Array<i32>{});
-            }
+            ClearEach(m_dependents, passCount);
+            m_waitingFor.Clear();
+            m_waitingFor.Resize(passCount, 0);
 
             for (usize i = 0; i < passCount; ++i)
             {
@@ -968,34 +973,34 @@ export namespace foundation::rendergraph
                 {
                     if (dep.IsValid() && dep.index < passCount)
                     {
-                        adjacency[dep.index].PushBack(static_cast<i32>(i));
-                        ++inDegree[i];
+                        m_dependents[dep.index].PushBack(static_cast<i32>(i));
+                        ++m_waitingFor[i];
                     }
                 }
             }
 
-            Array<i32> queue;
+            m_ready.Clear();
             for (usize i = 0; i < passCount; ++i)
             {
-                if (!m_passes[i]->isCulled && inDegree[i] == 0)
+                if (!m_passes[i]->isCulled && m_waitingFor[i] == 0)
                 {
-                    queue.PushBack(static_cast<i32>(i));
+                    m_ready.PushBack(static_cast<i32>(i));
                 }
             }
 
-            while (!queue.IsEmpty())
+            while (!m_ready.IsEmpty())
             {
-                const i32 node = queue[0];
-                queue.RemoveAt(0);
+                const i32 node = m_ready[0];
+                m_ready.RemoveAt(0);
                 m_executionOrder.PushBack(node);
                 m_passes[static_cast<usize>(node)]->executionOrder =
                     static_cast<i32>(m_executionOrder.Size()) - 1;
 
-                for (i32 neighbor : adjacency[static_cast<usize>(node)])
+                for (i32 neighbor : m_dependents[static_cast<usize>(node)])
                 {
-                    if (--inDegree[static_cast<usize>(neighbor)] == 0)
+                    if (--m_waitingFor[static_cast<usize>(neighbor)] == 0)
                     {
-                        queue.PushBack(neighbor);
+                        m_ready.PushBack(neighbor);
                     }
                 }
             }
@@ -1393,6 +1398,15 @@ export namespace foundation::rendergraph
         Array<RenderGraphPass*> m_passes;
         Array<i32> m_executionOrder;
         Array<i32> m_finalAfter; // per resource: the execution position it takes its final state after
+
+        // What compiling works in, kept between frames: a graph is compiled every frame, and arrays
+        // made anew each time would be allocated and freed every frame.
+        Array<Array<RGResourceAccess>> m_inputs{*m_allocator};  // per pass: what it reads
+        Array<Array<RGResourceAccess>> m_outputs{*m_allocator}; // per pass: what it writes
+        ReadCoverage m_coverage{.open = Array<u8>(*m_allocator)};
+        Array<Array<i32>> m_dependents{*m_allocator}; // per pass: the passes that wait for it
+        Array<i32> m_waitingFor{*m_allocator};        // per pass: how many it still waits for
+        Array<i32> m_ready{*m_allocator};
         bool m_isCompiled = false;
         // The profiler's half in the graph: made the first frame the
         // profiler is armed, where the device has timestamps.

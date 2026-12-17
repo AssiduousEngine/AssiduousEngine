@@ -126,3 +126,65 @@ TEST_CASE("rg.cull: a reader of mip 2 to the end keeps the writer of mip 2")
     REQUIRE(graph.Compile().IsOk());
     CHECK(graph.CulledPassCount() == 0u);
 }
+
+namespace
+{
+    // A chain of `length` passes, each reading what the one before it wrote, the last one kept.
+    void DeclareChain(RenderGraph& graph, usize length)
+    {
+        graph.BeginFrame(0);
+        RGHandle previous = RGHandle::Invalid();
+        for (usize i = 0; i < length; ++i)
+        {
+            const RGHandle written =
+                graph.CreateTransient(u8"Target", RGTextureDesc(rhi::TextureFormat::RGBA8Unorm));
+            graph.AddRenderPass(u8"Pass",
+                                [&](PassBuilder& b)
+                                {
+                                    if (previous.IsValid())
+                                    {
+                                        b.ReadTexture(previous);
+                                    }
+                                    b.SetColorTarget(0, written, rhi::LoadOp::Clear,
+                                                     rhi::StoreOp::Store);
+                                    if (i + 1 == length)
+                                    {
+                                        b.NeverCull();
+                                    }
+                                });
+            previous = written;
+        }
+    }
+} // namespace
+
+// Compiling happens every frame, so what it works in is kept.
+TEST_CASE("rg.compile: compiling again allocates nothing")
+{
+    TrackingAllocator allocator(DefaultAllocator());
+    RenderGraph graph(allocator, nullptr);
+    DeclareChain(graph, 6);
+    REQUIRE(graph.Compile().IsOk());
+
+    const u64 before = allocator.TotalAllocations();
+    REQUIRE(graph.Compile().IsOk());
+    CHECK(allocator.TotalAllocations() == before);
+}
+
+// What is kept from a longer frame is not read by a shorter one, nor the other way.
+TEST_CASE("rg.compile: a frame of another length orders its own passes")
+{
+    RenderGraph graph(DefaultAllocator(), nullptr);
+    const usize lengths[] = {5, 2, 7};
+    for (const usize length : lengths)
+    {
+        DeclareChain(graph, length);
+        REQUIRE(graph.Compile().IsOk());
+        CHECK(graph.CulledPassCount() == 0u);
+        REQUIRE(graph.ExecutionOrder().Size() == length);
+        for (usize i = 0; i < length; ++i)
+        {
+            CHECK(graph.ExecutionOrder()[i] == static_cast<i32>(i));
+            CHECK(graph.Passes()[i]->dependencies.Size() == (i == 0 ? 0u : 1u));
+        }
+    }
+}
