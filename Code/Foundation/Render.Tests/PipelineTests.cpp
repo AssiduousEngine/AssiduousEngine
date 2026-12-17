@@ -6,6 +6,7 @@
 // Run on the Null RHI with real DXC, it exercises the whole path (extraction snapshot, view
 // draw-list sort, mesh upload, per-object UBO, PSO build, render pass, DrawIndexed) and verifies
 // a pipeline was produced.
+#include <initializer_list>
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
 
@@ -1663,6 +1664,73 @@ TEST_CASE("RenderFrame: cut-outs join in a shadow skinned, and slot by slot on a
         CHECK(alike > drawsOf(posed, false, false)); // the cascades draw them
         CHECK(drawsOf(posed, true, true) == alike);
     }
+}
+
+TEST_CASE("RenderFrame: transparent meshes that are neighbours in depth draw together, and no others")
+{
+    // Blended draws are seen in their order, farthest first. Two whose materials differ only by
+    // values are one draw when nothing is sorted between them, and draws apart when something is.
+    RenderHarness h;
+    if (!h.Init(256, 256))
+    {
+        return;
+    }
+    shaders::ShaderSystem shaderSystem(*h.compiler, h.device);
+    WireEngineShaders(shaderSystem);
+    materials::PipelineStateCache psoCache(shaderSystem, h.device);
+    materials::MaterialSystem materialSystem;
+    REQUIRE(materialSystem.Initialize(h.device).IsOk());
+    MeshRenderer meshRenderer(DefaultAllocator(), h.device, shaderSystem, psoCache, materialSystem, /*framesInFlight*/ 2);
+    REQUIRE(meshRenderer.Initialize().IsOk());
+    RendererRegistry registry;
+    registry.Register(&meshRenderer);
+    RenderFrame frame(DefaultAllocator(), h.device, registry, 2);
+    RefPtr<geometry::StaticMesh> cube = geometry::Primitives::Cube(DefaultAllocator(), 1.0f);
+    const auto glass = [](f32 red, materials::CullModeConfig cull)
+    {
+        return materials::MaterialBuilder(u8"glass").Shader(u8"forward").Color(u8"BaseColor", Float4{red, 1, 1, 0.5f})
+            .Transparent().Cull(cull).Build();
+    };
+    constexpr materials::CullModeConfig kBack = materials::CullModeConfig::Back;
+    RefPtr<materials::Material> a = glass(0.2f, kBack);
+    RefPtr<materials::Material> b = glass(0.4f, kBack);
+    RefPtr<materials::Material> c = glass(0.6f, kBack);
+    RefPtr<materials::Material> twoSided = glass(0.2f, materials::CullModeConfig::None);
+
+    ViewCamera camera;
+    camera.view = Float4x4::LookAtRH(Float3{0, 0, 5}, Float3{0, 0, 0}, Float3{0, 1, 0});
+    camera.projection = Float4x4::PerspectiveFovRH(1.0472f, 1.0f, 0.1f, 100.0f);
+    ViewSettings settings;
+    u32 frameIndex = 0;
+    // Nearest first, so the order drawn is the list's reversed.
+    const auto drawsOf = [&](std::initializer_list<materials::Material*> panes)
+    {
+        ExtractedScene scene{DefaultAllocator()};
+        f32 z = 0.0f;
+        for (materials::Material* material : panes)
+        {
+            MeshRenderData* pane = scene.Add<MeshRenderData>();
+            pane->world = Float4x4::Translation(Float3{0, 0, z});
+            pane->worldCenter = Float3{0, 0, z};
+            pane->worldRadius = 1.0f;
+            pane->mesh = cube.Get();
+            pane->material = material;
+            pane->sortBatchKey = BatchKey(cube.Get(), material);
+            pane->category = RenderCategories::Transparent;
+            z -= 2.0f;
+        }
+        const u64 before = h.device.Counters().draws;
+        frame.Begin(*h.encoder, frameIndex++ % 2);
+        REQUIRE(frame.AddView(scene, camera, settings, h.colorView, rhi::TextureFormat::BGRA8Unorm, 256, 256) != nullptr);
+        frame.End();
+        return h.device.Counters().draws - before;
+    };
+    const u64 none = drawsOf({});
+    const u64 one = drawsOf({a.Get()}) - none;
+    CHECK(one == 1u);
+    CHECK(drawsOf({a.Get(), b.Get(), c.Get()}) - none == one);
+    CHECK(drawsOf({a.Get(), b.Get(), twoSided.Get()}) - none == 2u * one);
+    CHECK(drawsOf({a.Get(), twoSided.Get(), b.Get()}) - none == 3u * one);
 }
 
 TEST_CASE("RenderFrame: a mesh scene's batches share draws only where theirs would be the same")

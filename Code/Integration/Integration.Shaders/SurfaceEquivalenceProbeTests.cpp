@@ -176,10 +176,12 @@ namespace
     // `table` false takes MATERIAL_TABLE out of the surface programs' lattices: their materials'
     // constants, and their wind, then come from buffers of their own. `ballWind` is the ball's sway.
     // `beside` adds a second masked ball of the same mesh, over its cut-off and with a wind of its own.
-    // `retained` draws the same meshes from a mesh scene instead of as items.
+    // `retained` draws the same meshes from a mesh scene instead of as items. `glass` blends both
+    // balls, one behind the other with a third between them in the built-in shader, which reads the
+    // material table whether or not the surface does.
     Array<u8> RenderScene(rhi::Device& device, const SurfacePrograms& cooked, bool surface,
                           bool cutOut = false, bool table = true, f32 ballWind = 0.15f, bool beside = false,
-                          bool retained = false)
+                          bool retained = false, bool glass = false)
     {
         Array<u8> pixels;
         shaders::ShaderSystemHost host{DefaultAllocator()};
@@ -248,6 +250,11 @@ shaders::ShaderFlags::AlphaTest).IsValid());
                 ball->SetDefaultFloat4(u8"BaseColor", Float4{0.8f, 0.3f, 0.2f, 0.1f});
                 ball->pipeline.blendMode = materials::BlendMode::Masked;
             }
+            if (glass)
+            {
+                ball->SetDefaultFloat4(u8"BaseColor", Float4{0.8f, 0.3f, 0.2f, 0.5f});
+                ball->pipeline.blendMode = materials::BlendMode::AlphaBlend;
+            }
 
             ExtractedScene scene{DefaultAllocator()};
             scene.SetAmbient(Float3{0.15f, 0.15f, 0.18f});
@@ -256,10 +263,13 @@ shaders::ShaderFlags::AlphaTest).IsValid());
             b->mesh = sphere.Get();
             b->material = ball.Get();
             b->sortBatchKey = BatchKey(sphere.Get(), ball.Get()); // as extraction sets it
-            b->category = cutOut ? RenderCategories::Masked : RenderCategories::Opaque;
+            b->category = glass ? RenderCategories::Transparent : cutOut ? RenderCategories::Masked : RenderCategories::Opaque;
             RefPtr<materials::Material> other = PbrMaterial(u8"other", Float4{0.2f, 0.6f, 0.3f, 0.9f}, 0.1f, 0.6f,
                                                             surface, cooked, *wind, 0.5f);
-            other->pipeline.blendMode = materials::BlendMode::Masked;
+            other->pipeline.blendMode = glass ? materials::BlendMode::AlphaBlend : materials::BlendMode::Masked;
+            RefPtr<materials::Material> between = PbrMaterial(u8"between", Float4{0.1f, 0.2f, 0.9f, 0.6f}, 0.0f, 0.5f,
+                                                              /*surface*/ false, cooked, *wind, 0.0f);
+            between->pipeline.blendMode = materials::BlendMode::AlphaBlend;
             if (beside)
             {
                 MeshRenderData* o = scene.Add<MeshRenderData>();
@@ -267,7 +277,17 @@ shaders::ShaderFlags::AlphaTest).IsValid());
                 o->mesh = sphere.Get();
                 o->material = other.Get();
                 o->sortBatchKey = BatchKey(sphere.Get(), other.Get());
-                o->category = RenderCategories::Masked;
+                o->category = glass ? RenderCategories::Transparent : RenderCategories::Masked;
+                if (glass)
+                {
+                    o->world = Float4x4::Translation(Float3{0.9f, 1.3f, -7.5f});
+                    MeshRenderData* m = scene.Add<MeshRenderData>();
+                    m->world = Float4x4::Translation(Float3{0.5f, 1.3f, -6.8f});
+                    m->mesh = sphere.Get();
+                    m->material = between.Get();
+                    m->sortBatchKey = BatchKey(sphere.Get(), between.Get());
+                    m->category = RenderCategories::Transparent;
+                }
             }
             MeshRenderData* g = scene.Add<MeshRenderData>();
             g->world = Float4x4::Translation(Float3{0.0f, 0.0f, -6.0f});
@@ -369,7 +389,7 @@ shaders::ShaderFlags::AlphaTest).IsValid());
                 pool->DestroyEncoder(encoder);
             }
 
-            if (surface)
+            if (surface && !glass) // the glass's middle ball is in it either way
             {
                 // The constants are in the table exactly when the programs read them there.
                 CHECK((meshRenderer.Materials().RowCount() > 0u) == table);
@@ -515,6 +535,27 @@ shaders::ShaderFlags::AlphaTest).IsValid());
         CHECK(WorstDifference(alone, table) > 8u); // the second ball does draw
     }
 
+    // Glass balls one behind another, the middle one from the material table and the others from
+    // buffers of their own, then all from the table: blended farthest first either way.
+    void GlassTableProbe(rhi::Device& device, const char* name)
+    {
+        INFO(doctest::String(name));
+        const auto render = [&](bool table, bool beside)
+        {
+            return RenderScene(device, *g_cooked, true, false, table, 0.15f, beside, /*retained*/ false, /*glass*/ true);
+        };
+        const Array<u8> buffer = render(false, true);
+        const Array<u8> table = render(true, true);
+        const Array<u8> alone = render(true, false);
+        REQUIRE(buffer.Size() == kSize * kSize * 4u);
+        REQUIRE(table.Size() == buffer.Size());
+        REQUIRE(alone.Size() == buffer.Size());
+        const u32 worst = WorstDifference(buffer, table);
+        MESSAGE(doctest::String(name), " glass: worst channel difference ", worst);
+        CHECK(worst <= 1u);
+        CHECK(WorstDifference(alone, table) > 8u); // the balls behind do show through
+    }
+
     void ForEachBackend(void (*probe)(rhi::Device&, const char*))
     {
 #ifdef OPTION_HAS_VULKAN
@@ -620,6 +661,27 @@ TEST_CASE("surface shader: cut-outs drawn together in a shadow each keep their o
     REQUIRE(cooked.ok);
     g_cooked = &cooked;
     ForEachBackend(&CutOutTableProbe);
+    g_cooked = nullptr;
+}
+
+// A masked surface's depth and pick pixel stages run its Surface() at the view's camera and time,
+// read from the shadow view's buffer, so the layout must give that buffer to the pixel stage too.
+// The test runs Vulkan with validation on: a missing binding is a validation error that the
+// driver tolerates, while WebGPU refuses such a pipeline. The cut ball is gone, and so is its
+// shadow.
+TEST_CASE("surface shader: glass blends in depth order, from the material table and beside it")
+{
+    shaders::Compiler* compiler = nullptr;
+    if (!shaders::createCompiler(shaders::CompilerDesc{}, compiler).IsOk() || compiler == nullptr)
+    {
+        MESSAGE("DXC unavailable; skipping");
+        return;
+    }
+    compiler->Destroy();
+    const SurfacePrograms cooked = CookSurfacePbr();
+    REQUIRE(cooked.ok);
+    g_cooked = &cooked;
+    ForEachBackend(&GlassTableProbe);
     g_cooked = nullptr;
 }
 

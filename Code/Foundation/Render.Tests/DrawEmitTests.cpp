@@ -197,4 +197,22 @@ TEST_CASE("merge: runs that record the same commands join, their instances one d
     // A run that resolved to nothing joins nothing.
     (void)merger.Open();
     CHECK(merger.Join() == -1);
+    CHECK(merger.JoinLast() == -1);
+
+    // Where the order is seen a run joins only the group before it, not one further back.
+    merger.Clear();
+    const auto next = [&](rhi::BindGroupHandle material) -> i32
+    {
+        Array<ResolvedDraw>& draws = merger.Open();
+        ResolvedDraw d = Sphere();
+        d.materialSet = material;
+        draws.PushBack(d);
+        return merger.JoinLast();
+    };
+    const rhi::BindGroupHandle other = Make<rhi::BindGroupHandle>(41);
+    CHECK(next(none) == 0);
+    CHECK(next(none) == 0);
+    CHECK(next(other) == 1);
+    CHECK(next(none) == 2);
+    CHECK(merger.GroupCount() == 3u);
 }

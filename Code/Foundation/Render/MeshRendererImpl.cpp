@@ -1432,8 +1432,7 @@ namespace foundation::render
             const MeshRenderData* last = nullptr;
             for (const RenderData* data : scene->Items())
             {
-                if (data == nullptr || data->rendererId != RendererId() ||
-                    data->category == RenderCategories::Transparent)
+                if (data == nullptr || data->rendererId != RendererId())
                 {
                     continue;
                 }
@@ -2443,6 +2442,10 @@ namespace foundation::render
                 const GpuMesh* mmMesh = m_meshes.GetOrUpload(head->mesh);
                 if (mmMesh != nullptr)
                 {
+                    if (!allowInstancing)
+                    {
+                        EmitMergedSoFar(out);
+                    }
                     ResolveMultiMesh(ctx, viewOffset, clusterBG,
                                      *static_cast<const MultiMeshRenderData*>(head), *mmMesh, out);
                 }
@@ -2723,8 +2726,8 @@ namespace foundation::render
             }
             return true;
         };
-        // A transparent draw keeps its place in the sorted order, so it does not join another.
-        const bool joins = head.category != RenderCategories::Transparent;
+        // A transparent draw keeps its place in the sorted order: it joins only the one before it.
+        const bool anyOrder = head.category != RenderCategories::Transparent;
 
         // Emit one instanced draw for an index sub-range with `m`'s material (set 2 is its bind group):
         // the run's own instance of it when its mesh overrides properties in that `slot` (a mesh with
@@ -2740,7 +2743,7 @@ namespace foundation::render
             }
             materials::PipelineConfig own = SlotConfigFor(head, config, m, ctx, skinned);
             materials::MaterialInstance& instance = *InstanceFor(head, slot, use);
-            const materials::MaterialInstance::TableSlot* table = joins ? TableSlotOf(instance) : nullptr;
+            const materials::MaterialInstance::TableSlot* table = TableSlotOf(instance);
             if (table != nullptr)
             {
                 own.shaderFlags |= shaders::ShaderFlags::MaterialTable;
@@ -2758,7 +2761,7 @@ namespace foundation::render
             {
                 d.materialSet = table->textures;
                 m_drawMerger.Open().PushBack(d);
-                const i32 group = m_drawMerger.Join();
+                const i32 group = anyOrder ? m_drawMerger.Join() : m_drawMerger.JoinLast();
                 if (m_keepKindDraws)
                 {
                     m_kindDraws.PushBack(KindDraw{group, slot, true});
@@ -2776,6 +2779,10 @@ namespace foundation::render
             }
             d.drawOffset = static_cast<u32>(placedAt);
             d.materialSet = m_materials->PrepareInstance(instance, set2);
+            if (!anyOrder)
+            {
+                EmitMergedSoFar(out);
+            }
             out.PushBack(d);
         };
 
@@ -2831,6 +2838,15 @@ namespace foundation::render
         }
         (void)m_drawMerger.Emit(out);
         return placed;
+    }
+
+    void MeshRenderer::EmitMergedSoFar(Array<ResolvedDraw>& out)
+    {
+        if (m_drawMerger.GroupCount() > 0)
+        {
+            (void)EmitMerged("forward", out);
+            m_drawMerger.Clear();
+        }
     }
 
     void MeshRenderer::ResolveDepthInstanced(const RenderRecordContext& ctx, u32 shadowViewOffset,

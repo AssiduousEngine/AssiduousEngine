@@ -89,6 +89,31 @@ export namespace foundation::render
             return id;
         }
 
+        // As Join, but only the group before it can take the run, so draws whose order is seen keep
+        // it: instances of one draw are drawn in theirs.
+        [[nodiscard]] i32 JoinLast()
+        {
+            const usize length = m_draws.Size() - m_openFirst;
+            if (length == 0)
+            {
+                return -1;
+            }
+            if (!m_groups.IsEmpty())
+            {
+                const Group& last = m_groups[m_groups.Size() - 1];
+                if (Same(m_openFirst, last.firstDraw, length, last.drawCount))
+                {
+                    m_draws.Resize(m_openFirst);
+                    return static_cast<i32>(m_groups.Size() - 1);
+                }
+            }
+            Group added;
+            added.firstDraw = m_openFirst;
+            added.drawCount = length;
+            m_groups.PushBack(added);
+            return static_cast<i32>(m_groups.Size() - 1);
+        }
+
         // Adds an instance to a group, after those already in it. `Record` is the pass's own
         // sixteen-byte record.
         template <typename Record>
