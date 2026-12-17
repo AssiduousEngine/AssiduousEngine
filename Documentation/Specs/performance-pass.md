@@ -157,6 +157,11 @@ What it says:
   | 8000 unique | on | 5.84 | 1.24 | 0.44 | 0.80 | 2.24 |
 
   8000 shared, nothing to gain: 3.59, with 3.58 to 3.69 in the runs before.
+
+  Finding the kinds was most of `mesh.materials`. Each material kind now keeps its depth kind, and a
+  batch is first compared with the kind found before it: 2.21 and 2.24 ms became 1.88 twice at 8000
+  unique, the frame 5.86 and 5.87 ms became 5.53 and 5.55. Each frame still compares every material's
+  pipeline, shader names and effects with its kind's, since nothing marks a change to them.
 - **The UI's GPU time,** as `gui.window` (a window's own UI, GuiHost) and `gui.screen` (a game's
   screen overlays, RenderSubsystem), timed by GpuPassTimer beside the render graph's passes.
 - **1, bind skipping,** e4198dd8e. 2000 unique spheres: pipeline binds 6473 to 38, bind group
