@@ -176,8 +176,10 @@ namespace
     // `table` false takes MATERIAL_TABLE out of the surface programs' lattices: their materials'
     // constants, and their wind, then come from buffers of their own. `ballWind` is the ball's sway.
     // `beside` adds a second masked ball of the same mesh, over its cut-off and with a wind of its own.
+    // `retained` draws the same meshes from a mesh scene instead of as items.
     Array<u8> RenderScene(rhi::Device& device, const SurfacePrograms& cooked, bool surface,
-                          bool cutOut = false, bool table = true, f32 ballWind = 0.15f, bool beside = false)
+                          bool cutOut = false, bool table = true, f32 ballWind = 0.15f, bool beside = false,
+                          bool retained = false)
     {
         Array<u8> pixels;
         shaders::ShaderSystemHost host{DefaultAllocator()};
@@ -251,8 +253,6 @@ shaders::ShaderFlags::AlphaTest).IsValid());
             scene.SetAmbient(Float3{0.15f, 0.15f, 0.18f});
             MeshRenderData* b = scene.Add<MeshRenderData>();
             b->world = Float4x4::Translation(Float3{0.0f, 1.3f, -6.0f});
-            b->worldCenter = Float3{0.0f, 1.3f, -6.0f};
-            b->worldRadius = 1.5f;
             b->mesh = sphere.Get();
             b->material = ball.Get();
             b->sortBatchKey = BatchKey(sphere.Get(), ball.Get()); // as extraction sets it
@@ -264,8 +264,6 @@ shaders::ShaderFlags::AlphaTest).IsValid());
             {
                 MeshRenderData* o = scene.Add<MeshRenderData>();
                 o->world = Float4x4::Translation(Float3{1.8f, 1.3f, -6.5f});
-                o->worldCenter = Float3{1.8f, 1.3f, -6.5f};
-                o->worldRadius = 1.5f;
                 o->mesh = sphere.Get();
                 o->material = other.Get();
                 o->sortBatchKey = BatchKey(sphere.Get(), other.Get());
@@ -273,12 +271,37 @@ shaders::ShaderFlags::AlphaTest).IsValid());
             }
             MeshRenderData* g = scene.Add<MeshRenderData>();
             g->world = Float4x4::Translation(Float3{0.0f, 0.0f, -6.0f});
-            g->worldCenter = Float3{0.0f, 0.0f, -6.0f};
-            g->worldRadius = 6.0f;
             g->mesh = ground.Get();
             g->material = floor.Get();
             g->sortBatchKey = BatchKey(ground.Get(), floor.Get());
             g->category = RenderCategories::Opaque;
+            // Their bounds as extraction gives them, which the shadow is fitted to.
+            for (const RenderData* item : scene.Items())
+            {
+                auto& mesh = const_cast<MeshRenderData&>(static_cast<const MeshRenderData&>(*item));
+                const AABB& local = mesh.mesh->bounds;
+                mesh.worldBounds = AABB{TransformPoint(local.min, mesh.world), TransformPoint(local.max, mesh.world)};
+                mesh.worldCenter = TransformPoint(local.Center(), mesh.world);
+                mesh.worldRadius = 0.5f * Length(local.max - local.min);
+            }
+            MeshScene meshes{DefaultAllocator()};
+            if (retained)
+            {
+                u64 entity = 1;
+                for (const RenderData* item : scene.Items())
+                {
+                    const auto& mesh = static_cast<const MeshRenderData&>(*item);
+                    materials::Material* const material = mesh.material;
+                    MeshObjectDescription description;
+                    description.mesh = mesh.mesh;
+                    description.materials = Span<materials::Material* const>{&material, 1};
+                    description.category = mesh.category;
+                    description.entityId = entity++;
+                    REQUIRE(meshes.Add(description, mesh.world, mesh.mesh->bounds).IsAssigned());
+                }
+                scene.Reset();
+                scene.SetAmbient(Float3{0.15f, 0.15f, 0.18f});
+            }
             GpuLight sun;
             sun.type = 0.0f;
             sun.directionWS = Normalized(Float3{0.4f, -1.0f, -0.3f});
@@ -329,8 +352,14 @@ shaders::ShaderFlags::AlphaTest).IsValid());
                     (i == 0) ? rhi::ResourceState::Undefined : rhi::ResourceState::CopySrc;
                 frame.SetTime(1.25f); // mid-sway: the sphere's top has moved
                 frame.Begin(*encoder, i % 2);
-                frame.AddView(scene, camera, settings, targetView, rhi::TextureFormat::RGBA8Unorm,
-                              kSize, kSize);
+                meshes.BeginFrame();
+                RenderView* view = frame.AddView(scene, camera, settings, targetView, rhi::TextureFormat::RGBA8Unorm,
+                                                 kSize, kSize);
+                REQUIRE(view != nullptr);
+                if (retained)
+                {
+                    view->SetMeshScene(&meshes);
+                }
                 frame.End();
                 rhi::CommandBuffer* commandBuffer = encoder->Finish();
                 REQUIRE(commandBuffer != nullptr);
@@ -462,7 +491,25 @@ shaders::ShaderFlags::AlphaTest).IsValid());
         REQUIRE(alone.Size() == buffer.Size());
         const u32 worst = WorstDifference(buffer, table);
         const u32 worstBuiltIn = WorstDifference(builtIn, table);
-        MESSAGE(doctest::String(name), " cut-outs: worst channel difference ", worst, ", from the built-in ", worstBuiltIn);
+        // From a mesh scene the second ball takes the first's draws, with its own material's values;
+        // from buffers of their own each ball is resolved by itself.
+        const Array<u8> retainedBuffer =
+            RenderScene(device, *g_cooked, true, true, /*table*/ false, kWind, /*beside*/ true, /*retained*/ true);
+        const Array<u8> retained =
+            RenderScene(device, *g_cooked, true, true, /*table*/ true, kWind, /*beside*/ true, /*retained*/ true);
+        const Array<u8> retainedBuiltIn =
+            RenderScene(device, *g_cooked, false, true, /*table*/ true, kWind, /*beside*/ true, /*retained*/ true);
+        REQUIRE(retainedBuffer.Size() == buffer.Size());
+        REQUIRE(retained.Size() == buffer.Size());
+        REQUIRE(retainedBuiltIn.Size() == buffer.Size());
+        const u32 worstRetained = WorstDifference(retained, retainedBuffer);
+        const u32 worstRetainedBuiltIn = WorstDifference(retainedBuiltIn, retainedBuffer);
+        MESSAGE(doctest::String(name), " cut-outs: worst channel difference ", worst, ", from the built-in ", worstBuiltIn,
+                ", in a mesh scene ", worstRetained, ", its built-in ", worstRetainedBuiltIn,
+                ", a mesh scene from items ", WorstDifference(retainedBuffer, buffer));
+        CHECK(WorstDifference(retainedBuffer, buffer) <= 1u);
+        CHECK(worstRetained <= 1u);
+        CHECK(worstRetainedBuiltIn <= 1u);
         CHECK(worst <= 1u);
         CHECK(worstBuiltIn <= 3u);
         CHECK(WorstDifference(alone, table) > 8u); // the second ball does draw

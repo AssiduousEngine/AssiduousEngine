@@ -1665,6 +1665,122 @@ TEST_CASE("RenderFrame: cut-outs join in a shadow skinned, and slot by slot on a
     }
 }
 
+TEST_CASE("RenderFrame: a mesh scene's batches share draws only where theirs would be the same")
+{
+    // A pass resolves the first batch of a kind and adds the others' instances to its draws. A mesh of
+    // two cut-out slots casts whole when both are one material and slot by slot when they are not; a
+    // two-sided material, or a swaying one, is another kind again. Each scene of several draws what
+    // its batches draw alone, less the draws they truly share.
+    RenderHarness h;
+    if (!h.Init(256, 256))
+    {
+        return;
+    }
+    shaders::ShaderSystem shaderSystem(*h.compiler, h.device);
+    WireEngineShaders(shaderSystem);
+    materials::PipelineStateCache psoCache(shaderSystem, h.device);
+    materials::MaterialSystem materialSystem;
+    REQUIRE(materialSystem.Initialize(h.device).IsOk());
+    MeshRenderer meshRenderer(DefaultAllocator(), h.device, shaderSystem, psoCache, materialSystem, /*framesInFlight*/ 2);
+    REQUIRE(meshRenderer.Initialize().IsOk());
+    RendererRegistry registry;
+    registry.Register(&meshRenderer);
+    ShadowSystem shadows(h.device, 2);
+    REQUIRE(shadows.Initialize().IsOk());
+    RenderFrame frame(DefaultAllocator(), h.device, registry, 2, nullptr, nullptr, &shadows);
+    RefPtr<geometry::StaticMesh> pair = geometry::Primitives::Cube(DefaultAllocator(), 1.0f);
+    geometry::SubMesh second = pair->subMeshes[0];
+    pair->subMeshes[0].indexCount /= 2;
+    second.startIndex += pair->subMeshes[0].indexCount;
+    second.indexCount -= pair->subMeshes[0].indexCount;
+    second.materialIndex = 1;
+    pair->subMeshes.PushBack(second);
+    const shaders::ShaderEffect* wind = shaderSystem.EffectForFlag(shaders::ShaderFlags::Wind);
+    REQUIRE(wind != nullptr);
+    const auto cut = [&](f32 cutoff, bool sways)
+    {
+        RefPtr<materials::Material> made = materials::CreatePBR(u8"cut", Float4{1, 1, 1, 1});
+        made->AddEffectGroup(*wind);
+        made->pipeline.blendMode = materials::BlendMode::Masked;
+        made->SetDefaultFloat(u8"AlphaCutoff", cutoff);
+        made->SetDefaultFloat(u8"Wind.Strength", sways ? 1.0f : 0.0f);
+        return made;
+    };
+    RefPtr<materials::Material> a = cut(0.2f, false);
+    RefPtr<materials::Material> b = cut(0.4f, false);
+    RefPtr<materials::Material> c = cut(0.6f, false);
+    RefPtr<materials::Material> d = cut(0.8f, false);
+    RefPtr<materials::Material> sways = cut(0.2f, true);
+    RefPtr<materials::Material> twoSided = cut(0.2f, false);
+    twoSided->pipeline.cullMode = materials::CullModeConfig::None;
+
+    ViewCamera camera;
+    camera.view = Float4x4::LookAtRH(Float3{0, 4, 12}, Float3{0, 0, 0}, Float3{0, 1, 0});
+    camera.projection = Float4x4::PerspectiveFovRH(1.0472f, 1.0f, 0.1f, 100.0f);
+    ViewSettings settings;
+    u32 frameIndex = 0;
+    struct Slots
+    {
+        materials::Material* of[2];
+    };
+    const auto drawsOf = [&](Span<const Slots> objects)
+    {
+        MeshScene meshes{DefaultAllocator()};
+        for (usize n = 0; n < objects.Size(); ++n)
+        {
+            MeshObjectDescription description;
+            description.mesh = pair.Get();
+            description.materials = Span<materials::Material* const>{objects[n].of, 2};
+            description.category = RenderCategories::Masked;
+            description.entityId = n + 1u;
+            (void)meshes.Add(description, Float4x4::Translation(Float3{static_cast<f32>(n) * 1.5f - 1.0f, 0, 0}), pair->bounds);
+        }
+        ExtractedScene scene{DefaultAllocator()};
+        DirectionalShadow ds;
+        ds.direction = Normalized(Float3{0.3f, -1.0f, 0.2f});
+        ds.valid = true;
+        scene.SetDirectionalShadow(ds);
+        u64 draws = 0;
+        for (u32 f = 0; f < 2; ++f) // the first frame uploads the scene; the second is measured
+        {
+            meshes.BeginFrame();
+            const u64 before = h.device.Counters().draws;
+            frame.Begin(*h.encoder, frameIndex++ % 2);
+            RenderView* view = frame.AddView(scene, camera, settings, h.colorView, rhi::TextureFormat::BGRA8Unorm, 256, 256);
+            REQUIRE(view != nullptr);
+            view->SetMeshScene(&meshes);
+            frame.End();
+            draws = h.device.Counters().draws - before;
+        }
+        return draws;
+    };
+    const u64 none = drawsOf({});
+    const auto alone = [&](materials::Material* first, materials::Material* other)
+    {
+        const Slots one[] = {{{first, other}}};
+        return drawsOf(Span<const Slots>{one, 1}) - none;
+    };
+    const auto together = [&](materials::Material* a0, materials::Material* a1, materials::Material* b0, materials::Material* b1)
+    {
+        const Slots two[] = {{{a0, a1}}, {{b0, b1}}};
+        return drawsOf(Span<const Slots>{two, 2}) - none;
+    };
+    const u64 whole = alone(a.Get(), a.Get());
+    const u64 split = alone(a.Get(), b.Get());
+    CHECK(whole > 0u);
+    CHECK(split > whole); // slot by slot in the cascades
+
+    CHECK(together(a.Get(), b.Get(), c.Get(), d.Get()) == split); // one kind: the same draws
+    CHECK(together(a.Get(), a.Get(), c.Get(), c.Get()) == whole);
+    // Whichever comes first, one is cast whole and the other by its slots; the forward shares its two.
+    const u64 forward = 2u;
+    CHECK(together(a.Get(), a.Get(), c.Get(), d.Get()) == whole + split - forward);
+    CHECK(together(c.Get(), d.Get(), a.Get(), a.Get()) == whole + split - forward);
+    // Other pipelines: nothing is shared.
+    CHECK(together(a.Get(), b.Get(), twoSided.Get(), twoSided.Get()) == split + alone(twoSided.Get(), twoSided.Get()));
+    CHECK(together(a.Get(), b.Get(), sways.Get(), sways.Get()) == split + alone(sways.Get(), sways.Get()));
+}
+
 TEST_CASE("RenderFrame: every submesh of a LOD chain under one material draws")
 {
     // Each submesh of a level is a draw with records of its own in the forward, each set of them on
