@@ -669,14 +669,6 @@ namespace engine::runtime
             }
             return file;
         }
-
-        void Changed(SaveFile* file, bool changed)
-        {
-            if (file != nullptr && changed)
-            {
-                file->MarkChanged();
-            }
-        }
     }
 
     bool SaveStoreHandle::isValid() const
@@ -700,13 +692,19 @@ namespace engine::runtime
     void SaveStoreHandle::remove(core::String key) const
     {
         SaveFile* file = StoreOf(*this, true);
-        Changed(file, file != nullptr && file->Values().Remove(key.AsView()));
+        if (file != nullptr)
+        {
+            (void)file->Values().Remove(key.AsView());
+        }
     }
 
     void SaveStoreHandle::clear() const
     {
         SaveFile* file = StoreOf(*this, true);
-        Changed(file, file != nullptr && file->Values().Clear());
+        if (file != nullptr)
+        {
+            (void)file->Values().Clear();
+        }
     }
 
     i32 SaveStoreHandle::getInt(core::String key, i32 fallback) const
@@ -718,7 +716,10 @@ namespace engine::runtime
     void SaveStoreHandle::setInt(core::String key, i32 value) const
     {
         SaveFile* file = StoreOf(*this, true);
-        Changed(file, file != nullptr && file->Values().SetInt(key.AsView(), value));
+        if (file != nullptr)
+        {
+            (void)file->Values().SetInt(key.AsView(), value);
+        }
     }
 
     f32 SaveStoreHandle::getFloat(core::String key, f32 fallback) const
@@ -730,7 +731,10 @@ namespace engine::runtime
     void SaveStoreHandle::setFloat(core::String key, f32 value) const
     {
         SaveFile* file = StoreOf(*this, true);
-        Changed(file, file != nullptr && file->Values().SetFloat(key.AsView(), value));
+        if (file != nullptr)
+        {
+            (void)file->Values().SetFloat(key.AsView(), value);
+        }
     }
 
     bool SaveStoreHandle::getBool(core::String key, bool fallback) const
@@ -742,7 +746,10 @@ namespace engine::runtime
     void SaveStoreHandle::setBool(core::String key, bool value) const
     {
         SaveFile* file = StoreOf(*this, true);
-        Changed(file, file != nullptr && file->Values().SetBool(key.AsView(), value));
+        if (file != nullptr)
+        {
+            (void)file->Values().SetBool(key.AsView(), value);
+        }
     }
 
     core::String SaveStoreHandle::getString(core::String key, core::String fallback) const
@@ -754,7 +761,10 @@ namespace engine::runtime
     void SaveStoreHandle::setString(core::String key, core::String value) const
     {
         SaveFile* file = StoreOf(*this, true);
-        Changed(file, file != nullptr && file->Values().SetText(key.AsView(), value.AsView()));
+        if (file != nullptr)
+        {
+            (void)file->Values().SetText(key.AsView(), value.AsView());
+        }
     }
 
     core::Array<f32> SaveStoreHandle::getFloats(core::String key) const
@@ -766,7 +776,10 @@ namespace engine::runtime
     void SaveStoreHandle::setFloats(core::String key, core::Array<f32> values) const
     {
         SaveFile* file = StoreOf(*this, true);
-        Changed(file, file != nullptr && file->Values().SetFloats(key.AsView(), Span<const f32>(values.Data(), values.Size())));
+        if (file != nullptr)
+        {
+            (void)file->Values().SetFloats(key.AsView(), Span<const f32>(values.Data(), values.Size()));
+        }
     }
 
     bool SaveStoreHandle::flush() const

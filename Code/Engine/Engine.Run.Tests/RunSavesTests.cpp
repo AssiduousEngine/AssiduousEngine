@@ -34,13 +34,12 @@ namespace
         return PathJoin(folder.AsView(), name);
     }
 
-    // Sets a value in a store through its handle and marks it changed, as a facade does.
+    // Sets a value in a store through its handle; the value marks its file.
     void SetInt(RunSaves& saves, SaveStoreHandle handle, StringView key, i32 value)
     {
         SaveFile* file = saves.Resolve(handle);
         REQUIRE(file != nullptr);
-        if (file->Values().SetInt(key, value))
-            file->MarkChanged();
+        (void)file->Values().SetInt(key, value);
     }
 
     i32 GetInt(RunSaves& saves, SaveStoreHandle handle, StringView key)
@@ -259,6 +258,33 @@ TEST_CASE("saves: a slot opened at save points is written only by its own flush"
 
     const SaveStoreHandle read = saves.ReadSlot(u8"one");
     CHECK(GetInt(saves, read, u8"x") == 1);
+}
+
+TEST_CASE("saves: values written straight to the global store are written")
+{
+    // With nothing else changed in the run: the values mark their file themselves.
+    const String folder = FreshFolder(u8"straight");
+    RunSaves saves(DefaultAllocator());
+    saves.SetClock(&TestClock);
+    saves.Open(folder.AsView());
+    CHECK(saves.Global().Values().SetInt(u8"best", 4210));
+    CHECK(saves.Global().HasChanges());
+    REQUIRE(saves.Flush());
+    {
+        SaveFile reread(DefaultAllocator());
+        (void)reread.Open(File(folder, u8"global.save.xml").AsView());
+        CHECK(reread.Values().GetInt(u8"best", 0) == 4210);
+    }
+
+    // So is a removal, and a value set to what it already was is no change to write.
+    saves.Open(folder.AsView());
+    CHECK_FALSE(saves.Global().Values().SetInt(u8"best", 4210));
+    CHECK_FALSE(saves.Global().HasChanges());
+    CHECK(saves.Global().Values().Remove(u8"best"));
+    REQUIRE(saves.Flush());
+    SaveFile after(DefaultAllocator());
+    (void)after.Open(File(folder, u8"global.save.xml").AsView());
+    CHECK_FALSE(after.Values().Has(u8"best"));
 }
 
 TEST_CASE("saves: with no folder, the global store lasts the run and there are no slots")

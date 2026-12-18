@@ -56,7 +56,13 @@ export namespace engine::runtime
         [[nodiscard]] bool IsOpen() const noexcept { return !m_path.IsEmpty(); }
         [[nodiscard]] StringView Path() const noexcept { return m_path.AsView(); }
 
-        [[nodiscard]] settings::SaveValues& Values() { return m_store->Section<settings::SaveValues>(); }
+        // The game's values. A change to them marks the file, so the next Flush writes it.
+        [[nodiscard]] settings::SaveValues& Values()
+        {
+            settings::SaveValues& values = m_store->Section<settings::SaveValues>();
+            values.SetChangedFlag(&m_changed);
+            return values;
+        }
         // The player's own bindings of the game's controls, a section of their own beside the
         // values (so clearing the values keeps them); the global store's alone. Open replaces the
         // store: ask again after it.
@@ -67,7 +73,8 @@ export namespace engine::runtime
         // When this store was last saved (Unix seconds), 0 for one never saved.
         [[nodiscard]] i64 SavedAt() const noexcept;
 
-        // A change the next Flush writes. The facade calls it when a setter reports a change.
+        // A change the next Flush writes. The values mark it themselves; a caller marks a change of
+        // its own (a write wanted though nothing changed).
         void MarkChanged() noexcept { m_changed = true; }
         [[nodiscard]] bool HasChanges() const noexcept { return m_changed; }
 

@@ -49,28 +49,32 @@ export namespace foundation::settings
         [[nodiscard]] const Entry& At(usize index) const noexcept { return m_entries[index]; }
         [[nodiscard]] bool Has(StringView key) const noexcept { return Find(key) != nullptr; }
 
+        // The flag a change sets: the owner's (its file's "changed"), so no caller has to remember to.
+        // Null for none.
+        void SetChangedFlag(bool* changed) noexcept { m_changedFlag = changed; }
+
         // Each setter answers whether the stored value changed (a new key, another kind or another
-        // value), which is what tells the owner the file needs writing.
+        // value), and sets the owner's flag when it did (SetChangedFlag).
         bool SetBool(StringView key, bool value)
         {
             Entry& entry = Slot(key);
             const bool changed = entry.kind != SaveValueKind::Bool || entry.boolValue != value || m_inserted;
             entry = Entry{entry.key, SaveValueKind::Bool, value, 0, 0.0f, String{}, Array<f32>{}};
-            return changed;
+            return Report(changed);
         }
         bool SetInt(StringView key, i32 value)
         {
             Entry& entry = Slot(key);
             const bool changed = entry.kind != SaveValueKind::Int || entry.intValue != value || m_inserted;
             entry = Entry{entry.key, SaveValueKind::Int, false, value, 0.0f, String{}, Array<f32>{}};
-            return changed;
+            return Report(changed);
         }
         bool SetFloat(StringView key, f32 value)
         {
             Entry& entry = Slot(key);
             const bool changed = entry.kind != SaveValueKind::Float || entry.floatValue != value || m_inserted;
             entry = Entry{entry.key, SaveValueKind::Float, false, 0, value, String{}, Array<f32>{}};
-            return changed;
+            return Report(changed);
         }
         bool SetText(StringView key, StringView value)
         {
@@ -78,7 +82,7 @@ export namespace foundation::settings
             const bool changed =
                 entry.kind != SaveValueKind::Text || entry.textValue.AsView() != value || m_inserted;
             entry = Entry{entry.key, SaveValueKind::Text, false, 0, 0.0f, String(value), Array<f32>{}};
-            return changed;
+            return Report(changed);
         }
 
         bool SetFloats(StringView key, Span<const f32> values)
@@ -96,7 +100,7 @@ export namespace foundation::settings
                 copy.PushBack(v);
             }
             entry = Entry{entry.key, SaveValueKind::Floats, false, 0, 0.0f, String{}, Move(copy)};
-            return changed;
+            return Report(changed);
         }
 
         // A value read as another kind than it was written answers the fallback, except that an
@@ -145,7 +149,7 @@ export namespace foundation::settings
             if (at < m_entries.Size() && m_entries[at].key.AsView() == key)
             {
                 m_entries.RemoveAt(at);
-                return true;
+                return Report(true);
             }
             return false;
         }
@@ -154,7 +158,7 @@ export namespace foundation::settings
         {
             const bool had = !m_entries.IsEmpty();
             m_entries.Clear();
-            return had;
+            return Report(had);
         }
 
         void Serialize(ISerializer& ar) override;
@@ -198,8 +202,18 @@ export namespace foundation::settings
             return m_entries[at];
         }
 
+        bool Report(bool changed) noexcept
+        {
+            if (changed && m_changedFlag != nullptr)
+            {
+                *m_changedFlag = true;
+            }
+            return changed;
+        }
+
         Array<Entry> m_entries;
         bool m_inserted = false;
+        bool* m_changedFlag = nullptr;
     };
 
     // When a store was last saved, a section of its own beside its values: Unix seconds, set at each

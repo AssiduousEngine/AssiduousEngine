@@ -192,9 +192,9 @@ namespace dialogue
         {
             WriteScratch(key, on ? StringView(u8"true") : StringView(u8"false"));
         }
-        else if (save->Values().SetBool(key, on))
+        else
         {
-            save->MarkChanged();
+            (void)save->Values().SetBool(key, on);
         }
     }
 
@@ -217,10 +217,7 @@ namespace dialogue
             WriteScratch(key, text);
             return;
         }
-        if (text.IsEmpty() ? save->Values().Remove(key) : save->Values().SetText(key, text))
-        {
-            save->MarkChanged();
-        }
+        (void)(text.IsEmpty() ? save->Values().Remove(key) : save->Values().SetText(key, text));
     }
 
     String DialogueRunHost::ActionLabel(StringView action)

@@ -420,6 +420,39 @@ TEST_CASE("settings: a save value of a kind this build does not know is skipped,
     CHECK_FALSE(values->Has(u8"m.marker"));
 }
 
+TEST_CASE("settings: a save value change sets the owner's flag, and nothing else does")
+{
+    settings::SaveValues values;
+    bool changed = false;
+    values.SetChangedFlag(&changed);
+    (void)values.SetInt(u8"a", 1);
+    CHECK(changed);
+    const f32 list[] = {1.0f, 2.0f};
+    (void)values.SetFloats(u8"f", Span<const f32>(list, 2));
+    changed = false;
+    (void)values.SetInt(u8"a", 1);
+    (void)values.SetFloats(u8"f", Span<const f32>(list, 2));
+    (void)values.Remove(u8"missing");
+    CHECK_FALSE(changed);
+    const auto each = [&](auto&& change)
+    {
+        changed = false;
+        change();
+        CHECK(changed);
+    };
+    each([&] { (void)values.SetFloat(u8"b", 2.0f); });
+    each([&] { (void)values.SetBool(u8"c", true); });
+    each([&] { (void)values.SetText(u8"d", u8"e"); });
+    each([&] { (void)values.Remove(u8"a"); });
+    each([&] { (void)values.Clear(); });
+    changed = false;
+    (void)values.Clear();
+    CHECK_FALSE(changed);
+    values.SetChangedFlag(nullptr);
+    (void)values.SetInt(u8"g", 3);
+    CHECK_FALSE(changed);
+}
+
 TEST_CASE("settings: save values round-trip as a section (binary)")
 {
     RoundTripSaveValues(&BinarySerializerFactory);
