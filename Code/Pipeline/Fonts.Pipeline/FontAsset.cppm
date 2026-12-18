@@ -435,6 +435,9 @@ export namespace pipeline{
             FontAsset asset;
             asset.fileName = foundation::vfs::SourcePath(fileName.AsView());
             asset.family = String(stem); // sensible default; cook falls back to the file's name
+            // One bake sharp at every size: a raster ramp stops at its largest size, and a game's
+            // title is often past it.
+            asset.mode = FontBakeMode::DistanceField;
             const Status written = instance->WriteObject(asset);
             if (!written.IsOk())
             {

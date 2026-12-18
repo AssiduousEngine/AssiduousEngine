@@ -191,6 +191,31 @@ TEST_CASE("font.importer: claims font extensions only")
     CHECK_FALSE(importer.Accepts(u8"xasset"));
 }
 
+// An imported font bakes a distance field, sharp at every size, named for its file.
+TEST_CASE("font.importer: an imported font bakes a distance field")
+{
+    RegisterFontAsset();
+    RemoveTree();
+    REQUIRE(StageSourceFont());
+
+    NativeFileSystem dbMount(u8"scratch_fontpipe_import_db", DefaultAllocator());
+    {
+        foundation::content::ContentDatabase sourceDb(DefaultAllocator(), dbMount, BinarySerializerFactory(), u8".asset");
+        NativeFileSystem sourcesMount(u8".", DefaultAllocator());
+        ImportContext context{DefaultAllocator(), sourcesMount};
+        FontAssetImporter importer;
+        Result<foundation::content::Instance*> made = importer.Import(kSourceFont, context, *sourceDb.RootGroup(), nullptr, nullptr, nullptr);
+        REQUIRE(made.HasValue());
+        RefPtr<ISerializable> object = made.Value()->ReadObject();
+        const FontAsset* asset = Cast<FontAsset>(object.Get());
+        REQUIRE(asset != nullptr);
+        CHECK(asset->mode == FontBakeMode::DistanceField);
+        CHECK(asset->family == StringView(u8"scratch_fontpipe_src"));
+    }
+    RemoveTree();
+    (void)RemoveDirectoryRecursive(u8"scratch_fontpipe_import_db");
+}
+
 // A cooked distance-field font draws everything HarfBuzz shapes from its range: the joined Arabic
 // forms no codepoint maps to are baked and their regions kept (with only the codepoints' own
 // glyphs, joined Arabic and every fi ligature would draw as nothing).
