@@ -22,6 +22,7 @@
 module;
 #include "Core/Prelude.h"
 #include "Core/Reflection/Reflect.h"
+#include "Core/Log/Log.h"
 
 export module foundation.fonts.resource;
 
@@ -527,12 +528,25 @@ export namespace foundation::fonts
             {
                 return nullptr;
             }
+            if (entry->cached == nullptr || entry->cached->atlas == nullptr || entry->pixelHeight == pixelHeight)
+            {
+                return entry->cached;
+            }
             // Distance-field families serve every size from one bake: hand out a cached
             // per-size scaled view instead of the bake-size tables.
-            if (entry->cached != nullptr && entry->cached->atlas != nullptr &&
-                entry->cached->atlas->Mode() == AtlasMode::DistanceField &&
-                entry->pixelHeight != pixelHeight)
+            if (entry->cached->atlas->Mode() == AtlasMode::DistanceField)
             {
+                return SynthesizeScaled(*entry, pixelHeight);
+            }
+            // A coverage atlas is sharp only near the sizes it was baked at, so a size within its
+            // ramp takes the nearest bake as it is. A size past the largest is drawn scaled up from
+            // it: softer, but the size asked for, where the largest bake drew a title far too small.
+            if (!HasBakeAtLeast(entry->family.AsView(), pixelHeight))
+            {
+                LOG_INFO(u8"Fonts",
+                         u8"'{}' has no bake as large as {} px, so its text there is scaled up from {} px and drawn softer; "
+                         u8"a distance-field bake is sharp at every size",
+                         entry->family, pixelHeight, entry->pixelHeight);
                 return SynthesizeScaled(*entry, pixelHeight);
             }
             return entry->cached;
@@ -616,7 +630,21 @@ export namespace foundation::fonts
             return nullptr;
         }
 
-        // A scaled per-size entry over a DF base. The views borrow the base's product-owned
+        // Whether `family` has a base bake at least `pixelHeight` tall: a size below one is within
+        // its ramp.
+        [[nodiscard]] bool HasBakeAtLeast(StringView family, f32 pixelHeight) const
+        {
+            for (const Entry& entry : m_entries)
+            {
+                if (!entry.ownsViews && entry.family.AsView() == family && entry.pixelHeight >= pixelHeight)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // A scaled per-size entry over a base bake (a DF's, or a coverage ramp's largest). The views borrow the base's product-owned
         // font/atlas (products outlive this service's entries via the ResourceManager cache);
         // the CachedFont owns the view wrappers and shaper (ownsViews). Cached in m_entries so
         // the next request for this size hits FindExact. PushBack may reallocate m_entries,

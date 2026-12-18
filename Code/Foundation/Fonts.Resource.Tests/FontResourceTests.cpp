@@ -338,9 +338,19 @@ TEST_CASE("font.service: ResourceFontService resolves (family, size) over bound 
     REQUIRE(at12 != nullptr);
     CHECK(at12->font->PixelHeight() == doctest::Approx(12.0f));
     CHECK(at12->shaper != nullptr); // the IFont-generic TrueTypeTextShaper
-    CachedFont* at100 = service.GetFont(100.0f); // default family, closest = 24
-    REQUIRE(at100 != nullptr);
-    CHECK(at100->font->PixelHeight() == doctest::Approx(24.0f));
+    CachedFont* at20 = service.GetFont(20.0f); // default family, within the ramp: closest = 24
+    REQUIRE(at20 != nullptr);
+    CHECK(at20->font->PixelHeight() == doctest::Approx(24.0f));
+    CachedFont* at16 = service.GetFont(u8"TestFamily", 16.0f); // within the ramp: the nearest bake as it is
+    REQUIRE(at16 != nullptr);
+    CHECK(at16->font->PixelHeight() == doctest::Approx(12.0f));
+
+    // Past the largest bake: a view scaled up from it, the size asked for (softer), made once.
+    CachedFont* at48 = service.GetFont(u8"TestFamily", 48.0f);
+    REQUIRE(at48 != nullptr);
+    CHECK(at48->font->PixelHeight() == doctest::Approx(48.0f));
+    CHECK(service.GetAtlasTexture(at48) == service.GetAtlasTexture(u8"TestFamily", 24.0f));
+    CHECK(service.GetFont(u8"TestFamily", 48.0f) == at48);
     CachedFont* unknownFamily = service.GetFont(u8"NoSuchFamily", 12.0f);
     CHECK(unknownFamily == at12); // falls back to the default family
     CHECK(service.HasFamily(u8"TestFamily")); // so HasFamily is what tells them apart

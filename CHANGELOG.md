@@ -29,6 +29,7 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Changed
 
+- Fonts: an imported font bakes a distance field, sharp at every size, where it baked a raster ramp of 10 to 32 pixels.
 - Player: the player is its own part of the engine's source, `Code/Player/Player`, and its
   build is named `Player` (`Player.exe`, `libPlayer.so`, `Player.html` on the web), with
   `GamePlayer` for a project's own player. Export templates built before this name
@@ -38,6 +39,8 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- Fonts: a bitmap (raster-ramp) font's text larger than its largest bake is drawn at the size asked for, scaled up from that bake; it was drawn at the largest bake, so a big title came out small.
+- GUI: a game exported from a project that names no default UI font draws its text with the built-in Roboto, as the editor does; it drew no text at all, the font being read from a data folder exports do not ship.
 - MCP: a call still waiting when the editor's MCP host stops (the project or the editor closing, or the host stopped in the editor) is answered with an error saying why; its connection was closed unanswered.
 - Render: a mesh's own value for a float2 or float3 material property is drawn; it was accepted and
   ignored, only a float or a float4 applying.
