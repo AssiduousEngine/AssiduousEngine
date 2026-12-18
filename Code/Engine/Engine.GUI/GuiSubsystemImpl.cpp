@@ -10,6 +10,10 @@ module;
 #include "Core/Reflection/Reflect.h"
 #include "Profiler/Profiler.h"
 
+// The built-in font's bytes (EmbeddedGuiFont.cpp, generated from Data/Engine/Fonts/roboto).
+extern const unsigned char g_embeddedGuiFont[];
+extern const unsigned long long g_embeddedGuiFontSize;
+
 module engine.gui;
 
 import foundation.core;
@@ -888,17 +892,6 @@ namespace engine::gui
 
     bool GuiSubsystem::IsRenderReady() const noexcept { return m_render && m_render->Renderer && m_render->Renderer->IsUsable(); }
 
-    bool GuiSubsystem::ReadDataFile(StringView path, Array<u8>& out) const
-    {
-        UniquePtr<IStream> stream = m_dataFileSystem->Open(path, FileMode::Read);
-        if (!stream || !stream->IsValid())
-            return false;
-        const i64 size = stream->Size();
-        if (size <= 0)
-            return false;
-        out.Resize(static_cast<usize>(size));
-        return stream->Read(out.Data(), out.Size()) == static_cast<u64>(out.Size());
-    }
 
     void GuiSubsystem::OnInit()
     {
@@ -909,15 +902,13 @@ namespace engine::gui
         foundation::fonts::HarfBuzzShaping::Install();
         foundation::fonts::BidiAlgorithm::Install();
         UniquePtr<foundation::fonts::TrueTypeFontService> fonts = MakeUnique<foundation::fonts::TrueTypeFontService>(m_allocator, m_allocator);
-        // The built-in font comes through the data mount (present in a dev tree and in any dist
-        // that stages it). The project's own fonts come with the player's settings.
-        constexpr StringView kDefaultFont = u8"Engine/Fonts/roboto/Roboto-Regular.ttf";
-        Array<u8> bytes(m_allocator);
-        if (ReadDataFile(kDefaultFont, bytes) &&
-            fonts->LoadFontFromMemory(u8"Roboto", Span<const u8>(bytes.Data(), bytes.Size())) == foundation::fonts::FontLoadResult::Success)
+        // The built-in font, carried in this library; the project's own fonts come with its settings.
+        if (fonts->LoadFontFromMemory(u8"Roboto", Span<const u8>(reinterpret_cast<const u8*>(g_embeddedGuiFont),
+                                                                 static_cast<usize>(g_embeddedGuiFontSize))) ==
+            foundation::fonts::FontLoadResult::Success)
             fonts->SetDefaultFamily(u8"Roboto");
         else
-            LOG_INFO(u8"GUI", u8"built-in font '{}' not in the data root: GUI text needs the project's fonts", kDefaultFont);
+            LOG_ERROR(u8"GUI", u8"the built-in font did not load");
         m_fonts = Move(fonts);
         m_context->SetFontService(m_fonts.Get());
         m_styles.SetFontService(m_fonts.Get());

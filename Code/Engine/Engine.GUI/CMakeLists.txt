@@ -10,9 +10,25 @@ target_link_libraries(Engine.GUI
            Foundation::Render Engine::Render Foundation::Shell Foundation::Input Engine::Input
            Foundation::GUI Foundation::GUI.Shell Foundation::GUI.Gamekit Foundation::GUI.Resources Foundation::GUI.Hosting
            Foundation::Script Foundation::Script.Facades Foundation::Profiler Foundation::Policy)
+# The built-in font, carried in the library so every host has it with no data file to ship (an
+# exported game's data folder holds only the shader pack): a project that names no default font
+# draws with it. Roboto, Apache-2.0, in the third-party notices.
+set(_builtin_font "${CMAKE_SOURCE_DIR}/Data/Engine/Fonts/roboto/Roboto-Regular.ttf")
+set(_builtin_font_src "${CMAKE_CURRENT_BINARY_DIR}/EmbeddedGuiFont.cpp")
+add_custom_command(
+    OUTPUT "${_builtin_font_src}"
+    COMMAND ${CMAKE_COMMAND}
+        -DIN=${_builtin_font}
+        -DOUT=${_builtin_font_src}
+        -DSYMBOL=g_embeddedGuiFont
+        -P ${CMAKE_SOURCE_DIR}/cmake/EmbedBinary.cmake
+    DEPENDS "${_builtin_font}" "${CMAKE_SOURCE_DIR}/cmake/EmbedBinary.cmake"
+    COMMENT "Embedding the GUI's built-in font")
+
 target_sources(Engine.GUI
     PRIVATE
         GuiSubsystemImpl.cpp   # implementation unit: the renderer, the shaders, the textures
+        "${_builtin_font_src}"
     PUBLIC
         FILE_SET engine_gui_modules TYPE CXX_MODULES FILES
             GuiSubsystem.cppm)

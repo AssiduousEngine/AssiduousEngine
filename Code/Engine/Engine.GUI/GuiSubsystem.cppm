@@ -483,7 +483,7 @@ export namespace engine::gui
     {
     public:
         /// `dataFileSystem` is the application's data mount, borrowed for the subsystem's life;
-        /// the VG shaders and the built-in font come from it.
+        /// the VG shaders come from it.
         GuiSubsystem(IAllocator& allocator, foundation::vfs::IFileSystem& dataFileSystem);
         ~GuiSubsystem() override;
 
@@ -756,7 +756,6 @@ export namespace engine::gui
         // (the shared tier's, at init), and none once it is gone.
         void PointBridgesAtInputKinds();
         void StyleAndLayOut(SceneRoot& root, Float2 size);
-        [[nodiscard]] bool ReadDataFile(StringView path, Array<u8>& out) const;
 
         TaggedAllocator m_allocator;
         foundation::vfs::IFileSystem* m_dataFileSystem; // borrowed

@@ -49,10 +49,17 @@ using engine::gui::GuiSubsystem;
 
 namespace
 {
-    // The data mount the subsystem reads its shaders and built-in font through.
+    // The data mount the subsystem reads its shaders through.
     foundation::vfs::IFileSystem& DataFs()
     {
         static foundation::vfs::NativeFileSystem fs(foundation::vfs::FindDataRoot(), DefaultAllocator());
+        return fs;
+    }
+
+    // A data mount with nothing in it, as an exported player's holding only the shader pack.
+    foundation::vfs::IFileSystem& EmptyDataFs()
+    {
+        static foundation::vfs::NativeFileSystem fs(u8"gui_tests_empty_data", DefaultAllocator());
         return fs;
     }
 
@@ -290,7 +297,7 @@ namespace
         ClaimingSubsystem* claiming = nullptr;
         GuiSubsystem* gui = nullptr;
 
-        Engine()
+        explicit Engine(foundation::vfs::IFileSystem& data = DataFs())
         {
             auto* sceneSubsystem = context.AddSubsystem<engine::scene::SceneSubsystem>();
             sceneSubsystem->RegisterManager(&scenes);
@@ -301,7 +308,7 @@ namespace
             }
             input = context.AddSubsystem<engine::input::InputSubsystem>(nullptr);
             claiming = context.AddSubsystem<ClaimingSubsystem>(*input);
-            gui = context.AddSubsystem<GuiSubsystem>(DefaultAllocator(), DataFs());
+            gui = context.AddSubsystem<GuiSubsystem>(DefaultAllocator(), data);
             context.SetRunManager(&runs);
             context.Startup();
             input->SetSourceProvider(&devices);
@@ -1344,6 +1351,17 @@ namespace
         font->AddEntry(Move(entry));
         return font;
     }
+}
+
+// The built-in font is the GUI's own, not a data file: with nothing in the data mount it still
+// serves, so a project naming no default font draws text in an exported game.
+TEST_CASE("engine.gui: the built-in font serves with nothing in the data mount")
+{
+    Engine engine(EmptyDataFs());
+    foundation::fonts::IFontService* fonts = engine.gui->Fonts();
+    REQUIRE(fonts != nullptr);
+    CHECK(fonts->DefaultFontFamily() == StringView(u8"Roboto"));
+    CHECK(fonts->GetFont(u8"Roboto", 24.0f) != nullptr);
 }
 
 TEST_CASE("engine.gui: the project's fonts, a default and others each a family, else the built-in font")

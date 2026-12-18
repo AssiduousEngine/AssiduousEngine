@@ -27,6 +27,7 @@ set(_tpn_components
     "Luau|https://github.com/luau-lang/luau|MIT|luau/LICENSE.txt"
     "HarfBuzz|https://github.com/harfbuzz/harfbuzz|Old MIT (HarfBuzz's own name for it)|harfbuzz/COPYING"
     "SheenBidi|https://github.com/Tehreer/SheenBidi|Apache-2.0|sheenbidi/LICENSE"
+    "Roboto (the GUI's built-in font)|https://fonts.google.com/specimen/Roboto|Apache-2.0|../Data/Engine/Fonts/roboto/LICENSE.txt"
     "meshoptimizer|https://github.com/zeux/meshoptimizer|MIT|meshoptimizer/LICENSE.md"
     "Recast & Detour|https://github.com/recastnavigation/recastnavigation|Zlib|recastnavigation/License.txt"
     "zlib|https://zlib.net|Zlib|zlib/LICENSE"

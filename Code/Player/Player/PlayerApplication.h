@@ -350,10 +350,7 @@ namespace engine::player
                 }
                 else
                 {
-                    // A distributed game with no default font renders no text (no dev fallback here).
-                    LOG_WARNING(u8"Player",
-                                u8"no default UI font set in project settings - game UI text "
-                                u8"will not render (set Project Settings > Default UI font)");
+                    LOG_INFO(u8"Player", u8"the project names no default UI font; game UI text draws with the built-in font");
                 }
                 Array<const foundation::fonts::Font*> others;
                 for (const Guid& id : m_settings.uiFontIds)

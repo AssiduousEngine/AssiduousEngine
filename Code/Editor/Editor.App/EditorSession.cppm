@@ -194,10 +194,9 @@ export namespace editor::app
             ApplyGameUiDefaults();
             if (m_services.embeddedApp != nullptr && m_services.embeddedApp->GUI() != nullptr && project.Settings().defaultUiFontId.IsNil() &&
                 HasFontAssets(project.SourceDb().RootGroup()))
-                // A project with fonts and no default renders no game-UI text: name the fix.
-                LOG_WARNING(u8"UI",
-                            u8"game UI has no default font - set Project Settings > Default UI font (the project has fonts, but none "
-                            u8"is the default, so game-UI text will not render)");
+                // A project with fonts and no default draws with the built-in one: name the setting.
+                LOG_INFO(u8"UI", u8"the project has fonts but none is the default UI font, so game UI text draws with the built-in "
+                                 u8"font; set Project Settings > Default UI font to use one of them");
             EditorSession* self = this;
             context.OnProjectSettingsChanged = [self]() { self->ApplyGameUiDefaults(); };
             StartCook();
