@@ -78,7 +78,7 @@ export namespace engine::input
         /// The raw shell devices as an input source. A host points an ApplicationRun's per-instance
         /// input runtime here when there is no gated viewport (the standalone player reads the
         /// window directly).
-        [[nodiscard]] IInputSourceProvider& ShellSource() noexcept { return m_shellSource; }
+        [[nodiscard]] ShellInputSource& ShellSource() noexcept { return m_shellSource; }
 
         /// Installs (copies) a map: from the cooked resource, a test, or hand-authored.
         void SetMap(const InputMap& map) { m_runtime.SetMap(map); }
@@ -280,6 +280,22 @@ export namespace engine::input
         {
             ActionRuntime* rt = Resolve();
             return rt != nullptr && rt->PointerLocked();
+        }
+        /// Where the pointer is over the game's view: 0 to 1 across and down from its top left,
+        /// through the same fit the game's screens read, so it is right in a letterboxed or turned
+        /// view (outside 0 to 1 over a bar). On a touch screen, the first finger. Pass it to
+        /// scene.render.viewRay or scene.render.pick. Read it while hasPointer().
+        [[nodiscard]] static Float2 pointer()
+        {
+            ActionRuntime* rt = Resolve();
+            return rt != nullptr ? rt->Pointer() : Float2{0.0f, 0.0f};
+        }
+        /// Whether there is a pointer to read: a finger down, or a mouse that is not locked for
+        /// mouse look (lockPointer).
+        [[nodiscard]] static bool hasPointer()
+        {
+            ActionRuntime* rt = Resolve();
+            return rt != nullptr && rt->HasPointer();
         }
         /// Stops every pad's rumble (a run's end stops it too).
         static void stopRumble()

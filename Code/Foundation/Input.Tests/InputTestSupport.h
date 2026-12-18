@@ -167,6 +167,8 @@ namespace
                                                                  : nullptr;
         }
         [[nodiscard]] shell::ITouch* Touch() override { return &touch; }
+        Float2 pointerArea{0.0f, 0.0f};
+        [[nodiscard]] Float2 PointerArea() const override { return pointerArea; }
     };
 
     // ---- a representative map ----------------------------------------------------------

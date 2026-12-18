@@ -326,6 +326,7 @@ namespace
         [[nodiscard]] i32 GamepadCount() const override { return 0; }
         [[nodiscard]] foundation::shell::IGamepad* Gamepad(i32) override { return nullptr; }
         [[nodiscard]] foundation::shell::ITouch* Touch() override { return &touch; }
+        [[nodiscard]] Float2 PointerArea() const override { return Float2{0.0f, 0.0f}; }
     };
 }
 
@@ -363,6 +364,26 @@ TEST_CASE("input: a fitted source reads the pointer in render pixels, through th
 
     inner.hasMouse = false; // no mouse below, none here
     CHECK(fitted.Mouse() == nullptr);
+}
+
+TEST_CASE("input: a game's pointer reads 0 to 1 over its letterboxed render, past it over a bar")
+{
+    // The 320x180 game of the case above, letterboxed into 1280x1080.
+    PointSource inner;
+    FittedInputSource fitted(inner);
+    fitted.fit = ContentFit{Rectangle{0, 0, 1280, 1080}, Float2{320, 180}, FitMode::Letterbox};
+    CHECK(fitted.PointerArea().x == doctest::Approx(320.0f));
+    foundation::input::ActionRuntime runtime;
+
+    inner.mouse.x = 960.0f; // three quarters across the window and the render alike
+    inner.mouse.y = 540.0f; // the middle
+    runtime.Update(fitted, 1.0f / 60.0f);
+    REQUIRE(runtime.HasPointer());
+    CHECK(runtime.Pointer().x == doctest::Approx(0.75f));
+    CHECK(runtime.Pointer().y == doctest::Approx(0.5f));
+    inner.mouse.y = 90.0f; // in the top bar: above the render
+    runtime.Update(fitted, 1.0f / 60.0f);
+    CHECK(runtime.Pointer().y < 0.0f);
 }
 
 TEST_CASE("input: on a scaled display the pointer's window units become the window's pixels")

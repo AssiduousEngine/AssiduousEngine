@@ -160,6 +160,8 @@ export namespace editor
         [[nodiscard]] foundation::shell::IGamepad* Gamepad(i32 index) override;
         [[nodiscard]] foundation::shell::ITouch* Touch() override;
         [[nodiscard]] Span<const foundation::shell::InputEvent> Events() override;
+        /// The viewport's content: its mouse reads in the content's pixels.
+        [[nodiscard]] Float2 PointerArea() const override;
     };
 
     // Script runtime faults during play surface as editor notices, not console-only lines.

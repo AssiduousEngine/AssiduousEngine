@@ -1745,3 +1745,46 @@ TEST_CASE("input: a fixed step sees each edge once, in the first step of a frame
     }
     CHECK(CurrentFixedStep() == nullptr);
 }
+
+TEST_CASE("input: the pointer reads 0 to 1 over its area, a finger before the mouse, and none while locked")
+{
+    ActionRuntime runtime;
+    FakeDevices devices;
+
+    // A mouse over an area of unknown size is no pointer.
+    devices.mouse.x = 320.0f;
+    devices.mouse.y = 90.0f;
+    runtime.Update(devices, 1.0f / 60.0f);
+    CHECK_FALSE(runtime.HasPointer());
+
+    // Over a 640 x 360 view: half across, a quarter down.
+    devices.pointerArea = Float2{640.0f, 360.0f};
+    runtime.Update(devices, 1.0f / 60.0f);
+    REQUIRE(runtime.HasPointer());
+    CHECK(runtime.Pointer().x == doctest::Approx(0.5f));
+    CHECK(runtime.Pointer().y == doctest::Approx(0.25f));
+
+    // Past the view (a letterbox bar), past 1.
+    devices.mouse.x = 700.0f;
+    runtime.Update(devices, 1.0f / 60.0f);
+    CHECK(runtime.Pointer().x > 1.0f);
+
+    // A finger down is the pointer, already normalized.
+    shell::TouchPoint finger;
+    finger.x = 0.1f;
+    finger.y = 0.9f;
+    devices.touch.points.PushBack(finger);
+    runtime.Update(devices, 1.0f / 60.0f);
+    REQUIRE(runtime.HasPointer());
+    CHECK(runtime.Pointer().x == doctest::Approx(0.1f));
+    CHECK(runtime.Pointer().y == doctest::Approx(0.9f));
+    devices.touch.points.Clear();
+
+    // Locked for mouse look, the mouse points at nothing.
+    runtime.SetPointerLock(true);
+    runtime.Update(devices, 1.0f / 60.0f);
+    CHECK_FALSE(runtime.HasPointer());
+    runtime.SetPointerLock(false);
+    runtime.Update(devices, 1.0f / 60.0f);
+    CHECK(runtime.HasPointer());
+}

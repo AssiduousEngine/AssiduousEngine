@@ -49,6 +49,10 @@ export namespace foundation::input
         // characters) read these; the span is valid until the next shell pump.
         // Defaulted empty: pure-polling providers (tests, fakes) stay valid.
         [[nodiscard]] virtual Span<const shell::InputEvent> Events() { return {}; }
+        // The size of the area the mouse's position is measured in (the game's view, in the
+        // units Mouse() reports), so the pointer reads 0 to 1 over the view. Zero when the source
+        // does not know it, and then only a finger is a pointer.
+        [[nodiscard]] virtual Float2 PointerArea() const = 0;
     };
 
     // The common case: the whole app's devices, straight off the shell.
@@ -92,9 +96,13 @@ export namespace foundation::input
         {
             return m_input != nullptr ? m_input->Events() : Span<const shell::InputEvent>{};
         }
+        // The window the pointer moves over: its host sets it as the window resizes.
+        [[nodiscard]] Float2 PointerArea() const override { return m_pointerArea; }
+        void SetPointerArea(Float2 area) noexcept { m_pointerArea = area; }
 
     private:
         shell::IInputManager* m_input = nullptr; // borrowed
+        Float2 m_pointerArea{0.0f, 0.0f};
     };
 
     // A resolved action name: hash computed once, candidates (same name across sets) cached
@@ -443,6 +451,7 @@ export namespace foundation::input
             m_latchHeldOnce = false;
             ApplyRumble(devices);
             ApplyPointerLock(devices);
+            ReadPointer(devices);
         }
         [[nodiscard]] u64 Frame() const noexcept { return m_frame; }
 
@@ -567,6 +576,13 @@ export namespace foundation::input
         /// Whether the pointer is locked as of the last Update: asked, and granted by the host. A
         /// lock the host ended (a browser's Escape) reads false while it is still asked.
         [[nodiscard]] bool PointerLocked() const noexcept { return m_pointerLocked; }
+        /// Where the pointer is over the game's view as of the last Update: 0 to 1 across and down
+        /// from the view's top left, through the fit the game's screens read (outside 0 to 1 over a
+        /// letterbox bar). On a touch screen, the first finger. Meaningful while HasPointer.
+        [[nodiscard]] Float2 Pointer() const noexcept { return m_pointer; }
+        /// Whether there is a pointer to read: a finger down, or a mouse over a view of known size
+        /// that is not locked for mouse look.
+        [[nodiscard]] bool HasPointer() const noexcept { return m_hasPointer; }
         /// Whether the last Update told the mouse to lock (granted or still waiting for it).
         [[nodiscard]] bool PointerLockApplied() const noexcept { return m_pointerLockApplied; }
         /// Forgets a lock without touching a device (a run's end, after ReleasePointerLock).
@@ -1326,11 +1342,33 @@ export namespace foundation::input
         };
         Array<RumbleRequest> m_rumble; // waiting for the next Update's devices
         bool m_stopRumble = false;     // StopRumble: every pad, at the next Update
+        Float2 m_pointer{0.0f, 0.0f}; // Pointer
+        bool m_hasPointer = false;    // HasPointer
         bool m_pointerLockAsked = false;   // SetPointerLock
         bool m_pointerLockApplied = false; // what the last Update told the mouse
         bool m_pointerLocked = false;      // asked and granted, as of the last Update
         const shell::IMouse* m_pointerLockMouse = nullptr; // the last Update's mouse, compared only
         bool m_pointerLockUsed = false;    // a lock was applied since the last ResetPointerLock
+        void ReadPointer(IInputSourceProvider& devices)
+        {
+            m_hasPointer = false;
+            shell::ITouch* touch = devices.Touch();
+            shell::TouchPoint finger;
+            if (touch != nullptr && touch->TouchCount() > 0 && touch->GetTouchPoint(0, finger))
+            {
+                m_pointer = Float2{finger.x, finger.y}; // touches are normalized already
+                m_hasPointer = true;
+                return;
+            }
+            const Float2 area = devices.PointerArea();
+            const shell::IMouse* mouse = devices.Mouse();
+            if (mouse == nullptr || m_pointerLocked || mouse->RelativeMode() || area.x <= 0.0f || area.y <= 0.0f)
+            {
+                return;
+            }
+            m_pointer = Float2{mouse->X() / area.x, mouse->Y() / area.y};
+            m_hasPointer = true;
+        }
         void ApplyPointerLock(IInputSourceProvider& devices)
         {
             shell::IMouse* mouse = devices.Mouse();

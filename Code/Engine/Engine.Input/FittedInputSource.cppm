@@ -109,6 +109,8 @@ export namespace engine::input
         [[nodiscard]] foundation::shell::IGamepad* Gamepad(i32 index) override { return m_inner->Gamepad(index); }
         [[nodiscard]] foundation::shell::ITouch* Touch() override;
         [[nodiscard]] Span<const foundation::shell::InputEvent> Events() override { return m_inner->Events(); }
+        /// The render resolution: the pointer reads in its pixels.
+        [[nodiscard]] Float2 PointerArea() const override { return fit.contentSize; }
 
         /// A window point in render pixels, through the fit (its turn included) and without the
         /// bars' clamp.

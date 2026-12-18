@@ -163,6 +163,10 @@ export namespace foundation::input
         {
             return Span<const shell::InputEvent>{m_events.Data(), m_events.Size()};
         }
+        /// The window a MouseMove's x, y are measured in, so the pointer reads 0 to 1 over it;
+        /// zero (the start) leaves the mouse no pointer.
+        [[nodiscard]] Float2 PointerArea() const override { return m_pointerArea; }
+        void SetPointerArea(Float2 area) noexcept { m_pointerArea = area; }
 
         /// The time the last Advance moved to, in seconds since the script started.
         [[nodiscard]] f64 Time() const noexcept { return m_time; }
@@ -201,6 +205,7 @@ export namespace foundation::input
         ScriptedGamepad m_pads[kMaxGamepads] = {ScriptedGamepad(0), ScriptedGamepad(1),
                                                 ScriptedGamepad(2), ScriptedGamepad(3)};
         i32 m_padCount = 0;
+        Float2 m_pointerArea{0.0f, 0.0f}; // PointerArea
         Array<shell::InputEvent> m_events;
     };
 }

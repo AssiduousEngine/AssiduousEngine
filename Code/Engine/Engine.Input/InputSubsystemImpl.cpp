@@ -44,6 +44,8 @@ namespace engine::input
         builder.Method<&InputFacade::stopRumble>("stopRumble");
         builder.Method<&InputFacade::lockPointer>("lockPointer", {"locked"});
         builder.Method<&InputFacade::pointerLocked>("pointerLocked");
+        builder.Method<&InputFacade::pointer>("pointer");
+        builder.Method<&InputFacade::hasPointer>("hasPointer");
         // The control an action takes on the device in hand, by arity: the action, or it in a set.
         builder.Method<static_cast<String (*)(String)>(&InputFacade::describe)>("describe", {"action"});
         builder.Method<static_cast<String (*)(String, String)>(&InputFacade::describe)>("describe", {"action", "set"});

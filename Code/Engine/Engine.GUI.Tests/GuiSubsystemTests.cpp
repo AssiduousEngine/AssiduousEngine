@@ -242,6 +242,7 @@ namespace
         [[nodiscard]] i32 GamepadCount() const override { return 0; }
         [[nodiscard]] foundation::shell::IGamepad* Gamepad(i32) override { return nullptr; }
         [[nodiscard]] Span<const foundation::shell::InputEvent> Events() override { return {events.Data(), events.Size()}; }
+        [[nodiscard]] Float2 PointerArea() const override { return Float2{0.0f, 0.0f}; }
         void Key(foundation::shell::KeyCode key)
         {
             foundation::shell::InputEvent down;

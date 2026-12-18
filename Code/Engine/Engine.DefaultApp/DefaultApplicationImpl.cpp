@@ -1106,6 +1106,10 @@ namespace engine::runtime
         const core::f32 frameW = static_cast<core::f32>(frame.windowWidth != 0 ? frame.windowWidth : frame.width);
         const core::f32 frameH = static_cast<core::f32>(frame.windowHeight != 0 ? frame.windowHeight : frame.height);
         const core::Float2 window{frameW, frameH};
+        if (m_input != nullptr)
+        {
+            m_input->ShellSource().SetPointerArea(window); // the unfitted pointer reads 0 to 1 over the window
+        }
         core::Rectangle safe = frame.window->Window().SafeArea();
         safe.x = core::Clamp(safe.x, 0.0f, frameW);
         safe.y = core::Clamp(safe.y, 0.0f, frameH);

@@ -1627,6 +1627,12 @@ namespace editor
         return surface != nullptr ? surface->Gamepad(index) : nullptr;
     }
 
+    Float2 GameViewportInputSource::PointerArea() const
+    {
+        const foundation::shell::InputSurface* surface = viewport != nullptr ? viewport->HostedSurface() : nullptr;
+        return surface != nullptr ? surface->Fit().contentSize : Float2{0.0f, 0.0f};
+    }
+
     foundation::shell::ITouch* GameViewportInputSource::Touch()
     {
         return viewport != nullptr ? viewport->Touch() : nullptr;

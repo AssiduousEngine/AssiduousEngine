@@ -71,6 +71,7 @@ namespace
         [[nodiscard]] i32 GamepadCount() const override { return 0; }
         [[nodiscard]] shell::IGamepad* Gamepad(i32) override { return nullptr; }
         [[nodiscard]] shell::ITouch* Touch() override { return nullptr; }
+        [[nodiscard]] Float2 PointerArea() const override { return Float2{0.0f, 0.0f}; }
     };
     // A mouse that records the lock asked of it, for a run's end freeing it.
     class LockMouse final : public shell::IMouse
@@ -106,6 +107,7 @@ namespace
         [[nodiscard]] shell::IMouse* Mouse() override { return &mouse; }
         [[nodiscard]] i32 GamepadCount() const override { return 0; }
         [[nodiscard]] shell::IGamepad* Gamepad(i32) override { return nullptr; }
+        [[nodiscard]] Float2 PointerArea() const override { return Float2{0.0f, 0.0f}; }
     };
     [[nodiscard]] input::InputMap MakeFireMap(shell::KeyCode key)
     {
