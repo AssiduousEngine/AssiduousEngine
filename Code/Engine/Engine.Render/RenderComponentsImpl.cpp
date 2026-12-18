@@ -249,7 +249,77 @@ namespace engine::render
             "lightAt", {"position"});
         builder.Method<static_cast<Float3 (SceneRenderFacade::*)(Float3, u32) const>(&SceneRenderFacade::lightAt)>(
             "lightAt", {"position", "groupMask"});
+        builder.Method<&SceneRenderFacade::viewRay>("viewRay", {"point"});
+        builder.Method<&SceneRenderFacade::pick>("pick", {"point"});
         builder.Constructor(); // some backends only materialize constructible foreign classes
+    }
+
+    // What scene.render.pick answers: a value carrying the whole answer; entity() reads the scene
+    // at call time.
+    REFLECT_VALUE(SurfaceHit, "rtti::engine::render")
+    {
+        builder.Property<&SurfaceHit::hit>("hit");
+        builder.Property<&SurfaceHit::distance>("distance");
+        builder.Property<&SurfaceHit::position>("position");
+        builder.Property<&SurfaceHit::normal>("normal");
+        builder.Method<&SurfaceHit::entity>("entity");
+    }
+
+    // --- SceneRender's view ray and pick (the impl unit sees :subsystem's drawn cameras) ---
+    namespace
+    {
+        // The camera a script's view ray goes through: the one `scene` was last drawn with, else
+        // its primary camera at its own aspect. False when it has no primary camera.
+        [[nodiscard]] bool ScriptViewCamera(scene::Scene& scene, foundation::render::ViewCamera& out)
+        {
+            const RenderScriptBinding* binding = foundation::script::CurrentService<RenderScriptBinding>();
+            if (binding != nullptr && binding->render != nullptr && binding->render->DrawnCamera(scene, out))
+            {
+                return true;
+            }
+            return ExtractPrimaryCamera(scene, out);
+        }
+    }
+
+    Ray SceneRenderFacade::viewRay(Float2 point) const
+    {
+        foundation::render::ViewCamera camera;
+        if (scene == nullptr || !ScriptViewCamera(*scene, camera))
+        {
+            return Ray{};
+        }
+        return foundation::render::ViewRay(camera, point);
+    }
+
+    SurfaceHit SceneRenderFacade::pick(Float2 point) const
+    {
+        SurfaceHit result;
+        result.scene = scene;
+        foundation::render::ViewCamera camera;
+        if (scene == nullptr || !ScriptViewCamera(*scene, camera))
+        {
+            return result;
+        }
+        f32 reach = 0.0f;
+        const Ray ray = foundation::render::ViewRay(camera, point, reach);
+        const MeshComponentManager* meshes = scene->GetSystem<MeshComponentManager>();
+        // A hidden mesh is not under the pointer: the player cannot see it.
+        const auto shown = [meshes](scene::EntityHandle entity)
+        {
+            const MeshComponent* mesh = meshes != nullptr ? meshes->Get(entity) : nullptr;
+            return mesh == nullptr || mesh->visible;
+        };
+        scene::SceneSurfaceHit hit;
+        if (!scene::RaycastSurface(*scene, ray.origin, ray.direction, reach, shown, hit))
+        {
+            return result;
+        }
+        result.hit = true;
+        result.handle = hit.entity;
+        result.distance = hit.distance;
+        result.position = hit.position;
+        result.normal = hit.normal;
+        return result;
     }
 
     // --- DebugDraw facade bodies (the impl unit sees :subsystem's RenderSubsystem) ---
@@ -1032,6 +1102,10 @@ namespace engine::render
 
         // The scene-bound render handle (scene.render): reflect it, register it, seed the
         // emission root (nothing else reaches it), and make the class name prelude-visible.
+        RttiRegisterValue_SurfaceHit();
+        GlobalTypeRegistry().Register(core::TypeOf<SurfaceHit>());
+        foundation::script::RegisterExtraScriptRootType(&core::TypeOf<SurfaceHit>());
+        foundation::script::RegisterExtraFacadeName(u8"SurfaceHit");
         RttiRegisterValue_SceneRenderFacade();
         GlobalTypeRegistry().Register(core::TypeOf<SceneRenderFacade>());
         foundation::script::RegisterExtraScriptRootType(&core::TypeOf<SceneRenderFacade>());

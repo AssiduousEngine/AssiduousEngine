@@ -540,18 +540,9 @@ namespace engine::gui
 
     void GuiPointerRay(const render::ViewCamera& camera, Float2 pointer, Float2 viewSize, Float3& origin, Float3& direction) noexcept
     {
-        const Float4x4 inverse = Inverse(camera.ViewProjection());
-        const f32 ndcX = (pointer.x / viewSize.x) * 2.0f - 1.0f;
-        const f32 ndcY = 1.0f - (pointer.y / viewSize.y) * 2.0f;
-        const auto unproject = [&](f32 z)
-        {
-            const Float4 clip = Float4{ndcX, ndcY, z, 1.0f} * inverse;
-            const f32 w = clip.w != 0.0f ? clip.w : 1.0f;
-            return Float3{clip.x / w, clip.y / w, clip.z / w};
-        };
-        origin = unproject(projection::kNdcDepthNear);
-        const Float3 far = unproject(projection::kNdcDepthFar);
-        direction = Normalized(Float3{far.x - origin.x, far.y - origin.y, far.z - origin.z});
+        const Ray ray = render::ViewRay(camera, Float2{pointer.x / viewSize.x, pointer.y / viewSize.y});
+        origin = ray.origin;
+        direction = ray.direction;
     }
 
     GuiPanelHit RayHitGuiPanel(Float3 origin, Float3 direction, const Float4x4& panelWorld, Float2 sizeMeters) noexcept

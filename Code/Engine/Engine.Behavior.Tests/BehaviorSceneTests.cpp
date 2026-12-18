@@ -35,6 +35,7 @@ import foundation.physics;
 import engine.physics;
 import foundation.physics.jolt; // the Jolt backend
 import engine.render;      // MeshComponent/LightComponent .of (render surface)
+import foundation.geometry;           // a cube for scene.render.pick to find
 import foundation.render;             // debug::DebugDraw accessors (the DebugDraw real-effect test)
 import foundation.rhi;                // rhi::Device (base of the headless NullDevice)
 import foundation.rhi.null;           // NullDevice (headless RenderSubsystem, no GPU)
@@ -4766,6 +4767,44 @@ TEST_CASE("script.scene: SceneRender.lightAt reads how lit a place is, with and 
     bed.Start();
     bed.Frame();
     CHECK(bed.scene.GetEntityName(e) == StringView(u8"lit"));
+}
+
+TEST_CASE("script.scene: SceneRender.viewRay and pick find the entity drawn under a point")
+{
+    engine::render::RegisterRenderScriptFacade();
+    ScriptedScene bed;
+    // The camera at (0, 0, 5) looking down -z; a 2 m cube at the origin, its near face at z = 1.
+    auto* cameras = bed.scene.AddSystem<engine::render::CameraComponentManager>();
+    const scene::EntityHandle eye = bed.scene.CreateEntity(u8"eye");
+    bed.scene.SetLocalPosition(eye, Float3{0.0f, 0.0f, 5.0f});
+    cameras->Add(eye).aspect = 1.0f;
+    auto* meshes = bed.scene.AddSystem<engine::render::MeshComponentManager>();
+    const scene::EntityHandle box = bed.scene.CreateEntity(u8"box");
+    meshes->Add(box).mesh = foundation::geometry::Primitives::Cube(DefaultAllocator(), 2.0f);
+    bed.scene.UpdateTransforms();
+
+    RefPtr<BehaviorClass> pointer =
+        MakeClass(u8"Pointer",
+                  u8"class Pointer {\n"
+                  u8"    private Entity self;\n"
+                  u8"    Pointer(Entity entity) { self = entity; }\n"
+                  u8"    void onStart() {\n"
+                  u8"        SceneRender r = self.scene.render;\n"
+                  u8"        Ray ray = r.viewRay(Float2(0.5f, 0.5f));\n"
+                  u8"        Float3 face = ray.PointAt(3.9f);\n"
+                  u8"        SurfaceHit hit = r.pick(Float2(0.5f, 0.5f));\n"
+                  u8"        SurfaceHit past = r.pick(Float2(0.0f, 0.0f));\n"
+                  u8"        if (hit.hit && hit.entity().name() == \"box\" && face.z > 0.99f && face.z < 1.01f &&\n"
+                  u8"            !past.hit && !past.entity().isValid()) {\n"
+                  u8"            self.setName(\"picked\");\n"
+                  u8"        }\n"
+                  u8"    }\n"
+                  u8"}\n",
+                  {u8"onStart"});
+    const scene::EntityHandle e = bed.AddScripted(pointer, u8"e");
+    bed.Start();
+    bed.Frame();
+    CHECK(bed.scene.GetEntityName(e) == StringView(u8"picked"));
 }
 
 TEST_CASE("script.scene: SceneRender.setCameraTarget points a camera at a render texture; nil "

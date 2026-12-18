@@ -303,6 +303,21 @@ export namespace engine::render
         [[nodiscard]] debug::DebugDraw& DebugView(const void* viewportKey);
         [[nodiscard]] debug::DebugDraw& DebugScreen() noexcept { return m_debugScreen; }
 
+        // The camera `scene` was last drawn through by its own primary camera, at the shape it drew
+        // at and unjittered: what a script's view ray goes through, so a pointer meets what it is
+        // over. False when the scene has not been drawn that way (headless, or only through an
+        // editor's camera).
+        [[nodiscard]] bool DrawnCamera(const scene::Scene& scene, ViewCamera& out) const
+        {
+            const ViewCamera* drawn = m_drawnCameras.Find(const_cast<scene::Scene*>(&scene));
+            if (drawn == nullptr)
+            {
+                return false;
+            }
+            out = *drawn;
+            return true;
+        }
+
         // ---- GPU picking (PickSystem) ----
         // Ask which entities are under the `width` x `height` pixel rect at (x, y) of the view
         // rendered with `viewportKey` (viewport pixels, y down). Answered a few frames later:
@@ -441,6 +456,7 @@ export namespace engine::render
         debug::DebugDraw m_debugGlobal;                         // global gizmos (all views)
         debug::DebugDraw m_debugScreen;                         // whole-window HUD (drawn once)
         HashMap<scene::Scene*, debug::DebugDraw> m_debugScenes; // per-scene gizmos (every view of a scene)
+        HashMap<scene::Scene*, ViewCamera> m_drawnCameras{m_allocator}; // DrawnCamera
         HashMap<const void*, debug::DebugDraw> m_debugViews;    // per-view gizmos (one keyed viewport)
         RenderScriptBinding m_scriptBinding;                   // the application's render service (DebugDraw facade)
         bool m_globalPostActive = false; // a post setter was called, so the global override wins

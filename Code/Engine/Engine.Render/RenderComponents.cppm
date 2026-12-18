@@ -1656,6 +1656,33 @@ export namespace engine::render
         return Variant::Resolving(&TypeOf<PostProcessSettings>(), &settingsref::ResolvePostProcessSettings, settingsref::SceneSettingsCtx{}, scene->Life().Get());
     }
 
+    // What scene.render.pick found under a point: the entity whose drawn surface the view ray met
+    // first, how far along the ray, where and facing which way. It travels by value; entity()
+    // reads the scene at call time, so a hit kept past its entity's end answers an invalid entity.
+    struct SurfaceHit
+    {
+        scene::WeakSceneRef scene; // read through the scene's life: null once it is gone
+        scene::EntityHandle handle = scene::EntityHandle::Invalid();
+        bool hit = false;
+        f32 distance = -1.0f; // world units along the ray; -1 on a miss
+        Float3 position{0.0f, 0.0f, 0.0f};
+        Float3 normal{0.0f, 0.0f, 0.0f};
+
+        // The entity the ray met, or an invalid entity on a miss or once it is gone.
+        [[nodiscard]] foundation::script::Entity entity() const
+        {
+            if (!hit || scene == nullptr || !scene->IsValid(handle))
+            {
+                return foundation::script::Entity{};
+            }
+            foundation::script::Entity e;
+            e.scene = scene;
+            e.entityIndex = handle.index;
+            e.entityGeneration = handle.generation;
+            return e;
+        }
+    };
+
     // A scene-bound render handle (scene.render): runtime world operations on render
     // components that need a run service the component data cannot reach, such as swapping a
     // resource::Ref by id (mesh, material slot). Keyed by entity, like ScenePhysics (the component is
@@ -1674,6 +1701,17 @@ export namespace engine::render
         // it). Ask from a point off any surface: a ray that starts inside a wall is stopped by it.
         [[nodiscard]] Float3 lightAt(Float3 position) const;
         [[nodiscard]] Float3 lightAt(Float3 position, u32 groupMask) const;
+
+        // The world ray under `point` on the view the scene was last drawn in, the point 0 to 1
+        // across and down from the view's top left (Input.pointer()): through its primary camera
+        // as drawn, at the shape it drew at, so a letterboxed or stretched view needs no size from
+        // the game. Before the scene is first drawn (or with no window) the camera's own aspect
+        // stands in. A zero ray (no direction) when the scene has no primary camera.
+        [[nodiscard]] Ray viewRay(Float2 point) const;
+        // The entity whose drawn surface is under `point` (as viewRay), nearest first, up to the
+        // camera's far plane: the triangles of its visible meshes (a skinned mesh in its bind
+        // pose), no physics needed. hit is false on a miss.
+        [[nodiscard]] SurfaceHit pick(Float2 point) const;
 
         // Swap the entity's MeshComponent mesh to resource `id`, binding it through the run's
         // resource manager so the swap takes effect live (a bare VM with no manager sets the id

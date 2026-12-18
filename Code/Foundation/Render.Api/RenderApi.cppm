@@ -68,6 +68,32 @@ export namespace foundation::render
         }
     };
 
+    // The world ray under `point` on `camera`'s view, the point 0 to 1 across and down from the
+    // view's top left: from the near plane, its direction unit length, perspective or orthographic
+    // alike. `reach` is how far it runs to the far plane. A point outside 0 to 1 (over a letterbox
+    // bar) is a ray outside the view. Pass the camera unjittered, as a script or a pointer sees it.
+    [[nodiscard]] inline Ray ViewRay(const ViewCamera& camera, Float2 point, f32& reach) noexcept
+    {
+        const Float4x4 inverse = Inverse(camera.ViewProjection());
+        const f32 ndcX = point.x * 2.0f - 1.0f;
+        const f32 ndcY = 1.0f - point.y * 2.0f;
+        const auto unproject = [&](f32 depth)
+        {
+            const Float4 clip = Float4{ndcX, ndcY, depth, 1.0f} * inverse;
+            const f32 w = clip.w != 0.0f ? clip.w : 1.0f;
+            return Float3{clip.x / w, clip.y / w, clip.z / w};
+        };
+        const Float3 origin = unproject(projection::kNdcDepthNear);
+        const Float3 along = unproject(projection::kNdcDepthFar) - origin;
+        reach = Length(along);
+        return Ray{origin, reach > 0.0f ? along / reach : Float3{0.0f, 0.0f, 1.0f}};
+    }
+    [[nodiscard]] inline Ray ViewRay(const ViewCamera& camera, Float2 point) noexcept
+    {
+        f32 reach = 0.0f;
+        return ViewRay(camera, point, reach);
+    }
+
     // A viewport sub-rect within a render target, in pixels. Width 0 means the full target.
     struct ViewportRect
     {

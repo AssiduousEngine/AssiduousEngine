@@ -7,6 +7,12 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ## Unreleased
 
+### Added
+
+- Scripting: a game can point at its world. `Input.pointer()` is where the mouse or first finger
+  is over the game's view, 0 to 1 and through its letterbox; `scene.render.viewRay(point)` is the
+  world ray under it, and `scene.render.pick(point)` the entity drawn there, without physics.
+
 ### Changed
 
 - Player: the player is its own part of the engine's source, `Code/Player/Player`, and its

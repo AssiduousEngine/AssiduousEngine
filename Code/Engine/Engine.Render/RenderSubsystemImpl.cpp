@@ -123,6 +123,7 @@ namespace engine::render
         // mint entries freely (scene.debugDraw), so without this every level reload leaks one
         // entry, and a recycled Scene* address would silently adopt the dead scene's list.
         m_debugScenes.Remove(&scene);
+        m_drawnCameras.Remove(&scene);
         // Its retained meshes: the feeder lets go of the scene's lists while the scene is still here.
         if (UniquePtr<RetainedMeshes>* retained = m_meshScenes.Find(&scene))
         {
@@ -559,9 +560,12 @@ namespace engine::render
                 aspectWidth = static_cast<f32>(viewport.width);
                 aspectHeight = static_cast<f32>(viewport.height);
             }
-            (void)ExtractPrimaryCamera(scene, camera, &clearColor,
-                                       aspectHeight > 0.0f ? aspectWidth / aspectHeight : 0.0f,
-                                       &cameraEntity);
+            if (ExtractPrimaryCamera(scene, camera, &clearColor,
+                                     aspectHeight > 0.0f ? aspectWidth / aspectHeight : 0.0f,
+                                     &cameraEntity))
+            {
+                m_drawnCameras.InsertOrAssign(&scene, camera); // a script's view ray goes through it
+            }
         }
 
         if (firstSight)

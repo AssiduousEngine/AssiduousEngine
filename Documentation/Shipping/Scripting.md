@@ -141,7 +141,7 @@ What acts on a whole scene is a property of the scene: `scene.physics.rayCast(fr
 - `scene.animation` - clips, graph parameters, one-shots, inverse kinematics targets, root motion.
 - `scene.audio` - play, stop and pause sources, swap their clips, ease their volume and pitch.
 - `scene.render` - swap meshes and materials, a mesh's own material values, camera targets, the
-  light at a point.
+  light at a point, the world ray under a point on the view and the entity drawn there.
 - `scene.particles` - play, stop and swap effects (with the particles plugin enabled).
 - `scene.splines` - a spline's length, its points, a point along it, the point nearest.
 - `scene.behaviors` - the scene's script time, messages to behaviors, a behavior added to an entity.
@@ -291,6 +291,21 @@ A player can change what they press for an action, and the change is kept in the
   `Input.resetAllBindings()` does it for every action.
 - Each takes the action's set as a last argument when the name is in more than one; without it,
   the set the action is read from now.
+
+## Pointing at the world
+
+`Input.pointer()` is where the pointer is over the game's view, 0 to 1 across and down from its top
+left, the first finger on a touch screen. It goes through the same fit as the game's screens, so it
+is right in a letterboxed or turned view, and outside 0 to 1 over a bar. `Input.hasPointer()` is
+false when there is nothing to read: no finger down and the mouse locked for mouse look.
+
+- `scene.render.viewRay(point)` is the world ray under that point (`origin`, `direction`,
+  `PointAt(distance)`), through the scene's camera as it last drew, so it needs no view size.
+- `scene.render.pick(point)` is the entity whose drawn surface is under it, nearest first: a
+  `SurfaceHit` with `hit`, `distance`, `position`, `normal` and `entity()`. It meets the triangles
+  of visible meshes and needs no physics.
+- For what physics sees, cast the same ray: `Ray ray = scene.render.viewRay(Input.pointer());
+  RayCastHit hit = scene.physics.rayCast(ray.origin, ray.direction, 100.0f);`.
 
 ## Editor properties
 
