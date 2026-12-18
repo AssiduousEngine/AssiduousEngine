@@ -39,6 +39,7 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- Editor: an older project's files are placed in their groups' folders once the editor, the MCP host, the cook and the export have registered every type; opening placed them before the pipeline's and the plugins' types were known, so the files of models, fonts, audio and other plugin assets stayed where they were.
 - Fonts: a bitmap (raster-ramp) font's text larger than its largest bake is drawn at the size asked for, scaled up from that bake; it was drawn at the largest bake, so a big title came out small.
 - GUI: a game exported from a project that names no default UI font draws its text with the built-in Roboto, as the editor does; it drew no text at all, the font being read from a data folder exports do not ship.
 - MCP: a call still waiting when the editor's MCP host stops (the project or the editor closing, or the host stopped in the editor) is answered with an error saying why; its connection was closed unanswered.

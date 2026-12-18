@@ -369,8 +369,9 @@ namespace editor
         }
     }
 
-    void EditorProject::PlaceFilesAtOpen(EditorProject& project)
+    void EditorProject::PlaceAllFiles()
     {
+        EditorProject& project = *this;
         const StringView code = pipeline::kCodeGroup;
         const String sourcesRoot = project.SourcesRoot();
         Array<foundation::content::Instance*> instances;

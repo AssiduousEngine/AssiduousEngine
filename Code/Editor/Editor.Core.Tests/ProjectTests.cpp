@@ -1363,6 +1363,7 @@ TEST_CASE("project: the folders the editor, a cook and an export write are its o
 // too. Opened, each file moves into its group's folder, code under Code/, and its asset follows
 // (id kept); a folder that was already at Sources/Code, which Code/ would hide, is renamed and the
 // asset naming a file in it follows; opening again moves nothing more.
+// The host places them (PlaceAllFiles) once its types are registered.
 TEST_CASE("editor-project: an older project's files move into their groups' folders when it opens")
 {
     const StringView dir = u8"scratch_editor_code_move";
@@ -1417,6 +1418,7 @@ TEST_CASE("editor-project: an older project's files move into their groups' fold
 
     UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
     REQUIRE(static_cast<bool>(project));
+    project->PlaceAllFiles();
     foundation::content::ContentDatabase& db = project->SourceDb();
     CHECK(fileNameOf(db.GetInstance(heroId)) == StringView(u8"Code/Hero.as"));
     CHECK(FileExists(PathJoin(code.AsView(), u8"Hero.as").AsView()));
@@ -1438,6 +1440,7 @@ TEST_CASE("editor-project: an older project's files move into their groups' fold
     // Again: nothing left to move.
     project = EditorProject::Open(DefaultAllocator(), dir);
     REQUIRE(static_cast<bool>(project));
+    project->PlaceAllFiles();
     CHECK(fileNameOf(project->SourceDb().GetInstance(heroId)) == StringView(u8"Code/Hero.as"));
     project.Reset();
     (void)RemoveDirectoryRecursive(dir);
@@ -1549,12 +1552,18 @@ TEST_CASE("editor-project: placing files reads no asset that names none")
     // assets naming files in it, again reading only those.
     REQUIRE(CreateDirectories(PathJoin(dir, u8"Sources/Code").AsView()));
 
-    // Opened again, as a project is: each asset's header is read by the scan, and only the one
-    // naming a file is read whole.
+    // Opened again, as a project is: each asset's header is read by the scan, and none whole. Its
+    // assets' types may not be registered yet (a plugin's, the pipeline's), and an asset of an
+    // unknown type does not read: the host places the files once they are, reading only the one
+    // naming a file.
     CountedAsset::unnamedReads = 0;
     CountedAsset::namedReads = 0;
     UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
     REQUIRE(static_cast<bool>(project));
+    CHECK(CountedAsset::namedReads == 0u);
+    CHECK(FileExists(PathJoin(dir, u8"Sources/Lone.png").AsView()));
+    CHECK(DirectoryExists(PathJoin(dir, u8"Sources/Code").AsView()));
+    project->PlaceAllFiles();
     CHECK(FileExists(PathJoin(dir, u8"Sources/Art/Lone.png").AsView()));
     CHECK(DirectoryExists(PathJoin(dir, u8"Sources/Code.moved").AsView())); // the rename ran
     CHECK(CountedAsset::unnamedReads == 0u);

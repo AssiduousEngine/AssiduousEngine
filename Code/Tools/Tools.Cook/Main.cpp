@@ -120,6 +120,8 @@ int main(int argc, char** argv)
     // builders join this cook's).
     editor::ToolPlugins plugins(AppRoot(), foundation::runtime::HostRole::Cook, *project,
                                 foundation::runtime::LinkedPluginList(), pipeline::PipelineRegistries{&registry});
+    // Every type the project's files are read as is registered now.
+    project->PlaceAllFiles();
 
     vfs::NativeFileSystem sourcesMount(project->SourcesRoot().AsView(), AppRoot());
     project->LinkSourceFolders(sourcesMount);

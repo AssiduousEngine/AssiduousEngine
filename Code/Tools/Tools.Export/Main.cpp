@@ -364,6 +364,8 @@ int main(int argc, char** argv)
     editor::ToolPlugins plugins(AppRoot(), foundation::runtime::HostRole::Export, *project,
                                 foundation::runtime::LinkedPluginList(), pipeline::PipelineRegistries{&builders},
                                 [&exportHooks](foundation::runtime::PluginHost& host) { (void)exportHooks.Attach(host); });
+    // Every type the project's files are read as is registered now.
+    project->PlaceAllFiles();
 
     // Component reflection (with its data-version gates) for every domain, through the scene
     // composition root, before any scene stream deserializes. One shared list keeps this host

@@ -230,7 +230,9 @@ export namespace editor
             {
                 UpgradeToQualityLevels(*project, msaaBeforeLevels);
             }
-            PlaceFilesAtOpen(*project);
+            // An older project's files go into their groups' folders once the host has registered
+            // the types they are read as (PlaceAllFiles): not here, before the pipeline's and the
+            // plugins' types are known.
             EnableLanguagesInUse(*project);
             return UniquePtr<EditorProject>(project, allocator);
         }
@@ -247,7 +249,11 @@ export namespace editor
         /// code, pipeline::Asset::IsCode, under Code/); a folder already at Sources/Code, which
         /// Code/ would hide, is renamed first and the assets naming files in it follow. Nothing to
         /// do once every file is in place.
-        static void PlaceFilesAtOpen(EditorProject& project);
+        ///
+        /// A host runs it once after opening, when the types the project's assets are read as are
+        /// registered (the pipeline's and the enabled plugins'): an asset of a type not registered
+        /// does not read, and its file would stay where it is.
+        void PlaceAllFiles();
 
         /// A project written before a script language became a plugin keeps the languages its
         /// scripts are written in: each one its script assets use (a script with no language is

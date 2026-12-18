@@ -303,6 +303,8 @@ export namespace editor::mcp
                         if (exportHooks != nullptr)
                             (void)exportHooks->Attach(host);
                     });
+                // Every type the project's files are read as is registered now.
+                o->project->PlaceAllFiles();
                 s->exportHooks = exportHooks;
                 s->linkedPlugins = plugins.linked;
                 s->plugins = &o->plugins->Host();

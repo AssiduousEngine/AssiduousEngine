@@ -76,10 +76,14 @@ namespace
         return called;
     }
 
-    // A dialogue file in the project's sources and its asset, naming `cast` and `assets`; its guid.
-    Guid AddDialogueFile(editor::EditorProject& project, foundation::content::Group& group, StringView name, StringView text,
-                         const Guid& cast, const Guid& assets)
+    // A dialogue file in Sources/Dialogue/ and its asset in the Dialogue group, whose folder that is
+    // (so opening the project leaves it where it is), naming `cast` and `assets`; its guid.
+    Guid AddDialogueFile(editor::EditorProject& project, StringView name, StringView text, const Guid& cast,
+                         const Guid& assets)
     {
+        foundation::content::Group* root = project.SourceDb().RootGroup();
+        foundation::content::Group* found = root->GetGroup(u8"Dialogue");
+        foundation::content::Group& group = *(found != nullptr ? found : root->CreateGroup(u8"Dialogue"));
         const String fileName = Format(u8"Dialogue/{}.dialogue", name);
         const String path = project.SourceFile(fileName.AsView());
         REQUIRE(CreateDirectories(PathParent(path.AsView())));
@@ -122,7 +126,7 @@ namespace
             root->CreateInstance(u8"Dialogue Assets", dialogue::DialogueAssetListAsset::StaticType());
         REQUIRE(listInstance != nullptr);
 
-        gate = AddDialogueFile(*project, *root, u8"Gate",
+        gate = AddDialogueFile(*project, u8"Gate",
                                u8"conversation gate\n"
                                u8"@ keeper worried: Who goes there?\n"
                                u8"choice\n"
@@ -136,7 +140,7 @@ namespace
                                u8"cue lights dim\n"
                                u8"jump lane in lane\n",
                                castInstance->Id(), listInstance->Id());
-        lane = AddDialogueFile(*project, *root, u8"Lane",
+        lane = AddDialogueFile(*project, u8"Lane",
                                u8"conversation gate\n"
                                u8"@ visitor: The other gate.\n"
                                u8"conversation lane\n"
@@ -233,9 +237,7 @@ TEST_CASE("plugins: through the MCP host, a dialogue file cooks to its conversat
 
     // A file naming a mood the keeper lacks does not cook.
     {
-        foundation::content::Group* root = session.project->SourceDb().RootGroup();
-        REQUIRE(root != nullptr);
-        (void)AddDialogueFile(*session.project, *root, u8"Wrong",
+        (void)AddDialogueFile(*session.project, u8"Wrong",
                               u8"conversation wrong\n"
                               u8"@ keeper angry: Out!\n",
                               castId, assetsId);
