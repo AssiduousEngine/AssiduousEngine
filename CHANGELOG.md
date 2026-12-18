@@ -12,6 +12,9 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 - Scripting: a game can point at its world. `Input.pointer()` is where the mouse or first finger
   is over the game's view, 0 to 1 and through its letterbox; `scene.render.viewRay(point)` is the
   world ray under it, and `scene.render.pick(point)` the entity drawn there, without physics.
+- Particles: a particle effect's Auto Play, on by default, can be turned off so the effect waits
+  for `scene.particles.play`. Play, stop and restart called before the effect has loaded (from
+  `onStart`) now apply when it loads, and across a reload.
 
 ### Changed
 

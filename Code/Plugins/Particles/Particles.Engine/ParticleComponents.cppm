@@ -52,6 +52,14 @@ export namespace particles
     // Attach a particle effect to an entity. On the code path the effect is borrowed (the app owns
     // it); on the cooked path (effectAsset) the component owns a clone. SetEffect spins up the
     // runtime instance.
+    // What a particle effect's player last asked of it.
+    enum class ParticlePlayRequest : u8
+    {
+        None, // nothing yet: the component's autoPlay decides
+        Play,
+        Stop,
+    };
+
     struct ParticleEffectComponent
     {
         ParticleEffect* effect = nullptr; // borrowed
@@ -68,6 +76,13 @@ export namespace particles
         f32 lightIntensity = 4.0f;
         f32 lightRange = 4.0f;
         bool visible = true;
+        // Emits as soon as the effect attaches. Off, it waits for play: an attack's effect that
+        // starts idle.
+        bool autoPlay = true;
+        // What play, stop or restart last asked for (runtime only). Kept so that a call made
+        // before the effect attaches (from a behaviour's start) or across a re-attach (a reload)
+        // still holds.
+        ParticlePlayRequest playRequest = ParticlePlayRequest::None;
 
         // Cooked-resource path: a guid-serialized ref to the cooked effect that follows hot
         // reloads, and the component's own independent clone (a stable address across component
@@ -91,6 +106,7 @@ export namespace particles
             // The component is a value in the manager's pool, and there is no per-manager allocator
             // for what a component owns, so the instance comes from the process allocator.
             instance = MakeUnique<ParticleEffectInstance>(DefaultAllocator(), fx);
+            HoldUnlessPlaying();
         }
         // Cooked path: attach a bound ParticleEffectResource. The component clones the cooked template
         // into its own effect (so multiple entities don't share live particle state) and simulates that;
@@ -113,6 +129,19 @@ export namespace particles
             }
             effect = ownedEffect.Get();
             instance = MakeUnique<ParticleEffectInstance>(DefaultAllocator(), *ownedEffect);
+            HoldUnlessPlaying();
+        }
+
+        // A fresh instance emits; this stops it when the player asked it to, or when nothing has
+        // been asked and the component does not play on its own.
+        void HoldUnlessPlaying()
+        {
+            const bool play = playRequest == ParticlePlayRequest::Play ||
+                              (playRequest == ParticlePlayRequest::None && autoPlay);
+            if (!play && instance)
+            {
+                instance->Stop();
+            }
         }
 
         // Attach a resource for render-resource lookup only (its systems' bound meshes, textures and
@@ -135,6 +164,10 @@ export namespace particles
         foundation::core::Serialize(ar, "lightIntensity", c.lightIntensity);
         foundation::core::Serialize(ar, "lightRange", c.lightRange);
         foundation::core::Serialize(ar, "visible", c.visible);
+        if (ar.Mode() == SerializeMode::Write || ar.Version() >= 2) // v1 records read as playing
+        {
+            foundation::core::Serialize(ar, "autoPlay", c.autoPlay);
+        }
     }
 
     inline void ResolveResources(resource::ResourceManager& manager, ParticleEffectComponent& c)
@@ -792,24 +825,26 @@ export namespace particles
     // swap the effect by resource id. Keyed by entity, like ScenePhysics, SceneRender, SceneAudio
     // and SceneAnimation (the component is auto-reflected data: visible/meshScale/light*; the scene
     // handle does world operations). The manager builds the instance lazily when the effect
-    // resolves, so control from onUpdate sees it; a call before the effect is attached is a safe
-    // no-op.
+    // resolves; play, stop and restart are remembered on the component, so one made before then
+    // (from onStart) applies when it attaches.
     struct SceneParticlesFacade
     {
         scene::WeakSceneRef scene; // read through the scene's life: null once it is gone
 
-        // Begin or resume emission on the entity's effect. No-op if no effect is attached yet.
+        // Begin or resume emission on the entity's effect. Before the effect attaches, it
+        // attaches playing.
         void play(foundation::script::Entity entity) const
         {
-            if (ParticleEffectInstance* i = Instance(entity))
+            if (ParticleEffectInstance* i = Request(entity, ParticlePlayRequest::Play))
             {
                 i->Play();
             }
         }
-        // Stop emitting (live particles finish out).
+        // Stop emitting (live particles finish out). Before the effect attaches, it attaches
+        // stopped.
         void stop(foundation::script::Entity entity) const
         {
-            if (ParticleEffectInstance* i = Instance(entity))
+            if (ParticleEffectInstance* i = Request(entity, ParticlePlayRequest::Stop))
             {
                 i->Stop();
             }
@@ -817,7 +852,7 @@ export namespace particles
         // Reset to empty and begin emitting fresh (a one-shot re-trigger).
         void restart(foundation::script::Entity entity) const
         {
-            if (ParticleEffectInstance* i = Instance(entity))
+            if (ParticleEffectInstance* i = Request(entity, ParticlePlayRequest::Play))
             {
                 i->Reset();
                 i->Play();
@@ -871,6 +906,19 @@ export namespace particles
         {
             ParticleEffectComponent* c = Component(entity);
             return (c != nullptr) ? c->instance.Get() : nullptr;
+        }
+        // Records what the player asked for and hands back the instance to apply it to, null
+        // while no effect is attached.
+        [[nodiscard]] ParticleEffectInstance* Request(foundation::script::Entity entity,
+                                                      ParticlePlayRequest request) const
+        {
+            ParticleEffectComponent* c = Component(entity);
+            if (c == nullptr)
+            {
+                return nullptr;
+            }
+            c->playRequest = request;
+            return c->instance.Get();
         }
     };
 

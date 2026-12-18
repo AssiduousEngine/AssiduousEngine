@@ -55,7 +55,9 @@ A system's `ParticleRenderMode` picks how it draws:
 
 Effects reference their cooked resource via a hot-reload `Proxy`. Scripts reach a component with
 `ParticleEffectComponent.of(entity)` and drive its instance through `scene.particles` (`play`,
-`stop`, `restart`, `pause`, `isPlaying`, `setEffect`).
+`stop`, `restart`, `pause`, `isPlaying`, `setEffect`). An effect emits as it loads unless its
+component's `autoPlay` is off; `play`, `stop` and `restart` are kept on the component, so a call
+made before the effect has loaded (from `onStart`) or before a reload applies when it does.
 
 ## The CPU/GPU seam
 

@@ -7,7 +7,8 @@ add_executable(Particles.Engine.Tests
 
 target_link_libraries(Particles.Engine.Tests PRIVATE
     Plugins::Particles.Engine Engine::Render
-    Foundation::Scene Foundation::Scene.Resource Foundation::Resource Foundation::VFS Foundation::Content doctest::doctest)
+    Foundation::Scene Foundation::Scene.Resource Foundation::Resource Foundation::VFS Foundation::Content
+    Foundation::Script.Facades Foundation::Xml Foundation::Xml.Serialization doctest::doctest)
 
 target_compile_definitions(Particles.Engine.Tests PRIVATE
     DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS)

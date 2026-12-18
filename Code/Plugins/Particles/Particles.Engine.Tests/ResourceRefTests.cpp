@@ -22,6 +22,9 @@ import engine.render; // CameraComponentManager (the primary camera the manager 
 import foundation.scene;
 import foundation.scene.resource;
 import foundation.render; // ExtractedScene (what the manager extracts into)
+import foundation.script.facades; // script::Entity (what scene.particles takes)
+import foundation.xml;
+import foundation.xml.serialization; // an older component record, read from its text
 
 using namespace foundation::core;
 using namespace particles;
@@ -197,6 +200,107 @@ TEST_CASE("particles: entity-active - starts-inactive never attaches/emits; togg
     sceneObj.SetActive(e, false);
     sceneObj.Update(0.5f);
     CHECK(c.instance->Effect().GetSystem(0)->AliveCount() == alive);
+}
+
+namespace
+{
+    // An effect that emits steadily, its particles long lived so alive counts only grow.
+    RefPtr<particles::ParticleEffectResource> SteadyEffect()
+    {
+        RefPtr<particles::ParticleEffectResource> res =
+            MakeRef<particles::ParticleEffectResource>(DefaultAllocator());
+        particles::ParticleSystem& sys = res->Effect().AddSystem(64);
+        sys.emitter.isEmitting = true;
+        sys.emitter.spawnRate = 100.0f;
+        sys.AddInitializer<particles::LifetimeInitializer>().lifetime =
+            particles::RangeFloat{10.0f, 10.0f};
+        return res;
+    }
+
+    i32 Alive(const particles::ParticleEffectComponent& c)
+    {
+        return c.instance->Effect().GetSystem(0)->AliveCount();
+    }
+
+    foundation::script::Entity ScriptEntity(scene::Scene& level, scene::EntityHandle e)
+    {
+        return foundation::script::Entity{&level, e.index, e.generation};
+    }
+}
+
+TEST_CASE("particles: an effect that does not auto play waits for play")
+{
+    particles::RegisterParticleEffectResource();
+    scene::Scene level{DefaultAllocator()};
+    auto* manager = level.AddSystem<particles::ParticleEffectComponentManager>();
+    const scene::EntityHandle e = level.CreateEntity(u8"Charge");
+    particles::ParticleEffectComponent& c = manager->Add(e);
+    c.autoPlay = false;
+    RefPtr<particles::ParticleEffectResource> res = SteadyEffect();
+    c.effectAsset = res.Get();
+
+    level.Update(0.1f);
+    level.Update(0.1f);
+    REQUIRE(c.instance.Get() != nullptr);
+    CHECK(Alive(c) == 0);
+
+    particles::SceneParticlesFacade particlesOf{&level};
+    CHECK(!particlesOf.isPlaying(ScriptEntity(level, e)));
+    particlesOf.play(ScriptEntity(level, e));
+    level.Update(0.1f);
+    CHECK(Alive(c) > 0);
+}
+
+TEST_CASE("particles: play and stop before the effect attaches hold when it does, and again")
+{
+    particles::RegisterParticleEffectResource();
+    scene::Scene level{DefaultAllocator()};
+    auto* manager = level.AddSystem<particles::ParticleEffectComponentManager>();
+    const scene::EntityHandle stopped = level.CreateEntity(u8"Stopped");
+    const scene::EntityHandle played = level.CreateEntity(u8"Played");
+    RefPtr<particles::ParticleEffectResource> first = SteadyEffect();
+    RefPtr<particles::ParticleEffectResource> second = SteadyEffect();
+    RefPtr<particles::ParticleEffectResource> reloaded = SteadyEffect();
+    manager->Add(stopped).effectAsset = first.Get();
+    particles::ParticleEffectComponent& idle = manager->Add(played);
+    idle.autoPlay = false;
+    idle.effectAsset = second.Get();
+
+    particles::SceneParticlesFacade particlesOf{&level};
+    particlesOf.stop(ScriptEntity(level, stopped));
+    particlesOf.play(ScriptEntity(level, played));
+    level.Update(0.1f);
+    CHECK(Alive(*manager->Get(stopped)) == 0);
+    CHECK(Alive(*manager->Get(played)) > 0);
+
+    // A reload swaps the effect: the stopped one stays stopped.
+    manager->Edit(stopped)->effectAsset = reloaded.Get();
+    level.Update(0.1f);
+    CHECK(Alive(*manager->Get(stopped)) == 0);
+}
+
+TEST_CASE("particles: a version 1 effect record reads as playing")
+{
+    particles::RegisterParticleComponentReflection();
+    const TypeInfo& type = TypeOf<particles::ParticleEffectComponent>();
+    CHECK(type.dataVersion == 2u);
+    CHECK(type.minReadDataVersion == 1u);
+    foundation::xml::XmlDocument doc(DefaultAllocator());
+    REQUIRE(doc.Parse(u8"<root><string name=\"effect\">00000000-0000-0000-0000-000000000000</string>"
+                      u8"<string name=\"mesh\">00000000-0000-0000-0000-000000000000</string>"
+                      u8"<string name=\"material\">00000000-0000-0000-0000-000000000000</string>"
+                      u8"<f32 name=\"meshScale\">1</f32><f32 name=\"lightIntensity\">4</f32>"
+                      u8"<f32 name=\"lightRange\">7</f32><bool name=\"visible\">true</bool></root>") ==
+            foundation::xml::XmlResult::Ok);
+    foundation::xml::XmlSerializer reader(doc);
+    const SerializedDataVersion chain[] = {{type.id, 1}};
+    reader.PushVersionScope(chain, 1);
+    particles::ParticleEffectComponent c; // a fresh component, as a load reads into
+    particles::Serialize(reader, c);
+    reader.PopVersionScope();
+    CHECK(reader.IsOk()); // no autoPlay field asked of a v1 record
+    CHECK(c.lightRange == doctest::Approx(7.0f));
+    CHECK(c.autoPlay);
 }
 
 TEST_CASE("particles: the manager takes its camera position from the scene's primary camera")
