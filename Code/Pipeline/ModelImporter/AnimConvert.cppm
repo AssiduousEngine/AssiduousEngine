@@ -217,7 +217,9 @@ export namespace pipeline
     {
         out.name = String(name);
         out.duration = animation.duration;
-        out.isLooping = true;
+        // A model file does not say: a clip plays once unless its import or its page says it
+        // loops, so a death or an attack does not repeat.
+        out.isLooping = false;
 
         for (const model::AnimationChannel* ch : animation.channels())
         {

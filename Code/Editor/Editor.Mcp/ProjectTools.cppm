@@ -441,6 +441,162 @@ export namespace editor::mcp
             return property;
         }
 
+        /// asset_import's `parts`: each part's own settings by the part's name and their labels.
+        inline JsonValue ImportPartsSchema()
+        {
+            JsonValue property = JsonValue::MakeObject();
+            property.Set(u8"type", JsonValue::MakeString(u8"object"));
+            property.Set(u8"description",
+                         JsonValue::MakeString(
+                             u8"each part's own settings, as the import window's part details show them: "
+                             u8"{\"<part>\": {\"<setting>\": value}}, the part by its name in the file, its "
+                             u8"settings by label as `options` takes them (a model's clips: Loop, Root travel, "
+                             u8"Root height, Root turn); a part not named imports as it would, its earlier "
+                             u8"import's settings or the file's defaults (a clip new to the project does not "
+                             u8"loop), and the result lists each named part's settings"));
+            property.Set(u8"additionalProperties", JsonValue::MakeBool(true));
+            return property;
+        }
+
+        /// Sets `setting` from its JSON value: a flag true or false, a number, or a choice by its
+        /// value's name. Why not, for a value of the wrong kind or a setting of another type; empty
+        /// when set.
+        inline String SetImportSetting(const pipeline::ImportSetting& setting, StringView key, const JsonValue& value)
+        {
+            const PropertyInfo* found = setting.property;
+            void* address = setting.Address();
+            if (found->type == &TypeOf<bool>())
+            {
+                if (!value.IsBool())
+                {
+                    return Format(u8"option '{}' takes true or false", key);
+                }
+                *static_cast<bool*>(address) = value.AsBool();
+            }
+            else if (found->type == &TypeOf<f32>())
+            {
+                if (!value.IsNumber())
+                {
+                    return Format(u8"option '{}' takes a number", key);
+                }
+                *static_cast<f32*>(address) = static_cast<f32>(value.AsNumber());
+            }
+            else if (IsEnum(*found->type))
+            {
+                const String name = value.AsString();
+                i64 choice = 0;
+                if (!EnumValueByName(*found->type, reinterpret_cast<const char*>(name.CStr()), choice))
+                {
+                    return Format(u8"option '{}' takes {}", key, EnumNames(*found->type).AsView());
+                }
+                WriteEnumValue(address, *found->type, choice);
+            }
+            else
+            {
+                return Format(u8"option '{}' is not one asset_import sets", key);
+            }
+            return {};
+        }
+
+        /// The settings and their values, each under its label.
+        inline JsonValue ImportSettingsJson(const Array<pipeline::ImportSetting>& settings)
+        {
+            JsonValue applied = JsonValue::MakeObject();
+            for (const pipeline::ImportSetting& each : settings)
+            {
+                const PropertyInfo* setting = each.property;
+                const String label(pipeline::ImportOptions::SettingLabel(*setting));
+                const void* address = each.Address();
+                if (setting->type == &TypeOf<bool>())
+                {
+                    applied.Set(label, JsonValue::MakeBool(*static_cast<const bool*>(address)));
+                }
+                else if (setting->type == &TypeOf<f32>())
+                {
+                    applied.Set(label, JsonValue::MakeNumber(static_cast<f64>(*static_cast<const f32*>(address))));
+                }
+                else if (IsEnum(*setting->type))
+                {
+                    const char* name = EnumValueName(*setting->type, ReadEnumValue(address, *setting->type));
+                    applied.Set(label, name != nullptr ? JsonValue::MakeString(String(StringView(reinterpret_cast<const utf8char*>(name))))
+                                                       : JsonValue::MakeNull());
+                }
+            }
+            return applied;
+        }
+
+        /// Puts each part `asked` names, by its name in the file, on the options' selection with
+        /// its own settings: as the part would import (its earlier import's, else the file's
+        /// defaults), then the call's by label. The parts and their settings go into `applied`.
+        /// Why not, for a part or a setting it does not know; empty when set.
+        inline String SetImportPartSettings(pipeline::IFileImporter& importer, StringView source,
+                                            pipeline::ImportOptions& options, content::Group* group,
+                                            const JsonValue& asked, JsonValue& applied)
+        {
+            const pipeline::ImportPlan plan = importer.DescribeImport(source, &options, nullptr);
+            // Each part's own settings, null for a part that has none.
+            Array<RefPtr<Object>> owns;
+            String named; // the parts that have them, for the answer to a name it does not know
+            for (const pipeline::ImportPlanEntry& entry : plan.entries)
+            {
+                owns.PushBack(importer.PartSettings(source, &options, entry, group, editor::EditorRootAllocator()));
+                if (owns.Back())
+                {
+                    named += named.IsEmpty() ? u8"" : u8", ";
+                    named += entry.sourceName;
+                }
+            }
+            for (i64 i = 0; i < asked.Count(); ++i)
+            {
+                const String name = asked.KeyAt(i);
+                usize at = plan.entries.Size();
+                for (usize e = 0; e < plan.entries.Size(); ++e)
+                {
+                    if (owns[e] && plan.entries[e].sourceName == name)
+                    {
+                        at = e;
+                        break;
+                    }
+                }
+                if (at == plan.entries.Size())
+                {
+                    return named.IsEmpty()
+                               ? Format(u8"no part of this file has settings of its own, so there is no '{}'", name.AsView())
+                               : Format(u8"this file has no part '{}' with settings; its parts that have them are: {}",
+                                        name.AsView(), named.AsView());
+                }
+                const JsonValue values = asked.Get(name);
+                if (!values.IsObject())
+                {
+                    return Format(u8"part '{}' takes an object of settings: {{\"Loop\": false}}", name.AsView());
+                }
+                const Array<pipeline::ImportSetting> settings = pipeline::ImportOptions::SettingsOf(*owns[at]);
+                for (i64 k = 0; k < values.Count(); ++k)
+                {
+                    const String key = values.KeyAt(k);
+                    const pipeline::ImportSetting found = pipeline::ImportOptions::FindLabelled(settings, key.AsView());
+                    if (!found)
+                    {
+                        String refusal = Format(u8"part '{}' has no setting '{}'; its settings are: ", name.AsView(), key.AsView());
+                        for (usize t = 0; t < settings.Size(); ++t)
+                        {
+                            refusal += t > 0 ? u8", " : u8"";
+                            refusal += pipeline::ImportOptions::SettingLabel(*settings[t].property);
+                        }
+                        return refusal;
+                    }
+                    if (String refusal = SetImportSetting(found, key.AsView(), values.Get(key)); !refusal.IsEmpty())
+                    {
+                        return refusal;
+                    }
+                }
+                pipeline::ImportPlanEntry chosen = plan.entries[at];
+                chosen.settings = owns[at];
+                options.selection.entries.PushBack(Move(chosen));
+                applied.Set(name, ImportSettingsJson(settings));
+            }
+            return {};
+        }
     }
 
     // Registers asset_import and asset_cook, the write side. Routing (which importer, by
@@ -476,6 +632,7 @@ export namespace editor::mcp
                 .Str(u8"importer", u8"which importer to use when several claim the extension, by "
                                    u8"label (the result of an unhinted import lists them)")
                 .Property(u8"options", detail::ImportOptionsSchema())
+                .Property(u8"parts", detail::ImportPartsSchema())
                 .Str(u8"name", u8"the asset's name (a single-asset importer's; default: the file's stem)")
                 .Str(u8"onConflict", u8"when another file's asset of this type has the name: refuse (default), "
                                      u8"replace, or keepBoth")
@@ -574,41 +731,12 @@ export namespace editor::mcp
                             }
                             return Err(Move(refusal));
                         }
-                        const JsonValue value = asked.Get(key);
-                        const PropertyInfo* found = setting.property;
-                        void* address = setting.Address();
-                        if (found->type == &TypeOf<bool>())
+                        if (String refusal = detail::SetImportSetting(setting, key.AsView(), asked.Get(key)); !refusal.IsEmpty())
                         {
-                            if (!value.IsBool())
-                            {
-                                return Err(Format(u8"option '{}' takes true or false", key.AsView()));
-                            }
-                            *static_cast<bool*>(address) = value.AsBool();
-                        }
-                        else if (found->type == &TypeOf<f32>())
-                        {
-                            if (!value.IsNumber())
-                            {
-                                return Err(Format(u8"option '{}' takes a number", key.AsView()));
-                            }
-                            *static_cast<f32*>(address) = static_cast<f32>(value.AsNumber());
-                        }
-                        else if (IsEnum(*found->type))
-                        {
-                            const String name = value.AsString();
-                            i64 choice = 0;
-                            if (!EnumValueByName(*found->type, reinterpret_cast<const char*>(name.CStr()), choice))
-                            {
-                                return Err(Format(u8"option '{}' takes {}", key.AsView(), detail::EnumNames(*found->type).AsView()));
-                            }
-                            WriteEnumValue(address, *found->type, choice);
-                        }
-                        else
-                        {
-                            return Err(Format(u8"option '{}' is not one asset_import sets", key.AsView()));
+                            return Err(Move(refusal));
                         }
                         if (pass == 0)
-                            request.importer->SettingChanged(*request.options, *found);
+                            request.importer->SettingChanged(*request.options, *setting.property);
                     }
                 }
                 // The name asked for, and what to do when another file's asset holds it.
@@ -628,6 +756,26 @@ export namespace editor::mcp
                         request.options = MakeRef<pipeline::ImportOptions>(editor::EditorRootAllocator());
                     request.options->selection = pipeline::SingleAssetPlan(request.source.AsView());
                     request.options->selection.entries[0].targetName = asked;
+                }
+                // Each part's own settings (a clip's Loop), as the import window's part details set them.
+                JsonValue partsApplied = JsonValue::MakeObject();
+                if (args.Has(u8"parts"))
+                {
+                    const JsonValue askedParts = args.Get(u8"parts");
+                    if (!askedParts.IsObject())
+                    {
+                        return Err(String(u8"`parts` takes an object of parts, each an object of settings: "
+                                          u8"{\"Attack\": {\"Loop\": false}}"));
+                    }
+                    if (request.options.Get() == nullptr)
+                        request.options = MakeRef<pipeline::ImportOptions>(editor::EditorRootAllocator());
+                    content::Group* into = detail::ResolveGroupPath(s->project->SourceDb().RootGroup(), request.groupPath.AsView());
+                    if (String refusal = detail::SetImportPartSettings(*request.importer, request.source.AsView(), *request.options,
+                                                                       into, askedParts, partsApplied);
+                        !refusal.IsEmpty())
+                    {
+                        return Err(Move(refusal));
+                    }
                 }
                 // The clash, refused here with what holds the name (the importer refuses too).
                 {
@@ -670,28 +818,11 @@ export namespace editor::mcp
                     request.options.Get() != nullptr ? request.options->Settings() : Array<pipeline::ImportSetting>{};
                 if (!settings.IsEmpty())
                 {
-                    JsonValue applied = JsonValue::MakeObject();
-                    for (const pipeline::ImportSetting& each : settings)
-                    {
-                        const PropertyInfo* setting = each.property;
-                        const String label(pipeline::ImportOptions::SettingLabel(*setting));
-                        const void* address = each.Address();
-                        if (setting->type == &TypeOf<bool>())
-                        {
-                            applied.Set(label, JsonValue::MakeBool(*static_cast<const bool*>(address)));
-                        }
-                        else if (setting->type == &TypeOf<f32>())
-                        {
-                            applied.Set(label, JsonValue::MakeNumber(static_cast<f64>(*static_cast<const f32*>(address))));
-                        }
-                        else if (IsEnum(*setting->type))
-                        {
-                            const char* name = EnumValueName(*setting->type, ReadEnumValue(address, *setting->type));
-                            applied.Set(label, name != nullptr ? JsonValue::MakeString(String(StringView(reinterpret_cast<const utf8char*>(name))))
-                                                               : JsonValue::MakeNull());
-                        }
-                    }
-                    out.Set(u8"options", Move(applied));
+                    out.Set(u8"options", detail::ImportSettingsJson(settings));
+                }
+                if (partsApplied.Count() > 0)
+                {
+                    out.Set(u8"parts", Move(partsApplied));
                 }
                 return out;
             });

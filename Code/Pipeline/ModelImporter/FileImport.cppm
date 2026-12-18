@@ -239,13 +239,15 @@ export namespace pipeline
         }
     };
 
-    /// One clip's own settings in an import (IFileImporter::PartSettings): which of its root's
-    /// motion moves the character rather than playing in place. Reflected (ModelImporterImpl.cpp),
-    /// drawn in the import window's clip details.
+    /// One clip's own settings in an import (IFileImporter::PartSettings): whether it loops, and
+    /// which of its root's motion moves the character rather than playing in place. Reflected
+    /// (ModelImporterImpl.cpp), drawn in the import window's clip details and set by asset_import's
+    /// `parts`.
     class ClipImportSettings final : public Object
     {
         RTTI_OBJECT(ClipImportSettings, Object)
     public:
+        bool loop = false;     // plays round again at its end; a model file does not say
         bool travel = false;   // the ground-plane translation
         bool vertical = false; // height (a climb; off for a walk, which keeps its bob)
         bool turn = false;     // the turn about up
@@ -552,6 +554,7 @@ export namespace pipeline
                 RefPtr<ISerializable> object = clip->ReadObject();
                 if (const auto* before = Cast<pipeline::AnimationClipAsset>(object.Get()))
                 {
+                    settings->loop = before->source.isLooping;
                     settings->travel = before->source.rootMotion.horizontal;
                     settings->vertical = before->source.rootMotion.vertical;
                     settings->turn = before->source.rootMotion.yaw;
@@ -1564,6 +1567,7 @@ export namespace pipeline
                 // Set for this clip in the review (the import window's clip details): that, over both.
                 if (const auto* own = Cast<ClipImportSettings>(sel.SelectionSettings(pipeline::ImportResourceKind::AnimationClip, clipBase.AsView())))
                 {
+                    clip.source.isLooping = own->loop;
                     clip.source.rootMotion.horizontal = own->travel;
                     clip.source.rootMotion.vertical = own->vertical;
                     clip.source.rootMotion.yaw = own->turn;

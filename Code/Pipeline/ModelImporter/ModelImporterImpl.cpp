@@ -84,7 +84,10 @@ namespace pipeline
     // A clip's own settings, which the import window draws in the clip's details.
     REFLECT_MEMBERS(ClipImportSettings, "rtti::pipeline::modelimporter")
     {
-        builder.Property<&ClipImportSettings::travel>("travel")
+        builder.Property<&ClipImportSettings::loop>("loop")
+            .PropAttribute("displayName", String(u8"Loop"))
+            .PropAttribute("description", String(u8"Plays round again at its end (a walk, an idle); off, it plays once (an attack, a death)"))
+            .Property<&ClipImportSettings::travel>("travel")
             .PropAttribute("displayName", String(u8"Root travel"))
             .PropAttribute("description", String(u8"The root's travel on the ground moves the character; the clip plays in place"))
             .Property<&ClipImportSettings::vertical>("vertical")
@@ -125,6 +128,6 @@ namespace pipeline
             .PropAttribute("description", String(u8"Simplified LOD chains for large static meshes (10k+ triangles); meshes with authored _LOD1/_LOD2 levels keep those instead"))
             .Property<&ModelImportOptions::rootMotion>("rootMotion")
             .PropAttribute("displayName", String(u8"Root motion"))
-            .PropAttribute("description", String(u8"The default for each new clip: it moves the character by its root's travel and turn, and plays in place (each clip sets its own in the import window and on its page; a re-import keeps what the clip says)"));
+            .PropAttribute("description", String(u8"The default for each new clip: it moves the character by its root's travel and turn, and plays in place (each clip sets its own in the import window, with asset_import's parts and on its page; a re-import keeps what the clip says)"));
     }
 }

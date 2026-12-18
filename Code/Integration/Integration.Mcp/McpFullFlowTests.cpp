@@ -337,6 +337,10 @@ namespace
         Array<String> sawToggles;
         bool sawCollision = false;
         bool sawPrefab = false;
+        /// The parts on the last import's selection with settings of their own: "<part> <setting>"
+        /// for each flag on.
+        Array<String> sawPartFlags;
+        usize sawParts = 0;
 
         editor::mcp::OperationStep<editor::mcp::CookOutcome> Cook(foundation::mcp::ToolCall&, bool force) override
         {
@@ -381,6 +385,17 @@ namespace
                     sawToggles.PushBack(String(label));
                     sawCollision = label == StringView(u8"Generate collision") ? value : sawCollision;
                     sawPrefab = label == StringView(u8"Generate prefab") ? value : sawPrefab;
+                }
+                sawParts = 0;
+                sawPartFlags.Clear();
+                for (const pipeline::ImportPlanEntry& part : request.options->selection.entries)
+                {
+                    if (!part.settings)
+                        continue;
+                    ++sawParts;
+                    for (const pipeline::ImportSetting& setting : pipeline::ImportOptions::SettingsOf(*part.settings))
+                        if (setting.property->type == &TypeOf<bool>() && *static_cast<const bool*>(setting.Address()))
+                            sawPartFlags.PushBack(Format(u8"{} {}", part.sourceName.AsView(), pipeline::ImportOptions::SettingLabel(*setting.property)));
                 }
             }
             if (importEntries < answerOnEntry)
@@ -532,6 +547,37 @@ TEST_CASE("integration.mcp: the write tools ride a host's operations - not finis
                   .AsString()
                   .AsView()
                   .EndsWith(u8"its options are: none"));
+    }
+
+    // A part's own settings: a clip by its name in the file, a setting by its label; the import
+    // gets the clip on its selection with them, and the result lists them.
+    {
+        server.Paths().AddFolder(foundation::vfs::FindDataRoot().AsView()); // the engine's test models, as a host allows
+        const String fox = PathJoin(foundation::vfs::FindDataRoot().AsView(), u8"Tests/Models/FoxNested/glTF/Fox.gltf");
+        const auto partsCall = [&](StringView parts)
+        {
+            JsonValue arguments = JsonValue::MakeObject();
+            arguments.Set(u8"source", JsonValue::MakeString(fox));
+            arguments.Set(u8"parts", JsonValue::Parse(parts));
+            const String line = ToolCallLine(u8"asset_import", arguments.ToString().AsView()).ToString();
+            slow.importEntries = slow.answerOnEntry; // the host answers at once
+            const LineOutcome answer = server.HandleLine(line.AsView());
+            REQUIRE(answer.state == LineState::Answered);
+            return json::Parse(answer.response.AsView()).value.Get(u8"result");
+        };
+        const JsonValue result = partsCall(u8"{\"Run\":{\"loop\":true,\"Root travel\":false}}");
+        REQUIRE_FALSE(result.Get(u8"isError").AsBool());
+        const JsonValue payload = JsonValue::Parse(result.Get(u8"content").At(0).Get(u8"text").AsString().AsView());
+        CHECK(payload.Get(u8"parts").Get(u8"Run").Get(u8"Loop").AsBool());
+        CHECK_FALSE(payload.Get(u8"parts").Get(u8"Run").Get(u8"Root travel").AsBool());
+        CHECK(slow.sawParts == 1u);
+        REQUIRE(slow.sawPartFlags.Size() == 1u);
+        CHECK(slow.sawPartFlags[0] == StringView(u8"Run Loop"));
+
+        CHECK(partsCall(u8"{\"Jump\":{\"Loop\":true}}").Get(u8"content").At(0).Get(u8"text").AsString().AsView().StartsWith(
+            u8"this file has no part 'Jump' with settings; its parts that have them are: "));
+        CHECK(partsCall(u8"{\"Run\":{\"Wings\":true}}").Get(u8"content").At(0).Get(u8"text").AsString().AsView().StartsWith(
+            u8"part 'Run' has no setting 'Wings'; its settings are: Loop"));
     }
 
     // project_export: the preset is resolved by the tool (the synthesized host preset here),

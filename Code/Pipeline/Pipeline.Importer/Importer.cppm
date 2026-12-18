@@ -381,6 +381,20 @@ export namespace pipeline
         /// "Generate collision"); empty when there is none.
         [[nodiscard]] ImportSetting FindSetting(StringView label) const
         {
+            return FindLabelled(Settings(), label);
+        }
+        /// The settings of a part's own settings object (IFileImporter::PartSettings), as the
+        /// import window draws them.
+        [[nodiscard]] static Array<ImportSetting> SettingsOf(Object& settings)
+        {
+            Array<ImportSetting> out;
+            AppendSettings(&settings, out);
+            return out;
+        }
+        /// The one of `settings` labelled `label`, case and spaces ignored; empty when there is
+        /// none.
+        [[nodiscard]] static ImportSetting FindLabelled(const Array<ImportSetting>& settings, StringView label)
+        {
             const auto squeeze = [](StringView text)
             {
                 String out;
@@ -390,7 +404,7 @@ export namespace pipeline
                 return out;
             };
             const String wanted = squeeze(label);
-            for (const ImportSetting& setting : Settings())
+            for (const ImportSetting& setting : settings)
                 if (squeeze(SettingLabel(*setting.property)) == wanted)
                     return setting;
             return {};
