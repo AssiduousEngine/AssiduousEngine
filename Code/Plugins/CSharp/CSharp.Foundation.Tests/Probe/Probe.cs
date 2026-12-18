@@ -140,6 +140,7 @@ public static unsafe class PureValues
         B(Engine.Float3.Equals(a, a));
         V3(a4.XYZ()); V4(a4 + b4); V4(a4 - b4); V4(a4 * s); V4(-a4); B(Engine.Float4.Equals(a4, b4));
         C(ca + cb); C(ca * s); B(Engine.Color.Equals(ca, ca));
+        V3(new Engine.Ray { origin = a, direction = b }.PointAt(s));
         Put(Engine.Math.Abs(y)); Put(Engine.Math.Sqrt(s)); Put(Engine.Math.Sin(x)); Put(Engine.Math.Cos(x));
         Put(Engine.Math.Tan(x)); Put(Engine.Math.Asin(x)); Put(Engine.Math.Acos(x)); Put(Engine.Math.Atan2(y, x));
         Put(Engine.Math.Floor(y)); Put(Engine.Math.Ceil(y)); Put(Engine.Math.Round(2.5f)); Put(Engine.Math.Pow(s, x));

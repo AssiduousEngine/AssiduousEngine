@@ -311,6 +311,15 @@ namespace foundation::core
             .Constructor<Float3, Float3>();
     }
 
+    REFLECT_VALUE(Ray, "rtti::core")
+    {
+        builder.Property<&Ray::origin>("origin")
+            .Property<&Ray::direction>("direction")
+            .Method<&Ray::PointAt>("PointAt", {"distance"}).Pure()
+            .Constructor()
+            .Constructor<Float3, Float3>();
+    }
+
     REFLECT_VALUE(Plane, "rtti::core")
     {
         builder.Property<&Plane::normal>("normal")
@@ -489,6 +498,8 @@ namespace foundation::core
         RegisterMatrixElements<Float3x3, 3>();
         RttiRegisterValue_AABB();
         GlobalTypeRegistry().Register(TypeOf<AABB>());
+        RttiRegisterValue_Ray();
+        GlobalTypeRegistry().Register(TypeOf<Ray>());
         RttiRegisterValue_Plane();
         GlobalTypeRegistry().Register(TypeOf<Plane>());
         RttiRegisterValue_Rectangle();

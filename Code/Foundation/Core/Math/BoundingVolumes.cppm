@@ -54,16 +54,19 @@ export namespace foundation::core
     }
 
     // =======================================================================
-    // Ray - position + direction.
+    // Ray - origin + direction.
     // =======================================================================
     struct Ray
     {
-        Float3 position;
+        Float3 origin;
         Float3 direction;
+
+        // The point `distance` along the ray (a world distance when `direction` is unit length).
+        [[nodiscard]] Float3 PointAt(f32 distance) const noexcept { return origin + direction * distance; }
 
         [[nodiscard]] Ray Interpolate(const Ray& target, f32 t) const noexcept
         {
-            return Ray{Lerp(position, target.position, t), Lerp(direction, target.direction, t)};
+            return Ray{Lerp(origin, target.origin, t), Lerp(direction, target.direction, t)};
         }
     };
 
@@ -318,8 +321,8 @@ export namespace foundation::core
         }
         [[nodiscard]] static Float3 PlanePoint(const Plane& p, const Ray& r) noexcept
         {
-            const f32 dist = (-p.d - Dot(p.normal, r.position)) / Dot(p.normal, r.direction);
-            return r.position + r.direction * dist;
+            const f32 dist = (-p.d - Dot(p.normal, r.origin)) / Dot(p.normal, r.direction);
+            return r.origin + r.direction * dist;
         }
     };
 
@@ -491,7 +494,7 @@ export namespace foundation::core
         {
             return false;
         }
-        const f32 dist = -(Dot(plane.normal, ray.position) + plane.d) / nDotDir;
+        const f32 dist = -(Dot(plane.normal, ray.origin) + plane.d) / nDotDir;
         if (bounds_detail::ApproxZero(dist))
         {
             outT = 0.0f;
@@ -508,7 +511,7 @@ export namespace foundation::core
                                          f32& outT) noexcept
     {
         const f32 r2 = sphere.radius * sphere.radius;
-        const Float3 offset = sphere.center - ray.position;
+        const Float3 offset = sphere.center - ray.origin;
         const f32 offLen2 = LengthSquared(offset);
         if (offLen2 < r2)
         {
@@ -535,15 +538,15 @@ export namespace foundation::core
         // X
         if (bounds_detail::ApproxZero(ray.direction.x))
         {
-            if (ray.position.x < box.min.x || ray.position.x > box.max.x)
+            if (ray.origin.x < box.min.x || ray.origin.x > box.max.x)
             {
                 return false;
             }
         }
         else
         {
-            mn = (box.min.x - ray.position.x) / ray.direction.x;
-            mx = (box.max.x - ray.position.x) / ray.direction.x;
+            mn = (box.min.x - ray.origin.x) / ray.direction.x;
+            mx = (box.max.x - ray.origin.x) / ray.direction.x;
             if (mn > mx)
             {
                 const f32 t = mn;
@@ -555,15 +558,15 @@ export namespace foundation::core
         // Y
         if (bounds_detail::ApproxZero(ray.direction.y))
         {
-            if (ray.position.y < box.min.y || ray.position.y > box.max.y)
+            if (ray.origin.y < box.min.y || ray.origin.y > box.max.y)
             {
                 return false;
             }
         }
         else
         {
-            f32 y0 = (box.min.y - ray.position.y) / ray.direction.y,
-                y1 = (box.max.y - ray.position.y) / ray.direction.y;
+            f32 y0 = (box.min.y - ray.origin.y) / ray.direction.y,
+                y1 = (box.max.y - ray.origin.y) / ray.direction.y;
             if (y0 > y1)
             {
                 const f32 t = y0;
@@ -584,15 +587,15 @@ export namespace foundation::core
         // Z
         if (bounds_detail::ApproxZero(ray.direction.z))
         {
-            if (ray.position.z < box.min.z || ray.position.z > box.max.z)
+            if (ray.origin.z < box.min.z || ray.origin.z > box.max.z)
             {
                 return false;
             }
         }
         else
         {
-            f32 z0 = (box.min.z - ray.position.z) / ray.direction.z,
-                z1 = (box.max.z - ray.position.z) / ray.direction.z;
+            f32 z0 = (box.min.z - ray.origin.z) / ray.direction.z,
+                z1 = (box.max.z - ray.origin.z) / ray.direction.z;
             if (z0 > z1)
             {
                 const f32 t = z0;
@@ -625,7 +628,7 @@ export namespace foundation::core
     [[nodiscard]] inline bool Intersects(const BoundingFrustum& f, const Ray& ray,
                                          f32& outT) noexcept
     {
-        if (f.Contains(ray.position) == ContainmentType::Contains)
+        if (f.Contains(ray.origin) == ContainmentType::Contains)
         {
             outT = 0.0f;
             return true;
@@ -635,7 +638,7 @@ export namespace foundation::core
         {
             const Float3 n = f.planes[i].normal;
             const f32 dirDotN = Dot(ray.direction, n);
-            const f32 posDotN = Dot(ray.position, n) + f.planes[i].d;
+            const f32 posDotN = Dot(ray.origin, n) + f.planes[i].d;
             if (bounds_detail::ApproxNonZero(dirDotN))
             {
                 const f32 value = -posDotN / dirDotN;

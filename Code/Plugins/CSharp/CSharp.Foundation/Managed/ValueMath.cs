@@ -67,6 +67,10 @@ public static class ValueMath
     public static Float4 Float4Neg(Float4 v) => F4(-v.x, -v.y, -v.z, -v.w);
     public static bool Float4Equals(Float4 a, Float4 b) => a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
 
+    // Ray
+    public static Float3 RayPointAt(Ray r, float distance) =>
+        F3(r.origin.x + r.direction.x * distance, r.origin.y + r.direction.y * distance, r.origin.z + r.direction.z * distance);
+
     // Color
     public static Color ColorAdd(Color a, Color b) => C(a.r + b.r, a.g + b.g, a.b + b.b, a.a + b.a);
     public static Color ColorMulScalar(Color c, float s) => C(c.r * s, c.g * s, c.b * s, c.a * s);

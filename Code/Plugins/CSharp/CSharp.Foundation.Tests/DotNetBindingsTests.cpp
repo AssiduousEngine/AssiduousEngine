@@ -104,6 +104,7 @@ TEST_CASE("dotnet bindings: the pure functions C# computes itself match the engi
     v3(Lerp(a, b, s)); v3(a + b); v3(a - b); v3(a * b); v3(a * s); v3(a / b); v3(a / s); v3(-a); b1(a == a); entries += 15;
     v3(a4.XYZ()); v4(a4 + b4); v4(a4 - b4); v4(a4 * s); v4(-a4); b1(a4 == b4); entries += 6;
     c4(ca + cb); c4(ca * s); b1(ca == ca); entries += 3;
+    v3(Ray{a, b}.PointAt(s)); entries += 1;
     put(Abs(y)); put(Sqrt(s)); put(Sin(x)); put(Cos(x)); put(Tan(x)); put(Asin(x)); put(Acos(x)); put(Atan2(y, x));
     put(Floor(y)); put(Ceil(y)); put(Round(2.5f)); put(Pow(s, x)); put(Log(s)); put(Exp(x)); put(DegreesToRadians(45.0f));
     put(RadiansToDegrees(x)); put(Lerp(x, y, s)); put(Min(x, y)); put(Max(x, y)); put(Clamp(y, -1.0f, 1.0f)); entries += 20;
