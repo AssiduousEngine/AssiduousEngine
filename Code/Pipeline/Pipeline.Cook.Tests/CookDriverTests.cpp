@@ -577,6 +577,7 @@ TEST_CASE("cook: an item whose builder is unavailable is skipped, not failed, an
     CHECK(fx.CookedValue(a) == 5);
 }
 
+// A type staged as it is (scenes and prefabs) is counted apart from one nothing can build.
 TEST_CASE("cook: a source with no builder is unbuildable; one with a builder that does not read is unreadable")
 {
     Fixture fx(u8"cook_unreadable_test");
@@ -595,6 +596,14 @@ TEST_CASE("cook: a source with no builder is unbuildable; one with a builder tha
     CHECK(plan.dirty.Size() == 1u); // good
     CHECK(plan.unreadable == 1u);   // bad: it has a builder, and would never cook
     CHECK(plan.unbuildable == 1u);  // loose: nothing builds its type
+    CHECK(plan.staged == 0u);
+
+    // Its type staged as it is: no longer unbuildable.
+    fx.builders.RegisterStaged(CookWidgetProduct::StaticType());
+    CookDriver stagedDriver = fx.MakeDriver();
+    const CookPlan stagedPlan = stagedDriver.Plan();
+    CHECK(stagedPlan.unbuildable == 0u);
+    CHECK(stagedPlan.staged == 1u);
 }
 
 TEST_CASE("cook: pipeline db persists across sessions; corruption degrades to a full re-plan")

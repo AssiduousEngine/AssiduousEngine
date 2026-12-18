@@ -298,7 +298,14 @@ namespace pipeline
         IAssetBuilder* builder = m_builders->FindByTypeName(instance->TypeName());
         if (builder == nullptr)
         {
-            ++plan.unbuildable;
+            if (m_builders->IsStaged(instance->TypeName()))
+            {
+                ++plan.staged;
+            }
+            else
+            {
+                ++plan.unbuildable;
+            }
             return;
         }
 

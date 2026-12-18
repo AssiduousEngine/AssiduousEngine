@@ -196,7 +196,10 @@ export namespace pipeline
         Array<Guid> orphans;         // records whose source is gone; their products are swept
         usize orphansSweptCount = 0; // filled by PrepareProducts
         usize upToDate = 0;
-        usize unbuildable = 0; // instances with no registered builder (scenes and prefabs are staged, not built)
+        usize unbuildable = 0; // instances of a type no builder builds and none stages as it is:
+                               // nothing can cook them, and an export ships without them
+        usize staged = 0;      // instances of a type staged as it is rather than built (scenes and
+                               // prefabs, whose streams ship as the sources hold them)
         usize unreadable = 0;  // instances with a builder whose source did not read (an unknown type,
                                // another data version, not an Asset): they cannot cook, and an
                                // export would ship without them

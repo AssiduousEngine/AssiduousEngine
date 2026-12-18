@@ -327,6 +327,35 @@ export namespace pipeline
 
         [[nodiscard]] usize Count() const noexcept { return m_builders.Size(); }
 
+        /// Names a source type that ships as its source holds it rather than through a builder (a
+        /// scene or prefab document, whose stream an export stages as it is): the cook counts its
+        /// instances as staged, not as sources nothing can build.
+        void RegisterStaged(const TypeInfo& type)
+        {
+            if (type.name == nullptr)
+            {
+                return;
+            }
+            const StringView name(reinterpret_cast<const utf8char*>(type.name));
+            if (!IsStaged(name))
+            {
+                m_staged.PushBack(String(name));
+            }
+        }
+
+        /// Whether the source type named `typeName` is staged as it is (RegisterStaged).
+        [[nodiscard]] bool IsStaged(StringView typeName) const
+        {
+            for (const String& staged : m_staged)
+            {
+                if (staged.AsView() == typeName)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         /// Visit every registered builder (the registration tripwires audit the whole set, such
         /// as "every ProductType() is a registered serializable").
         template <typename F> void ForEach(F&& fn) const
@@ -342,6 +371,7 @@ export namespace pipeline
         Array<UniquePtr<IAssetBuilder>> m_builders;
         Array<u64> m_keys; // beside m_builders
         u64 m_nextKey = 1;
+        Array<String> m_staged; // the names of the source types staged as they are
     };
 
     // Reflects the Asset base (its fileName property) and SourcePath, so every concrete asset

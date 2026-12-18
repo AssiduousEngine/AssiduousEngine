@@ -832,8 +832,8 @@ export namespace editor::mcp
         server.RegisterTool(
             u8"asset_cook",
             u8"Run the incremental cook over the open project: plan the dirty set and build it into "
-            u8"the cooked database. Returns the cook stats (planned/cooked/failed/orphans; unbuildable, no "
-            u8"builder, as scenes and prefabs; unreadable, a source that did not read and never cooks: the "
+            u8"the cooked database. Returns the cook stats (planned/cooked/failed/orphans; unbuildable, a "
+            u8"source of a type nothing builds, scenes and prefabs aside since they ship as they are; unreadable, a source that did not read and never cooks: the "
             u8"Console names it).",
             SchemaBuilder()
                 .Boolean(u8"force", u8"re-cook every buildable asset regardless of cleanliness")

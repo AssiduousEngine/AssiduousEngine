@@ -144,6 +144,10 @@ namespace pipeline
         AddBuilder<ScriptAssemblyAssetBuilder>(registry);
         AddBuilder<ScriptClassAssetBuilder>(registry);
         AddBuilder<NativeBehaviorAssetBuilder>(registry);
+
+        // Scenes and prefabs are not built: their streams ship as the sources hold them.
+        registry.RegisterStaged(foundation::scene::SceneDocument::StaticType());
+        registry.RegisterStaged(foundation::scene::PrefabDocument::StaticType());
     }
 
     void RegisterAllImporters(ImporterRegistry& registry)
