@@ -522,6 +522,46 @@ TEST_CASE("http: loopback - a request answered not yet is re-dispatched every pu
     CHECK(abandoned.Size() == 2u);
 }
 
+TEST_CASE("http: loopback - a request waiting when the server stops gets the stop handler's answer")
+{
+    HttpServer server(DefaultAllocator());
+    REQUIRE(server.Start(HttpServerConfig{}));
+    const u16 port = server.BoundPort();
+
+    Array<u64> abandoned;
+    server.SetAbandonHandler([&](const HttpRequest& request) { abandoned.PushBack(request.sequence); });
+    server.SetHandler([](const HttpRequest&) -> Optional<HttpResponse> { return {}; });
+    server.SetStopHandler(
+        [](const HttpRequest& request) -> Optional<HttpResponse>
+        {
+            return HttpResponse::Json(503, Format(u8"{{\"stopped\":\"{}\"}}", request.target.AsView()).AsView());
+        });
+
+    Result<HttpResponse, String> outcome = Err(String(u8"unset"));
+    Thread client(
+        [&]
+        {
+            HttpRequest get;
+            get.method = String(u8"GET");
+            get.target = String(u8"/wait");
+            outcome = HttpFetch(u8"127.0.0.1", port, get);
+        });
+    for (u32 i = 0; i < 5000 && server.PendingRequestCount() == 0; ++i)
+    {
+        (void)server.Pump();
+        SleepMilliseconds(1);
+    }
+    REQUIRE(server.PendingRequestCount() == 1u);
+    server.Stop();
+    client.Join();
+
+    // Answered by the stop, so not abandoned.
+    REQUIRE(outcome.HasValue());
+    CHECK(outcome.Value().status == 503);
+    CHECK(outcome.Value().BodyText() == StringView(u8"{\"stopped\":\"/wait\"}"));
+    CHECK(abandoned.IsEmpty());
+}
+
 TEST_CASE("http: loopback - a Server-Sent Events stream delivers events as they are written")
 {
     HttpServer server(DefaultAllocator());

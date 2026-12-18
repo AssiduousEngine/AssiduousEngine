@@ -67,6 +67,8 @@ export namespace editor::app
         /// most likely) or the token is empty; the host then serves nothing.
         [[nodiscard]] bool Start(const EditorMcpHostConfig& config);
         void Stop() { m_http.Stop(); }
+        /// Stops, answering each call still waiting with an error that gives `why`.
+        void Stop(StringView why) { m_http.Stop(why); }
 
         /// One pump of the transport: answers a waiting call and re-enters an unfinished one.
         /// Call once per frame, on the main thread.

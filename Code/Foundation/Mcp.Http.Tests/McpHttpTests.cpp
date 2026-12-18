@@ -408,3 +408,53 @@ TEST_CASE("mcp.http: identical calls in flight keep their own state, and a calle
     CHECK(started);
     CHECK(ended);
 }
+
+TEST_CASE("mcp.http: a call still waiting when the host stops is told why")
+{
+    McpServer server;
+    u32 states = 0;
+    server.RegisterTool(
+        u8"forever", u8"never finishes", SchemaBuilder().Build(), ToolAnnotations::ReadOnly(),
+        [&](ToolCall& call, const JsonValue&) -> ToolOutcome
+        {
+            if (call.state.Get() == nullptr)
+            {
+                call.state = MakeUnique<Entries>(DefaultAllocator());
+                ++states;
+            }
+            return ToolOutcome::NotFinished();
+        });
+    McpHttpHost host(DefaultAllocator(), server);
+    REQUIRE(host.Start(McpHttpConfig{0, String(u8"sekrit")}));
+    const u16 port = host.BoundPort();
+
+    Result<HttpResponse, String> outcome = Err(String(u8"unset"));
+    Thread client(
+        [&]
+        {
+            outcome = HttpFetch(u8"127.0.0.1", port,
+                                Post(u8"sekrit", u8"{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"tools/call\","
+                                                 u8"\"params\":{\"name\":\"forever\",\"arguments\":{}}}"));
+        });
+    for (u32 i = 0; i < 5000 && server.CallsInFlight() < 1; ++i)
+    {
+        (void)host.Pump();
+        SleepMilliseconds(1);
+    }
+    REQUIRE(server.CallsInFlight() == 1u);
+    host.Stop(u8"the project closed");
+    client.Join();
+
+    // An error result under the call's own id that says why, and the call's state gone.
+    REQUIRE(outcome.HasValue());
+    CHECK(outcome.Value().status == 200);
+    json::ParseResult parsed = json::Parse(outcome.Value().BodyText());
+    REQUIRE(parsed.ok);
+    CHECK(parsed.value.Get(u8"id").AsNumber() == 11.0);
+    const JsonValue result = parsed.value.Get(u8"result");
+    CHECK(result.Get(u8"isError").AsBool());
+    CHECK(result.Get(u8"content").At(0).Get(u8"text").AsString() ==
+          StringView(u8"the project closed, before this call finished"));
+    CHECK(server.CallsInFlight() == 0u);
+    CHECK(states == 1u);
+}

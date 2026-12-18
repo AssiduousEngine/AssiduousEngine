@@ -34,6 +34,20 @@ namespace foundation::mcp
         // A call waiting on a tool whose caller left ends there: the tool's state for it goes.
         m_http.SetAbandonHandler([this](const http::HttpRequest& request)
                                  { m_server->AbandonCall(request.sequence); });
+        // A call still waiting when the host stops ends with an error saying why, so its agent is
+        // told rather than left with a closed connection.
+        m_http.SetStopHandler(
+            [this](const http::HttpRequest& request) -> Optional<http::HttpResponse>
+            {
+                Optional<String> line = m_server->StopCall(
+                    request.sequence, request.BodyText(),
+                    Format(u8"{}, before this call finished", m_stopReason).AsView());
+                if (!line.HasValue())
+                {
+                    return {};
+                }
+                return http::HttpResponse::Json(200, line.Value().AsView());
+            });
         m_http.SetStreamHandler(
             [this](const http::HttpRequest&, RefPtr<http::SseStream> stream)
             {
@@ -44,8 +58,9 @@ namespace foundation::mcp
         return true;
     }
 
-    void McpHttpHost::Stop()
+    void McpHttpHost::Stop(StringView why)
     {
+        m_stopReason = String(why);
         for (RefPtr<http::SseStream>& listener : m_listeners)
         {
             listener->Close();

@@ -272,7 +272,7 @@ export namespace editor::app
         {
             m_userStarted = false;
             m_stopHeld = true;
-            Stop();
+            Stop(u8"the MCP host was stopped in the editor");
         }
         /// The MCP preferences changed: the user's own Start or Stop no longer holds, and the host
         /// follows the preferences again over `project`.
@@ -344,12 +344,17 @@ export namespace editor::app
         void SetPlugins(foundation::runtime::PluginHost* plugins) noexcept { m_session.plugins = plugins; }
 
         /// Stops the host: a waiting agent sees its connection close.
-        void Stop()
+        void Stop() { Stop(u8"the MCP host stopped"); }
+        /// Stops, answering each call still waiting with an error that gives `why` ("the project
+        /// closed"), so no agent is left with a connection closed unexplained.
+        void Stop(StringView why)
         {
             if (m_host && m_services.pluginTools != nullptr)
                 m_services.pluginTools->DetachServer(m_host->Server()); // its plugins' tools leave before it goes
             if (m_host && m_host->IsRunning())
                 m_activity.HostStopped(LocalNow()); // a host that never listened has nothing to stop
+            if (m_host)
+                m_host->Stop(why);
             m_host.Reset();
             m_operations.Reset();
             m_session.project = nullptr;

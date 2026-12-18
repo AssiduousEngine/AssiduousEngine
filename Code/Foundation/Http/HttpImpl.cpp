@@ -648,7 +648,19 @@ namespace foundation::http
     {
         for (const UniquePtr<Connection>& connection : m_connections)
         {
-            NotifyAbandoned(*connection);
+            Optional<HttpResponse> last;
+            if (connection->pending && m_stopHandler)
+            {
+                last = m_stopHandler(connection->request);
+            }
+            if (last.HasValue())
+            {
+                WriteResponse(connection->socket, last.Value());
+            }
+            else
+            {
+                NotifyAbandoned(*connection);
+            }
         }
         m_connections.Clear();
         for (RefPtr<SseStream>& stream : m_streams)

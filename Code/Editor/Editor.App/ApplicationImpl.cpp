@@ -177,7 +177,7 @@ namespace editor::app
             self->m_home.Reset();
             self->m_pages->CloseAll(); // close them while the project's services still live
             if (self->m_mcp)
-                self->m_mcp->Stop(); // no agent call may run against services that are going away
+                self->m_mcp->Stop(u8"the project closed"); // no agent call may run against services that are going away; one waiting is told why
             if (self->m_export)
                 self->m_export->SetProject(nullptr);
             self->m_creation.SetProject(nullptr);
@@ -1783,6 +1783,8 @@ namespace editor::app
             m_window.Host()->RemoveWindowEventListener(m_focusListener);
         m_focusListener = 0;
         m_session.Close(); // the MCP host, the cook, the native module and the resources, in order
+        if (m_mcp)
+            m_mcp->Stop(u8"the editor closed");
         m_mcp.Reset();
         m_cookService.Shutdown(); // joins a cook in flight
         if (m_embeddedApp)

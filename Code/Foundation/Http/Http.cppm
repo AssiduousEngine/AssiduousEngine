@@ -281,6 +281,14 @@ export namespace foundation::http
         {
             m_abandonHandler = Move(handler);
         }
+        /// Called, as the server stops, for each request still waiting: what it answers is sent
+        /// before the connection closes, and the request counts as answered rather than abandoned;
+        /// nothing abandons it. A waiting peer hears that it will not be answered rather than
+        /// seeing its connection close unexplained.
+        void SetStopHandler(Function<Optional<HttpResponse>(const HttpRequest&)> handler)
+        {
+            m_stopHandler = Move(handler);
+        }
 
         /// One pump: accept, read, dispatch and write. Returns the number of requests
         /// answered this call (0: nothing happened; callers may sleep briefly on 0). A
@@ -320,6 +328,7 @@ export namespace foundation::http
         Function<Optional<HttpResponse>(const HttpRequest&)> m_handler;
         Function<void(const HttpRequest&, RefPtr<SseStream>)> m_streamHandler;
         Function<void(const HttpRequest&)> m_abandonHandler;
+        Function<Optional<HttpResponse>(const HttpRequest&)> m_stopHandler;
         u64 m_nextSequence = 0;
     };
 

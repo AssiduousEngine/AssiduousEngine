@@ -455,6 +455,39 @@ export namespace foundation::mcp
                 }
             }
         }
+        /// The host is stopping with this call unfinished: it ends with an error result saying
+        /// `why`, its state destroyed, and the response line to send its caller is returned. `line`
+        /// is the call's message, for its id. Nothing when the id names no call in flight.
+        [[nodiscard]] Optional<String> StopCall(u64 callId, StringView line, StringView why)
+        {
+            if (callId == 0)
+            {
+                return {};
+            }
+            for (usize i = 0; i < m_calls.Size(); ++i)
+            {
+                if (m_calls[i].call.id != callId)
+                {
+                    continue;
+                }
+                json::ParseResult parsed = json::Parse(line);
+                const JsonValue id = (parsed.ok && parsed.value.IsObject()) ? parsed.value.Get(u8"id")
+                                                                           : JsonValue::MakeNull();
+                CallEntry stopped = Move(m_calls[i]);
+                m_calls.RemoveAt(i);
+                JsonValue item = JsonValue::MakeObject();
+                item.Set(u8"type", JsonValue::MakeString(u8"text"));
+                item.Set(u8"text", JsonValue::MakeString(String(why)));
+                JsonValue result = JsonValue::MakeObject();
+                result.Set(u8"isError", JsonValue::MakeBool(true));
+                JsonValue content = JsonValue::MakeArray();
+                content.Add(Move(item));
+                result.Set(u8"content", Move(content));
+                Report(stopped, ToolCallPhase::Finished, true, why);
+                return detail::MakeResult(id, Move(result)).ToString();
+            }
+            return {};
+        }
         /// How many calls are in flight: answered NotFinished, not yet answered or abandoned.
         [[nodiscard]] usize CallsInFlight() const noexcept { return m_calls.Size(); }
         void RegisterResource(String uri, String name, String mimeType, String description,

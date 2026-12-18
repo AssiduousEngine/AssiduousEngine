@@ -56,7 +56,10 @@ export namespace foundation::mcp
         McpHttpHost& operator=(const McpHttpHost&) = delete;
 
         [[nodiscard]] bool Start(const McpHttpConfig& config);
-        void Stop();
+        void Stop() { Stop(u8"the MCP host stopped"); }
+        /// Stops, answering each call still waiting with an error that gives `why` ("the project
+        /// closed").
+        void Stop(StringView why);
         [[nodiscard]] bool IsRunning() const noexcept { return m_http.IsRunning(); }
         [[nodiscard]] u16 BoundPort() const noexcept { return m_http.BoundPort(); }
         /// A tool call is waiting on a not-finished tool: keep pumping until it is answered.
@@ -81,6 +84,8 @@ export namespace foundation::mcp
         McpServer* m_server;
         http::HttpServer m_http;
         String m_token;
+        /// Why the host is stopping, for the calls it ends unfinished.
+        String m_stopReason;
         Array<RefPtr<http::SseStream>> m_listeners;
     };
 }
