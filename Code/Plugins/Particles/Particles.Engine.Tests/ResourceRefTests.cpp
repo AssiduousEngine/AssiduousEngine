@@ -279,12 +279,15 @@ TEST_CASE("particles: play and stop before the effect attaches hold when it does
     CHECK(Alive(*manager->Get(stopped)) == 0);
 }
 
-TEST_CASE("particles: a version 1 effect record reads as playing")
+// Before autoPlay the component was never versioned: every scene and prefab saved then holds its
+// records at version 0, and they must still load.
+TEST_CASE("particles: an unversioned effect record reads as playing")
 {
     particles::RegisterParticleComponentReflection();
     const TypeInfo& type = TypeOf<particles::ParticleEffectComponent>();
     CHECK(type.dataVersion == 2u);
-    CHECK(type.minReadDataVersion == 1u);
+    CHECK(type.readsLegacyData);
+    CHECK(type.minReadDataVersion == 0u);
     foundation::xml::XmlDocument doc(DefaultAllocator());
     REQUIRE(doc.Parse(u8"<root><string name=\"effect\">00000000-0000-0000-0000-000000000000</string>"
                       u8"<string name=\"mesh\">00000000-0000-0000-0000-000000000000</string>"
@@ -293,12 +296,12 @@ TEST_CASE("particles: a version 1 effect record reads as playing")
                       u8"<f32 name=\"lightRange\">7</f32><bool name=\"visible\">true</bool></root>") ==
             foundation::xml::XmlResult::Ok);
     foundation::xml::XmlSerializer reader(doc);
-    const SerializedDataVersion chain[] = {{type.id, 1}};
+    const SerializedDataVersion chain[] = {{type.id, 0}};
     reader.PushVersionScope(chain, 1);
     particles::ParticleEffectComponent c; // a fresh component, as a load reads into
     particles::Serialize(reader, c);
     reader.PopVersionScope();
-    CHECK(reader.IsOk()); // no autoPlay field asked of a v1 record
+    CHECK(reader.IsOk()); // no autoPlay field asked of an older record
     CHECK(c.lightRange == doctest::Approx(7.0f));
     CHECK(c.autoPlay);
 }

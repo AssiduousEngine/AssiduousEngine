@@ -29,8 +29,8 @@ namespace particles
             .Attribute("description",
                        String(u8"Plays a particle effect at the entity: billboards, trails, meshes "
                               u8"or lights."))
-            .DataVersion(2)           // v2: autoPlay
-            .ReadsDataVersionsFrom(1) // a v1 record plays as it attaches
+            .DataVersion(2)           // v2: autoPlay (no record was written at v1)
+            .ReadsDataVersionsFrom(0) // an older, unversioned record plays as it attaches
             // Script: ParticleEffectComponent.of(entity) reaches the live visible/meshScale/light*
             // data. play/stop/setEffect are instance operations, on scene.particles (keyed
             // by entity).

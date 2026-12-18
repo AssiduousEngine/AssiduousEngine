@@ -164,7 +164,7 @@ export namespace particles
         foundation::core::Serialize(ar, "lightIntensity", c.lightIntensity);
         foundation::core::Serialize(ar, "lightRange", c.lightRange);
         foundation::core::Serialize(ar, "visible", c.visible);
-        if (ar.Mode() == SerializeMode::Write || ar.Version() >= 2) // v1 records read as playing
+        if (ar.Mode() == SerializeMode::Write || ar.Version() >= 2) // older records read as playing
         {
             foundation::core::Serialize(ar, "autoPlay", c.autoPlay);
         }
