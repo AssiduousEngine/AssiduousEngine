@@ -17,6 +17,8 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   `onStart`) now apply when it loads, and across a reload.
 - Particles: each system sets how far its stretched billboards lengthen with speed (Stretch,
   0.1 as before). Effects cook again.
+- Animation: a one-shot fires its clip's events, as the main clip does, so an attack played with
+  `playOneShot` can drive its hit and its effects from `onAnimationEvent`.
 
 ### Changed
 

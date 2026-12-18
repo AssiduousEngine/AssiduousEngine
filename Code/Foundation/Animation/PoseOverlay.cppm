@@ -12,8 +12,10 @@
 ///  - a fade from a held pose: the pose as it was shown, held and faded into the pose underneath
 ///    (a crossfade when a player's clip changes: the old clip's last pose eases into the new clip).
 /// A player owns one and applies it after its own pose and before its pose modifiers, so inverse
-/// kinematics still holds a foot to the ground during a one-shot. A one-shot moves no root and
-/// fires no clip events: it is a look laid over the character, not its locomotion.
+/// kinematics still holds a foot to the ground during a one-shot. A one-shot moves no root: it is
+/// a look laid over the character, not its locomotion. It fires its clip's events as it passes
+/// them (an attack's hit), through the player's handler; one driven from outside or being stopped
+/// fires none.
 
 module;
 #include "Core/Prelude.h"
@@ -129,9 +131,10 @@ export namespace foundation::animation
         /// once whose end Update has still to report.
         [[nodiscard]] bool Active() const noexcept { return m_clip != nullptr || m_holdLeft > 0.0f || m_endedNow; }
 
-        /// Advances by `deltaTime`. True when a one-shot ended in this step (it played its last
-        /// loop and blended out, or a stop finished blending it out).
-        bool Update(f32 deltaTime)
+        /// Advances by `deltaTime`, firing through `handler` the one-shot's clip events it
+        /// passes. True when a one-shot ended in this step (it played its last loop and blended
+        /// out, or a stop finished blending it out).
+        bool Update(f32 deltaTime, const AnimationEventHandler* handler = nullptr)
         {
             bool ended = m_endedNow;
             m_endedNow = false;
@@ -143,7 +146,12 @@ export namespace foundation::animation
             {
                 return ended; // a driven one-shot moves only when its driver says
             }
+            const f32 from = m_time;
             m_time += deltaTime * m_settings.speed;
+            if (!m_stopping)
+            {
+                FireEvents(from, m_time, handler);
+            }
             if (m_stopping)
             {
                 m_stopLeft = Max(0.0f, m_stopLeft - deltaTime);
@@ -211,6 +219,36 @@ export namespace foundation::animation
         }
 
     private:
+        // Fires the events between two of its times (all plays, in clip seconds), in order: each
+        // after `from` and up to `to`, as a clip player fires them, and none past its last play.
+        // A later play's event at its start fires as that play begins.
+        void FireEvents(f32 from, f32 to, const AnimationEventHandler* handler) const
+        {
+            const f32 duration = m_clip->duration;
+            if (handler == nullptr || !*handler || m_clip->Events().IsEmpty() || duration <= 0.0f)
+            {
+                return;
+            }
+            const i32 first = static_cast<i32>(Floor(from / duration));
+            i32 last = static_cast<i32>(Floor(to / duration));
+            if (m_settings.loops >= 0)
+            {
+                to = Min(to, TotalSeconds());
+                last = Min(last, m_settings.loops);
+            }
+            for (i32 play = first; play <= last; ++play)
+            {
+                for (const AnimationEvent& fired : m_clip->Events())
+                {
+                    const f32 at = static_cast<f32>(play) * duration + fired.time;
+                    if (at > from && at <= to)
+                    {
+                        (*handler)(fired.name.AsView(), fired.time);
+                    }
+                }
+            }
+        }
+
         // All its plays, in clip seconds; -1 while it loops until stopped.
         [[nodiscard]] f32 TotalSeconds() const noexcept
         {

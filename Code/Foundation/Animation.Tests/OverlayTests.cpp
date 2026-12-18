@@ -113,6 +113,45 @@ TEST_CASE("overlay: a one-shot plays its loops, or until stopped, and a stop ble
     CHECK(Run(player, 0.01f) == 1);
 }
 
+TEST_CASE("overlay: a one-shot fires its clip's events each play, and none once stopping")
+{
+    Skeleton skeleton{1};
+    OneBone(skeleton);
+    AnimationClip stand{u8"Stand", 1.0f, true};
+    Holding(stand, 0.0f);
+    stand.AddEvent(0.7f, u8"Step");
+    AnimationClip slash{u8"Slash", 0.5f, false};
+    Holding(slash, 1.0f);
+    slash.AddEvent(0.0f, u8"Swing");
+    slash.AddEvent(0.25f, u8"Hit");
+    AnimationPlayer player{skeleton};
+    Array<String> heard;
+    player.SetEventHandler([&heard](StringView name, f32) { heard.PushBack(String(name)); });
+    player.Play(&stand);
+    player.Update(0.01f);
+
+    // Twice: the second play's swing fires as it starts, the first play's never (it is the
+    // starting time, as a clip's).
+    player.Overlay().PlayOneShot(slash, OneShotSettings{1.0f, 0.0f, 0.0f, 1});
+    (void)Run(player, 1.2f);
+    REQUIRE(heard.Size() == 4);
+    CHECK(heard[0].AsView() == StringView(u8"Hit"));
+    CHECK(heard[1].AsView() == StringView(u8"Swing"));
+    CHECK(heard[2].AsView() == StringView(u8"Step"));
+    CHECK(heard[3].AsView() == StringView(u8"Hit"));
+
+    // Stopped before its hit: no hit.
+    heard.Clear();
+    player.Overlay().PlayOneShot(slash, OneShotSettings{1.0f, 0.0f, 0.0f, 0});
+    (void)Run(player, 0.1f);
+    player.Overlay().StopOneShot(0.3f);
+    (void)Run(player, 0.4f);
+    for (const String& name : heard)
+    {
+        CHECK(name.AsView() != StringView(u8"Hit"));
+    }
+}
+
 TEST_CASE("overlay: a crossfade eases from the old clip's pose into the new one")
 {
     Skeleton skeleton{1};

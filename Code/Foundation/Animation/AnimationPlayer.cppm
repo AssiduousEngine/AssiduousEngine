@@ -165,7 +165,7 @@ export namespace foundation::animation
             }
             if (overlaid)
             {
-                m_oneShotEnded = m_overlay.Update(deltaTime) || m_oneShotEnded;
+                m_oneShotEnded = m_overlay.Update(deltaTime, &m_eventHandler) || m_oneShotEnded;
                 m_matricesDirty = true;
             }
             if (!playing)

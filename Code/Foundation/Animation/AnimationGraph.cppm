@@ -1096,7 +1096,7 @@ export namespace foundation::animation
             const Span<BoneTransform> final{m_finalPoses.Data(), m_finalPoses.Size()};
             if (m_overlay.Active())
             {
-                m_oneShotEnded = m_overlay.Update(deltaTime) || m_oneShotEnded;
+                m_oneShotEnded = m_overlay.Update(deltaTime, &m_eventHandler) || m_oneShotEnded;
                 m_overlay.Apply(*m_skeleton, final);
             }
             m_modifiers.Apply(*m_skeleton, final);

@@ -195,6 +195,33 @@ TEST_CASE("animation: a graph's entity takes a one-shot over its graph")
     CHECK(ended.Size() == 1);
 }
 
+TEST_CASE("animation: a one-shot's clip events are posted to the entity")
+{
+    // An attack played as a one-shot over the idle drives its hit from its clip's event.
+    Stage stage;
+    (void)stage.Animator(Holding(u8"Stand", 0.0f));
+    engine::animation::AnimationSubsystem subsystem;
+    Listener listener;
+    stage.level.AddEntityEventSink(listener);
+    subsystem.OnSystemsReady(stage.level);
+    stage.Run(0.05f);
+
+    auto& a = *stage.level.GetSystem<engine::animation::SkeletalAnimationComponentManager>()->Edit(stage.hero);
+    RefPtr<animation::AnimationClip> slash = Holding(u8"Slash", 1.0f, 0.5f);
+    slash->AddEvent(0.25f, u8"Hit");
+    a.oneShot.clip.SetDirect(slash);
+    a.oneShot.settings = animation::OneShotSettings{1.0f, 0.1f, 0.1f, 0};
+    a.oneShot.pending = true;
+
+    stage.Run(0.4f);
+    subsystem.Update(0.0f);
+    REQUIRE(listener.events.Size() == 1);
+    CHECK(listener.events[0].AsView() == StringView(u8"Hit"));
+
+    stage.level.RemoveEntityEventSink(listener);
+    subsystem.OnDestroying(stage.level);
+}
+
 TEST_CASE("animation: a clip's events are posted to the entity")
 {
     // The player fired its events into a handler nobody set: an authored footstep or hit marker
