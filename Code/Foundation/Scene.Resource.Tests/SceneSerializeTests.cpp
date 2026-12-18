@@ -801,6 +801,69 @@ TEST_CASE("prefab: scenes save instances as ref+deltas and restore them (overrid
     CHECK(!loadedHealth->Has(lInst));                   // remove
 }
 
+TEST_CASE("prefab: an entity under a member is under it again once the instance respawns")
+{
+    // Its parent is not in the stream's entities but respawns from the prefab, after them.
+    Scene author(DefaultAllocator(), u8"author");
+    EntityHandle root = author.CreateEntity(u8"Turret");
+    EntityHandle barrel = author.CreateEntity(u8"Barrel");
+    author.SetParent(barrel, root);
+    MemoryStream payload;
+    REQUIRE(CapturePrefab(author, root, payload).IsOk());
+
+    const Guid prefabId{0x51, 0x52};
+    Scene level(DefaultAllocator(), u8"level");
+    (void)payload.Seek(0, SeekOrigin::Begin);
+    EntityHandle inst = SpawnPrefab(level, payload, prefabId);
+    REQUIRE(inst.IsAssigned());
+    EntityHandle liveBarrel = level.GetFirstChild(inst);
+    EntityHandle flash = level.CreateEntity(u8"Flash");
+    level.SetParent(flash, liveBarrel);
+    const Guid flashId = level.GetEntityId(flash);
+    const Guid barrelId = level.GetEntityId(liveBarrel);
+
+    auto roundTrip = [](Scene& from, Scene& to)
+    {
+        MemoryStream saved;
+        {
+            BinarySerializer w(saved, SerializeMode::Write);
+            SerializeScene(w, from);
+            REQUIRE(w.IsOk());
+        }
+        (void)saved.Seek(0, SeekOrigin::Begin);
+        BinarySerializer r(saved, SerializeMode::Read);
+        SerializeScene(r, to);
+        REQUIRE(r.IsOk());
+    };
+
+    // Loaded and saved again with no resolve between, as a transcode does: the link is still
+    // in the stream.
+    Scene loaded(DefaultAllocator(), u8"loaded");
+    roundTrip(level, loaded);
+    Scene transcoded(DefaultAllocator(), u8"transcoded");
+    roundTrip(loaded, transcoded);
+
+    const Span<const byte> payloadBytes = payload.Bytes();
+    ResolveScenePrefabs(transcoded,
+                        Function<UniquePtr<IStream>(const Guid&)>{
+                            [&payloadBytes, prefabId](const Guid& id) -> UniquePtr<IStream>
+                            {
+                                if (id != prefabId)
+                                {
+                                    return UniquePtr<IStream>{};
+                                }
+                                auto stream = MakeUnique<MemoryStream>(DefaultAllocator());
+                                (void)stream->Write(payloadBytes.Data(), payloadBytes.Size());
+                                (void)stream->Seek(0, SeekOrigin::Begin);
+                                return UniquePtr<IStream>(stream.Release(), DefaultAllocator());
+                            }});
+
+    EntityHandle loadedFlash = transcoded.FindEntity(flashId);
+    REQUIRE(loadedFlash.IsAssigned());
+    REQUIRE(transcoded.GetParent(loadedFlash).IsAssigned());
+    CHECK(transcoded.GetEntityId(transcoded.GetParent(loadedFlash)) == barrelId);
+}
+
 TEST_CASE("prefab: destroyed members stay destroyed across save/load")
 {
     Scene author(DefaultAllocator(), u8"author");

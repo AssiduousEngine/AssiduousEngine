@@ -325,6 +325,31 @@ namespace foundation::scene
 
     usize Scene::PendingPrefabInstanceCount() const noexcept { return m_pendingPrefabs.Size(); }
 
+    void Scene::AddPendingParent(const Guid& child, const Guid& parent)
+    {
+        m_pendingParents.InsertOrAssign(child, parent);
+    }
+
+    Guid Scene::PendingParent(const Guid& child) const
+    {
+        const Guid* parent = m_pendingParents.Find(child);
+        return (parent != nullptr) ? *parent : Guid{};
+    }
+
+    void Scene::LinkPendingParents()
+    {
+        for (const auto& kv : m_pendingParents)
+        {
+            EntityHandle child = FindEntity(kv.key);
+            EntityHandle parent = FindEntity(kv.value);
+            if (child.IsAssigned() && parent.IsAssigned() && !GetParent(child).IsAssigned())
+            {
+                SetParent(child, parent);
+            }
+        }
+        m_pendingParents.Clear();
+    }
+
     void Scene::ForEachPendingPrefabInstance(const Function<void(PendingPrefabInstance&)>& fn)
     {
         for (const UniquePtr<PendingPrefabInstance>& p : m_pendingPrefabs)

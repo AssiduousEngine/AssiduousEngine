@@ -24,6 +24,9 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- Scenes: an entity placed under one of a prefab instance's entities stays under it when the
+  scene is loaded again, in the editor and in the game. It came back as a root, so a bone
+  attachment added under an imported model's instance lost its animator.
 - Editor: a page opened over an uncooked project shows everything once the cook finishes. The
   cook made only what the page referred to when it opened, so what those assets refer to in turn
   (a terrain's splat weights and textures) was never cooked: the terrain stayed untextured and its

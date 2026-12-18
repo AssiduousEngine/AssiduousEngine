@@ -128,7 +128,9 @@ namespace foundation::scene
                 String ename = String(scene.GetEntityName(e));
                 u8 active = scene.IsActive(e) ? 1u : 0u;
                 EntityHandle parent = scene.GetParent(e);
-                Guid parentId = parent.IsAssigned() ? scene.GetEntityId(parent) : Guid{};
+                // A link a load parked for a member not respawned yet is written as it was read.
+                Guid parentId =
+                    parent.IsAssigned() ? scene.GetEntityId(parent) : scene.PendingParent(id);
                 Transform t = scene.GetLocalTransform(e);
                 detail::SerializeGuid(ar, "id", id);
                 foundation::core::Serialize(ar, "name", ename);
@@ -184,6 +186,12 @@ namespace foundation::scene
                     if (child.IsAssigned() && parent.IsAssigned())
                     {
                         scene.SetParent(child, parent);
+                    }
+                    else if (child.IsAssigned())
+                    {
+                        // A member of an instance, which respawns after the entities: its
+                        // resolve pass makes the link.
+                        scene.AddPendingParent(ids[i], parents[i]);
                     }
                 }
             }
@@ -1803,6 +1811,9 @@ namespace foundation::scene
             detail::ApplyPendingDeltas(scene,
                                        scene.FindPrefabInstanceByRoot(scene.GetEntityId(root)), *p);
         }
+
+        // Entities someone parented under a member go back under it now that it exists.
+        scene.LinkPendingParents();
     }
 
     u32 RebuildPrefabInstances(Scene& scene, const Guid& prefabId, Span<const byte> payload,

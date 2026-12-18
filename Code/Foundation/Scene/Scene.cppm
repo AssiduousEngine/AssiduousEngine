@@ -360,6 +360,15 @@ export namespace foundation::scene
         /// load and save cycle without ResolveScenePrefabs stays lossless).
         void ForEachPendingPrefabInstance(const Function<void(PendingPrefabInstance&)>& fn);
 
+        /// Parks a parent link a load could not make: `parent` is not in the scene yet (a member
+        /// of a parked instance, there once the instance respawns).
+        void AddPendingParent(const Guid& child, const Guid& parent);
+        /// The parent a load parked for `child`, or the nil guid.
+        [[nodiscard]] Guid PendingParent(const Guid& child) const;
+        /// Makes every parked parent link whose two ends are now in the scene, and drops it. A
+        /// link to a parent that never came back is dropped too: the child stays a root.
+        void LinkPendingParents();
+
         // ---- transform hierarchy ----
 
         void SetLocalTransform(EntityHandle entity, const Transform& transform);
@@ -885,6 +894,8 @@ export namespace foundation::scene
         // per instance. When two states share a root, it names the first, as a scan would.
         HashMap<Guid, PrefabInstanceState*> m_prefabInstanceByRoot;
         Array<UniquePtr<PendingPrefabInstance>> m_pendingPrefabs;
+        // Child guid -> the parent guid a load could not link yet.
+        HashMap<Guid, Guid> m_pendingParents;
         u32 m_aliveCount = 0;
         u64 m_revision = 0;
 
