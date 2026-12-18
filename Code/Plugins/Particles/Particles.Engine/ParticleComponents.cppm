@@ -386,7 +386,7 @@ export namespace particles
                     v = TransformDirection(v, xform);
                 }
                 o.velocity = v;
-                o.stretch = stretch ? 0.1f : 0.0f;
+                o.stretch = stretch ? sys.stretchScale : 0.0f;
                 bmin = Float3{Min(bmin.x, p.x), Min(bmin.y, p.y), Min(bmin.z, p.z)};
                 bmax = Float3{Max(bmax.x, p.x), Max(bmax.y, p.y), Max(bmax.z, p.z)};
             }

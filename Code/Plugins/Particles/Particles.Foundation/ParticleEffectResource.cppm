@@ -119,7 +119,10 @@ export namespace particles
     }
 
     // `effectLinks`: the layout before a system owned its sub-emitters (see SerializeEffect), with none.
-    inline void SerializeSystem(ISerializer& ar, ParticleEffect& fx, i32 index, bool effectLinks = false)
+    // `stretch`: false for the layout before a system carried its stretch scale, which then keeps
+    // the 0.1 every stretched billboard drew with.
+    inline void SerializeSystem(ISerializer& ar, ParticleEffect& fx, i32 index, bool effectLinks = false,
+                                bool stretch = true)
     {
         const bool reading = ar.Mode() == SerializeMode::Read;
         i32 maxParticles = reading ? 0 : fx.GetSystem(index)->MaxParticles();
@@ -158,6 +161,10 @@ export namespace particles
         core::Serialize(ar, "sort", sys->sortParticles);
         core::Serialize(ar, "soft", sys->softParticles);
         core::Serialize(ar, "softDistance", sys->softDistance);
+        if (stretch)
+        {
+            core::Serialize(ar, "stretch", sys->stretchScale);
+        }
         core::Serialize(ar, "trail", sys->trail);
         core::Serialize(ar, "flipbook", sys->flipbook);
         core::Serialize(ar, "prewarm", sys->prewarmTime);
@@ -213,7 +220,8 @@ export namespace particles
     /// effect's own list of links each into a system on every other system's births or deaths
     /// (the authoring asset's data version 0); read, each becomes a sub-emitter of every system but
     /// the one it spawns into, as it behaved.
-    inline void SerializeEffect(ISerializer& ar, ParticleEffect& fx, bool effectLinks = false)
+    inline void SerializeEffect(ISerializer& ar, ParticleEffect& fx, bool effectLinks = false,
+                                bool stretch = true)
     {
         const bool reading = ar.Mode() == SerializeMode::Read;
         if (reading)
@@ -228,7 +236,7 @@ export namespace particles
         for (u32 i = 0; i < systemCount; ++i)
         {
             ar.BeginObject();
-            SerializeSystem(ar, fx, static_cast<i32>(i), reading && effectLinks);
+            SerializeSystem(ar, fx, static_cast<i32>(i), reading && effectLinks, stretch);
             if (!ar.IsPayloadOk())
             {
                 return; // refused above: do not read the next system's budget from a shifted stream
@@ -364,8 +372,9 @@ export namespace particles
     }
 
     // v1: curves of Core's keys and gradients, size as `size`, `separateAxes` and `sizeY`. v2: each
-    // system owns its sub-emitters; there are no effect-level links. Each bump cooks effects again.
-    RTTI_DEFINE_OBJECT_VERSIONED(ParticleEffectResource, "rtti::particles", 2)
+    // system owns its sub-emitters; there are no effect-level links. v3: each system its stretch
+    // scale. Each bump cooks effects again.
+    RTTI_DEFINE_OBJECT_VERSIONED(ParticleEffectResource, "rtti::particles", 3)
 }
 
 export namespace particles

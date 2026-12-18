@@ -219,6 +219,8 @@ TEST_CASE("particles.pipeline: a version 0 asset's effect links are read onto it
         CHECK(fx.GetSystem(0)->subEmitters[0].childSystemIndex == 1);
         CHECK(fx.GetSystem(0)->subEmitters[0].spawnCount == 40);
         CHECK(fx.GetSystem(1)->subEmitters.IsEmpty());
+        // Written before a system carried its stretch scale: the 0.1 it drew with.
+        CHECK(fx.GetSystem(0)->stretchScale == doctest::Approx(0.1f));
     }
     (void)RemoveDirectoryRecursive(u8"scratch_pfx_v0_db");
 }

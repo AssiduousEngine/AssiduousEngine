@@ -65,7 +65,8 @@ export namespace particles
         {
             pipeline::Asset::Serialize(ar); // fileName (unused for authored effects)
             // the authored effect graph; a version 0 asset's effect-level links read onto its systems
-            SerializeEffect(ar, m_effect, ar.Mode() == SerializeMode::Read && ar.Version() < 1);
+            const bool reading = ar.Mode() == SerializeMode::Read;
+            SerializeEffect(ar, m_effect, reading && ar.Version() < 1, !reading || ar.Version() >= 2);
             core::Serialize(ar, "texturePaths", m_systemTexturePaths); // edit-time soft refs
         }
 
@@ -92,8 +93,9 @@ export namespace particles
         // v5: curves of Core's keys and gradients; size over lifetime is `size`, `separateAxes` and
         // `sizeY` (the cooked resource's data version 1).
         // v6: each system its sub-emitters (the cooked resource's data version 2).
+        // v7: each system its stretch scale (the cooked resource's data version 3).
         // Each bump makes stale products re-cook in the new format (the strict reader needs the new keys).
-        [[nodiscard]] u32 Version() const override { return 6; }
+        [[nodiscard]] u32 Version() const override { return 7; }
         // What each system draws with is a runtime reference (the factory binds it at load): its
         // texture, its mesh and its materials, by id, or a texture by its edit-time path. Declared
         // so a cook of the effect cooks them too (otherwise a scene's first cook would reach the

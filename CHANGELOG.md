@@ -15,6 +15,8 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 - Particles: a particle effect's Auto Play, on by default, can be turned off so the effect waits
   for `scene.particles.play`. Play, stop and restart called before the effect has loaded (from
   `onStart`) now apply when it loads, and across a reload.
+- Particles: each system sets how far its stretched billboards lengthen with speed (Stretch,
+  0.1 as before). Effects cook again.
 
 ### Changed
 

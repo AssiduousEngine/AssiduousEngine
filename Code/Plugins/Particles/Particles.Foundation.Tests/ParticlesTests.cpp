@@ -1057,6 +1057,8 @@ TEST_CASE("particle reflection (batch 8): every authored field of a system, its 
     REQUIRE(IsContainer(*materials->type));
     CHECK(text(*FindProperty(system, "trail"), "visibleWhen") == String(u8"renderMode=5"));
     CHECK(text(*FindProperty(system, "flipbook"), "visibleWhen") == String(u8"renderMode=0,1,2,3"));
+    REQUIRE(FindProperty(system, "stretchScale") != nullptr);
+    CHECK(text(*FindProperty(system, "stretchScale"), "visibleWhen") == String(u8"renderMode=1"));
 
     // The budget goes through its setter (it reallocates the streams).
     ParticleEffect effect(u8"Sparks");

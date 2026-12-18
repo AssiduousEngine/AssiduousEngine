@@ -36,6 +36,7 @@ namespace
         fountain.renderMode = ParticleRenderMode::Billboard;
         fountain.sortParticles = true;
         fountain.softDistance = 1.25f;
+        fountain.stretchScale = 0.35f;
         fountain.emitter.mode = EmissionMode::Continuous;
         fountain.emitter.spawnRate = 250.0f;
         fountain.AddInitializer<PositionInitializer>().shape = EmissionShape::Cone(0.4f, 0.35f);
@@ -106,6 +107,7 @@ TEST_CASE("particles.pipeline: code effect -> cook -> Bind reconstructs an equiv
     CHECK(fountain->blendMode == ParticleBlendMode::Additive);
     CHECK(fountain->sortParticles == true);
     CHECK(fountain->softDistance == doctest::Approx(1.25f));
+    CHECK(fountain->stretchScale == doctest::Approx(0.35f));
     CHECK(fountain->emitter.spawnRate == doctest::Approx(250.0f));
     CHECK(fountain->InitializerCount() == 4);
     CHECK(fountain->BehaviorCount() == 2);

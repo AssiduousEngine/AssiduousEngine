@@ -46,7 +46,8 @@ A system's `ParticleRenderMode` picks how it draws:
 
 - **Billboards** (billboard, stretched, horizontal, vertical): the dedicated `ParticleRenderer`, one
   `ParticleBillboardRenderData` batch per (system, texture, blend), so a whole system is one
-  instanced draw and the particle count never reaches the draw-list sort.
+  instanced draw and the particle count never reaches the draw-list sort. A stretched billboard's
+  length is its size times one plus its speed times the system's `stretchScale` (0.1 by default).
 - **Trail**: camera-facing ribbons (`ParticleTrailRenderData`), drawn by the same renderer.
 - **Mesh**: a `MultiMeshRenderData` drawn by the shared instanced mesh renderer (`instanced-mesh.md`),
   with the component's mesh winning over the effect's and a material per submesh.
