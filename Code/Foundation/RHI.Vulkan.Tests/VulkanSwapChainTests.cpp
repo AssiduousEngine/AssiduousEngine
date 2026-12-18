@@ -4,6 +4,7 @@
 // Vulkan backend: the swapchain's surface format and its alternate view, from what a surface
 // offers. A desktop's surface offers BGRA formats, an Android phone's RGBA only; asked for BGRA
 // sRGB, a phone must still get an sRGB format, and its UNORM view to match. Pure; no device.
+#include <cstring>
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
 #include "RHI.Vulkan/VkIncludes.h"
@@ -74,6 +75,41 @@ namespace
             ++g_errorLines;
         return true; // swallowed
     }
+}
+
+namespace
+{
+    // The validation state the backend announced, and whether it came as an error.
+    bool g_announced = false;
+    bool g_announcedAsError = false;
+    bool CatchAnnouncement(void*, bool error, const char* utf8)
+    {
+        if (std::strstr(utf8, "validation layers:") != nullptr)
+        {
+            g_announced = true;
+            g_announcedAsError = g_announcedAsError || error;
+        }
+        return true; // swallowed
+    }
+}
+
+TEST_CASE("vk: the backend announces its validation state as information, not as an error")
+{
+    // A phone's log files every standard error line as an error, and "validation layers:
+    // DISABLED" is no fault.
+    g_announced = false;
+    g_announcedAsError = false;
+    SetLogSink(&CatchAnnouncement, nullptr);
+    Backend* backend = nullptr;
+    (void)vk::CreateBackend(vk::VkBackendDesc{}, backend);
+    SetLogSink(nullptr, nullptr);
+    if (backend == nullptr)
+    {
+        return; // no Vulkan loader here
+    }
+    backend->Destroy();
+    CHECK(g_announced);
+    CHECK_FALSE(g_announcedAsError);
 }
 
 TEST_CASE("vk: a failing call is reported once at its site, not every time it repeats")

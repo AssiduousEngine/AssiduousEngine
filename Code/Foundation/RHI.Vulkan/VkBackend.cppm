@@ -285,15 +285,16 @@ export namespace foundation::rhi::vk
             // validates every command, so a profile taken with it on measures the layer.
             if (enableValidation)
             {
-                std::fprintf(stderr,
-                             "[Vulkan] validation layers: ENABLED - this build has device "
-                             "validation enabled, which is known to be slow. For real numbers "
-                             "use a build with device validation disabled (RelWithDebInfo, or "
-                             "--no-gpu-validation).\n");
+                LogInfo("[Vulkan] validation layers: ENABLED - this build has device "
+                        "validation enabled, which is known to be slow. For real numbers "
+                        "use a build with device validation disabled (RelWithDebInfo, or "
+                        "--no-gpu-validation).");
             }
             else
             {
-                std::fprintf(stderr, "[Vulkan] validation layers: DISABLED\n");
+                // Information, not standard error: a phone's log files every standard error
+                // line as an error.
+                LogInfo("[Vulkan] validation layers: DISABLED");
             }
 
             // ---- Application info ----
