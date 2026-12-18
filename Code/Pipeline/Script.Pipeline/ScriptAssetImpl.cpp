@@ -540,6 +540,13 @@ namespace pipeline{
         {
             return Status{ErrorCode::InvalidArgument};
         }
+        // An asset made before its class is named (New Asset with no class of its name) cooks to the
+        // empty class: nothing to instantiate, which the engine reads as no class rather than a fault.
+        if (native.className.IsEmpty())
+        {
+            BehaviorClassSource empty;
+            return ctx.output->WriteObject(empty);
+        }
         const TypeInfo* type = FindNativeBehaviorClass(native.className.AsView());
         if (type == nullptr)
         {

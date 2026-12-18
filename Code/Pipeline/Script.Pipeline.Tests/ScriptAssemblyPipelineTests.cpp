@@ -362,3 +362,21 @@ TEST_CASE("script assembly: a project's local files are written beside it when i
     RefPtr<ISerializable> record = bed.outputDb->GetInstance(game->Id())->ReadObject();
     CHECK(ImageText(*Cast<ScriptAssemblySource>(record.Get())) == StringView(u8"Game/Player.si;"));
 }
+
+// A native behaviour asset made before its class is named (New Asset with no class of its name) cooks
+// to the empty class, which the engine reads as nothing to instantiate: no error.
+TEST_CASE("script assembly: a native behaviour asset naming no class cooks to the empty class")
+{
+    Bed bed;
+    content::Instance* product = bed.outputDb->RootGroup()->CreateInstance(u8"Unnamed", BehaviorClassSource::StaticType());
+    REQUIRE(product != nullptr);
+    NativeBehaviorAsset asset;
+    NativeBehaviorAssetBuilder builder;
+    pipeline::AssetBuildContext ctx{DefaultAllocator()};
+    ctx.output = product;
+    CHECK(builder.Build(asset, ctx).IsOk());
+    const RefPtr<ISerializable> object = product->ReadObject();
+    const auto* cooked = Cast<BehaviorClassSource>(object.Get());
+    REQUIRE(cooked != nullptr);
+    CHECK(cooked->className.IsEmpty());
+}

@@ -40,6 +40,7 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- Scripts: a native behaviour asset made before its class is named cooks to an empty class, which runs nothing; its cook failed with "native class '' is not registered" until the class was named.
 - Editor: an older project's files are placed in their groups' folders once the editor, the MCP host, the cook and the export have registered every type; opening placed them before the pipeline's and the plugins' types were known, so the files of models, fonts, audio and other plugin assets stayed where they were.
 - Fonts: a bitmap (raster-ramp) font's text larger than its largest bake is drawn at the size asked for, scaled up from that bake; it was drawn at the largest bake, so a big title came out small.
 - GUI: a game exported from a project that names no default UI font draws its text with the built-in Roboto, as the editor does; it drew no text at all, the font being read from a data folder exports do not ship.
