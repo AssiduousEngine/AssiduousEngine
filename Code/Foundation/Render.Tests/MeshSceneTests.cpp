@@ -551,3 +551,38 @@ TEST_CASE("mesh scene: grouping jobs pack light batches together and give a heav
     REQUIRE(starts.Size() == 2u);
     CHECK(starts[1] == 7u);
 }
+
+TEST_CASE("material override: each width of property takes a mesh's own value")
+{
+    // A float3 written as a Float4 was refused as wider than the property, and the mesh kept the
+    // material's value.
+    RefPtr<foundation::materials::Material> material = foundation::materials::MaterialBuilder(u8"widths")
+                                                           .Shader(u8"forward")
+                                                           .Float(u8"One")
+                                                           .Float2(u8"Two")
+                                                           .Float3(u8"Three")
+                                                           .Float4(u8"Four")
+                                                           .Build();
+    foundation::materials::MaterialInstance instance{material.Get()};
+    const Float4 value{0.25f, 0.5f, 0.75f, 1.0f};
+    const StringView names[] = {u8"One", u8"Two", u8"Three", u8"Four"};
+    for (u32 i = 0; i < 4; ++i)
+    {
+        MaterialPropertyOverride o;
+        o.name = String(names[i]);
+        o.size = (i + 1) * static_cast<u32>(sizeof(f32));
+        o.value = value;
+        o.ApplyTo(instance);
+    }
+    const f32* written = reinterpret_cast<const f32*>(instance.UniformData().Data());
+    const f32 expected[] = {value.x, value.y, value.z, value.w};
+    for (u32 i = 0; i < 4; ++i)
+    {
+        const foundation::materials::MaterialPropertyDef* def = material->FindProperty(names[i]);
+        REQUIRE(def != nullptr);
+        for (u32 c = 0; c <= i; ++c)
+        {
+            CHECK(written[def->offset / sizeof(f32) + c] == expected[c]);
+        }
+    }
+}

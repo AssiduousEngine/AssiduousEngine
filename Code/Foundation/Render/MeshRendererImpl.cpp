@@ -2989,14 +2989,7 @@ namespace foundation::render
                 {
                     continue;
                 }
-                if (o.size == sizeof(f32))
-                {
-                    inst.SetFloat(o.name, o.value.x);
-                }
-                else
-                {
-                    inst.SetFloat4(o.name, o.value);
-                }
+                o.ApplyTo(inst);
             }
             entry->version = md.overrideVersion;
             entry->applied = true;

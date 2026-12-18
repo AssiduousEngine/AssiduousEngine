@@ -69,7 +69,8 @@ export namespace engine::render
         // untouched. `materialOverrideVersion` changes with them, so the renderer re-applies.
         Array<foundation::render::MaterialPropertyOverride> materialOverrides;
         u32 materialOverrideVersion = 0;
-        // Set (or replace) a property's value in `slot`; `size` is 4 for a float, 16 for a Float4.
+        // Set (or replace) a property's value in `slot`; `size` is the property's: 4 for a float, 8
+        // for a Float2, 12 for a Float3, 16 for a Float4.
         void SetMaterialProperty(u32 slot, StringView name, Float4 value, u32 size)
         {
             ++materialOverrideVersion;

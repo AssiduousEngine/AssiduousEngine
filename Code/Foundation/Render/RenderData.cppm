@@ -226,9 +226,30 @@ export namespace foundation::render
     struct MaterialPropertyOverride
     {
         u32 slot = 0;
-        u32 size = sizeof(f32);
+        u32 size = sizeof(f32); // the bytes written: 4 for a float, 8, 12 or 16 for a Float2, 3 or 4
         Float4 value = Float4{0, 0, 0, 0};
         String name;
+
+        // Writes the value into `instance` at its width: a material instance refuses a write wider
+        // than its property, so a float3 written as a Float4 would leave it as it was.
+        void ApplyTo(foundation::materials::MaterialInstance& instance) const
+        {
+            switch (size)
+            {
+            case sizeof(f32):
+                instance.SetFloat(name, value.x);
+                break;
+            case 2 * sizeof(f32):
+                instance.SetFloat2(name, Float2{value.x, value.y});
+                break;
+            case 3 * sizeof(f32):
+                instance.SetFloat3(name, Float3{value.x, value.y, value.z});
+                break;
+            default:
+                instance.SetFloat4(name, value);
+                break;
+            }
+        }
     };
 
     // One mesh draw: a mesh and material at a world transform. Pointers are borrowed for the
