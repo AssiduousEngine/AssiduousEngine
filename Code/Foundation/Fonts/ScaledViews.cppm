@@ -141,50 +141,40 @@ export namespace foundation::fonts
             return true;
         }
 
+        // The base's own quad and advance at its origin, scaled: what the base does to place a
+        // glyph (a coverage bake's oversampling, a field's padding) is applied once, by the base.
         [[nodiscard]] bool GetGlyphQuad(i32 codepoint, f32& cursorX, f32 cursorY,
                                         GlyphQuad& quad) const override
         {
-            AtlasRegion region;
-            if (!m_base->TryGetRegion(codepoint, region))
-            {
-                quad = GlyphQuad();
-                return false;
-            }
-            // Advance-only regions (whitespace): step the cursor, nothing to draw.
-            if (region.IsEmpty())
-            {
-                quad = GlyphQuad();
-                cursorX += region.advanceX * m_scale;
-                return false;
-            }
-            BuildQuad(region, cursorX, cursorY, quad);
-            cursorX += region.advanceX * m_scale;
-            return true;
+            f32 baseCursor = 0.0f;
+            GlyphQuad baseQuad;
+            const bool drawn = m_base->GetGlyphQuad(codepoint, baseCursor, 0.0f, baseQuad);
+            quad = drawn ? Scaled(baseQuad, cursorX, cursorY) : GlyphQuad();
+            cursorX += baseCursor * m_scale;
+            return drawn;
         }
 
         [[nodiscard]] bool GetGlyphQuadAt(i32 codepoint, f32 x, f32 y,
                                           GlyphQuad& quad) const override
         {
-            AtlasRegion region;
-            if (!m_base->TryGetRegion(codepoint, region) || region.IsEmpty())
+            GlyphQuad baseQuad;
+            if (!m_base->GetGlyphQuadAt(codepoint, 0.0f, 0.0f, baseQuad))
             {
                 quad = GlyphQuad();
                 return false;
             }
-            BuildQuad(region, x, y, quad);
+            quad = Scaled(baseQuad, x, y);
             return true;
         }
 
     private:
-        void BuildQuad(const AtlasRegion& region, f32 x, f32 y, GlyphQuad& quad) const
+        // A quad the base placed at its origin, at this view's scale and placed at (x, y). The UVs
+        // are the base's: the texture is the base atlas.
+        [[nodiscard]] GlyphQuad Scaled(const GlyphQuad& baseQuad, f32 x, f32 y) const
         {
-            const f32 qx0 = x + region.offsetX * m_scale;
-            const f32 qy0 = y + region.offsetY * m_scale;
-            const f32 qx1 = qx0 + static_cast<f32>(region.width) * m_scale;
-            const f32 qy1 = qy0 + static_cast<f32>(region.height) * m_scale;
-            f32 u0, v0, u1, v1;
-            region.GetUVs(m_base->Width(), m_base->Height(), u0, v0, u1, v1);
-            quad = GlyphQuad(qx0, qy0, qx1, qy1, u0, v0, u1, v1);
+            return GlyphQuad(x + baseQuad.x0 * m_scale, y + baseQuad.y0 * m_scale,
+                             x + baseQuad.x1 * m_scale, y + baseQuad.y1 * m_scale, baseQuad.u0,
+                             baseQuad.v0, baseQuad.u1, baseQuad.v1);
         }
 
         const IFontAtlas* m_base; // borrowed

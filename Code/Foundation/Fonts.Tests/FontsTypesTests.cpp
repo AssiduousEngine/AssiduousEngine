@@ -241,21 +241,39 @@ namespace
             region = AtlasRegion(10, 20, 30, 40, 3.0f, -24.0f, 20.0f);
             return true;
         }
+        // Placed as a real atlas places a glyph: its offset from the pen, its region's span over
+        // the oversampling, its region's UVs, and nothing drawn for an advance-only region.
         [[nodiscard]] bool GetGlyphQuad(i32 codepoint, f32& cursorX, f32 cursorY,
                                         GlyphQuad& quad) const override
         {
             AtlasRegion region;
             (void)TryGetRegion(codepoint, region);
-            (void)GetGlyphQuadAt(codepoint, cursorX + region.offsetX, cursorY + region.offsetY,
-                                 quad);
+            const bool drawn = GetGlyphQuadAt(codepoint, cursorX, cursorY, quad);
             cursorX += region.advanceX;
-            return true;
+            return drawn;
         }
-        [[nodiscard]] bool GetGlyphQuadAt(i32, f32 x, f32 y, GlyphQuad& quad) const override
+        [[nodiscard]] bool GetGlyphQuadAt(i32 codepoint, f32 x, f32 y,
+                                          GlyphQuad& quad) const override
         {
-            quad = GlyphQuad(x, y, x + 30.0f, y + 40.0f, 0, 0, 1, 1);
+            AtlasRegion region;
+            (void)TryGetRegion(codepoint, region);
+            if (region.IsEmpty())
+            {
+                quad = GlyphQuad();
+                return false;
+            }
+            const f32 x0 = x + region.offsetX;
+            const f32 y0 = y + region.offsetY;
+            f32 u0, v0, u1, v1;
+            region.GetUVs(Width(), Height(), u0, v0, u1, v1);
+            quad = GlyphQuad(x0, y0, x0 + static_cast<f32>(region.width) / m_oversample,
+                             y0 + static_cast<f32>(region.height) / m_oversample, u0, v0, u1, v1);
             return true;
         }
+
+        // A coverage bake packs its glyphs at this many times their size and divides the span
+        // back down when it places one.
+        f32 m_oversample = 1.0f;
     };
 }
 
@@ -334,6 +352,26 @@ TEST_CASE("fonts.scaledViews: atlas view scales geometry, keeps texels + UVs + D
     CHECK_FALSE(view.GetGlyphQuad(' ', cursorX, 50.0f, quad));
     CHECK(cursorX == doctest::Approx(106.0f)); // 12 * 0.5
     CHECK_FALSE(view.GetGlyphQuadAt(' ', 10.0f, 10.0f, quad));
+}
+
+TEST_CASE("fonts.scaledViews: a view over an oversampled bake scales the glyph the bake places, once")
+{
+    // A coverage bake packed at twice the glyph's size places a 15 by 20 glyph from its 30 by 40
+    // region; a view at twice the bake's size draws it 30 by 40, not 60 by 80 over the raw span.
+    StubAtlas base;
+    base.m_oversample = 2.0f;
+    const ScaledFontAtlasView view(base, 2.0f);
+
+    GlyphQuad quad;
+    REQUIRE(view.GetGlyphQuadAt('A', 10.0f, 10.0f, quad));
+    CHECK(quad.Width() == doctest::Approx(30.0f));
+    CHECK(quad.Height() == doctest::Approx(40.0f));
+    CHECK(quad.x0 == doctest::Approx(16.0f)); // 10 + 3*2
+
+    f32 cursorX = 0.0f;
+    REQUIRE(view.GetGlyphQuad('A', cursorX, 0.0f, quad));
+    CHECK(quad.Width() == doctest::Approx(30.0f));
+    CHECK(cursorX == doctest::Approx(40.0f)); // advance 20, twice
 }
 
 // --- bidi line reordering (UAX #9 rules L1, L2) ---------------------------
