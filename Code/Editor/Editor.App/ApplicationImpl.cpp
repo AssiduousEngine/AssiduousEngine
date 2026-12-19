@@ -563,7 +563,10 @@ namespace editor::app
         contents.mcp = [self]() { return self->m_mcpPanel->Content(); };
         m_dock.Open(*into, m_window.Host(), Move(contents));
         if (EditorStatusBar* status = m_window.StatusBar())
+        {
             status->SetOnAgentClicked([self]() { self->m_dock.Present(kPanelMcp); });
+            status->SetBuild(BuildLine().AsView());
+        }
     }
 
     // Opens the pages in the dock; their dialogs open over the main window.
@@ -1498,6 +1501,15 @@ namespace editor::app
             m_context.BuildLane());
     }
 
+    // What the editor runs on (BuildLine): this build's configuration, the graphics API and the
+    // adapter of the device it draws with.
+    String EditorApplication::BuildLine() const
+    {
+        auto* graphics = m_host != nullptr ? m_host->Graphics() : nullptr;
+        return app::BuildLine(GetBuildConfigName(), graphics != nullptr ? graphics->ApiName() : StringView{},
+                              graphics != nullptr ? graphics->Adapter().name.AsView() : StringView{});
+    }
+
     // Shows this build's identity in a message box over the editor, with a button that copies it.
     void EditorApplication::ShowAbout()
     {
@@ -1507,8 +1519,9 @@ namespace editor::app
         const String identity =
             engine::project::BuildIdentity(StringView(reinterpret_cast<const char8_t*>(BuildStamp())), BuildNumber());
         EditorApplication* self = this;
+        const String build = BuildLine();
         RefPtr<foundation::gui::MessageBox> about = MakeAboutBox(
-            m_editorAllocator, identity.AsView(),
+            m_editorAllocator, identity.AsView(), build.AsView(),
             [self](StringView line)
             {
                 foundation::gui::SceneRoot* r = self->m_window.Root();

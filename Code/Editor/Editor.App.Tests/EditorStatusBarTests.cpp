@@ -64,6 +64,10 @@ TEST_CASE("editor status bar: the message, a job with its progress and count or 
     status.SetMessage(u8"Saved 'Level 1'.");
     CHECK(status.Message() == StringView(u8"Saved 'Level 1'."));
 
+    // What the editor runs on.
+    status.SetBuild(u8"Debug, Vulkan, NVIDIA GeForce RTX 2060");
+    CHECK(status.BuildText() == StringView(u8"Debug, Vulkan, NVIDIA GeForce RTX 2060"));
+
     status.SetJob(u8"Export: Linux", 0.25f, u8"3 of 12");
     CHECK(status.ShowsJob());
     CHECK(Find<gui::Label>(*frame, u8"status-job-name")->GetText() == StringView(u8"Export: Linux"));

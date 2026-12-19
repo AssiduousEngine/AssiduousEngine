@@ -212,6 +212,7 @@ export namespace editor::app
         void ReportStartup(StringView status, f32 progress);
         void LoadEditorSettings();
         void PlaceMainWindow(foundation::runtime::IApplicationHost& host);
+        [[nodiscard]] String BuildLine() const;
         void StartEmbeddedRuntime(runtime::IApplicationHost& host);
         void RegisterActions();
         void AddNativeCode();

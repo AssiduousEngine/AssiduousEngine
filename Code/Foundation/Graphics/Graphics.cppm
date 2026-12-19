@@ -569,6 +569,23 @@ export namespace foundation::graphics
         /// The adapter the device was made on: its name, vendor and type (a CPU adapter draws in
         /// software, many times slower than a GPU).
         [[nodiscard]] const rhi::AdapterInfo& Adapter() const noexcept { return m_adapter; }
+        /// The graphics API the device runs on, by its usual name.
+        [[nodiscard]] core::StringView ApiName() const noexcept
+        {
+            return m_device != nullptr ? NameOf(m_device->type) : core::StringView{};
+        }
+        /// A device type's usual name: what a user reads in an About box or a bug report.
+        [[nodiscard]] static core::StringView NameOf(rhi::DeviceType type) noexcept
+        {
+            switch (type)
+            {
+            case rhi::DeviceType::Vulkan: return u8"Vulkan";
+            case rhi::DeviceType::DX12: return u8"Direct3D 12";
+            case rhi::DeviceType::WebGPU: return u8"WebGPU";
+            case rhi::DeviceType::Null: return u8"Null";
+            }
+            return u8"";
+        }
         [[nodiscard]] core::u32 FramesInFlight() const noexcept { return m_framesInFlight; }
         [[nodiscard]] core::u32 CurrentFrame() const noexcept { return m_currentFrame; }
 

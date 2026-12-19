@@ -37,9 +37,20 @@ export namespace editor::app
             m_agent = Cast<gui::Button>(Find(frame, u8"status-agent-text"));
             m_agentDot = Cast<gui::UIWidget>(Find(frame, u8"status-agent-dot"));
             m_agentCall = Cast<gui::Label>(Find(frame, u8"status-agent-call"));
+            m_build = Cast<gui::Label>(Find(frame, u8"status-build"));
             ClearJob();
             SetAgent(false, u8"MCP off", {}, u8"MCP: stopped. Show the MCP panel to start it");
         }
+
+        /// What the editor runs on: its configuration, the graphics API and the adapter (BuildLine).
+        void SetBuild(StringView text)
+        {
+            if (m_build == nullptr)
+                return;
+            m_build->SetText(text);
+            m_build->SetTooltip(u8"This build's configuration, its graphics API and its adapter");
+        }
+        [[nodiscard]] StringView BuildText() const { return m_build != nullptr ? m_build->GetText() : StringView{}; }
 
         void SetMessage(StringView text)
         {
@@ -132,5 +143,6 @@ export namespace editor::app
         gui::Button* m_agent = nullptr;
         gui::UIWidget* m_agentDot = nullptr;
         gui::Label* m_agentCall = nullptr;
+        gui::Label* m_build = nullptr;
     };
 }

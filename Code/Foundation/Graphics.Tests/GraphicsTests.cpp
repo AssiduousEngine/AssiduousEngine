@@ -32,6 +32,10 @@ TEST_CASE("graphics: GraphicsDevice brings up over the null backend")
     CHECK(gd->GfxQueue() != nullptr);
     CHECK(gd->FramesInFlight() == 2u);
     CHECK(gd->CurrentFrame() == 0u);
+    // What it runs on, as an About box names it.
+    CHECK_FALSE(gd->Adapter().name.IsEmpty());
+    CHECK(gd->ApiName() == StringView(u8"Null"));
+    CHECK(GraphicsDevice::NameOf(foundation::rhi::DeviceType::DX12) == StringView(u8"Direct3D 12"));
 }
 
 TEST_CASE("graphics: a window renders, and the frame ring advances")
