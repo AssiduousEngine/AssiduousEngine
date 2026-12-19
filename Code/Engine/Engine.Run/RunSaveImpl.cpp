@@ -38,10 +38,12 @@ namespace engine::runtime
 
     namespace
     {
+#if !PLATFORM_WEB
         // How many times a write tries for another copy's lock, a few milliseconds apart, before it
-        // writes anyway: about two seconds.
+        // writes anyway: about two seconds. A browser takes no lock.
         constexpr u32 kLockTries = 400;
         constexpr u32 kLockTryMilliseconds = 5;
+#endif
 
         // Reads the settings file at `path` into `store`. False when it cannot be opened or read;
         // the file is closed on return either way.
