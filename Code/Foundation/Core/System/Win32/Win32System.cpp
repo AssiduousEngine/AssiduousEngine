@@ -901,8 +901,11 @@ namespace foundation::core::sys
             {
                 info->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
                 info->RootDirectory = nullptr;
-                info->FileNameLength = static_cast<DWORD>(toLength * sizeof(WCHAR)); // no terminator
-                std::memcpy(info->FileName, target.Get(), toLength * sizeof(WCHAR));
+                // The length leaves the terminator out, but the name is read as a terminated
+                // string too: without one the file was renamed to the name and whatever followed
+                // it. FILE_RENAME_INFO's own one-character FileName is the room for it.
+                info->FileNameLength = static_cast<DWORD>(toLength * sizeof(WCHAR));
+                std::memcpy(info->FileName, target.Get(), (toLength + 1) * sizeof(WCHAR));
                 const BOOL renamed = SetFileInformationByHandle(handle, FileRenameInfoEx, info, static_cast<DWORD>(size));
                 CloseHandle(handle);
                 if (renamed != 0)
