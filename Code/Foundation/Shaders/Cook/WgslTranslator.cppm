@@ -19,7 +19,6 @@
 
 module;
 #include "Core/Prelude.h"
-#include <atomic>
 
 export module foundation.shaders:wgsl_cook;
 
@@ -225,7 +224,7 @@ export namespace foundation::shaders
                 return result;
             }
 
-            const u64 id = s_counter.fetch_add(1, std::memory_order_relaxed);
+            const u64 id = s_counter.fetch_add(1, MemoryOrder::Relaxed);
             const String spvPath = ScratchPath(id, u8".spv");
             const String wgslPath = ScratchPath(id, u8".wgsl");
 
@@ -371,6 +370,6 @@ export namespace foundation::shaders
         String m_tint;
         bool m_validate = true;
         // Every translator's, so two over one scratch folder never share a path.
-        inline static std::atomic<u64> s_counter{0};
+        inline static Atomic<u64> s_counter{0};
     };
 }
