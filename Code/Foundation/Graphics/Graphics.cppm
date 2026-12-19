@@ -220,6 +220,10 @@ export namespace foundation::graphics
         core::u32 windowHeight = 0;
         rhi::CommandEncoder* encoder = nullptr; // primary, host-created
         rhi::CommandPool* pool = nullptr;       // this frame's pool (extra encoders)
+        // The fence this frame signals, with fenceValue, once the GPU has run it: what a consumer
+        // reading back something it recorded waits on, rather than on the whole GPU.
+        rhi::Fence* fence = nullptr;
+        core::u64 fenceValue = 0;
         rhi::TextureHandle backbuffer{};
         rhi::TextureViewHandle backbufferView{};
         // The backbuffer viewed in its sRGB or UNORM twin (the window's swapchain asks for it);
@@ -785,6 +789,8 @@ export namespace foundation::graphics
         f.windowHeight = swaps ? f.width : f.height;
         f.encoder = enc;
         f.pool = m_pools[fi];
+        f.fence = m_fences[fi];
+        f.fenceValue = m_fenceValues[fi] + 1; // EndFrame signals the slot's next value
         f.backbuffer = m_swapChain->CurrentTexture();
         f.backbufferView = m_swapChain->CurrentTextureView();
         f.backbufferAlternateView = m_swapChain->CurrentAlternateTextureView();

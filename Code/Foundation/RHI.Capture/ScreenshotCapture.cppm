@@ -301,6 +301,16 @@ export namespace foundation::rhi
         /// well so a test can look at it.
         Status Complete(rhi::Device& device, IAllocator& allocator, image::Image& outImage)
         {
+            const Status read = ReadPixels(device, allocator, outImage);
+            return read.IsOk() ? Save(outImage, m_path.AsView()) : read;
+        }
+
+        /// The first half of Complete, the part that needs the device: maps the readback once the
+        /// GPU has finished the copy and unpacks it into `outImage` (RGBA8), turned back to the
+        /// window as it shows. Consumes the recording. Save writes the image, and need not run on
+        /// the thread that owns the device.
+        Status ReadPixels(rhi::Device& device, IAllocator& allocator, image::Image& outImage)
+        {
             if (!m_recorded)
             {
                 return Status{ErrorCode::Internal}; // nothing recorded
@@ -331,15 +341,20 @@ export namespace foundation::rhi
             }
             outImage = image::Image(width, height, image::PixelFormat::RGBA8,
                                     Span<const u8>{rgba.Data(), rgba.Size()});
-            const Status saved =
-                image::io::SaveImage(outImage, m_path.AsView(), image::io::ImageFileFormat::PNG);
+            return Status{};
+        }
+
+        /// The second half of Complete: writes `image` as the PNG at `path`, and logs the outcome.
+        static Status Save(const image::Image& image, StringView path)
+        {
+            const Status saved = image::io::SaveImage(image, path, image::io::ImageFileFormat::PNG);
             if (!saved.IsOk())
             {
-                LOG_ERROR(u8"Screenshot", u8"could not write '{}'", m_path.AsView());
+                LOG_ERROR(u8"Screenshot", u8"could not write '{}'", path);
             }
             else
             {
-                LOG_INFO(u8"Screenshot", u8"wrote '{}' ({}x{})", m_path.AsView(), width, height);
+                LOG_INFO(u8"Screenshot", u8"wrote '{}' ({}x{})", path, image.Width(), image.Height());
             }
             return saved;
         }

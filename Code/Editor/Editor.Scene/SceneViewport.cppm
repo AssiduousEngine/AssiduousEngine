@@ -294,10 +294,10 @@ export namespace editor
             if (!rendered || !m_capture.Armed() || host.Graphics() == nullptr)
                 return;
             m_capture.Record(host.Graphics()->Raw(), frame.encoder, m_view->ColorTexture(), m_view->ColorFormat(), m_captureWidth, m_captureHeight,
-                             foundation::rhi::ResourceState::ShaderRead);
+                             foundation::rhi::ResourceState::ShaderRead, frame.fence, frame.fenceValue);
             m_cleanCapture = false;
         }
-        /// Writes a capture recorded last frame, once the GPU has finished the copy.
+        /// Reads a recorded capture back once the GPU has run its frame, and settles a written one.
         void CompleteCapture(foundation::runtime::IApplicationHost& host)
         {
             m_capture.Complete(host.Graphics() != nullptr ? host.Graphics()->Raw() : nullptr, host.Subsystems().Allocator());
@@ -383,7 +383,7 @@ export namespace editor
             }
             if (host.Graphics() != nullptr && host.Graphics()->Raw() != nullptr)
             {
-                CompleteCapture(host);
+                m_capture.Finish(host.Graphics()->Raw(), host.Subsystems().Allocator());
                 m_capture.Release(host.Graphics()->Raw());
             }
         }

@@ -896,8 +896,8 @@ namespace editor
         {
             m_capture.Record(host.Graphics()->Raw(), frame.encoder, m_viewport->ColorTexture(),
                              m_viewport->ColorFormat(), m_captureWidth, m_captureHeight,
-                             rhi::ResourceState::ShaderRead, m_captureX, m_captureY, m_renderWidth,
-                             m_renderHeight);
+                             rhi::ResourceState::ShaderRead, frame.fence, frame.fenceValue, m_captureX,
+                             m_captureY, m_renderWidth, m_renderHeight);
         }
     }
 
@@ -937,9 +937,9 @@ namespace editor
         m_run = nullptr;
         if (m_host->Graphics() != nullptr)
         {
-            // A copy recorded last frame completes first: freeing its buffer while the copy is in
-            // flight is a device error.
-            m_capture.Complete(m_host->Graphics()->Raw(), Allocator());
+            // A copy in flight completes first: freeing its buffer while the copy is in flight is
+            // a device error.
+            m_capture.Finish(m_host->Graphics()->Raw(), Allocator());
             m_capture.Release(m_host->Graphics()->Raw()); // the readback buffer, while the device lives
         }
     }
