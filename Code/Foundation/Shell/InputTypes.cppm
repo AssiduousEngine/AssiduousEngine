@@ -334,6 +334,27 @@ export namespace foundation::shell
         core::i32 editLength = 0;       // TextEditing: the characters selected from the caret (0: none)
     };
 
+    /// The length in bytes of the one character a key typed, given the DOM's `key` for it (a browser
+    /// shell's text input), or 0 when it types none: a key's name ("Backspace", "Dead"), a control
+    /// character, or a chord (Ctrl or the command key held, a shortcut). Ctrl with Alt is AltGr on
+    /// Windows, which types ('@' on a German keyboard).
+    [[nodiscard]] inline core::usize TypedCharacterLength(core::StringView key, KeyModifiers mods) noexcept
+    {
+        const bool ctrl = (mods & KeyModifiers::Ctrl) != KeyModifiers::None;
+        const bool alt = (mods & KeyModifiers::Alt) != KeyModifiers::None;
+        const bool gui = (mods & KeyModifiers::Gui) != KeyModifiers::None;
+        if (key.IsEmpty() || gui || (ctrl && !alt))
+        {
+            return 0;
+        }
+        core::usize next = 0;
+        const core::u32 codepoint = core::DecodeUtf8(key, next);
+        const bool control = codepoint < 0x20u || (codepoint >= 0x7Fu && codepoint <= 0x9Fu);
+        // A malformed byte decodes as U+FFFD, one byte long: not a character the key typed.
+        const bool malformed = codepoint == 0xFFFDu && next == 1;
+        return (next == key.Size() && !control && !malformed) ? next : 0;
+    }
+
     /// Copies `source` (null-terminated UTF-8) into an event's text, as much as fits in whole characters.
     inline void CopyEventText(core::utf8char (&out)[64], const char* source) noexcept
     {

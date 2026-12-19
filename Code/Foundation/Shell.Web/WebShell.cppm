@@ -38,6 +38,7 @@ export namespace foundation::shell
             if (IWindow* main = m_windows.MainWindow())
             {
                 m_input.RegisterCallbacks(selector, main->Id());
+                m_input.SetTextWindow(main);
             }
         }
 

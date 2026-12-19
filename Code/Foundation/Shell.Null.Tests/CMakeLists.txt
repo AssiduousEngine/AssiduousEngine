@@ -3,7 +3,8 @@
 add_executable(Shell.Null.Tests
     TestsMain.cpp
     NullShellTests.cpp
-    WindowPlacementTests.cpp)
+    WindowPlacementTests.cpp
+    TypedCharacterTests.cpp)
 
 target_link_libraries(Shell.Null.Tests PRIVATE
     Foundation::Shell.Null doctest::doctest)

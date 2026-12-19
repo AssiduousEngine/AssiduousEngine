@@ -426,6 +426,10 @@ export namespace foundation::shell
         [[nodiscard]] core::u32 HoverWindow() const override { return m_mainWindow; }
         [[nodiscard]] core::u32 FocusedWindow() const override { return m_mainWindow; }
 
+        // The window whose text input (StartTextInput) decides whether a key press types: the
+        // canvas's.
+        void SetTextWindow(IWindow* window) noexcept { m_textWindow = window; }
+
         // Register the HTML5 event callbacks (keyboard on the window, mouse on the canvas). Called
         // once by the shell after the canvas exists. The callbacks feed the async queue below.
         void RegisterCallbacks(core::StringView canvasSelector, core::u32 mainWindowId)
@@ -517,7 +521,8 @@ export namespace foundation::shell
                 MouseButton,
                 Wheel,
                 Touch,
-                ReleaseAll // focus or visibility lost
+                ReleaseAll, // focus or visibility lost
+                Text        // a key press typed a character while the window takes text
             } type{};
             KeyCode key{};
             KeyModifiers mods{};
@@ -526,6 +531,7 @@ export namespace foundation::shell
             core::f32 x = 0, y = 0, dx = 0, dy = 0, sx = 0, sy = 0;
             core::u64 touchId = 0;
             core::u8 touchPhase = 0; // 0 start, 1 move, 2 end or cancel
+            char text[32] = {};      // Text: the character, UTF-8, null-terminated
         };
 
         void Apply(const RawEvent& r)
@@ -541,6 +547,15 @@ export namespace foundation::shell
                 e.window = m_mainWindow;
                 e.key = r.key;
                 e.modifiers = r.mods;
+                m_events.PushBack(e);
+                break;
+            }
+            case RawEvent::Type::Text:
+            {
+                InputEvent e;
+                e.kind = InputEventKind::TextInput;
+                e.window = m_mainWindow;
+                CopyEventText(e.text, r.text);
                 m_events.PushBack(e);
                 break;
             }
@@ -780,6 +795,23 @@ export namespace foundation::shell
             r.down = (eventType == EMSCRIPTEN_EVENT_KEYDOWN);
             r.mods = ModsFrom(e);
             self->m_queue.PushBack(r);
+            // While the window takes text, a key that types a character is a text event too:
+            // what a text field reads, as SDL's text input gives the desktop.
+            if (r.down && self->m_textWindow != nullptr && self->m_textWindow->IsTextInputActive())
+            {
+                const core::usize typed = TypedCharacterLength(core::StringView(reinterpret_cast<const core::utf8char*>(e->key)), r.mods);
+                if (typed > 0 && typed < sizeof(RawEvent::text))
+                {
+                    RawEvent text;
+                    text.type = RawEvent::Type::Text;
+                    for (core::usize i = 0; i < typed; ++i)
+                    {
+                        text.text[i] = e->key[i];
+                    }
+                    self->m_queue.PushBack(text);
+                    return EM_TRUE; // typed into the field: not the browser's (AltGr included)
+                }
+            }
             // Consume plain keys so the page doesn't scroll on space and arrows, but let the
             // browser keep its own chords and function keys (F5 refresh, F12 devtools,
             // Ctrl/Cmd+C/V/R/W...); eating those turns the tab into a trap.
@@ -898,6 +930,7 @@ export namespace foundation::shell
         core::Array<RawEvent> m_queue;   // filled async by the callbacks, drained in Update()
         core::Array<InputEvent> m_events; // this frame's event stream (valid until next Update)
         core::u32 m_mainWindow = 0;
+        IWindow* m_textWindow = nullptr; // whose text input decides whether a key types
         core::String m_selector; // kept alive for the mouse callbacks' target
     };
 }
