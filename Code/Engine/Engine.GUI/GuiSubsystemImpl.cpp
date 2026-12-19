@@ -9,10 +9,7 @@ module;
 #include "Core/Log/Log.h"
 #include "Core/Reflection/Reflect.h"
 #include "Profiler/Profiler.h"
-
-// The built-in font's bytes (EmbeddedGuiFont.cpp, generated from Data/Engine/Fonts/roboto).
-extern const unsigned char g_embeddedGuiFont[];
-extern const unsigned long long g_embeddedGuiFontSize;
+#include "Engine.GUI/EmbeddedGuiFont.h"
 
 module engine.gui;
 
