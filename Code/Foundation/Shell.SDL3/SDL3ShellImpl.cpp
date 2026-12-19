@@ -339,6 +339,17 @@ namespace foundation::shell
         return (SDL_GetWindowFlags(m_window) & SDL_WINDOW_MINIMIZED) != 0;
     }
 
+    bool SDL3Window::IsMaximized() const noexcept
+    {
+        return (SDL_GetWindowFlags(m_window) & SDL_WINDOW_MAXIMIZED) != 0;
+    }
+
+    // SDL keeps the request for a hidden window and applies it when the window shows.
+    void SDL3Window::Maximize()
+    {
+        SDL_MaximizeWindow(m_window);
+    }
+
     void SDL3Window::StartTextInput(TextInputKind kind)
     {
         if (m_window == nullptr || (m_textInputActive && kind == m_textInputKind))

@@ -64,6 +64,8 @@ namespace
         [[nodiscard]] shell::NativeWindow Native() const noexcept override { return {}; }
         [[nodiscard]] bool IsOpen() const noexcept override { return true; }
         [[nodiscard]] bool IsMinimized() const noexcept override { return false; }
+        [[nodiscard]] bool IsMaximized() const noexcept override { return false; }
+        void Maximize() override {}
         void Close() override {}
         void Raise() override {}
         void SetTitle(foundation::core::StringView) override {}
