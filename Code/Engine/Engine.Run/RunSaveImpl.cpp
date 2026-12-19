@@ -36,24 +36,82 @@ namespace engine::runtime
         (void)once;
     }
 
+    namespace
+    {
+        // How many times a write tries for another copy's lock, a few milliseconds apart, before it
+        // writes anyway: about two seconds.
+        constexpr u32 kLockTries = 400;
+        constexpr u32 kLockTryMilliseconds = 5;
+
+        // Reads the settings file at `path` into `store`. False when it cannot be opened or read;
+        // the file is closed on return either way.
+        bool LoadInto(settings::Settings& store, StringView path)
+        {
+            RegisterSaveSections(); // the load instantiates each section by its name
+            FileStream file(path, FileMode::Read);
+            return file.IsValid() && store.Load(file, xml::XmlSerializerFactory()).IsOk();
+        }
+
+        // A save file's lock, held while it lives; none when it cannot be had (a browser has one
+        // page per store, and no locks) or another copy kept it past the wait.
+        class SaveLock
+        {
+        public:
+            SaveLock(StringView savePath, IAllocator& allocator)
+            {
+#if !PLATFORM_WEB
+                (void)CreateDirectories(PathParent(savePath));
+                String lockPath(savePath, allocator);
+                lockPath.Append(u8".lock");
+                m_file = FileOpen(lockPath.AsView(), FileMode::ReadWrite);
+                for (u32 i = 0; FileIsValid(m_file) && i < kLockTries; ++i)
+                {
+                    if (FileTryLock(m_file))
+                    {
+                        m_held = true;
+                        return;
+                    }
+                    SleepMilliseconds(kLockTryMilliseconds);
+                }
+                LOG_WARNING(u8"Save", u8"could not lock the save '{}'; it is written without the lock", savePath);
+#else
+                (void)savePath;
+                (void)allocator;
+#endif
+            }
+            ~SaveLock()
+            {
+                if (FileIsValid(m_file))
+                {
+                    if (m_held)
+                    {
+                        FileUnlock(m_file);
+                    }
+                    FileClose(m_file);
+                }
+            }
+            SaveLock(const SaveLock&) = delete;
+            SaveLock& operator=(const SaveLock&) = delete;
+
+        private:
+            FileHandle m_file = kInvalidFile;
+            bool m_held = false;
+        };
+    }
+
     bool SaveFile::Open(StringView path)
     {
         m_path = String(path, *m_allocator);
         m_store = MakeUnique<settings::Settings>(*m_allocator, *m_allocator);
-        m_changed = false;
+        ForgetChanges();
+        m_knownSavedAt = 0;
         if (m_path.IsEmpty() || !FileExists(m_path.AsView()))
         {
             return true;
         }
-        RegisterSaveSections(); // the load instantiates each section by its name
-        bool read = false;
+        if (LoadInto(*m_store, m_path.AsView()))
         {
-            // Closed before the file might be moved aside below.
-            FileStream file(m_path.AsView(), FileMode::Read);
-            read = file.IsValid() && m_store->Load(file, xml::XmlSerializerFactory()).IsOk();
-        }
-        if (read)
-        {
+            m_knownSavedAt = SavedAt();
             return true;
         }
         m_store = MakeUnique<settings::Settings>(*m_allocator, *m_allocator);
@@ -74,15 +132,14 @@ namespace engine::runtime
     {
         m_path = String(*m_allocator); // a read names no file to write
         m_store = MakeUnique<settings::Settings>(*m_allocator, *m_allocator);
-        m_changed = false;
+        ForgetChanges();
         if (!FileExists(path))
         {
             return false;
         }
-        RegisterSaveSections();
-        FileStream file(path, FileMode::Read);
-        if (file.IsValid() && m_store->Load(file, xml::XmlSerializerFactory()).IsOk())
+        if (LoadInto(*m_store, path))
         {
+            m_knownSavedAt = SavedAt();
             return true;
         }
         m_store = MakeUnique<settings::Settings>(*m_allocator, *m_allocator);
@@ -105,6 +162,40 @@ namespace engine::runtime
         {
             return true;
         }
+        if (m_mergesOnWrite)
+        {
+            return MergeAndWrite(now);
+        }
+        WarnIfReplaced();
+        return WriteSaved(now);
+    }
+
+    void SaveFile::ValueChanged(StringView key)
+    {
+        if (m_merging)
+        {
+            return;
+        }
+        m_changed = true;
+        for (const String& known : m_changedKeys)
+        {
+            if (known.AsView() == key)
+            {
+                return;
+            }
+        }
+        m_changedKeys.PushBack(String(key, *m_allocator));
+    }
+
+    void SaveFile::ForgetChanges() noexcept
+    {
+        m_changed = false;
+        m_changedKeys.Clear();
+        m_sectionsChanged = false;
+    }
+
+    bool SaveFile::WriteSaved(i64 now)
+    {
         const i64 before = SavedAt();
         m_store->Section<settings::SaveInfo>().savedAt = now;
         if (!Write())
@@ -112,8 +203,92 @@ namespace engine::runtime
             m_store->Section<settings::SaveInfo>().savedAt = before;
             return false;
         }
-        m_changed = false;
+        ForgetChanges();
+        m_knownSavedAt = now;
         return true;
+    }
+
+    bool SaveFile::MergeAndWrite(i64 now)
+    {
+        const SaveLock held(m_path.AsView(), *m_allocator);
+        if (FileExists(m_path.AsView()))
+        {
+            settings::Settings onDisk(*m_allocator);
+            if (LoadInto(onDisk, m_path.AsView()))
+            {
+                TakeTheRest(onDisk);
+            }
+            else
+            {
+                LOG_WARNING(u8"Save", u8"could not read the save '{}' to merge with it; this copy's save replaces it",
+                            m_path.AsView());
+            }
+        }
+        return WriteSaved(now);
+    }
+
+    void SaveFile::TakeTheRest(settings::Settings& onDisk)
+    {
+        settings::SaveValues& mine = Values();
+        const settings::SaveValues& theirs = onDisk.Section<settings::SaveValues>();
+        Array<String> keys(*m_allocator);
+        const auto note = [&](StringView key)
+        {
+            for (const String& known : keys)
+            {
+                if (known.AsView() == key)
+                {
+                    return;
+                }
+            }
+            keys.PushBack(String(key, *m_allocator));
+        };
+        for (usize i = 0; i < mine.Count(); ++i)
+        {
+            note(mine.At(i).key.AsView());
+        }
+        for (usize i = 0; i < theirs.Count(); ++i)
+        {
+            note(theirs.At(i).key.AsView());
+        }
+        m_merging = true;
+        for (const String& key : keys)
+        {
+            bool changedHere = false;
+            for (const String& changed : m_changedKeys)
+            {
+                changedHere = changedHere || changed.AsView() == key.AsView();
+            }
+            if (!changedHere)
+            {
+                (void)mine.SetFrom(theirs, key.AsView());
+            }
+        }
+        m_merging = false;
+        if (!m_sectionsChanged)
+        {
+            // The same object the run's bindings hold, given the file's overrides.
+            Bindings().overrides = onDisk.Section<foundation::input::InputBindingOverrides>().overrides;
+        }
+    }
+
+    void SaveFile::WarnIfReplaced() const
+    {
+        if (m_path.IsEmpty() || !FileExists(m_path.AsView()))
+        {
+            return;
+        }
+        settings::Settings onDisk(*m_allocator);
+        if (!LoadInto(onDisk, m_path.AsView()))
+        {
+            return;
+        }
+        const settings::SaveInfo* info = onDisk.Find<settings::SaveInfo>();
+        if (info != nullptr && info->savedAt > m_knownSavedAt)
+        {
+            LOG_WARNING(u8"Save", u8"'{}' was saved by another copy of the game since this one read it; this save replaces it",
+                        m_path.AsView());
+        }
     }
 
     bool SaveFile::WriteAsIs()
@@ -160,6 +335,8 @@ namespace engine::runtime
         : m_allocator(&allocator), m_folder(allocator), m_global(allocator), m_slotName(allocator)
     {
         m_global.SetSerial(m_nextSerial++);
+        // Every copy of the game shares it: a write keeps what another copy wrote since.
+        m_global.SetMergesOnWrite(true);
     }
 
     void RunSaves::Open(StringView folder)

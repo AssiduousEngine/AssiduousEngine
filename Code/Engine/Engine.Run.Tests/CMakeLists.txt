@@ -1,7 +1,7 @@
 # ApplicationRunTests.cpp interleaves AngelScript and Luau cases (each drives its own real VM), so it
 # builds only when both backends are on (splitting it per backend would lift this).
 if(OPTION_PLUGIN_ANGELSCRIPT AND OPTION_PLUGIN_LUAU)
-add_executable(Engine.Run.Tests TestsMain.cpp ApplicationRunTests.cpp RunSavesTests.cpp)
+add_executable(Engine.Run.Tests TestsMain.cpp ApplicationRunTests.cpp RunSavesTests.cpp RunSavesSharedTests.cpp)
 target_link_libraries(Engine.Run.Tests PRIVATE
     Engine::Run Foundation::Net Foundation::Net.Manager Foundation::Http Foundation::Http.Script
     Foundation::Input Foundation::Shell $<TARGET_NAME_IF_EXISTS:Plugins::AngelScript.Foundation> $<TARGET_NAME_IF_EXISTS:Plugins::Luau.Foundation>
