@@ -420,37 +420,72 @@ TEST_CASE("settings: a save value of a kind this build does not know is skipped,
     CHECK_FALSE(values->Has(u8"m.marker"));
 }
 
-TEST_CASE("settings: a save value change sets the owner's flag, and nothing else does")
+namespace
+{
+    // Records each key a SaveValues reports changed.
+    struct KeyRecorder final : settings::SaveValuesObserver
+    {
+        Array<String> keys;
+        void ValueChanged(StringView key) override { keys.PushBack(String(key)); }
+    };
+}
+
+TEST_CASE("settings: a save value change tells the owner its key, and nothing else does")
 {
     settings::SaveValues values;
-    bool changed = false;
-    values.SetChangedFlag(&changed);
+    KeyRecorder told;
+    values.SetObserver(&told);
     (void)values.SetInt(u8"a", 1);
-    CHECK(changed);
+    (void)values.SetInt(u8"a", 1);
+    (void)values.SetFloat(u8"b", 2.0f);
+    (void)values.SetBool(u8"c", true);
+    (void)values.SetText(u8"d", u8"e");
     const f32 list[] = {1.0f, 2.0f};
     (void)values.SetFloats(u8"f", Span<const f32>(list, 2));
-    changed = false;
-    (void)values.SetInt(u8"a", 1);
     (void)values.SetFloats(u8"f", Span<const f32>(list, 2));
     (void)values.Remove(u8"missing");
-    CHECK_FALSE(changed);
-    const auto each = [&](auto&& change)
-    {
-        changed = false;
-        change();
-        CHECK(changed);
-    };
-    each([&] { (void)values.SetFloat(u8"b", 2.0f); });
-    each([&] { (void)values.SetBool(u8"c", true); });
-    each([&] { (void)values.SetText(u8"d", u8"e"); });
-    each([&] { (void)values.Remove(u8"a"); });
-    each([&] { (void)values.Clear(); });
-    changed = false;
-    (void)values.Clear();
-    CHECK_FALSE(changed);
-    values.SetChangedFlag(nullptr);
+    REQUIRE(told.keys.Size() == 5u);
+    CHECK(told.keys[0] == StringView(u8"a"));
+    CHECK(told.keys[4] == StringView(u8"f"));
+    (void)values.Remove(u8"a");
+    REQUIRE(told.keys.Size() == 6u);
+    CHECK(told.keys[5] == StringView(u8"a"));
+    CHECK(values.Clear());
+    CHECK_FALSE(values.Clear());
+    REQUIRE(told.keys.Size() == 10u); // a clear names each key it removes
+    CHECK(told.keys[6] == StringView(u8"b"));
+    CHECK(told.keys[9] == StringView(u8"f"));
+    values.SetObserver(nullptr);
     (void)values.SetInt(u8"g", 3);
-    CHECK_FALSE(changed);
+    CHECK(told.keys.Size() == 10u);
+}
+
+TEST_CASE("settings: a save value takes another store's value, or its absence")
+{
+    settings::SaveValues from;
+    (void)from.SetInt(u8"i", 4);
+    (void)from.SetText(u8"t", u8"x");
+    const f32 list[] = {1.0f, 2.5f};
+    (void)from.SetFloats(u8"l", Span<const f32>(list, 2));
+
+    settings::SaveValues to;
+    (void)to.SetBool(u8"i", true);
+    (void)to.SetInt(u8"gone", 7);
+    KeyRecorder told;
+    to.SetObserver(&told);
+
+    CHECK(to.SetFrom(from, u8"i"));
+    CHECK(to.GetInt(u8"i", 0) == 4);
+    CHECK(to.SetFrom(from, u8"t"));
+    CHECK(to.GetText(u8"t", u8"") == StringView(u8"x"));
+    CHECK(to.SetFrom(from, u8"l"));
+    REQUIRE(to.GetFloats(u8"l").Size() == 2u);
+    CHECK(to.GetFloats(u8"l")[1] == 2.5f);
+    CHECK(to.SetFrom(from, u8"gone"));
+    CHECK_FALSE(to.Has(u8"gone"));
+    CHECK_FALSE(to.SetFrom(from, u8"i")); // already the same
+    CHECK_FALSE(to.SetFrom(to, u8"i"));   // a store is already itself
+    CHECK(told.keys.Size() == 4u);
 }
 
 TEST_CASE("settings: save values round-trip as a section (binary)")

@@ -32,12 +32,19 @@ export namespace engine::runtime
     namespace script = foundation::script;
 
     // One store's file and its values: the global store, a slot open for writing, or a slot read.
-    class SaveFile
+    //
+    // Two copies of a game (two play-in-editor instances, or a game started twice) can hold the same
+    // file. A store that merges on write (the global store) reads the file again under a lock before
+    // it writes, and puts only the values this copy changed over what is there, taking the rest as
+    // the file has them: neither copy's changes are lost. A store that does not (a slot, one
+    // playthrough's) is written whole, with a warning when another copy saved it since this one read
+    // it.
+    class SaveFile final : settings::SaveValuesObserver
     {
     public:
         explicit SaveFile(IAllocator& allocator)
             : m_allocator(&allocator), m_path(allocator),
-              m_store(MakeUnique<settings::Settings>(allocator, allocator))
+              m_store(MakeUnique<settings::Settings>(allocator, allocator)), m_changedKeys(allocator)
         {
         }
         SaveFile(const SaveFile&) = delete;
@@ -60,7 +67,7 @@ export namespace engine::runtime
         [[nodiscard]] settings::SaveValues& Values()
         {
             settings::SaveValues& values = m_store->Section<settings::SaveValues>();
-            values.SetChangedFlag(&m_changed);
+            values.SetObserver(this);
             return values;
         }
         // The player's own bindings of the game's controls, a section of their own beside the
@@ -73,9 +80,13 @@ export namespace engine::runtime
         // When this store was last saved (Unix seconds), 0 for one never saved.
         [[nodiscard]] i64 SavedAt() const noexcept;
 
-        // A change the next Flush writes. The values mark it themselves; a caller marks a change of
-        // its own (a write wanted though nothing changed).
-        void MarkChanged() noexcept { m_changed = true; }
+        // A change the next Flush writes to a section other than the values (the bindings), or a
+        // write wanted though nothing changed. The values mark their own changes, by key.
+        void MarkChanged() noexcept
+        {
+            m_changed = true;
+            m_sectionsChanged = true;
+        }
         [[nodiscard]] bool HasChanges() const noexcept { return m_changed; }
 
         // Writes the store if it changed since the last write, its saved time set to `now`. True when
@@ -89,7 +100,23 @@ export namespace engine::runtime
         [[nodiscard]] u64 Serial() const noexcept { return m_serial; }
         void SetSerial(u64 serial) noexcept { m_serial = serial; }
 
+        // Whether a write merges with the file as another copy left it (the global store), rather
+        // than replacing it whole.
+        void SetMergesOnWrite(bool merges) noexcept { m_mergesOnWrite = merges; }
+
     private:
+        void ValueChanged(StringView key) override;
+        void ForgetChanges() noexcept;
+        // Writes the store with its saved time set to `now`; the changes forgotten once written.
+        bool WriteSaved(i64 now);
+        // Takes the file as another copy left it, puts this copy's changes over it and writes the
+        // result, under the file's lock; this store becomes the merged one.
+        bool MergeAndWrite(i64 now);
+        // Every value this copy did not change as `onDisk` has it, and the other sections as it has
+        // them when this copy changed none.
+        void TakeTheRest(settings::Settings& onDisk);
+        // Warns when another copy saved the file since this one read or wrote it.
+        void WarnIfReplaced() const;
         bool Write();
 
         IAllocator* m_allocator;
@@ -98,6 +125,15 @@ export namespace engine::runtime
         // so this build's write does not drop it.
         UniquePtr<settings::Settings> m_store;
         bool m_changed = false;
+        // The values this copy changed since it last wrote: the ones a merge puts over the file's.
+        Array<String> m_changedKeys;
+        // A section other than the values changed (MarkChanged): written as this copy has it.
+        bool m_sectionsChanged = false;
+        // While a merge takes the file's values in, which are not this copy's changes.
+        bool m_merging = false;
+        bool m_mergesOnWrite = false;
+        // The saved time the file had when this copy last read or wrote it.
+        i64 m_knownSavedAt = 0;
         u64 m_serial = 0;
     };
 

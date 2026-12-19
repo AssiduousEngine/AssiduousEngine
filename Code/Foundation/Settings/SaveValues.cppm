@@ -30,6 +30,17 @@ export namespace foundation::settings
         Floats, // a list of numbers (a recorded run, a curve)
     };
 
+    // Told of each change a SaveValues setter makes, by its key: the owner (a save file), which writes
+    // what changed and knows which values this copy of the game changed.
+    class SaveValuesObserver
+    {
+    public:
+        virtual void ValueChanged(StringView key) = 0;
+
+    protected:
+        ~SaveValuesObserver() = default;
+    };
+
     class SaveValues final : public ISerializable
     {
         RTTI_OBJECT(SaveValues, ISerializable)
@@ -49,32 +60,32 @@ export namespace foundation::settings
         [[nodiscard]] const Entry& At(usize index) const noexcept { return m_entries[index]; }
         [[nodiscard]] bool Has(StringView key) const noexcept { return Find(key) != nullptr; }
 
-        // The flag a change sets: the owner's (its file's "changed"), so no caller has to remember to.
-        // Null for none.
-        void SetChangedFlag(bool* changed) noexcept { m_changedFlag = changed; }
+        // Who is told of each change, by its key: the owner (its file), so no caller has to remember
+        // to. Null for none.
+        void SetObserver(SaveValuesObserver* observer) noexcept { m_observer = observer; }
 
         // Each setter answers whether the stored value changed (a new key, another kind or another
-        // value), and sets the owner's flag when it did (SetChangedFlag).
+        // value), and tells the observer when it did.
         bool SetBool(StringView key, bool value)
         {
             Entry& entry = Slot(key);
             const bool changed = entry.kind != SaveValueKind::Bool || entry.boolValue != value || m_inserted;
             entry = Entry{entry.key, SaveValueKind::Bool, value, 0, 0.0f, String{}, Array<f32>{}};
-            return Report(changed);
+            return Report(changed, key);
         }
         bool SetInt(StringView key, i32 value)
         {
             Entry& entry = Slot(key);
             const bool changed = entry.kind != SaveValueKind::Int || entry.intValue != value || m_inserted;
             entry = Entry{entry.key, SaveValueKind::Int, false, value, 0.0f, String{}, Array<f32>{}};
-            return Report(changed);
+            return Report(changed, key);
         }
         bool SetFloat(StringView key, f32 value)
         {
             Entry& entry = Slot(key);
             const bool changed = entry.kind != SaveValueKind::Float || entry.floatValue != value || m_inserted;
             entry = Entry{entry.key, SaveValueKind::Float, false, 0, value, String{}, Array<f32>{}};
-            return Report(changed);
+            return Report(changed, key);
         }
         bool SetText(StringView key, StringView value)
         {
@@ -82,7 +93,7 @@ export namespace foundation::settings
             const bool changed =
                 entry.kind != SaveValueKind::Text || entry.textValue.AsView() != value || m_inserted;
             entry = Entry{entry.key, SaveValueKind::Text, false, 0, 0.0f, String(value), Array<f32>{}};
-            return Report(changed);
+            return Report(changed, key);
         }
 
         bool SetFloats(StringView key, Span<const f32> values)
@@ -100,7 +111,7 @@ export namespace foundation::settings
                 copy.PushBack(v);
             }
             entry = Entry{entry.key, SaveValueKind::Floats, false, 0, 0.0f, String{}, Move(copy)};
-            return Report(changed);
+            return Report(changed, key);
         }
 
         // A value read as another kind than it was written answers the fallback, except that an
@@ -149,16 +160,51 @@ export namespace foundation::settings
             if (at < m_entries.Size() && m_entries[at].key.AsView() == key)
             {
                 m_entries.RemoveAt(at);
-                return Report(true);
+                return Report(true, key);
             }
             return false;
         }
-        // Answers whether there was anything to clear.
+        // Answers whether there was anything to clear. The observer is told of each key removed.
         bool Clear()
         {
             const bool had = !m_entries.IsEmpty();
-            m_entries.Clear();
-            return Report(had);
+            Array<Entry> removed = Move(m_entries);
+            m_entries = Array<Entry>{};
+            for (const Entry& entry : removed)
+            {
+                (void)Report(true, entry.key.AsView());
+            }
+            return had;
+        }
+
+        // Makes `key` what it is in `from`: its value copied, or removed when `from` has none. Answers
+        // whether this changed. How two copies' stores meet: each copy's changed values over the
+        // other's.
+        bool SetFrom(const SaveValues& from, StringView key)
+        {
+            if (&from == this)
+            {
+                return false;
+            }
+            const Entry* source = from.Find(key);
+            if (source == nullptr)
+            {
+                return Remove(key);
+            }
+            switch (source->kind)
+            {
+            case SaveValueKind::Bool:
+                return SetBool(key, source->boolValue);
+            case SaveValueKind::Int:
+                return SetInt(key, source->intValue);
+            case SaveValueKind::Float:
+                return SetFloat(key, source->floatValue);
+            case SaveValueKind::Text:
+                return SetText(key, source->textValue.AsView());
+            case SaveValueKind::Floats:
+                return SetFloats(key, Span<const f32>(source->floatsValue.Data(), source->floatsValue.Size()));
+            }
+            return false;
         }
 
         void Serialize(ISerializer& ar) override;
@@ -202,18 +248,18 @@ export namespace foundation::settings
             return m_entries[at];
         }
 
-        bool Report(bool changed) noexcept
+        bool Report(bool changed, StringView key)
         {
-            if (changed && m_changedFlag != nullptr)
+            if (changed && m_observer != nullptr)
             {
-                *m_changedFlag = true;
+                m_observer->ValueChanged(key);
             }
             return changed;
         }
 
         Array<Entry> m_entries;
         bool m_inserted = false;
-        bool* m_changedFlag = nullptr;
+        SaveValuesObserver* m_observer = nullptr;
     };
 
     // When a store was last saved, a section of its own beside its values: Unix seconds, set at each
