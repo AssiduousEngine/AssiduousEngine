@@ -36,6 +36,32 @@ export namespace editor
     inline constexpr f32 kUiScaleMin = 0.5f;
     inline constexpr f32 kUiScaleMax = 2.0f;
 
+    // The editor's main window as the user last left it (a Settings section): where it was, its
+    // size when not maximized (what it returns to) and whether it was maximized. Absent until the
+    // editor first closes, when the window takes a first run's place. positioned is false where
+    // the system places windows itself (Wayland), and then only the size and the maximize come back.
+    class EditorWindowSettings final : public ISerializable
+    {
+        RTTI_OBJECT(EditorWindowSettings, ISerializable)
+    public:
+        i32 x = 0;
+        i32 y = 0;
+        u32 width = 0;
+        u32 height = 0;
+        bool positioned = false;
+        bool maximized = false;
+
+        void Serialize(ISerializer& ar) override
+        {
+            foundation::core::Serialize(ar, "x", x);
+            foundation::core::Serialize(ar, "y", y);
+            foundation::core::Serialize(ar, "width", width);
+            foundation::core::Serialize(ar, "height", height);
+            foundation::core::Serialize(ar, "positioned", positioned);
+            foundation::core::Serialize(ar, "maximized", maximized);
+        }
+    };
+
     // Editor-level UI preferences (a Settings section). uiScale multiplies the window's OS content
     // scale for the whole editor UI (layout, fonts and baked icons); it is both an accessibility
     // setting and the way to exercise the DPI path without a scaled monitor. The look's inputs sit
@@ -677,6 +703,8 @@ export namespace editor
         RegisterSerializable<EditorExportSettings>();
         GlobalTypeRegistry().Register(EditorUiSettings::StaticType(), TypeDomain(u8"Editor"));
         RegisterSerializable<EditorUiSettings>();
+        GlobalTypeRegistry().Register(EditorWindowSettings::StaticType(), TypeDomain(u8"Editor"));
+        RegisterSerializable<EditorWindowSettings>();
         GlobalTypeRegistry().Register(EditorMcpSettings::StaticType(), TypeDomain(u8"Editor"));
         RegisterSerializable<EditorMcpSettings>();
         GlobalTypeRegistry().Register(EditorShortcutSettings::StaticType(), TypeDomain(u8"Editor"));
@@ -776,6 +804,7 @@ export namespace editor
     }
 
     RTTI_DEFINE_OBJECT_VERSIONED(EditorUiSettings, "rtti::editor::editor", 1)
+    RTTI_DEFINE_OBJECT_VERSIONED(EditorWindowSettings, "rtti::editor::editor", 1)
     RTTI_DEFINE_OBJECT_VERSIONED(EditorMcpSettings, "rtti::editor::editor", 1)
     RTTI_DEFINE_OBJECT_VERSIONED(EditorShortcutSettings, "rtti::editor::editor", 1)
     RTTI_DEFINE_OBJECT_VERSIONED(GamePreviewSettings, "rtti::editor::editor", 1)

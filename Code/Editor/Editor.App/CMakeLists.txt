@@ -48,6 +48,7 @@ target_sources(Editor.App
             NamePrompt.cppm
             NativeCodeDialog.cppm
             AboutBox.cppm
+            EditorWindowPlace.cppm
             McpActivity.cppm
             McpPanel.cppm
             AssetObjectPage.cppm
