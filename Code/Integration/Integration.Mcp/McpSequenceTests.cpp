@@ -168,6 +168,26 @@ TEST_CASE("integration.mcp: an agent authors a cutscene with sequence_edit and r
     bad.Set(u8"edits", Edits(u8"[{\"op\":\"add_track\",\"kind\":\"Juggle\"}]"));
     CHECK(Call(server, u8"sequence_edit", bad).text.AsView().Contains(u8"Camera Cut"));
 
+    // The field is looked up as playback finds it: one named in another case is corrected to the
+    // real name, which the result reports, its kind the field's own; an unknown one is refused with
+    // the target's animatable fields; a kind that is not the field's too.
+    bad.Set(u8"edits", Edits(u8"[{\"op\":\"add_track\",\"kind\":\"Property\",\"part\":\"Hero\",\"target\":\"LightComponent\","
+                             u8"\"property\":\"Intensity\"}]"));
+    const Answer corrected = Call(server, u8"sequence_edit", bad);
+    REQUIRE_FALSE(corrected.error);
+    const JsonValue fixedUp = corrected.value.Get(u8"results").At(0);
+    CHECK(fixedUp.Get(u8"property").AsString() == StringView(u8"intensity"));
+    CHECK(fixedUp.Get(u8"valueKind").AsString() == StringView(u8"Float"));
+    CHECK(fixedUp.Get(u8"corrected").AsString().AsView().Contains(u8"'Intensity' is the field 'intensity'"));
+    bad.Set(u8"edits", Edits(u8"[{\"op\":\"add_track\",\"kind\":\"Property\",\"part\":\"Hero\",\"target\":\"LightComponent\","
+                             u8"\"property\":\"brightness\",\"valueKind\":\"Float\"}]"));
+    const Answer misnamed = Call(server, u8"sequence_edit", bad);
+    CHECK(misnamed.text.AsView().Contains(u8"no animatable field 'brightness'"));
+    CHECK(misnamed.text.AsView().Contains(u8"intensity"));
+    bad.Set(u8"edits", Edits(u8"[{\"op\":\"add_track\",\"kind\":\"Property\",\"part\":\"Hero\",\"target\":\"LightComponent\","
+                             u8"\"property\":\"intensity\",\"valueKind\":\"Color\"}]"));
+    CHECK(Call(server, u8"sequence_edit", bad).text.AsView().Contains(u8"is a Float, not a Color"));
+
     // A key's interpolation and tangent are set by name and read back; a name that is neither is refused.
     JsonValue eased = JsonValue::MakeObject();
     eased.Set(u8"guid", JsonValue::MakeString(guid));

@@ -51,6 +51,10 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- MCP: `sequence_edit` add_track looks a property track's field up as playback does: a field named
+  in another case is corrected and reported, an unknown one is refused with the target's
+  animatable fields, and the track's kind is the field's own. Before, such a track was saved and
+  then skipped when the sequence played.
 - Web: a text field can be typed into in a browser build. A key press that types a character is
   text input while a field takes it, as on the desktop; shortcuts and named keys type nothing.
 - Saves: two copies of a game running at once (two play-in-editor instances, or a game started

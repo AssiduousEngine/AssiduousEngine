@@ -443,6 +443,85 @@ export namespace editor::mcp
                               target));
         }
 
+        /// A track kind as `valueKind` names it.
+        [[nodiscard]] static StringView KindName(propertyanimation::TrackValueKind kind)
+        {
+            switch (kind)
+            {
+            case propertyanimation::TrackValueKind::Float:
+                return u8"Float";
+            case propertyanimation::TrackValueKind::Float3:
+                return u8"Float3";
+            case propertyanimation::TrackValueKind::Color:
+                return u8"Color";
+            case propertyanimation::TrackValueKind::Quat:
+                break;
+            }
+            return u8"Quat";
+        }
+
+        /// The property track's field as playback finds it (ResolveTrackTarget), and its kind from the
+        /// field's type. A path that differs from a field's only in case is corrected to it, and the
+        /// result says so (`property`, `corrected`); any other unknown path is refused with the
+        /// target's animatable fields, as a track made of it would be skipped when the sequence plays.
+        /// A target this scene cannot reach (a plugin's source) is taken as given, its kind `valueKind`.
+        [[nodiscard]] static Result<bool, String> ResolveTrackField(propertyanimation::PropertyTrack& property,
+                                                                    Optional<propertyanimation::TrackValueKind> given, JsonValue& result)
+        {
+            foundation::scene::Scene every{editor::EditorRootAllocator()};
+            engine::AddAllSceneManagers(every);
+            const propertyanimation::TrackTarget target = propertyanimation::ResolveTrackTarget(
+                every, property.source.AsView(), property.target.AsView(), property.propertyPath.AsView());
+            if (target.type == nullptr)
+            {
+                if (!given.HasValue())
+                    return Err(String(u8"add_track: give `valueKind` (Float, Float3, Color or Quat) for the property"));
+                property.kind = given.Value();
+                return true;
+            }
+            Array<propertyanimation::AnimatablePropertyInfo> fields;
+            propertyanimation::CollectAnimatableProperties(property.source.AsView(), property.target.AsView(), *target.type, fields);
+            const propertyanimation::AnimatablePropertyInfo* field = nullptr;
+            for (const propertyanimation::AnimatablePropertyInfo& candidate : fields)
+            {
+                if (candidate.propertyPath == property.propertyPath)
+                {
+                    field = &candidate;
+                    break;
+                }
+                // Of one length and one inside the other, ASCII letters folded: the same name in another case.
+                if (field == nullptr && candidate.propertyPath.Size() == property.propertyPath.Size() &&
+                    candidate.propertyPath.AsView().ContainsIgnoreCase(property.propertyPath.AsView()))
+                    field = &candidate;
+            }
+            if (field == nullptr)
+            {
+                if (fields.IsEmpty())
+                    return Err(Format(u8"add_track: '{}' has no animatable field (float, Float3, Color or Quaternion)", property.target));
+                String names;
+                for (const propertyanimation::AnimatablePropertyInfo& candidate : fields)
+                {
+                    if (!names.IsEmpty())
+                        names += u8", ";
+                    names += candidate.propertyPath;
+                }
+                return Err(Format(u8"add_track: '{}' has no animatable field '{}'; its animatable fields: {}", property.target,
+                                  property.propertyPath, names));
+            }
+            if (given.HasValue() && given.Value() != field->kind)
+                return Err(Format(u8"add_track: '{}.{}' is a {}, not a {}", property.target, field->propertyPath, KindName(field->kind),
+                                  KindName(given.Value())));
+            if (field->propertyPath != property.propertyPath)
+            {
+                result.Set(u8"corrected", JsonValue::MakeString(Format(u8"'{}' is the field '{}'", property.propertyPath, field->propertyPath)));
+                property.propertyPath = field->propertyPath;
+            }
+            property.kind = field->kind;
+            result.Set(u8"property", JsonValue::MakeString(field->propertyPath));
+            result.Set(u8"valueKind", JsonValue::MakeString(String(KindName(field->kind))));
+            return true;
+        }
+
         [[nodiscard]] static Result<sequence::SequenceTrack*, String> TrackArg(sequence::Sequence& sequence, const JsonValue& edit)
         {
             const i64 index = edit.Get(u8"track").AsInt(-1);
@@ -540,21 +619,20 @@ export namespace editor::mcp
                             return Err(Move(named.Error()));
                     }
                     const String valueKind = edit.Get(u8"valueKind").AsString();
-                    const bool transform = property->property.source.AsView() == propertyanimation::kComponentSource &&
-                                           property->property.target.AsView() == propertyanimation::kTransformTarget;
+                    Optional<propertyanimation::TrackValueKind> given;
                     if (valueKind == StringView(u8"Float"))
-                        property->property.kind = propertyanimation::TrackValueKind::Float;
+                        given = propertyanimation::TrackValueKind::Float;
                     else if (valueKind == StringView(u8"Float3"))
-                        property->property.kind = propertyanimation::TrackValueKind::Float3;
+                        given = propertyanimation::TrackValueKind::Float3;
                     else if (valueKind == StringView(u8"Color"))
-                        property->property.kind = propertyanimation::TrackValueKind::Color;
+                        given = propertyanimation::TrackValueKind::Color;
                     else if (valueKind == StringView(u8"Quat"))
-                        property->property.kind = propertyanimation::TrackValueKind::Quat;
-                    else if (transform)
-                        property->property.kind = property->property.propertyPath == StringView(u8"rotation") ? propertyanimation::TrackValueKind::Quat
-                                                                                                              : propertyanimation::TrackValueKind::Float3;
-                    else
-                        return Err(String(u8"add_track: give `valueKind` (Float, Float3, Color or Quat) for the property"));
+                        given = propertyanimation::TrackValueKind::Quat;
+                    else if (!valueKind.IsEmpty())
+                        return Err(String(u8"add_track: `valueKind` is one of Float, Float3, Color or Quat"));
+                    Result<bool, String> field = ResolveTrackField(property->property, given, result);
+                    if (!field.HasValue())
+                        return Err(Move(field.Error()));
                 }
                 // Whether it plays on a part is the kind's, and a property track's source's, so it is
                 // asked once the source is known.
@@ -752,8 +830,9 @@ export namespace editor::mcp
                 u8"length {seconds}; add_part {name}; remove_part {name}; add_track {kind (a kind's type or editor "
                 u8"name), part (when the kind plays on one), name?, and for a property track source? (component, the "
                 u8"default: a part's component; settings: the scene's settings, no part; or a plugin's), target (a "
-                u8"component's type name, as LightComponent, or Transform; a settings id such as environment), property (a path), valueKind "
-                u8"(Float, Float3, Color, Quat; Transform's are known)}; "
+                u8"component's type name, as LightComponent, or Transform; a settings id such as environment), property (a field path), valueKind? "
+                u8"(Float, Float3, Color, Quat: the field's own when it is found; a field named in another case is corrected and the "
+                u8"result says so, an unknown one refused with the target's animatable fields)}; "
                 u8"remove_track {track}; key {track, channel (name or index; omit for one), time, value? (a curve's), interpolation? (Constant, Linear, Cubic), tangent? (Auto, Smooth, Flat, Broken)}; "
                 u8"remove_key {track, channel, time}; section {track, start, length?, fields? (the section's fields by "
                 u8"name: clip, offset, speed...)}; remove_section {track, section}; marker {time, name?, hold?}; "
