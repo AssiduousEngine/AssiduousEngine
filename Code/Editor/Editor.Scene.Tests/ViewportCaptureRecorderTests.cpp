@@ -32,6 +32,17 @@ namespace
             REQUIRE(device.CreateFence(0, fence).IsOk());
         }
 
+        ~CaptureBed()
+        {
+            pool->DestroyEncoder(encoder);
+            device.DestroyCommandPool(pool);
+            device.DestroyFence(fence);
+            device.DestroyTexture(target);
+        }
+
+        CaptureBed(const CaptureBed&) = delete;
+        CaptureBed& operator=(const CaptureBed&) = delete;
+
         // The frame submitted: the null queue runs it at once and signals `value`.
         void Submit(u64 value)
         {
