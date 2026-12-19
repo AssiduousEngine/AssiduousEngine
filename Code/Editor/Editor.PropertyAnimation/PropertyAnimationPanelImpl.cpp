@@ -85,7 +85,7 @@ namespace editor
             }
         }
 
-        [[nodiscard]] bool HasTrack(const propanim::PropertyAnimationClip& clip, const AnimatablePropertyInfo& seed)
+        [[nodiscard]] bool HasTrack(const propanim::PropertyAnimationClip& clip, const propanim::AnimatablePropertyInfo& seed)
         {
             for (const propanim::PropertyTrack& track : clip.tracks)
                 if (track.source.AsView() == seed.source.AsView() && track.target.AsView() == seed.target.AsView() &&
@@ -308,21 +308,21 @@ namespace editor
 
     // === The tracks ===
 
-    Array<AnimatablePropertyInfo> PropertyAnimationPanel::OfferedTracks() const
+    Array<propanim::AnimatablePropertyInfo> PropertyAnimationPanel::OfferedTracks() const
     {
-        Array<AnimatablePropertyInfo> offered;
-        for (AnimatablePropertyInfo& seed : m_preview.TrackSeeds(m_entity))
+        Array<propanim::AnimatablePropertyInfo> offered;
+        for (propanim::AnimatablePropertyInfo& seed : m_preview.TrackSeeds(m_entity))
             if (!HasTrack(m_document.Clip(), seed))
                 offered.PushBack(Move(seed));
         // The scene's own (its settings), once an entity plays the clip.
         if (!m_entity.IsNil())
-            for (AnimatablePropertyInfo& seed : m_preview.SceneSeeds())
+            for (propanim::AnimatablePropertyInfo& seed : m_preview.SceneSeeds())
                 if (!HasTrack(m_document.Clip(), seed))
                     offered.PushBack(Move(seed));
         return offered;
     }
 
-    void PropertyAnimationPanel::AddTrack(const AnimatablePropertyInfo& seed)
+    void PropertyAnimationPanel::AddTrack(const propanim::AnimatablePropertyInfo& seed)
     {
         if (!m_document.HasClip() || HasTrack(m_document.Clip(), seed))
             return;
@@ -428,10 +428,10 @@ namespace editor
         m_trackMenu = MakeRef<gui::Menu>(EditorRootAllocator());
         m_trackMenu->SetAutoWidth(true);
         PropertyAnimationPanel* self = this;
-        const Array<AnimatablePropertyInfo> offered = OfferedTracks();
-        for (const AnimatablePropertyInfo& seed : offered)
+        const Array<propanim::AnimatablePropertyInfo> offered = OfferedTracks();
+        for (const propanim::AnimatablePropertyInfo& seed : offered)
         {
-            const AnimatablePropertyInfo pick = seed;
+            const propanim::AnimatablePropertyInfo pick = seed;
             const propanim::PropertyTargetSource* source = propanim::FindPropertyTargetSource(seed.source.AsView());
             const String label = (source != nullptr && !source->NeedsEntity()) ? Format(u8"Scene: {}.{}", seed.target, seed.propertyPath)
                                                                                : Format(u8"{}.{}", seed.target, seed.propertyPath);

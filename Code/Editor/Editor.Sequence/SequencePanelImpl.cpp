@@ -44,7 +44,7 @@ namespace editor
             return RefPtr<sequence::SequenceTrack>(Cast<sequence::SequenceTrack>(made.Get()));
         }
 
-        [[nodiscard]] bool HasPropertyTrack(const sequence::Sequence& sequence, i32 binding, const AnimatablePropertyInfo& seed)
+        [[nodiscard]] bool HasPropertyTrack(const sequence::Sequence& sequence, i32 binding, const propertyanimation::AnimatablePropertyInfo& seed)
         {
             for (const RefPtr<sequence::SequenceTrack>& track : sequence.tracks)
                 if (const auto* property = Cast<sequence::PropertySequenceTrack>(track.Get());
@@ -377,7 +377,7 @@ namespace editor
         // A property track for each of the part's animatable properties without one.
         const Guid entity = part >= 0 ? m_preview.BoundEntity(partName.AsView()) : Guid{};
         if (!entity.IsNil())
-            for (AnimatablePropertyInfo& seed : m_seeds.TrackSeeds(entity))
+            for (propertyanimation::AnimatablePropertyInfo& seed : m_seeds.TrackSeeds(entity))
             {
                 if (HasPropertyTrack(sequence, part, seed))
                     continue;
@@ -390,7 +390,7 @@ namespace editor
                 offers.PushBack(Move(offer));
             }
         // A property track for each of the scene's own (its settings), on no part.
-        for (AnimatablePropertyInfo& seed : m_seeds.SceneSeeds())
+        for (propertyanimation::AnimatablePropertyInfo& seed : m_seeds.SceneSeeds())
         {
             if (HasPropertyTrack(sequence, -1, seed))
                 continue;

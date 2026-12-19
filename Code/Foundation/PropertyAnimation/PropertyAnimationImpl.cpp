@@ -572,4 +572,48 @@ namespace foundation::propertyanimation
         }
         return WriteTrackTarget(scene, target, entity, track.SampleMerged(time, ReadTrackTarget(scene, target, entity)));
     }
+
+    namespace
+    {
+        void CollectInto(StringView source, StringView target, const TypeInfo& type, const TypeInfo& current, const String& prefix,
+                         Array<AnimatablePropertyInfo>& out)
+        {
+            for (const PropertyInfo& property : Properties(current))
+            {
+                if (property.type == nullptr || IsContainer(*property.type))
+                    continue;
+                String path = prefix;
+                if (!path.IsEmpty())
+                    path += u8".";
+                path += StringView(reinterpret_cast<const utf8char*>(property.name));
+                if (IsNested(property))
+                {
+                    CollectInto(source, target, type, *property.type, path, out);
+                    continue;
+                }
+                const Optional<TrackValueKind> kind = InferTrackKind(property.type);
+                if (!kind.HasValue() || !ResolveBinding(type, path.AsView()).IsResolved())
+                    continue; // only what the runtime can drive
+                out.PushBack(AnimatablePropertyInfo{String(source), String(target), Move(path), kind.Value()});
+            }
+        }
+    }
+
+    Optional<TrackValueKind> InferTrackKind(const TypeInfo* leafType)
+    {
+        if (leafType == &TypeOf<f32>())
+            return TrackValueKind::Float;
+        if (leafType == &TypeOf<Float3>())
+            return TrackValueKind::Float3;
+        if (leafType == &TypeOf<Color>())
+            return TrackValueKind::Color;
+        if (leafType == &TypeOf<Quaternion>())
+            return TrackValueKind::Quat;
+        return {};
+    }
+
+    void CollectAnimatableProperties(StringView source, StringView target, const TypeInfo& type, Array<AnimatablePropertyInfo>& out)
+    {
+        CollectInto(source, target, type, type, String{}, out);
+    }
 }

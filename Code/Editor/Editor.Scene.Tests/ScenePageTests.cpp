@@ -404,8 +404,8 @@ TEST_CASE("scene page: an entity's clip keys the scene's settings, posed and put
     };
     const f32 before = ambient();
 
-    AnimatablePropertyInfo seed;
-    for (const AnimatablePropertyInfo& offered : panel->OfferedTracks())
+    foundation::propertyanimation::AnimatablePropertyInfo seed;
+    for (const foundation::propertyanimation::AnimatablePropertyInfo& offered : panel->OfferedTracks())
         if (offered.source == String(propanim::kSettingsSource) && offered.target == String(u8"environment") &&
             offered.propertyPath == String(u8"ambientIntensity"))
             seed = offered;
@@ -446,8 +446,8 @@ TEST_CASE("scene page: the animation panel under the viewport, its clip its own,
     CHECK(panel->BoundEntity() == bed.crate);
 
     // A track poses the crate at x 5. The clip has unsaved work; the scene never does.
-    AnimatablePropertyInfo position;
-    for (const AnimatablePropertyInfo& seed : panel->OfferedTracks())
+    foundation::propertyanimation::AnimatablePropertyInfo position;
+    for (const foundation::propertyanimation::AnimatablePropertyInfo& seed : panel->OfferedTracks())
         if (seed.propertyPath == String(u8"position"))
             position = seed;
     REQUIRE_FALSE(position.propertyPath.IsEmpty());

@@ -26,23 +26,6 @@ using namespace foundation::core;
 
 export namespace editor
 {
-    /// One animatable property of a target (a component, a scene's settings), from which a track is
-    /// made: the track's source, target and path.
-    struct AnimatablePropertyInfo
-    {
-        String source;
-        String target;
-        String propertyPath;
-        foundation::propertyanimation::TrackValueKind kind = foundation::propertyanimation::TrackValueKind::Float;
-    };
-
-    /// A track kind for a reflected leaf type (f32, Float3, Color, Quaternion); empty for any other.
-    [[nodiscard]] Optional<foundation::propertyanimation::TrackValueKind> InferTrackKind(const TypeInfo* leafType);
-    /// The animatable leaves of `type` (nested structs by their dotted paths), each of which the
-    /// runtime can resolve, as properties of `target` under the source `source`.
-    void CollectAnimatableProperties(StringView source, StringView target, const TypeInfo& type,
-                                     Array<AnimatablePropertyInfo>& out);
-
     class ClipPreview
     {
     public:
@@ -53,10 +36,10 @@ export namespace editor
 
         /// What Add Track offers on `entity`: its transform's properties, then each component's, then
         /// what any other source that needs an entity offers on it.
-        [[nodiscard]] Array<AnimatablePropertyInfo> TrackSeeds(const Guid& entity) const;
+        [[nodiscard]] Array<foundation::propertyanimation::AnimatablePropertyInfo> TrackSeeds(const Guid& entity) const;
         /// What Add Track offers on the scene itself, from every source that needs no entity (the
         /// scene's settings).
-        [[nodiscard]] Array<AnimatablePropertyInfo> SceneSeeds() const;
+        [[nodiscard]] Array<foundation::propertyanimation::AnimatablePropertyInfo> SceneSeeds() const;
         /// A track target's value as the scene shows it (on `entity`, for a source that needs one;
         /// empty when there is no such entity, target or property).
         [[nodiscard]] Variant Read(const Guid& entity, StringView source, StringView target, StringView propertyPath) const;

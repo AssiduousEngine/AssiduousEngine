@@ -236,6 +236,23 @@ export namespace foundation::propertyanimation
     // an intermediate segment is not a Nested struct. Reads only static type metadata, no instance.
     [[nodiscard]] PropertyBinding ResolveBinding(const TypeInfo& componentType, StringView propertyPath);
 
+    // One animatable property of a target (a component, a scene's settings), from which a track is
+    // made: the track's source, target and path.
+    struct AnimatablePropertyInfo
+    {
+        String source;
+        String target;
+        String propertyPath;
+        TrackValueKind kind = TrackValueKind::Float;
+    };
+
+    // A track kind for a reflected leaf type (f32, Float3, Color, Quaternion); empty for any other.
+    [[nodiscard]] Optional<TrackValueKind> InferTrackKind(const TypeInfo* leafType);
+    // The animatable leaves of `type` (nested structs by their dotted paths), each of which the
+    // runtime can resolve, as properties of `target` under the source `source`.
+    void CollectAnimatableProperties(StringView source, StringView target, const TypeInfo& type,
+                                     Array<AnimatablePropertyInfo>& out);
+
     // Write `value` through a resolved binding into `componentInstance`. Re-derives each nested
     // sub-instance address from the live instance (never cached), then reflection-sets the leaf.
     // Returns InvalidArgument for an unresolved binding, NotFound if a nested address is null, or the
