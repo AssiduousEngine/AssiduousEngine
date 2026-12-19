@@ -2538,6 +2538,97 @@ TEST_CASE("model-import: re-importing a changed file removes what it no longer h
     }
 }
 
+TEST_CASE("model-import: a re-import keeps a material changed since, and refreshes one that was not")
+{
+    // A material the user changed after the import (its shader, its values) is kept by a
+    // re-import, where it was reset to the import's; one left as the import wrote it takes what
+    // the file says now. A manifest from before imports recorded what they wrote keeps a material
+    // whose shader someone chose.
+    using namespace editor;
+    pipeline::RegisterModelManifestAsset();
+    pipeline::RegisterTextureAsset();
+    pipeline::RegisterMeshAssets();
+    pipeline::RegisterMaterialAsset();
+    pipeline::RegisterAnimationAssets();
+    constexpr StringView kRecoloured =
+        u8R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+"nodes":[{"name":"Gem","mesh":0}],
+"meshes":[{"name":"Gem","primitives":[{"attributes":{"POSITION":0},"material":0}]}],
+"materials":[{"name":"Shiny","pbrMetallicRoughness":{"baseColorFactor":[1,0,0,1]}}],
+"buffers":[{"byteLength":36,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}],
+"bufferViews":[{"buffer":0,"byteLength":36}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}]})";
+
+    for (const bool olderManifest : {false, true})
+    {
+        CAPTURE(olderManifest);
+        const String dir(u8"scratch_model_reimport_material_project");
+        const String src(u8"scratch_model_reimport_material_src");
+        (void)RemoveDirectoryRecursive(dir.AsView());
+        (void)RemoveDirectoryRecursive(src.AsView());
+        REQUIRE(CreateDirectories(src.AsView()));
+        REQUIRE(EditorProject::Create(DefaultAllocator(), dir.AsView(), u8"P").IsOk());
+        UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir.AsView());
+        REQUIRE(static_cast<bool>(project));
+        const auto forgetWritten = [&](foundation::content::Instance& model)
+        {
+            RefPtr<ISerializable> object = model.ReadObject();
+            auto* manifest = Cast<pipeline::ModelManifestAsset>(object.Get());
+            REQUIRE(manifest != nullptr);
+            manifest->materialWritten.Clear();
+            REQUIRE(model.WriteObject(*manifest).IsOk());
+        };
+        const auto readMaterial = [&](const Guid& id) -> RefPtr<ISerializable>
+        {
+            foundation::content::Instance* material = project->SourceDb().GetInstance(id);
+            REQUIRE(material != nullptr);
+            return material->ReadObject();
+        };
+
+        foundation::content::Instance* model = ImportKit(*project, src.AsView(), kKitOnePart);
+        RefPtr<ISerializable> manifestObject = model->ReadObject();
+        auto* manifest = Cast<pipeline::ModelManifestAsset>(manifestObject.Get());
+        REQUIRE(manifest != nullptr);
+        REQUIRE(manifest->manifest.materialGuids.Size() == 1u);
+        const Guid shiny = manifest->manifest.materialGuids[0];
+        RefPtr<ISerializable> importedObject = readMaterial(shiny);
+        const String importedShader(Cast<pipeline::MaterialAsset>(importedObject.Get())->source.shaderName.AsView());
+        if (olderManifest)
+            forgetWritten(*model);
+
+        // Left as written, it follows the file: the second import's colour reaches it.
+        const u64 before = [&]
+        {
+            RefPtr<ISerializable> o = readMaterial(shiny);
+            const auto* m = Cast<pipeline::MaterialAsset>(o.Get());
+            return HashBytes(m->source.uniformDefaults.Data(), m->source.uniformDefaults.Size());
+        }();
+        (void)ImportKit(*project, src.AsView(), kRecoloured);
+        RefPtr<ISerializable> refreshedObject = readMaterial(shiny);
+        auto* refreshed = Cast<pipeline::MaterialAsset>(refreshedObject.Get());
+        REQUIRE(refreshed != nullptr);
+        CHECK(refreshed->source.shaderName == importedShader);
+        const u64 recoloured = HashBytes(refreshed->source.uniformDefaults.Data(), refreshed->source.uniformDefaults.Size());
+        CHECK(recoloured != before);
+
+        // Changed by the user: a shader of their choosing. A re-import keeps it, values and all.
+        refreshed->source.shaderName = String(u8"unlit");
+        REQUIRE(project->SourceDb().GetInstance(shiny)->WriteObject(*refreshed).IsOk());
+        if (olderManifest)
+            forgetWritten(*model);
+        (void)ImportKit(*project, src.AsView(), kKitOnePart);
+        RefPtr<ISerializable> keptObject = readMaterial(shiny);
+        const auto* kept = Cast<pipeline::MaterialAsset>(keptObject.Get());
+        REQUIRE(kept != nullptr);
+        CHECK(kept->source.shaderName == StringView(u8"unlit"));
+        CHECK(HashBytes(kept->source.uniformDefaults.Data(), kept->source.uniformDefaults.Size()) == recoloured);
+
+        project = nullptr;
+        (void)RemoveDirectoryRecursive(dir.AsView());
+        (void)RemoveDirectoryRecursive(src.AsView());
+    }
+}
+
 TEST_CASE("model-import: a material named like the model leaves the manifest its own instance")
 {
     using namespace editor;

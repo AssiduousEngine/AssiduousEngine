@@ -113,6 +113,10 @@ export namespace pipeline
         // materials, textures, skeleton, clips and contributions. A re-import removes what the one
         // before it made and it no longer does, so parts a changed file dropped do not pile up.
         Array<Guid> imported;
+        // Parallel to the manifest's materials: a hash of each material's file as the import wrote
+        // it, nought for none. A re-import keeps a material whose file no longer matches, which is
+        // one the user has changed since (its shader, its values), and refreshes one that does.
+        Array<u64> materialWritten;
 
         // A .gltf's sidecars, which sit beside it and move with it.
         [[nodiscard]] Array<String> CompanionFiles(StringView fileOnDisk) const override
@@ -131,6 +135,7 @@ export namespace pipeline
             manifest.Serialize(ar);
             foundation::core::Serialize(ar, "importSelection", importSelection);
             SerializeAppended(ar, "imported", imported);
+            SerializeAppended(ar, "materialWritten", materialWritten);
         }
     };
 
@@ -910,9 +915,14 @@ export namespace pipeline
                 }
             }
             lap(phaseTexturesMs);
+            // What an earlier import of this model wrote, which a re-import keeps the user's
+            // changes against and removes what it no longer makes by.
+            const RefPtr<ISerializable> beforeObject = PreviousManifest(*modelGroup, stem);
+            const auto* before = Cast<ModelManifestAsset>(beforeObject.Get());
             if (opt.importMaterials)
             {
-                ImportMaterials(model, *modelGroup, textureGuids, alphaCopies, manifest, claimed,
+                ImportMaterials(model, *modelGroup, textureGuids, alphaCopies, manifestAsset, before,
+                                fileName.Value().AsView(), claimed,
                                 deferredWrites, opt);
             }
             lap(phaseMaterialsMs);
@@ -948,9 +958,6 @@ export namespace pipeline
                 if (const content::Instance* made = modelGroup->GetInstanceIgnoringCase(name.AsView()))
                     manifestAsset.imported.PushBack(made->Id());
             }
-            const RefPtr<ISerializable> beforeObject = PreviousManifest(*modelGroup, stem);
-            const auto* before = Cast<ModelManifestAsset>(beforeObject.Get());
-
             // Reuse a previous import's manifest (its guid survives a re-import); a different type
             // holding the name (left by an import that did not reserve it) keeps its instance, and
             // the manifest takes the next free name.
@@ -1428,13 +1435,19 @@ export namespace pipeline
             return inst->Id();
         }
 
+        // `before` is the manifest an earlier import of the model wrote, null for a first import: a
+        // material the user has changed since it wrote it is kept rather than written over.
         static void ImportMaterials(const foundation::model::Model& model, content::Group& group,
                                     const Array<Guid>& textureGuids, const HashMap<u64, Guid>& alphaCopies,
-                                    ModelManifestSource& manifest,
+                                    ModelManifestAsset& manifestAsset, const ModelManifestAsset* before,
+                                    StringView fileName,
                                     Array<String>& claimed,
                                     Array<pipeline::DeferredImportWrite>* deferredWrites,
                                     const pipeline::ImportOptions& sel)
         {
+            ModelManifestSource& manifest = manifestAsset.manifest;
+            Array<u64>& written = manifestAsset.materialWritten;
+            usize kept = 0;
             HashMap<u64, Guid> bakedMR; // per-pair bake cache (see GetOrBakePackedMR)
             const Span<foundation::model::ModelMaterial* const> materials = model.materials();
             for (usize i = 0; i < materials.Size(); ++i)
@@ -1448,6 +1461,7 @@ export namespace pipeline
                     // stays aligned.
                     manifest.materialGuids.PushBack(Guid{});
                     manifest.materialAlbedo.PushBack(Guid{});
+                    written.PushBack(0);
                     continue;
                 }
                 // On the built-in its shading model names, every texture it reads wired in
@@ -1483,15 +1497,74 @@ export namespace pipeline
                     group,
                     sel.SelectionName(pipeline::ImportResourceKind::Material, matBase.AsView()),
                     pipeline::MaterialAsset::StaticType(), claimed);
+                u64 recorded = 0;
+                if (inst != nullptr && ChangedSinceImport(*inst, asset, before, recorded))
+                {
+                    ++kept;
+                    manifest.materialGuids.PushBack(inst->Id());
+                    manifest.materialAlbedo.PushBack(albedo);
+                    written.PushBack(recorded);
+                    continue;
+                }
                 if (inst == nullptr || !inst->WriteObject(asset).IsOk())
                 {
                     manifest.materialGuids.PushBack(Guid{});
                     manifest.materialAlbedo.PushBack(Guid{});
+                    written.PushBack(0);
                     continue;
                 }
                 manifest.materialGuids.PushBack(inst->Id());
                 manifest.materialAlbedo.PushBack(albedo);
+                written.PushBack(FileHash(*inst));
             }
+            if (kept > 0)
+                LOG_INFO(u8"Import", u8"'{}': kept {} material(s) changed since the last import", fileName, kept);
+        }
+
+        // Whether a material an earlier import wrote has been changed since, which a re-import
+        // keeps: its file no longer matches the hash that import recorded for it. A manifest from
+        // before the record has none, and then a shader other than the one this import chooses is
+        // the change: a model file names no shader, so only someone choosing one put it there.
+        // `recorded` is what to carry forward for a kept material.
+        [[nodiscard]] static bool ChangedSinceImport(content::Instance& inst, const pipeline::MaterialAsset& imported,
+                                                     const ModelManifestAsset* before, u64& recorded)
+        {
+            recorded = 0;
+            foundation::vfs::FileStatInfo stat;
+            if (before == nullptr || !inst.StatEnvelope(stat))
+                return false; // new to this import: nothing of the user's to keep
+            const Array<Guid>& guids = before->manifest.materialGuids;
+            for (usize i = 0; i < guids.Size(); ++i)
+            {
+                if (guids[i] != inst.Id() || i >= before->materialWritten.Size() || before->materialWritten[i] == 0)
+                    continue;
+                recorded = before->materialWritten[i];
+                return FileHash(inst) != recorded;
+            }
+            RefPtr<ISerializable> object = inst.ReadObject();
+            const auto* current = Cast<pipeline::MaterialAsset>(object.Get());
+            if (current == nullptr)
+                return false;
+            return current->source.shaderId != imported.source.shaderId ||
+                   current->source.shaderName != imported.source.shaderName;
+        }
+
+        // A hash of an instance's file as it is on disk.
+        [[nodiscard]] static u64 FileHash(const content::Instance& inst)
+        {
+            UniquePtr<IStream> envelope = inst.OpenEnvelope();
+            if (envelope.Get() == nullptr)
+                return 0;
+            byte chunk[16 * 1024];
+            u64 hash = HashBytes(nullptr, 0);
+            for (;;)
+            {
+                const u64 read = envelope->Read(chunk, sizeof(chunk));
+                if (read == 0)
+                    break;
+                hash = HashBytes(chunk, static_cast<usize>(read), hash);
+            }
+            return hash;
         }
 
         // The importer's deterministic skeleton base name (also the review plan's key).
