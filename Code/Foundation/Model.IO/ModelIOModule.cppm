@@ -35,6 +35,11 @@ export namespace foundation::model::io
     };
 
     /// Register a model loader. Does not take ownership.
+    ///
+    /// Registration and dispatch may come from any thread, so the list is locked. A registered
+    /// loader is shared: loads on two threads reach the same loader at once, so only a loader
+    /// that keeps no state between calls belongs here. A caller that needs a loader of its own
+    /// makes one and calls it directly.
     void registerLoader(ModelLoader* loader);
 
     /// Unregister a model loader.
@@ -56,6 +61,9 @@ export namespace foundation::model::io
         // in a shared-library build.
         [[nodiscard]] Array<ModelLoader*>& loaders();
 
+        /// Guards loaders(); one per process, beside the list.
+        [[nodiscard]] Mutex& loadersLock();
+
         inline StringView getExtension(StringView path)
         {
             for (usize i = path.Size(); i > 0; --i)
@@ -73,6 +81,7 @@ export namespace foundation::model::io
     {
         if (!loader)
             return;
+        ScopedLock lock(detail::loadersLock());
         auto& v = detail::loaders();
         for (auto* l : v)
             if (l == loader)
@@ -82,6 +91,7 @@ export namespace foundation::model::io
 
     inline void unregisterLoader(ModelLoader* loader)
     {
+        ScopedLock lock(detail::loadersLock());
         auto& v = detail::loaders();
         for (usize i = 0; i < v.Size(); ++i)
         {
@@ -96,14 +106,27 @@ export namespace foundation::model::io
     inline ModelLoadResult loadModel(StringView path, Model& model)
     {
         StringView ext = detail::getExtension(path);
-        for (auto* loader : detail::loaders())
+        // Picked under the lock and called outside it, so a long load does not hold up
+        // registration or another thread's load.
+        ModelLoader* chosen = nullptr;
         {
-            if (loader->supportsExtension(ext))
-                return loader->load(path, model);
+            ScopedLock lock(detail::loadersLock());
+            for (auto* loader : detail::loaders())
+            {
+                if (loader->supportsExtension(ext))
+                {
+                    chosen = loader;
+                    break;
+                }
+            }
         }
-        return ModelLoadResult::UnsupportedFormat;
+        return chosen ? chosen->load(path, model) : ModelLoadResult::UnsupportedFormat;
     }
 
-    inline bool hasLoaders() { return !detail::loaders().IsEmpty(); }
+    inline bool hasLoaders()
+    {
+        ScopedLock lock(detail::loadersLock());
+        return !detail::loaders().IsEmpty();
+    }
 
 } // namespace foundation::model::io

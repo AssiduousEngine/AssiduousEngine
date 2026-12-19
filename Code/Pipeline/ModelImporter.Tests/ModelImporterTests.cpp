@@ -3614,3 +3614,64 @@ TEST_CASE("model-importer: a .gltf's sidecars are its manifest's companion files
     CHECK(manifest.CompanionFiles(PathJoin(dir.AsView(), u8"Crate.glb").AsView()).IsEmpty()); // a .glb holds its own
     (void)RemoveDirectoryRecursive(dir.AsView());
 }
+
+namespace
+{
+    // A loader stand-in that claims glTF and counts the loads that reach it.
+    class ClaimingLoader : public model::io::ModelLoader
+    {
+    public:
+        bool supportsExtension(StringView ext) const override { return ext == StringView(u8".gltf"); }
+        model::ModelLoadResult load(StringView, model::Model&) override
+        {
+            ++loads;
+            return model::ModelLoadResult::ParseError;
+        }
+        int loads = 0;
+    };
+}
+
+TEST_CASE("model-import: a load uses loaders of its own, never one standing in the registry")
+{
+    // A loader keeps the file it reads until it is destroyed, so a loader another load could
+    // reach would have its data freed or reset under it.
+    ClaimingLoader standing;
+    model::io::registerLoader(&standing);
+    model::Model loaded;
+    const model::ModelLoadResult result = pipeline::LoadModelFile(MiDuck().AsView(), loaded);
+    model::io::unregisterLoader(&standing);
+    CHECK(result == model::ModelLoadResult::Ok);
+    CHECK(standing.loads == 0);
+    CHECK(loaded.meshes().Size() > 0u);
+}
+
+TEST_CASE("model-import: loads on several threads at once each read their file whole")
+{
+    const String duck = MiDuck();
+    model::Model reference;
+    REQUIRE(pipeline::LoadModelFile(duck.AsView(), reference) == model::ModelLoadResult::Ok);
+
+    constexpr usize kLoads = 8;
+    FixedArray<model::ModelLoadResult, kLoads> results{};
+    FixedArray<usize, kLoads> meshes{};
+    Array<Thread> threads;
+    for (usize i = 0; i < kLoads; ++i)
+    {
+        threads.PushBack(Thread(
+            [&duck, &results, &meshes, i]()
+            {
+                model::Model model;
+                results[i] = pipeline::LoadModelFile(duck.AsView(), model);
+                meshes[i] = model.meshes().Size();
+            }));
+    }
+    for (Thread& thread : threads)
+    {
+        thread.Join();
+    }
+    for (usize i = 0; i < kLoads; ++i)
+    {
+        CHECK(results[i] == model::ModelLoadResult::Ok);
+        CHECK(meshes[i] == reference.meshes().Size());
+    }
+}

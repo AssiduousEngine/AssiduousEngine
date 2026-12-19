@@ -19,4 +19,10 @@ namespace foundation::model::io::detail
         static Array<ModelLoader*> s;
         return s;
     }
+
+    Mutex& loadersLock()
+    {
+        static Mutex s;
+        return s;
+    }
 } // namespace foundation::model::io::detail

@@ -47,6 +47,9 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- Import: a model load makes its own loaders; two loads at once, such as an import beside a
+  preview, could share one loader through the loader registry and read a file the other had
+  freed.
 - Import: a re-import keeps a material changed since the import (its shader and values); it
   reset every material it made to the built-in the import picks.
 - Import: re-importing a changed model removes the meshes, materials, textures and clips it no

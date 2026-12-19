@@ -48,6 +48,7 @@ import :mesh_convert;
 import :anim_convert;
 import foundation.model.resource;
 import :cook; // the conversion helpers' home
+import :load;
 
 using namespace foundation::core;
 
@@ -617,7 +618,7 @@ export namespace pipeline
                                                      IAllocator& allocator) override
         {
             RefPtr<LoadedModel> loaded = MakeRef<LoadedModel>(allocator);
-            if (LoadModelFrom(sourcePath, loaded->model) != foundation::model::ModelLoadResult::Ok)
+            if (LoadModelFile(sourcePath, loaded->model) != foundation::model::ModelLoadResult::Ok)
             {
                 return {};
             }
@@ -654,7 +655,7 @@ export namespace pipeline
             }
             else
             {
-                if (LoadModelFrom(sourcePath, inlineModel) !=
+                if (LoadModelFile(sourcePath, inlineModel) !=
                     foundation::model::ModelLoadResult::Ok)
                 {
                     return {};
@@ -850,7 +851,7 @@ export namespace pipeline
             }
             else
             {
-                if (LoadModelFrom(sourcePath, inlineModel) != foundation::model::ModelLoadResult::Ok)
+                if (LoadModelFile(sourcePath, inlineModel) != foundation::model::ModelLoadResult::Ok)
                 {
                     LOG_ERROR(u8"Import", u8"model load failed: {}", fileName.Value());
                     return Err(ErrorCode::InvalidArgument);
@@ -999,24 +1000,6 @@ export namespace pipeline
         }
 
     private:
-        [[nodiscard]] static foundation::model::ModelLoadResult
-        LoadModelFrom(StringView sourcePath, foundation::model::Model& model)
-        {
-            foundation::model::gltf::GltfLoader gltfLoader;
-            foundation::model::fbx::FbxLoader fbxLoader;
-            foundation::model::io::registerLoader(&gltfLoader);
-            foundation::model::io::registerLoader(&fbxLoader);
-            const foundation::model::ModelLoadResult loaded =
-                foundation::model::io::loadModel(sourcePath, model);
-            foundation::model::io::unregisterLoader(&fbxLoader);
-            foundation::model::io::unregisterLoader(&gltfLoader);
-            if (loaded == foundation::model::ModelLoadResult::Ok)
-            {
-                model.calculateBounds();
-            }
-            return loaded;
-        }
-
         // Copy every relative "uri" the .gltf references (buffers, images) from next to the
         // original file into Sources/, preserving relative subpaths. Data URIs and
         // paths that leave the model's folder (PathStaysInside) are skipped. A plain text scan (the uris live in JSON string
