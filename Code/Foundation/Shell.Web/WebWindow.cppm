@@ -61,6 +61,8 @@ export namespace foundation::shell
         }
         [[nodiscard]] bool IsOpen() const noexcept override { return m_open; }
         [[nodiscard]] bool IsMinimized() const noexcept override { return false; }
+        [[nodiscard]] bool IsMaximized() const noexcept override { return false; }
+        void Maximize() override {} // the page sizes the canvas
         void Close() override { m_open = false; }
         void Raise() override {} // the page's one canvas: nothing to bring forward
         void SetTitle(core::StringView) override {} // the page's title is the page's, not the canvas's

@@ -63,6 +63,8 @@ export namespace foundation::shell
         }
         [[nodiscard]] bool IsOpen() const noexcept override { return m_open; }
         [[nodiscard]] bool IsMinimized() const noexcept override { return m_minimized; }
+        [[nodiscard]] bool IsMaximized() const noexcept override { return m_maximized; }
+        void Maximize() override { m_maximized = true; } // recorded: there is no screen to fill
         void Close() override { m_open = false; }
         void Raise() override { ++m_raised; } // headless: just count
         void SetTitle(core::StringView title) override { m_title = core::String(title); } // headless: just record
@@ -93,6 +95,8 @@ export namespace foundation::shell
             m_height = h;
         }
         void SetMinimized(bool m) noexcept { m_minimized = m; }
+        // The user restoring the window from maximized, or maximizing it.
+        void SetMaximized(bool m) noexcept { m_maximized = m; }
         void SetSurfaceGone(bool gone) noexcept { m_surfaceGone = gone; }
         // The window system it reports (a test standing in for a phone's window).
         void SetWindowSystem(WindowSystem system) noexcept { m_system = system; }
@@ -120,6 +124,7 @@ export namespace foundation::shell
         core::i32 m_y = 0;
         bool m_open = true;
         bool m_minimized = false;
+        bool m_maximized = false;
         bool m_surfaceGone = false;
         WindowSystem m_system = WindowSystem::Unknown;
         bool m_hasSafeArea = false;

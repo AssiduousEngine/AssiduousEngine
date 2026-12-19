@@ -126,6 +126,104 @@ export namespace foundation::shell
         bool primary = false;
     };
 
+    // Where a window goes and how big it is, in the global frame windows are placed in: what an
+    // application remembers of its main window between runs and puts back. width and height are
+    // the window's size when not maximized, the size it returns to.
+    struct WindowPlacement
+    {
+        // The share of a screen's usable room a window takes on a first run.
+        static constexpr core::f32 kFirstRunShare = 0.8f;
+
+        core::i32 x = 0, y = 0;
+        core::u32 width = 0, height = 0;
+        bool positioned = false; // false: the system places the window (no screens are known)
+        bool maximized = false;
+
+        // A first run's place: kFirstRunShare of the primary screen's usable room (the first
+        // screen with none primary), centred in it, and maximized. With no screens,
+        // `fallbackWidth` x `fallbackHeight` where the system puts it.
+        [[nodiscard]] static WindowPlacement FirstRun(core::Span<const Screen> screens, core::u32 fallbackWidth,
+                                                      core::u32 fallbackHeight) noexcept
+        {
+            WindowPlacement place;
+            place.maximized = true;
+            const Screen* screen = Primary(screens);
+            if (screen == nullptr)
+            {
+                place.width = fallbackWidth;
+                place.height = fallbackHeight;
+                return place;
+            }
+            place.width = core::Max(1u, static_cast<core::u32>(static_cast<core::f32>(screen->usableWidth) * kFirstRunShare));
+            place.height = core::Max(1u, static_cast<core::u32>(static_cast<core::f32>(screen->usableHeight) * kFirstRunShare));
+            place.x = screen->usableX + static_cast<core::i32>((screen->usableWidth - place.width) / 2u);
+            place.y = screen->usableY + static_cast<core::i32>((screen->usableHeight - place.height) / 2u);
+            place.positioned = true;
+            return place;
+        }
+
+        // `saved` brought onto the screens there are now: on the screen it overlaps most, made no
+        // larger than that screen's usable room and moved inside it. A place on no screen there is
+        // (one since unplugged) takes the first run's place, keeping whether it was maximized.
+        // With no screens known, the saved size where the system puts it.
+        [[nodiscard]] static WindowPlacement OntoScreens(WindowPlacement saved, core::Span<const Screen> screens) noexcept
+        {
+            if (screens.Size() == 0)
+            {
+                saved.positioned = false;
+                return saved;
+            }
+            const Screen* best = nullptr;
+            core::i64 bestArea = 0;
+            for (const Screen& screen : screens)
+            {
+                const core::i64 area = Overlap(saved, screen);
+                if (area > bestArea)
+                {
+                    bestArea = area;
+                    best = &screen;
+                }
+            }
+            if (best == nullptr)
+            {
+                WindowPlacement fresh = FirstRun(screens, saved.width, saved.height);
+                fresh.maximized = saved.maximized;
+                return fresh;
+            }
+            WindowPlacement placed = saved;
+            placed.width = core::Clamp(saved.width, 1u, core::Max(1u, best->usableWidth));
+            placed.height = core::Clamp(saved.height, 1u, core::Max(1u, best->usableHeight));
+            placed.x = core::Clamp(saved.x, best->usableX,
+                                   best->usableX + static_cast<core::i32>(best->usableWidth - placed.width));
+            placed.y = core::Clamp(saved.y, best->usableY,
+                                   best->usableY + static_cast<core::i32>(best->usableHeight - placed.height));
+            placed.positioned = true;
+            return placed;
+        }
+
+    private:
+        [[nodiscard]] static const Screen* Primary(core::Span<const Screen> screens) noexcept
+        {
+            for (const Screen& screen : screens)
+            {
+                if (screen.primary)
+                    return &screen;
+            }
+            return screens.Size() > 0 ? &screens[0] : nullptr;
+        }
+
+        [[nodiscard]] static core::i64 Overlap(const WindowPlacement& place, const Screen& screen) noexcept
+        {
+            const core::i64 left = core::Max<core::i64>(place.x, screen.usableX);
+            const core::i64 top = core::Max<core::i64>(place.y, screen.usableY);
+            const core::i64 right = core::Min<core::i64>(static_cast<core::i64>(place.x) + place.width,
+                                                         static_cast<core::i64>(screen.usableX) + screen.usableWidth);
+            const core::i64 bottom = core::Min<core::i64>(static_cast<core::i64>(place.y) + place.height,
+                                                          static_cast<core::i64>(screen.usableY) + screen.usableHeight);
+            return (right > left && bottom > top) ? (right - left) * (bottom - top) : 0;
+        }
+    };
+
     class IWindow
     {
     public:
@@ -170,6 +268,11 @@ export namespace foundation::shell
         // True while the window is minimized (renderers skip drawing). Resize is
         // detected by polling Width()/Height().
         [[nodiscard]] virtual bool IsMinimized() const noexcept = 0;
+        // Whether the window fills its screen's usable room, as the system's maximize leaves it.
+        [[nodiscard]] virtual bool IsMaximized() const noexcept = 0;
+        // Maximizes the window; one created hidden comes up maximized when it shows. A window the
+        // system sizes (the web's canvas, a phone's activity) is left as it is.
+        virtual void Maximize() = 0;
         virtual void Close() = 0;
 
         // Text-input (IME/composition) control. Platforms only emit TextInput events

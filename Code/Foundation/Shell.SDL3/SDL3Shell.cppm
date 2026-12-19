@@ -83,6 +83,8 @@ export namespace foundation::shell
 
         [[nodiscard]] bool IsOpen() const noexcept override { return m_open; }
         [[nodiscard]] bool IsMinimized() const noexcept override;
+        [[nodiscard]] bool IsMaximized() const noexcept override;
+        void Maximize() override;
         void Close() override { m_open = false; }
 
         void StartTextInput(TextInputKind kind) override;
