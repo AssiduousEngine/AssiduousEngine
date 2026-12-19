@@ -133,7 +133,9 @@ KeyCode case names (`{"at": 0, "key": "D"}`, `{"at": 0.4, "key": "Space", "down"
 mouse moves, buttons and the wheel (`{"at": 0, "mouseMove": [650, 253]}`, `{"at": 0.2,
 "mouseButton": "Left"}`, in the game's render-resolution pixels: a `pie_screenshot`'s, divided
 by its `scale` when it reports one) and gamepads (`{"at": 0,
-"gamepad": 0, "axis": "LeftX", "value": 1}`); `type_info` lists every enum's names. It goes
+"gamepad": 0, "axis": "LeftX", "value": 1}`), and text typed into the focused text field
+(`{"at": 1.2, "text": "Ann"}`, after a click on the field: text input, as a keyboard types it,
+with no key pressed); `type_info` lists every enum's names. It goes
 through the project's input map as a player's would. While it runs, that tab ignores the real
 mouse and keys, the other instances keep theirs, and whatever it holds is let go at the end.
 In a game that locked the pointer (mouse look), the lock carries into each run and back out, and

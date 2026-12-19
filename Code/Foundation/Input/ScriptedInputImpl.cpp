@@ -369,6 +369,31 @@ namespace foundation::input
             event.padAxis = input.padAxis;
             event.value = input.value;
             break;
+        case ScriptedInputKind::Text:
+        {
+            // As many text events as it takes: one holds a few dozen bytes, and a platform's text
+            // input splits a long composition between whole characters as well.
+            const char* text = reinterpret_cast<const char*>(input.text.CStr());
+            usize start = 0;
+            while (start < input.text.Size())
+            {
+                shell::InputEvent typed;
+                typed.kind = shell::InputEventKind::TextInput;
+                shell::CopyEventText(typed.text, text + start);
+                usize length = 0;
+                while (typed.text[length] != 0)
+                {
+                    ++length;
+                }
+                if (length == 0)
+                {
+                    return;
+                }
+                m_events.PushBack(typed);
+                start += length;
+            }
+            return;
+        }
         }
         m_events.PushBack(event);
     }

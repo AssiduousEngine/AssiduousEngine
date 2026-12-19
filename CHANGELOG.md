@@ -9,6 +9,8 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Added
 
+- MCP: `pie_run` types text into the focused text field: a timeline entry `{at, text}` sends it as
+  text input, as a keyboard types it, so an agent can fill in a name or a code in a playtest.
 - Saves: a game with player profiles keeps each player's slots apart. `Saves.setPlayer(key)` makes
   the slot calls reach that player's slots, in a folder of their own, while the global store stays
   shared; `player`, `players`, `deletePlayer` and `copySlotFromPlayer` go with it. A saves folder
