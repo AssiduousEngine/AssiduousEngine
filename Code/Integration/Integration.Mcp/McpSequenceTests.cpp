@@ -168,6 +168,26 @@ TEST_CASE("integration.mcp: an agent authors a cutscene with sequence_edit and r
     bad.Set(u8"edits", Edits(u8"[{\"op\":\"add_track\",\"kind\":\"Juggle\"}]"));
     CHECK(Call(server, u8"sequence_edit", bad).text.AsView().Contains(u8"Camera Cut"));
 
+    // The field is looked up as playback finds it: one named in another case is corrected to the
+    // real name, which the result reports, its kind the field's own; an unknown one is refused with
+    // the target's animatable fields; a kind that is not the field's too.
+    bad.Set(u8"edits", Edits(u8"[{\"op\":\"add_track\",\"kind\":\"Property\",\"part\":\"Hero\",\"target\":\"LightComponent\","
+                             u8"\"property\":\"Intensity\"}]"));
+    const Answer corrected = Call(server, u8"sequence_edit", bad);
+    REQUIRE_FALSE(corrected.error);
+    const JsonValue fixedUp = corrected.value.Get(u8"results").At(0);
+    CHECK(fixedUp.Get(u8"property").AsString() == StringView(u8"intensity"));
+    CHECK(fixedUp.Get(u8"valueKind").AsString() == StringView(u8"Float"));
+    CHECK(fixedUp.Get(u8"corrected").AsString().AsView().Contains(u8"'Intensity' is the field 'intensity'"));
+    bad.Set(u8"edits", Edits(u8"[{\"op\":\"add_track\",\"kind\":\"Property\",\"part\":\"Hero\",\"target\":\"LightComponent\","
+                             u8"\"property\":\"brightness\",\"valueKind\":\"Float\"}]"));
+    const Answer misnamed = Call(server, u8"sequence_edit", bad);
+    CHECK(misnamed.text.AsView().Contains(u8"no animatable field 'brightness'"));
+    CHECK(misnamed.text.AsView().Contains(u8"intensity"));
+    bad.Set(u8"edits", Edits(u8"[{\"op\":\"add_track\",\"kind\":\"Property\",\"part\":\"Hero\",\"target\":\"LightComponent\","
+                             u8"\"property\":\"intensity\",\"valueKind\":\"Color\"}]"));
+    CHECK(Call(server, u8"sequence_edit", bad).text.AsView().Contains(u8"is a Float, not a Color"));
+
     // A key's interpolation and tangent are set by name and read back; a name that is neither is refused.
     JsonValue eased = JsonValue::MakeObject();
     eased.Set(u8"guid", JsonValue::MakeString(guid));
@@ -187,13 +207,13 @@ TEST_CASE("integration.mcp: an agent authors a cutscene with sequence_edit and r
     JsonValue turned = JsonValue::MakeObject();
     turned.Set(u8"guid", JsonValue::MakeString(guid));
     turned.Set(u8"edits", Edits(u8"[{\"op\":\"add_track\",\"kind\":\"Property\",\"part\":\"Hero\",\"target\":\"Transform\",\"property\":\"rotation\"},"
-                                u8"{\"op\":\"key\",\"track\":4,\"time\":0,\"value\":[0,0,0,1]},"
-                                u8"{\"op\":\"key\",\"track\":4,\"time\":1,\"degrees\":{\"yaw\":90,\"pitch\":0,\"roll\":0}},"
+                                u8"{\"op\":\"key\",\"track\":5,\"time\":0,\"value\":[0,0,0,1]},"
+                                u8"{\"op\":\"key\",\"track\":5,\"time\":1,\"degrees\":{\"yaw\":90,\"pitch\":0,\"roll\":0}},"
                                 u8"{\"op\":\"key\",\"track\":2,\"time\":0.5,\"fields\":{\"name\":\"door\",\"value\":\"open\"}}]"));
     const Answer turn = Call(server, u8"sequence_edit", turned);
     INFO(turn.text.AsView());
     REQUIRE_FALSE(turn.error);
-    const JsonValue rotations = turn.value.Get(u8"tracks").At(4).Get(u8"channels").At(0).Get(u8"keys");
+    const JsonValue rotations = turn.value.Get(u8"tracks").At(5).Get(u8"channels").At(0).Get(u8"keys");
     REQUIRE(rotations.Count() == 2);
     CHECK(rotations.At(1).Get(u8"degrees").Get(u8"yaw").AsNumber() == doctest::Approx(90.0).epsilon(1e-3));
     CHECK(rotations.At(1).Get(u8"value").At(1).AsNumber() == doctest::Approx(0.70710678).epsilon(1e-4));
