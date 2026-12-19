@@ -350,6 +350,20 @@ Saves.global():setFloat("time.level2", 41.5)    -- Luau
   saved in Unix seconds, shown against `Time.unixNow()` ("2 hours ago") or with
   `Text.formatDate(seconds, "YYYY-MM-DD hh:mm")`. Slot names are 1 to 32 letters, digits, `-` and
   `_`, and case does not count, so they are not for showing: keep a name the player gave as a value.
+- **`Saves.setPlayer(key)`**, a game with player profiles: the slot calls then reach that player's
+  slots alone, in a folder of their own; the global store stays the one every player shares, where
+  the game keeps its list of players. The key is the game's own for the player, by the slot names'
+  rule (a GUID without its dashes fits; a server's ids do not belong in it), and `""` returns to
+  the slots outside any player. A switch writes the open slot and lets go of every slot store and
+  read, so nothing of one player's reaches another's menu. It answers false, and keeps the player
+  it had, when the saves folder is too deep for the player's files to open (Windows' 260
+  characters), so the game can say so when the profile is chosen. `player()` is the key set now,
+  `players()` every player with slots, `deletePlayer(key)` removes one (never the one set), and
+  `copySlotFromPlayer(fromPlayer, from, to)` takes a slot into the player set now (`""` for a slot
+  made before the game had players).
+- Two copies of the game running at once (two play-in-editor instances) share the global store: a
+  write keeps the values the other copy changed since. A slot is one playthrough's and is written
+  whole; a copy that saves over a slot another copy saved since warns.
 
 A store handed out is the game's to hand on: the dialogue plugin keeps its flags in the store it is
 given (`Dialogue.useSave(store)`), never one it picks. A store held after its slot is closed,

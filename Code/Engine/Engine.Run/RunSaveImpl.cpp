@@ -322,6 +322,12 @@ namespace engine::runtime
         constexpr StringView kSlotPrefix = u8"slot-";
         constexpr StringView kSlotSuffix = u8".save.xml";
         constexpr usize kSlotNameMax = 32;
+        constexpr StringView kPlayersFolder = u8"players";
+        // The longest name a whole-file write's temporary adds to a slot's path
+        // (TemporaryPathFor's ".<process>-<n>.tmp", each number up to ten digits).
+        constexpr usize kTemporarySuffixMax = 26;
+        // Windows' MAX_PATH less its terminator: a longer path fails to open there.
+        constexpr usize kWindowsPathMax = 259;
 
         // A slot's file read for its saved time, for the order of slots.
         struct ListedSlot
@@ -332,7 +338,8 @@ namespace engine::runtime
     }
 
     RunSaves::RunSaves(IAllocator& allocator)
-        : m_allocator(&allocator), m_folder(allocator), m_global(allocator), m_slotName(allocator)
+        : m_allocator(&allocator), m_folder(allocator), m_player(allocator),
+          m_pathLimit(PLATFORM_WINDOWS ? kWindowsPathMax : ~usize{0}), m_global(allocator), m_slotName(allocator)
     {
         m_global.SetSerial(m_nextSerial++);
         // Every copy of the game shares it: a write keeps what another copy wrote since.
@@ -343,6 +350,9 @@ namespace engine::runtime
     {
         m_slot = nullptr;
         m_slotName = String(*m_allocator);
+        m_player = String(*m_allocator);
+        m_playersUsed = false;
+        m_warnedNoPlayer = false;
         m_reads.Clear();
         m_times.Clear();
         m_folder = String(folder, *m_allocator);
@@ -375,7 +385,102 @@ namespace engine::runtime
 
     String RunSaves::SlotPath(StringView folded) const
     {
-        return SlotFile(m_folder.AsView(), folded, *m_allocator);
+        return SlotFile(SlotFolder().AsView(), folded, *m_allocator);
+    }
+
+    String RunSaves::SlotFolder() const
+    {
+        return m_player.IsEmpty() ? String(m_folder.AsView(), *m_allocator)
+                                  : PlayerFolder(m_folder.AsView(), m_player.AsView(), *m_allocator);
+    }
+
+    String RunSaves::PlayerFolder(StringView folder, StringView player, IAllocator& allocator)
+    {
+        const String players = PathJoin(folder, kPlayersFolder, allocator);
+        return PathJoin(players.AsView(), FoldSlotName(player).AsView(), allocator);
+    }
+
+    bool RunSaves::SetPlayer(StringView player)
+    {
+        String folded(*m_allocator);
+        if (!player.IsEmpty())
+        {
+            if (!CheckSlotName(player, u8"setPlayer", folded))
+            {
+                return false;
+            }
+            String longestName(*m_allocator);
+            for (usize i = 0; i < kSlotNameMax; ++i)
+            {
+                longestName.Append(u8"x");
+            }
+            const String folder = PlayerFolder(m_folder.AsView(), folded.AsView(), *m_allocator);
+            const String longest = PathAbsolute(SlotFile(folder.AsView(), longestName.AsView(), *m_allocator).AsView());
+            if (longest.Size() + kTemporarySuffixMax > m_pathLimit)
+            {
+                LOG_WARNING(u8"Save", u8"setPlayer: the player's slot files would be too long for this system to open ('{}', {} characters with a write's temporary, over {}); keep the game's saves in a shorter folder",
+                            longest.AsView(), longest.Size() + kTemporarySuffixMax, m_pathLimit);
+                return false;
+            }
+        }
+        if (m_player == folded)
+        {
+            return true;
+        }
+        LetGoOfSlot(true);
+        m_reads.Clear();
+        m_times.Clear();
+        m_playersUsed = m_playersUsed || !folded.IsEmpty();
+        m_player = Move(folded);
+        return true;
+    }
+
+    Array<String> RunSaves::Players() const
+    {
+        Array<String> players;
+        if (m_folder.IsEmpty())
+        {
+            return players;
+        }
+        (void)ListDirectory(
+            PathJoin(m_folder.AsView(), kPlayersFolder).AsView(),
+            [](void* context, StringView entry, bool isDirectory)
+            {
+                if (isDirectory && IsSlotName(entry) && FoldSlotName(entry).AsView() == entry)
+                {
+                    static_cast<Array<String>*>(context)->PushBack(String(entry));
+                }
+            },
+            &players);
+        for (usize i = 1; i < players.Size(); ++i)
+        {
+            for (usize j = i; j > 0 && players[j].AsView().Compare(players[j - 1].AsView()) < 0; --j)
+            {
+                Swap(players[j], players[j - 1]);
+            }
+        }
+        return players;
+    }
+
+    bool RunSaves::DeletePlayer(StringView player)
+    {
+        String folded;
+        if (!CheckSlotName(player, u8"deletePlayer", folded))
+        {
+            return false;
+        }
+        if (m_player == folded)
+        {
+            LOG_WARNING(u8"Save", u8"deletePlayer: '{}' is the player set now; set another first", folded.AsView());
+            return false;
+        }
+        const String folder = PlayerFolder(m_folder.AsView(), folded.AsView(), *m_allocator);
+        const bool deleted = DirectoryExists(folder.AsView()) && RemoveDirectoryRecursive(folder.AsView());
+        if (deleted)
+        {
+            PersistUserData();
+        }
+        return deleted;
     }
 
     const RunSaves::KnownTime* RunSaves::FindTime(StringView folded) const noexcept
@@ -499,6 +604,13 @@ namespace engine::runtime
         {
             return {};
         }
+        if (m_playersUsed && m_player.IsEmpty() && !m_warnedNoPlayer)
+        {
+            // Most likely a game with players that forgot to set one again.
+            m_warnedNoPlayer = true;
+            LOG_WARNING(u8"Save", u8"openSlot: '{}' opens outside any player, though this run has set one; setPlayer chooses whose slots these are",
+                        folded.AsView());
+        }
         if (m_slot.Get() != nullptr && m_slotName == folded)
         {
             m_slotWrites = writes;
@@ -574,7 +686,7 @@ namespace engine::runtime
             Array<String>* files;
         } gather{&names};
         (void)ListDirectory(
-            m_folder.AsView(),
+            SlotFolder().AsView(),
             [](void* context, StringView entry, bool isDirectory)
             {
                 if (!isDirectory && entry.StartsWith(kSlotPrefix) && entry.EndsWith(kSlotSuffix) &&
@@ -659,36 +771,57 @@ namespace engine::runtime
 
     bool RunSaves::CopySlot(StringView from, StringView to)
     {
+        return CopySlot(from, to, m_player.AsView(), u8"copySlot");
+    }
+
+    bool RunSaves::CopySlotFromPlayer(StringView fromPlayer, StringView from, StringView to)
+    {
+        String player(*m_allocator);
+        if (!fromPlayer.IsEmpty() && !CheckSlotName(fromPlayer, u8"copySlotFromPlayer", player))
+        {
+            return false;
+        }
+        return CopySlot(from, to, player.AsView(), u8"copySlotFromPlayer");
+    }
+
+    bool RunSaves::CopySlot(StringView from, StringView to, StringView fromPlayer, StringView call)
+    {
         String source;
         String target;
-        if (!CheckSlotName(from, u8"copySlot", source) || !CheckSlotName(to, u8"copySlot", target))
+        if (!CheckSlotName(from, call, source) || !CheckSlotName(to, call, target))
         {
             return false;
         }
+        const bool samePlayer = fromPlayer == m_player.AsView();
+        const String sourcePath =
+            SlotFile(fromPlayer.IsEmpty() ? StringView(m_folder.AsView())
+                                          : PlayerFolder(m_folder.AsView(), fromPlayer, *m_allocator).AsView(),
+                     source.AsView(), *m_allocator);
         if (m_slot.Get() != nullptr && m_slotName == target)
         {
-            LOG_WARNING(u8"Save", u8"copySlot: '{}' is the open slot, and its next write would undo the copy; close it first", target.AsView());
+            LOG_WARNING(u8"Save", u8"{}: '{}' is the open slot, and its next write would undo the copy; close it first", call, target.AsView());
             return false;
         }
-        if (source == target)
+        if (samePlayer && source == target)
         {
             return HasSlot(source.AsView());
         }
-        if (m_slot.Get() != nullptr && m_slotName == source && m_slotWrites == SlotWrites::AsItPlays)
+        if (samePlayer && m_slot.Get() != nullptr && m_slotName == source && m_slotWrites == SlotWrites::AsItPlays)
         {
             (void)m_slot->Flush(Now());
         }
-        Result<Array<byte>> bytes = ReadFile(SlotPath(source.AsView()).AsView());
+        Result<Array<byte>> bytes = ReadFile(sourcePath.AsView());
         if (!bytes.HasValue())
         {
             return false;
         }
         ForgetReads(target.AsView());
         ForgetTime(target.AsView()); // the copy's time is the source's, read when next asked
+        (void)CreateDirectories(SlotFolder().AsView());
         if (!WriteFileAtomic(SlotPath(target.AsView()).AsView(), Span<const byte>(bytes.Value().Data(), bytes.Value().Size()), *m_allocator)
                  .IsOk())
         {
-            LOG_WARNING(u8"Save", u8"copySlot: could not write the slot '{}'", target.AsView());
+            LOG_WARNING(u8"Save", u8"{}: could not write the slot '{}'", call, target.AsView());
             return false;
         }
         PersistUserData();
@@ -1037,6 +1170,36 @@ namespace engine::runtime
         return saves != nullptr && saves->CopySlot(from.AsView(), to.AsView());
     }
 
+    bool SavesFacade::setPlayer(core::String player)
+    {
+        RunSaves* saves = Resolve();
+        return saves != nullptr && saves->SetPlayer(player.AsView());
+    }
+
+    core::String SavesFacade::player()
+    {
+        RunSaves* saves = Resolve();
+        return saves != nullptr ? core::String(saves->Player()) : core::String{};
+    }
+
+    core::Array<core::String> SavesFacade::players()
+    {
+        RunSaves* saves = Resolve();
+        return saves != nullptr ? saves->Players() : core::Array<core::String>{};
+    }
+
+    bool SavesFacade::deletePlayer(core::String player)
+    {
+        RunSaves* saves = Resolve();
+        return saves != nullptr && saves->DeletePlayer(player.AsView());
+    }
+
+    bool SavesFacade::copySlotFromPlayer(core::String fromPlayer, core::String from, core::String to)
+    {
+        RunSaves* saves = Resolve();
+        return saves != nullptr && saves->CopySlotFromPlayer(fromPlayer.AsView(), from.AsView(), to.AsView());
+    }
+
     f64 SavesFacade::slotTime(core::String name)
     {
         RunSaves* saves = Resolve();
@@ -1090,6 +1253,11 @@ namespace engine::runtime
         builder.Method<&SavesFacade::hasSlot>("hasSlot", {"name"});
         builder.Method<&SavesFacade::deleteSlot>("deleteSlot", {"name"});
         builder.Method<&SavesFacade::copySlot>("copySlot", {"from", "to"});
+        builder.Method<&SavesFacade::setPlayer>("setPlayer", {"player"});
+        builder.Method<&SavesFacade::player>("player");
+        builder.Method<&SavesFacade::players>("players");
+        builder.Method<&SavesFacade::deletePlayer>("deletePlayer", {"player"});
+        builder.Method<&SavesFacade::copySlotFromPlayer>("copySlotFromPlayer", {"fromPlayer", "from", "to"});
         builder.Method<&SavesFacade::slotTime>("slotTime", {"name"});
         builder.Method<&SavesFacade::flush>("flush");
         builder.Constructor();
