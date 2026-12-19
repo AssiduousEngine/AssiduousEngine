@@ -97,9 +97,9 @@ export namespace editor
         // === The tracks ===
         /// Adds a track for `seed`, keyed at the playhead with the entity's current value (when it
         /// can be read).
-        void AddTrack(const AnimatablePropertyInfo& seed);
+        void AddTrack(const foundation::propertyanimation::AnimatablePropertyInfo& seed);
         /// What Add Track offers: the bound entity's properties without a track yet.
-        [[nodiscard]] Array<AnimatablePropertyInfo> OfferedTracks() const;
+        [[nodiscard]] Array<foundation::propertyanimation::AnimatablePropertyInfo> OfferedTracks() const;
         /// The tracks of the keys chosen in the dopesheet.
         [[nodiscard]] Array<usize> ChosenTracks() const;
         /// Keys the chosen tracks (every track when none is chosen) at the playhead with the

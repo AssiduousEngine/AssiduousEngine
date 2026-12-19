@@ -93,9 +93,9 @@ namespace
         }
         [[nodiscard]] Float3 Position() const { return sc.GetLocalTransform(box).position; }
         [[nodiscard]] const propanim::PropertyAnimationClip& Clip() { return panel->Document().Clip(); }
-        AnimatablePropertyInfo PositionSeed()
+        propanim::AnimatablePropertyInfo PositionSeed()
         {
-            for (const AnimatablePropertyInfo& seed : panel->OfferedTracks())
+            for (const propanim::AnimatablePropertyInfo& seed : panel->OfferedTracks())
                 if (seed.propertyPath == String(u8"position"))
                     return seed;
             FAIL("no position seed");
@@ -149,7 +149,7 @@ TEST_CASE("animation panel: an entity bound, a track added holding what it shows
     bed.panel->AddTrack(bed.PositionSeed());
     REQUIRE(bed.Clip().tracks.Size() == 1u);
     CHECK(bed.Clip().tracks[0].channels[1].Evaluate(0.0f) == doctest::Approx(2.0f));
-    for (const AnimatablePropertyInfo& seed : bed.panel->OfferedTracks())
+    for (const propanim::AnimatablePropertyInfo& seed : bed.panel->OfferedTracks())
         CHECK(seed.propertyPath != String(u8"position")); // offered once
 
     // With the box moved and the playhead at 1 s, Key keys every track (none chosen) with the

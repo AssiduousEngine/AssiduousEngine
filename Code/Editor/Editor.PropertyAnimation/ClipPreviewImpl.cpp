@@ -31,39 +31,16 @@ namespace editor
         // A source's target: the properties it lists itself (a material slot's), or its reflected
         // type's animatable leaves.
         void CollectTargetProperties(StringView source, const propanim::PropertyTargetInfo& target,
-                                     Array<AnimatablePropertyInfo>& out)
+                                     Array<propanim::AnimatablePropertyInfo>& out)
         {
             if (!target.properties.IsEmpty())
             {
                 for (const propanim::PropertyTargetProperty& property : target.properties)
-                    out.PushBack(AnimatablePropertyInfo{String(source), target.name, property.path, property.kind});
+                    out.PushBack(propanim::AnimatablePropertyInfo{String(source), target.name, property.path, property.kind});
             }
             else if (IsReflectedType(target.type))
             {
-                CollectAnimatableProperties(source, target.name.AsView(), *target.type, out);
-            }
-        }
-
-        void CollectInto(StringView source, StringView target, const TypeInfo& type, const TypeInfo& current, const String& prefix,
-                         Array<AnimatablePropertyInfo>& out)
-        {
-            for (const PropertyInfo& property : Properties(current))
-            {
-                if (property.type == nullptr || IsContainer(*property.type))
-                    continue;
-                String path = prefix;
-                if (!path.IsEmpty())
-                    path += u8".";
-                path += StringView(reinterpret_cast<const utf8char*>(property.name));
-                if (IsNested(property))
-                {
-                    CollectInto(source, target, type, *property.type, path, out);
-                    continue;
-                }
-                const Optional<propanim::TrackValueKind> kind = InferTrackKind(property.type);
-                if (!kind.HasValue() || !propanim::ResolveBinding(type, path.AsView()).IsResolved())
-                    continue; // only what the runtime can drive
-                out.PushBack(AnimatablePropertyInfo{String(source), String(target), Move(path), kind.Value()});
+                propanim::CollectAnimatableProperties(source, target.name.AsView(), *target.type, out);
             }
         }
 
@@ -73,42 +50,24 @@ namespace editor
         }
     }
 
-    Optional<propanim::TrackValueKind> InferTrackKind(const TypeInfo* leafType)
+    Array<propanim::AnimatablePropertyInfo> ClipPreview::TrackSeeds(const Guid& entity) const
     {
-        if (leafType == &TypeOf<f32>())
-            return propanim::TrackValueKind::Float;
-        if (leafType == &TypeOf<Float3>())
-            return propanim::TrackValueKind::Float3;
-        if (leafType == &TypeOf<Color>())
-            return propanim::TrackValueKind::Color;
-        if (leafType == &TypeOf<Quaternion>())
-            return propanim::TrackValueKind::Quat;
-        return {};
-    }
-
-    void CollectAnimatableProperties(StringView source, StringView target, const TypeInfo& type, Array<AnimatablePropertyInfo>& out)
-    {
-        CollectInto(source, target, type, type, String{}, out);
-    }
-
-    Array<AnimatablePropertyInfo> ClipPreview::TrackSeeds(const Guid& entity) const
-    {
-        Array<AnimatablePropertyInfo> seeds;
+        Array<propanim::AnimatablePropertyInfo> seeds;
         const scene::EntityHandle handle = m_scene->FindEntity(entity);
         if (!handle.IsAssigned())
             return seeds;
         // Every entity has a transform (the scene's, not a reflected component), so its position,
         // rotation and scale come first.
         const String component(propanim::kComponentSource);
-        seeds.PushBack(AnimatablePropertyInfo{component, String(propanim::kTransformTarget), String(u8"position"), propanim::TrackValueKind::Float3});
-        seeds.PushBack(AnimatablePropertyInfo{component, String(propanim::kTransformTarget), String(u8"rotation"), propanim::TrackValueKind::Quat});
-        seeds.PushBack(AnimatablePropertyInfo{component, String(propanim::kTransformTarget), String(u8"scale"), propanim::TrackValueKind::Float3});
+        seeds.PushBack(propanim::AnimatablePropertyInfo{component, String(propanim::kTransformTarget), String(u8"position"), propanim::TrackValueKind::Float3});
+        seeds.PushBack(propanim::AnimatablePropertyInfo{component, String(propanim::kTransformTarget), String(u8"rotation"), propanim::TrackValueKind::Quat});
+        seeds.PushBack(propanim::AnimatablePropertyInfo{component, String(propanim::kTransformTarget), String(u8"scale"), propanim::TrackValueKind::Float3});
         m_scene->ForEachManager(
             [&](scene::ComponentManagerBase& manager)
             {
                 const TypeInfo* type = manager.ComponentType();
                 if (manager.HasComponent(handle) && IsReflectedType(type))
-                    CollectAnimatableProperties(propanim::kComponentSource, StringView(reinterpret_cast<const utf8char*>(type->name)), *type,
+                    propanim::CollectAnimatableProperties(propanim::kComponentSource, StringView(reinterpret_cast<const utf8char*>(type->name)), *type,
                                                 seeds);
             });
         for (const propanim::PropertyTargetSource* source : propanim::PropertyTargetSources())
@@ -123,9 +82,9 @@ namespace editor
         return seeds;
     }
 
-    Array<AnimatablePropertyInfo> ClipPreview::SceneSeeds() const
+    Array<propanim::AnimatablePropertyInfo> ClipPreview::SceneSeeds() const
     {
-        Array<AnimatablePropertyInfo> seeds;
+        Array<propanim::AnimatablePropertyInfo> seeds;
         for (const propanim::PropertyTargetSource* source : propanim::PropertyTargetSources())
         {
             if (source->NeedsEntity())

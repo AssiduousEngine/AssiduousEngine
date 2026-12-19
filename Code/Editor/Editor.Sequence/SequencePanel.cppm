@@ -26,6 +26,7 @@ export module editor.sequence:panel;
 
 import foundation.core;
 import foundation.scene;
+import foundation.propertyanimation;
 import foundation.sequence;
 import foundation.gui;
 import foundation.gui.toolkit;
@@ -51,7 +52,7 @@ export namespace editor
         String label;
         i32 binding = -1; // the part it is for; -1 for the whole sequence
         bool property = false;
-        AnimatablePropertyInfo target; // a property track's
+        foundation::propertyanimation::AnimatablePropertyInfo target; // a property track's
         bool enabled = true;
     };
 

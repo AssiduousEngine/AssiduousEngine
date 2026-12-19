@@ -143,18 +143,18 @@ REFLECT_MEMBERS(TestComp, "rtti::propanim::cliptest")
 TEST_CASE("clip seeds: the four animatable kinds, nested leaves by their paths, nothing else")
 {
     Register();
-    CHECK(InferTrackKind(&TypeOf<f32>()).Value() == propanim::TrackValueKind::Float);
-    CHECK(InferTrackKind(&TypeOf<Float3>()).Value() == propanim::TrackValueKind::Float3);
-    CHECK(InferTrackKind(&TypeOf<Color>()).Value() == propanim::TrackValueKind::Color);
-    CHECK(InferTrackKind(&TypeOf<Quaternion>()).Value() == propanim::TrackValueKind::Quat);
-    CHECK_FALSE(InferTrackKind(&TypeOf<i32>()).HasValue());
-    CHECK_FALSE(InferTrackKind(nullptr).HasValue());
+    CHECK(propanim::InferTrackKind(&TypeOf<f32>()).Value() == propanim::TrackValueKind::Float);
+    CHECK(propanim::InferTrackKind(&TypeOf<Float3>()).Value() == propanim::TrackValueKind::Float3);
+    CHECK(propanim::InferTrackKind(&TypeOf<Color>()).Value() == propanim::TrackValueKind::Color);
+    CHECK(propanim::InferTrackKind(&TypeOf<Quaternion>()).Value() == propanim::TrackValueKind::Quat);
+    CHECK_FALSE(propanim::InferTrackKind(&TypeOf<i32>()).HasValue());
+    CHECK_FALSE(propanim::InferTrackKind(nullptr).HasValue());
 
-    Array<AnimatablePropertyInfo> out;
-    CollectAnimatableProperties(u8"component", u8"TestComp", TestComp::StaticType(), out);
+    Array<propanim::AnimatablePropertyInfo> out;
+    propanim::CollectAnimatableProperties(u8"component", u8"TestComp", TestComp::StaticType(), out);
     REQUIRE(out.Size() == 4u); // position, rotation, intensity, light.tint: not flags
     bool tint = false;
-    for (const AnimatablePropertyInfo& seed : out)
+    for (const propanim::AnimatablePropertyInfo& seed : out)
         tint = tint || (seed.propertyPath == String(u8"light.tint") && seed.kind == propanim::TrackValueKind::Color);
     CHECK(tint);
 
@@ -164,7 +164,7 @@ TEST_CASE("clip seeds: the four animatable kinds, nested leaves by their paths, 
     const scene::EntityHandle e = sc.CreateEntity(u8"e");
     (void)manager->Add(e);
     ClipPreview preview(sc);
-    const Array<AnimatablePropertyInfo> seeds = preview.TrackSeeds(sc.GetEntityId(e));
+    const Array<propanim::AnimatablePropertyInfo> seeds = preview.TrackSeeds(sc.GetEntityId(e));
     REQUIRE(seeds.Size() == 4u);
     CHECK(seeds[0].target == String(u8"Transform"));
     CHECK(seeds[1].kind == propanim::TrackValueKind::Quat);
