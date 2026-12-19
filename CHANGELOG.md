@@ -47,6 +47,8 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   reset every material it made to the built-in the import picks.
 - Import: re-importing a changed model removes the meshes, materials, textures and clips it no
   longer has from the model's folder; they stayed in the project and went on cooking.
+- PIE: a game played by `pie_run` has a pointer: its scripted mouse moves over the game's render
+  resolution, so picking can be tested from MCP; it had no pointer at all.
 - Fonts: text drawn larger than a coverage font's largest bake is scaled from the glyph the bake places; its glyphs came out twice as large again as their spacing and overlapped.
 - Vulkan: the backend announces whether its validation layers are on through the RHI's log as information; it wrote it to standard error, which a phone's log files as an error.
 - Scripts: a native behaviour asset made before its class is named cooks to an empty class, which runs nothing; its cook failed with "native class '' is not registered" until the class was named.

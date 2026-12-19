@@ -14,6 +14,9 @@ import foundation.core;
 import foundation.runtime;
 import foundation.runtime.client; // IApplicationHost
 import foundation.shell;
+import foundation.shell.null; // a view's input surface with no window
+import foundation.rhi.null;   // a view's targets with no GPU
+import foundation.input;      // ScriptedInputSource: a playtest's devices
 import foundation.graphics;
 import foundation.settings;
 import foundation.gui;
@@ -248,6 +251,52 @@ TEST_CASE("game tab: tabs side by side are told apart: Game, then Game 2, Game 3
     CHECK(GameEditorPage::TitleFor(u8"game-page-2") == StringView(u8"Game 3"));
     Bed bed; // the bed's tab is the first one
     CHECK(bed.page->Title() == StringView(u8"Game"));
+}
+
+TEST_CASE("game tab: a scripted run's pointer moves over the game's render resolution")
+{
+    // A playtest's script stands in for the view: its pointer moves over the game's content, in the
+    // render resolution's pixels pie_run's mouse moves are given in, and follows the tab's
+    // resolution when it changes. It had no area, so a scripted game never had a pointer.
+    foundation::rhi::null::NullDevice device{DefaultAllocator()}; // outlives the view's targets
+    foundation::shell::NullInputManager input;
+    Bed bed;
+    foundation::settings::Settings user{DefaultAllocator()};
+    bed.context.SetUserEditorSettings(&user); // its preview sizes, seeded, give sizes of their own
+    struct Size
+    {
+        String key;
+        u32 width = 0;
+        u32 height = 0;
+    };
+    Array<Size> fixedSizes;
+    for (const GameResolutionChoice& choice : bed.page->ResolutionChoices())
+        if (choice.width > 0 && choice.height > 0)
+            fixedSizes.PushBack(Size{String(choice.key.AsView()), choice.width, choice.height});
+    REQUIRE(fixedSizes.Size() >= 2u);
+    REQUIRE(bed.page->SelectResolution(fixedSizes[0].key.AsView()));
+
+    gui::Viewport* view = bed.page->View();
+    REQUIRE(view != nullptr);
+    view->Bind(device, nullptr, &input, 1);
+    const Rectangle area{0.0f, 0.0f, 640.0f, 360.0f};
+    view->Place(area, area, Float2{640.0f, 360.0f});
+
+    auto owned = MakeUnique<foundation::input::ScriptedInputSource>(DefaultAllocator(), DefaultAllocator());
+    foundation::input::ScriptedInputSource* source = owned.Get();
+    bed.page->BeginScriptedInput(Move(owned));
+    CHECK(source->PointerArea().x == doctest::Approx(static_cast<f32>(fixedSizes[0].width)));
+    CHECK(source->PointerArea().y == doctest::Approx(static_cast<f32>(fixedSizes[0].height)));
+
+    REQUIRE(bed.page->SelectResolution(fixedSizes[1].key.AsView()));
+    view->Place(area, area, Float2{640.0f, 360.0f});
+    bed.page->OnUpdate(bed.host, 1.0f / 60.0f);
+    CHECK(source->PointerArea().x == doctest::Approx(static_cast<f32>(fixedSizes[1].width)));
+    CHECK(source->PointerArea().y == doctest::Approx(static_cast<f32>(fixedSizes[1].height)));
+    bed.page->EndScriptedInput();
+    bed.page->OnUpdate(bed.host, 1.0f / 60.0f);
+    bed.page->OnUpdate(bed.host, 1.0f / 60.0f);
+    bed.context.SetUserEditorSettings(nullptr);
 }
 
 TEST_CASE("game tab: Shift+F1 gives the keyboard back: the game view lets the focus go, and captures no more until it is clicked")

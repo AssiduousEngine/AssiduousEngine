@@ -4,6 +4,7 @@ add_executable(Editor.Play.Tests TestsMain.cpp PieMcpToolsTests.cpp GameResoluti
 target_link_libraries(Editor.Play.Tests PRIVATE
     Editor::Play Editor::Scene Editor::Core Engine::Project Engine::Scene Engine::Run Foundation::Input Foundation::Shell
     Foundation::Scene Foundation::Mcp Foundation::Json Foundation::Runtime Foundation::Runtime.Client Foundation::Graphics
+    Foundation::RHI.Null Foundation::Shell.Null
     Foundation::Settings Foundation::GUI Foundation::GUI.Toolkit Foundation::GUI.Viewport
     Engine::Render Foundation::VFS Foundation::Content Foundation::Resource doctest::doctest)
 target_compile_definitions(Editor.Play.Tests PRIVATE DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS
