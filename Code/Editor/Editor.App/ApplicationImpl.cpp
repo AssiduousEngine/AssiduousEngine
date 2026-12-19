@@ -230,6 +230,17 @@ namespace editor::app
             editor::ApplyExportToolEnvironment(*exportSettings, m_inheritedTools);
     }
 
+    void EditorApplication::PlaceMainWindow(runtime::IApplicationHost& host)
+    {
+        foundation::shell::IShell* shell = host.Shell();
+        foundation::shell::IWindowManager* windows = shell != nullptr ? shell->WindowManager() : nullptr;
+        foundation::shell::IWindow* main = shell != nullptr ? shell->MainWindow() : nullptr;
+        if (windows == nullptr || main == nullptr)
+            return;
+        m_windowPlace.Apply(*main, EditorWindowPlace::Initial(m_editorSettings, windows->Screens()),
+                            windows->Capabilities().placesWindows);
+    }
+
     void EditorApplication::OnStartup(runtime::IApplicationHost& host)
     {
         m_host = &host;
@@ -244,6 +255,9 @@ namespace editor::app
         ReportStartup(u8"Loading settings", 0.12f);
         LoadEditorSettings();
         m_context.SetUserEditorSettings(&m_editorSettings);
+        // The main window, still hidden, goes where the user left it (on a first run, most of the
+        // screen and maximized), so it shows there.
+        PlaceMainWindow(host);
 
         // The asset operations shared by the asset browser and the MCP tools, made before the dock
         // because its browser uses them.
@@ -1507,6 +1521,9 @@ namespace editor::app
 
     void EditorApplication::OnUpdate(runtime::IApplicationHost& host, f32 dt)
     {
+        // How the user leaves the main window, once it is up.
+        if (!m_starting && host.Shell() != nullptr && host.Shell()->WindowManager() != nullptr)
+            m_windowPlace.Observe(host.Shell()->MainWindow(), host.Shell()->WindowManager()->Capabilities().placesWindows);
         // Each step is scoped, so a frame capture accounts for the whole update.
         {
             PROFILE_SCOPE("Editor.Pumps");
@@ -1777,6 +1794,9 @@ namespace editor::app
     {
         if (auto* gfx = host.Graphics(); gfx != nullptr && gfx->Raw() != nullptr)
             m_windowCapture.Release(*gfx->Raw()); // the readback buffers, while the device lives
+        // The main window as the user leaves it, for the next run.
+        if (m_windowPlace.Remember(m_editorSettings))
+            (void)editor::SaveEditorSettingsToUserData(m_editorSettings);
         if (host.Shell() != nullptr)
             host.Shell()->OnMainWindowCloseRequested = {};
         if (m_focusListener != 0 && m_window.Host() != nullptr)

@@ -40,6 +40,7 @@ export import :image_file_preview;
 export import :name_prompt;
 export import :native_code_dialog;
 export import :about_box;
+export import :window_place;
 export import :asset_object_page;
 export import :preview_pane;
 export import :picker;

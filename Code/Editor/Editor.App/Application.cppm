@@ -32,6 +32,7 @@ import editor.core;
 import foundation.net.tls;        // the Samples tab's https
 import foundation.http;        // the --release-files folder's server
 import foundation.http.client;
+import :window_place;     // EditorWindowPlace (the main window between runs)
 import :window_capture;   // EditorWindowCapture (View > Screenshot, --screenshot, the MCP tool)
 import :editor_window;
 import :editor_dock;
@@ -210,6 +211,7 @@ export namespace editor::app
     private:
         void ReportStartup(StringView status, f32 progress);
         void LoadEditorSettings();
+        void PlaceMainWindow(foundation::runtime::IApplicationHost& host);
         void StartEmbeddedRuntime(runtime::IApplicationHost& host);
         void RegisterActions();
         void AddNativeCode();
@@ -335,5 +337,6 @@ export namespace editor::app
         bool m_announceScreenshot = false; // View > Screenshot: tell the user when it is written
         bool m_autoRebuilt = false;
         bool m_starting = false; // OnStartup is running: its steps go to the splash
+        EditorWindowPlace m_windowPlace; // the main window's place between runs
     };
 }
