@@ -285,7 +285,7 @@ TEST_CASE("particles: an unversioned effect record reads as playing")
 {
     particles::RegisterParticleComponentReflection();
     const TypeInfo& type = TypeOf<particles::ParticleEffectComponent>();
-    CHECK(type.dataVersion == 2u);
+    CHECK(type.dataVersion == 3u);
     CHECK(type.readsLegacyData);
     CHECK(type.minReadDataVersion == 0u);
     foundation::xml::XmlDocument doc(DefaultAllocator());
@@ -304,6 +304,77 @@ TEST_CASE("particles: an unversioned effect record reads as playing")
     CHECK(reader.IsOk()); // no autoPlay field asked of an older record
     CHECK(c.lightRange == doctest::Approx(7.0f));
     CHECK(c.autoPlay);
+    CHECK(c.sizeScale == doctest::Approx(1.0f)); // an older record draws the effect's own sizes
+}
+
+TEST_CASE("particles: a placement's size scale is read from its record")
+{
+    particles::RegisterParticleComponentReflection();
+    const TypeInfo& type = TypeOf<particles::ParticleEffectComponent>();
+    foundation::xml::XmlDocument doc(DefaultAllocator());
+    REQUIRE(doc.Parse(u8"<root><string name=\"effect\">00000000-0000-0000-0000-000000000000</string>"
+                      u8"<string name=\"mesh\">00000000-0000-0000-0000-000000000000</string>"
+                      u8"<string name=\"material\">00000000-0000-0000-0000-000000000000</string>"
+                      u8"<f32 name=\"meshScale\">1</f32><f32 name=\"lightIntensity\">4</f32>"
+                      u8"<f32 name=\"lightRange\">4</f32><bool name=\"visible\">true</bool>"
+                      u8"<bool name=\"autoPlay\">true</bool><f32 name=\"sizeScale\">2.5</f32></root>") ==
+            foundation::xml::XmlResult::Ok);
+    foundation::xml::XmlSerializer reader(doc);
+    const SerializedDataVersion chain[] = {{type.id, 3}};
+    reader.PushVersionScope(chain, 1);
+    particles::ParticleEffectComponent c;
+    particles::Serialize(reader, c);
+    reader.PopVersionScope();
+    CHECK(reader.IsOk());
+    CHECK(c.sizeScale == doctest::Approx(2.5f));
+}
+
+TEST_CASE("particles: a placement's size scale scales its billboards")
+{
+    // One effect on two placements: the one scaled up draws its billboards that much larger,
+    // where the particles are unchanged, and its bounds grow with them.
+    particles::RegisterParticleEffectResource();
+    scene::Scene sceneObj{DefaultAllocator()};
+    auto* manager = sceneObj.AddSystem<particles::ParticleEffectComponentManager>();
+
+    RefPtr<particles::ParticleEffectResource> res =
+        MakeRef<particles::ParticleEffectResource>(DefaultAllocator());
+    particles::ParticleSystem& sys = res->Effect().AddSystem(8);
+    sys.AddInitializer<particles::LifetimeInitializer>().lifetime = particles::RangeFloat{5.0f, 5.0f};
+    (void)sys.AddInitializer<particles::SizeInitializer>();
+    sys.emitter.mode = particles::EmissionMode::Burst;
+    sys.emitter.burstCount = 1;
+
+    const scene::EntityHandle small = sceneObj.CreateEntity(u8"Slime");
+    manager->Add(small).effectAsset = res.Get();
+    const scene::EntityHandle large = sceneObj.CreateEntity(u8"Golem");
+    particles::ParticleEffectComponent& largeComponent = manager->Add(large);
+    largeComponent.effectAsset = res.Get();
+    largeComponent.sizeScale = 3.0f;
+    sceneObj.Update(0.016f);
+
+    const scene::EntityHandle placements[] = {small, large};
+    for (const scene::EntityHandle e : placements)
+    {
+        const particles::ParticleEffectComponent* c = manager->Get(e);
+        REQUIRE(c != nullptr);
+        REQUIRE(c->instance.Get() != nullptr);
+        particles::ParticleSystem* live = c->instance->Effect().GetSystem(0);
+        REQUIRE(live->AliveCount() == 1);
+        (*live->Streams().Sizes())[0] = Float2{0.5f, 0.25f};
+        (*live->Streams().Positions())[0] = Float3{0.0f, 0.0f, 0.0f};
+    }
+
+    foundation::render::ExtractedScene snapshot{DefaultAllocator()};
+    manager->ExtractRenderData(snapshot);
+    REQUIRE(snapshot.Items().Size() == 2u);
+    const auto* first = static_cast<const particles::ParticleBillboardRenderData*>(snapshot.Items()[0]);
+    const auto* second = static_cast<const particles::ParticleBillboardRenderData*>(snapshot.Items()[1]);
+    CHECK(first->instances[0].width == doctest::Approx(0.5f));
+    CHECK(first->instances[0].height == doctest::Approx(0.25f));
+    CHECK(second->instances[0].width == doctest::Approx(1.5f));
+    CHECK(second->instances[0].height == doctest::Approx(0.75f));
+    CHECK(second->worldRadius > first->worldRadius);
 }
 
 TEST_CASE("particles: the manager takes its camera position from the scene's primary camera")

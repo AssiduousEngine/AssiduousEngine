@@ -70,6 +70,10 @@ export namespace particles
         foundation::resource::Ref<geometry::StaticMesh> mesh;
         foundation::resource::Ref<materials::Material> material;
         f32 meshScale = 1.0f;
+        // How large this placement draws its particles against the effect's own sizes: one hit
+        // effect, scaled up on a large target and down on a small one, without a second asset.
+        // Billboards, mesh particles and trail widths alike; where they go is the emitter's.
+        f32 sizeScale = 1.0f;
         // Light-mode systems (ParticleRenderMode::Light) add a point light per particle (capped) to the
         // scene's clustered-forward light list, so particles illuminate their surroundings; they also draw
         // the billboard glow. Intensity scales by particle alpha (fades out); range is fixed per emitter.
@@ -168,6 +172,10 @@ export namespace particles
         {
             foundation::core::Serialize(ar, "autoPlay", c.autoPlay);
         }
+        if (ar.Mode() == SerializeMode::Write || ar.Version() >= 3) // older records draw the effect's sizes
+        {
+            foundation::core::Serialize(ar, "sizeScale", c.sizeScale);
+        }
     }
 
     inline void ResolveResources(resource::ResourceManager& manager, ParticleEffectComponent& c)
@@ -264,6 +272,7 @@ export namespace particles
                     // The emitter's world transform, used to re-base Local-space particles at extract.
                     m_emitterWorld = (m_scene != nullptr) ? m_scene->GetWorldMatrix(owner)
                                                           : Float4x4::Identity();
+                    m_sizeScale = c.sizeScale;
                     ParticleEffect& fx = c.instance->Effect();
                     for (i32 s = 0; s < fx.SystemCount(); ++s)
                     {
@@ -316,7 +325,8 @@ export namespace particles
                         rd->blend = sys->blendMode;
                         const Float3 center = (boundsMin + boundsMax) * 0.5f;
                         rd->worldCenter = center;
-                        rd->worldRadius = Length(boundsMax - center) + LargestSize(*sys);
+                        rd->worldRadius =
+                            Length(boundsMax - center) + LargestSize(*sys) * m_sizeScale;
                     }
                 });
         }
@@ -365,7 +375,8 @@ export namespace particles
                 {
                     p = TransformPoint(p, xform);
                 }
-                const Float2 sz = (sizes != nullptr) ? (*sizes)[i] : Float2{0.1f, 0.1f};
+                const Float2 sz =
+                    ((sizes != nullptr) ? (*sizes)[i] : Float2{0.1f, 0.1f}) * m_sizeScale;
                 ParticleBillboardInstance& o = out[k];
                 o.position = p;
                 o.width = sz.x;
@@ -491,7 +502,8 @@ export namespace particles
             const ParticleSystem* const effectSystem = (res != nullptr) ? res->Effect().GetSystem(sysIndex) : nullptr;
             geometry::StaticMesh* const effectMesh = (effectSystem != nullptr) ? effectSystem->mesh.Get() : nullptr;
             geometry::StaticMesh* const mesh = (componentMesh != nullptr) ? componentMesh : effectMesh;
-            const f32 meshScale = (componentMesh != nullptr) ? c.meshScale : sys.meshScale;
+            const f32 meshScale =
+                ((componentMesh != nullptr) ? c.meshScale : sys.meshScale) * m_sizeScale;
 
             // Material: the component's material wins; the system's resolved per-submesh list is
             // the fallback. When the fallback is used, refresh the component's RefPtr cache for
@@ -689,8 +701,8 @@ export namespace particles
                     const f32 f0 =
                         static_cast<f32>(k) / static_cast<f32>(n - 1); // 0 at newest, 1 at oldest
                     const f32 f1 = static_cast<f32>(k + 1) / static_cast<f32>(n - 1);
-                    const f32 w0 = Lerp(t.widthStart, t.widthEnd, f0) * 0.5f;
-                    const f32 w1 = Lerp(t.widthStart, t.widthEnd, f1) * 0.5f;
+                    const f32 w0 = Lerp(t.widthStart, t.widthEnd, f0) * 0.5f * m_sizeScale;
+                    const f32 w1 = Lerp(t.widthStart, t.widthEnd, f1) * 0.5f * m_sizeScale;
                     const f32 a0 = Clamp(1.0f - (now - p0.recordTime) * invLife, 0.0f, 1.0f);
                     const f32 a1 = Clamp(1.0f - (now - p1.recordTime) * invLife, 0.0f, 1.0f);
                     const Float4 l0c = ParticleColorToLinear(p0.color);
@@ -727,7 +739,7 @@ export namespace particles
             rd->blend = sys.blendMode;
             const Float3 center = (bmin + bmax) * 0.5f;
             rd->worldCenter = center;
-            rd->worldRadius = Length(bmax - center) + t.widthStart;
+            rd->worldRadius = Length(bmax - center) + t.widthStart * m_sizeScale;
         }
 
         void PackMeshTransforms(ParticleSystem& sys, f32 meshScale, Float4x4* xf, Color* tint,
@@ -802,6 +814,7 @@ export namespace particles
         Float3 m_cameraPos{0.0f, 0.0f, 0.0f};
         Float4x4 m_emitterWorld =
             Float4x4::Identity(); // current component's emitter transform (Local space)
+        f32 m_sizeScale = 1.0f;   // current component's sizeScale: every size its extract packs
         Array<i32> m_sortOrder;   // back-to-front particle order (alpha systems)
         Array<f32> m_sortDist;    // squared camera distance per particle (sort key)
         Array<i32> m_sortMerge;   // the sort's merge buffer, kept so a frame's sort does not allocate

@@ -9,6 +9,9 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Added
 
+- Particles: a particle effect component's `sizeScale` draws its effect's particles larger or
+  smaller at that placement (billboards, mesh particles and trail widths), so one effect serves a
+  small target and a large one.
 - Scripting: a game can point at its world. `Input.pointer()` is where the mouse or first finger
   is over the game's view, 0 to 1 and through its letterbox; `scene.render.viewRay(point)` is the
   world ray under it, and `scene.render.pick(point)` the entity drawn there, without physics.
