@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib> // std::realloc (CommandLine)
 #include <cstring>
+#include <cwchar> // std::wcslen, std::wcsncmp (WidePath)
 
 // windows.h #defines these to the ...A/...W variants, which would also rewrite
 // our identically-named backend functions. Undo them; we call the A variants.
@@ -129,6 +130,129 @@ namespace foundation::core::sys
             std::size_t m_capacity = 0;
             bool m_full = false;
         };
+
+        // UTF-8 text as UTF-16, for the wide calls; null when it is not UTF-8 or memory ran out.
+        // The caller frees it.
+        [[nodiscard]] wchar_t* ToWide(const char* text) noexcept
+        {
+            if (text == nullptr)
+            {
+                return nullptr;
+            }
+            const int length = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, nullptr, 0);
+            if (length <= 0)
+            {
+                return nullptr;
+            }
+            auto* wide = static_cast<wchar_t*>(std::malloc(static_cast<std::size_t>(length) * sizeof(wchar_t)));
+            if (wide != nullptr && ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, wide, length) != length)
+            {
+                std::free(wide);
+                return nullptr;
+            }
+            return wide;
+        }
+
+        // `length` UTF-16 units of `text` (-1: up to its terminator) as UTF-8 into `out`, cut to fit
+        // and terminated; returns the whole length in bytes, the terminator not counted, 0 on failure.
+        std::size_t ToUtf8(const wchar_t* text, int length, char* out, std::size_t outSize) noexcept
+        {
+            int bytes = ::WideCharToMultiByte(CP_UTF8, 0, text, length, nullptr, 0, nullptr, nullptr);
+            if (bytes <= 0)
+            {
+                return 0;
+            }
+            if (length < 0)
+            {
+                --bytes; // the terminator was converted and counted too
+            }
+            char* whole = static_cast<char*>(std::malloc(static_cast<std::size_t>(bytes) + 1));
+            if (whole == nullptr)
+            {
+                return 0;
+            }
+            (void)::WideCharToMultiByte(CP_UTF8, 0, text, length, whole, bytes + (length < 0 ? 1 : 0), nullptr, nullptr);
+            if (out != nullptr && outSize > 0)
+            {
+                // Cut at a character boundary: never through a multi-byte sequence.
+                std::size_t k = (static_cast<std::size_t>(bytes) < outSize - 1) ? static_cast<std::size_t>(bytes) : outSize - 1;
+                while (k > 0 && k < static_cast<std::size_t>(bytes) && (static_cast<unsigned char>(whole[k]) & 0xC0) == 0x80)
+                {
+                    --k;
+                }
+                std::memcpy(out, whole, k);
+                out[k] = '\0';
+            }
+            std::free(whole);
+            return static_cast<std::size_t>(bytes);
+        }
+
+        // A path as the wide file calls take it. The engine's paths are UTF-8, and the ...A calls read
+        // them in the ANSI code page and stop at MAX_PATH (260), so a long or non-ASCII path failed.
+        // The path is made absolute and normalised (GetFullPathNameW: separators, "." and "..", the
+        // trailing dots and spaces Windows drops), then given the \\?\ prefix, under which the wide
+        // calls take up to 32767 characters and do no further normalising of their own. A device
+        // (NUL, \\.\...) and a path already prefixed pass as they are. An empty or unconvertible
+        // path gives an empty one, which every call refuses.
+        class WidePath
+        {
+        public:
+            explicit WidePath(const char* utf8) noexcept
+            {
+                wchar_t* wide = ToWide(utf8);
+                if (wide == nullptr || wide[0] == L'\0')
+                {
+                    std::free(wide);
+                    return;
+                }
+                if (std::wcsncmp(wide, L"\\\\?\\", 4) == 0 || std::wcsncmp(wide, L"\\\\.\\", 4) == 0)
+                {
+                    m_path = wide;
+                    return;
+                }
+                const DWORD needed = ::GetFullPathNameW(wide, 0, nullptr, nullptr);
+                auto* full = needed == 0 ? nullptr : static_cast<wchar_t*>(std::malloc(needed * sizeof(wchar_t)));
+                const DWORD length = full == nullptr ? 0 : ::GetFullPathNameW(wide, needed, full, nullptr);
+                std::free(wide);
+                if (length == 0 || length >= needed)
+                {
+                    std::free(full);
+                    return;
+                }
+                const bool device = std::wcsncmp(full, L"\\\\.\\", 4) == 0;
+                const bool unc = !device && full[0] == L'\\' && full[1] == L'\\';
+                const bool drive = full[1] == L':';
+                if (device || (!unc && !drive))
+                {
+                    m_path = full;
+                    return;
+                }
+                // "C:\x" -> "\\?\C:\x"; "\\server\share" -> "\\?\UNC\server\share".
+                const wchar_t* prefix = unc ? L"\\\\?\\UNC" : L"\\\\?\\";
+                const wchar_t* rest = unc ? full + 1 : full;
+                const std::size_t prefixLength = std::wcslen(prefix);
+                const std::size_t restLength = std::wcslen(rest);
+                m_path = static_cast<wchar_t*>(std::malloc((prefixLength + restLength + 1) * sizeof(wchar_t)));
+                if (m_path != nullptr)
+                {
+                    std::memcpy(m_path, prefix, prefixLength * sizeof(wchar_t));
+                    std::memcpy(m_path + prefixLength, rest, (restLength + 1) * sizeof(wchar_t));
+                }
+                std::free(full);
+            }
+
+            WidePath(const WidePath&) = delete;
+            WidePath& operator=(const WidePath&) = delete;
+            ~WidePath() { std::free(m_path); }
+
+            [[nodiscard]] const wchar_t* Get() const noexcept { return m_path != nullptr ? m_path : L""; }
+
+        private:
+            wchar_t* m_path = nullptr;
+        };
+
+        // The longest path the wide calls take, the terminator included.
+        constexpr DWORD kWidePathCapacity = 32768;
     }
 
     std::uint64_t GetTicks() noexcept
@@ -223,60 +347,58 @@ namespace foundation::core::sys
     {
         // Opened for no access (FILE_FLAG_BACKUP_SEMANTICS so a directory opens too): enough to
         // ask the final path of what the links lead to.
-        const HANDLE file = ::CreateFileA(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        const HANDLE file = ::CreateFileW(WidePath(path).Get(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                           OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
         if (file == INVALID_HANDLE_VALUE)
         {
             return 0;
         }
-        char buffer[4096];
-        const DWORD n = ::GetFinalPathNameByHandleA(file, buffer, static_cast<DWORD>(sizeof(buffer)), FILE_NAME_NORMALIZED);
+        auto* buffer = static_cast<wchar_t*>(std::malloc(kWidePathCapacity * sizeof(wchar_t)));
+        const DWORD n = buffer == nullptr ? 0 : ::GetFinalPathNameByHandleW(file, buffer, kWidePathCapacity, FILE_NAME_NORMALIZED);
         ::CloseHandle(file);
-        if (n == 0 || n >= sizeof(buffer))
+        if (n == 0 || n >= kWidePathCapacity)
         {
+            std::free(buffer);
             return 0;
         }
         // "\\?\C:\..." for a drive path: the prefix goes ("\\?\UNC\..." stays as it is).
-        const char* start = buffer;
-        if (n > 4 && std::memcmp(buffer, "\\\\?\\", 4) == 0 && buffer[5] == ':')
+        const wchar_t* start = buffer;
+        if (n > 5 && std::wcsncmp(buffer, L"\\\\?\\", 4) == 0 && buffer[5] == L':')
         {
             start += 4;
         }
-        const std::size_t length = std::strlen(start);
-        if (out != nullptr && outSize > 0)
-        {
-            const std::size_t k = (length < outSize - 1) ? length : outSize - 1;
-            std::memcpy(out, start, k);
-            out[k] = '\0';
-        }
+        const std::size_t length = ToUtf8(start, -1, out, outSize);
+        std::free(buffer);
         return length;
     }
 
     std::size_t GetExecutablePath(char* out, std::size_t outSize) noexcept
     {
-        // GetModuleFileNameA writes the (possibly truncated) null-terminated path and returns the
-        // chars written excl null; == outSize when truncated; 0 on error.
-        const DWORD n = ::GetModuleFileNameA(nullptr, out, static_cast<DWORD>(outSize));
-        return static_cast<std::size_t>(n);
+        // The (possibly cut) path, terminated; the bytes written excluding the terminator, == outSize
+        // when it was cut, 0 on error.
+        auto* buffer = static_cast<wchar_t*>(std::malloc(kWidePathCapacity * sizeof(wchar_t)));
+        const DWORD n = buffer == nullptr ? 0 : ::GetModuleFileNameW(nullptr, buffer, kWidePathCapacity);
+        std::size_t length = 0;
+        if (n > 0 && n < kWidePathCapacity && outSize > 0)
+        {
+            length = ToUtf8(buffer, static_cast<int>(n), out, outSize);
+            if (length >= outSize)
+            {
+                length = outSize;
+            }
+        }
+        std::free(buffer);
+        return length;
     }
 
     std::size_t GetCurrentDirectory(char* out, std::size_t outSize) noexcept
     {
         // Fetch into a local buffer (a cwd is well under this), then copy with truncation so the
         // full-length return contract holds even when `out` is too small.
-        char buffer[4096];
-        const DWORD n = ::GetCurrentDirectoryA(static_cast<DWORD>(sizeof(buffer)), buffer);
-        if (n == 0)
-        {
-            return 0;
-        }
-        const std::size_t length = static_cast<std::size_t>(n);
-        if (out != nullptr && outSize > 0)
-        {
-            const std::size_t k = (length < outSize - 1) ? length : outSize - 1;
-            std::memcpy(out, buffer, k);
-            out[k] = '\0';
-        }
+        auto* buffer = static_cast<wchar_t*>(std::malloc(kWidePathCapacity * sizeof(wchar_t)));
+        const DWORD n = buffer == nullptr ? 0 : ::GetCurrentDirectoryW(kWidePathCapacity, buffer);
+        const std::size_t length = (n == 0 || n >= kWidePathCapacity) ? 0 : ToUtf8(buffer, static_cast<int>(n), out, outSize);
+        std::free(buffer);
         return length;
     }
 
@@ -599,7 +721,7 @@ namespace foundation::core::sys
         // still open). Callers that need exclusive access must take a real lock; a share mode
         // does not provide one (it only blocks writers, and only while a handle is open).
         constexpr DWORD kShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
-        HANDLE handle = CreateFileA(path, access, kShareAll, nullptr, creation,
+        HANDLE handle = CreateFileW(WidePath(path).Get(), access, kShareAll, nullptr, creation,
                                     FILE_ATTRIBUTE_NORMAL, nullptr);
         if (handle == INVALID_HANDLE_VALUE)
         {
@@ -728,12 +850,12 @@ namespace foundation::core::sys
 
     bool FileExists(const char* path) noexcept
     {
-        const DWORD attributes = GetFileAttributesA(path);
+        const DWORD attributes = GetFileAttributesW(WidePath(path).Get());
         return attributes != INVALID_FILE_ATTRIBUTES &&
                (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
     }
 
-    bool FileDelete(const char* path) noexcept { return DeleteFileA(path) != 0; }
+    bool FileDelete(const char* path) noexcept { return DeleteFileW(WidePath(path).Get()) != 0; }
 
     unsigned long ProcessId() noexcept { return GetCurrentProcessId(); }
 
@@ -750,13 +872,12 @@ namespace foundation::core::sys
         {
             return 0;
         }
-        const DWORD n =
-            GetModuleFileNameA(nullptr, buffer, static_cast<DWORD>(capacity));
+        const std::size_t n = GetExecutablePath(buffer, capacity);
         if (n == 0 || n >= capacity) // 0 = failure; n == capacity = truncated
         {
             return 0;
         }
-        return static_cast<std::size_t>(n);
+        return n;
     }
 
     bool FileMove(const char* from, const char* to) noexcept
@@ -765,30 +886,34 @@ namespace foundation::core::sys
         // FILE_SHARE_DELETE, so a save over a file a reader held failed. A rename with POSIX
         // semantics (Windows 10 1809 and later, NTFS) replaces it, and the reader keeps the file
         // it opened. Where that is not supported (an older system, a FAT volume) or the name does
-        // not fit the buffer, MoveFileEx.
-        constexpr int kMaxName = 4096; // wide characters, the terminator included
-        alignas(FILE_RENAME_INFO) unsigned char buffer[sizeof(FILE_RENAME_INFO) + kMaxName * sizeof(WCHAR)];
-        auto* info = reinterpret_cast<FILE_RENAME_INFO*>(buffer);
-        // The other calls here take paths in the ANSI code page (the ...A functions), so this does.
-        const int toLength = MultiByteToWideChar(CP_ACP, 0, to, -1, info->FileName, kMaxName);
-        if (toLength > 0)
+        // cannot be made, MoveFileEx.
+        const WidePath source(from);
+        const WidePath target(to);
+        const std::size_t toLength = std::wcslen(target.Get());
+        const std::size_t size = sizeof(FILE_RENAME_INFO) + toLength * sizeof(WCHAR);
+        auto* info = toLength == 0 ? nullptr : static_cast<FILE_RENAME_INFO*>(std::malloc(size));
+        if (info != nullptr)
         {
-            HANDLE source = CreateFileA(from, DELETE | SYNCHRONIZE,
+            HANDLE handle = CreateFileW(source.Get(), DELETE | SYNCHRONIZE,
                                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (source != INVALID_HANDLE_VALUE)
+            if (handle != INVALID_HANDLE_VALUE)
             {
                 info->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
                 info->RootDirectory = nullptr;
-                info->FileNameLength = static_cast<DWORD>(toLength - 1) * sizeof(WCHAR); // no terminator
-                const DWORD size = static_cast<DWORD>(sizeof(FILE_RENAME_INFO)) + info->FileNameLength;
-                const BOOL renamed = SetFileInformationByHandle(source, FileRenameInfoEx, info, size);
-                CloseHandle(source);
+                info->FileNameLength = static_cast<DWORD>(toLength * sizeof(WCHAR)); // no terminator
+                std::memcpy(info->FileName, target.Get(), toLength * sizeof(WCHAR));
+                const BOOL renamed = SetFileInformationByHandle(handle, FileRenameInfoEx, info, static_cast<DWORD>(size));
+                CloseHandle(handle);
                 if (renamed != 0)
+                {
+                    std::free(info);
                     return true;
+                }
             }
+            std::free(info);
         }
-        return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING) != 0;
+        return MoveFileExW(source.Get(), target.Get(), MOVEFILE_REPLACE_EXISTING) != 0;
     }
 
     bool FileSync(FileHandle handle) noexcept
@@ -802,15 +927,15 @@ namespace foundation::core::sys
 
     bool FileCopyPreserving(const char* from, const char* to) noexcept
     {
-        // CopyFileA preserves attributes natively (there is no +x bit on Windows).
-        return CopyFileA(from, to, FALSE /*overwrite*/) != 0;
+        // CopyFile preserves attributes natively (there is no +x bit on Windows).
+        return CopyFileW(WidePath(from).Get(), WidePath(to).Get(), FALSE /*overwrite*/) != 0;
     }
 
     bool FileStat(const char* path, unsigned long long& outSize,
                   long long& outModifiedTime) noexcept
     {
         WIN32_FILE_ATTRIBUTE_DATA data{};
-        if (GetFileAttributesExA(path, GetFileExInfoStandard, &data) == 0 ||
+        if (GetFileAttributesExW(WidePath(path).Get(), GetFileExInfoStandard, &data) == 0 ||
             (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
         {
             return false;
@@ -826,14 +951,14 @@ namespace foundation::core::sys
 
     bool DirectoryExists(const char* path) noexcept
     {
-        const DWORD attributes = GetFileAttributesA(path);
+        const DWORD attributes = GetFileAttributesW(WidePath(path).Get());
         return attributes != INVALID_FILE_ATTRIBUTES &&
                (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
     }
 
     bool IsSymbolicLink(const char* path) noexcept
     {
-        const DWORD attributes = GetFileAttributesA(path);
+        const DWORD attributes = GetFileAttributesW(WidePath(path).Get());
         return attributes != INVALID_FILE_ATTRIBUTES &&
                (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
     }
@@ -843,46 +968,70 @@ namespace foundation::core::sys
         DWORD flags = SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE;
         if (directory)
             flags |= SYMBOLIC_LINK_FLAG_DIRECTORY;
-        return ::CreateSymbolicLinkA(link, target, flags) != 0;
+        // The target is stored as it is written: a relative one stays relative to the link.
+        wchar_t* wideTarget = ToWide(target);
+        const bool made = wideTarget != nullptr && ::CreateSymbolicLinkW(WidePath(link).Get(), wideTarget, flags) != 0;
+        std::free(wideTarget);
+        return made;
     }
 
     bool CreateDirectory(const char* path) noexcept
     {
-        if (CreateDirectoryA(path, nullptr))
+        if (CreateDirectoryW(WidePath(path).Get(), nullptr))
         {
             return true;
         }
         return DirectoryExists(path);
     }
 
-    bool RemoveDirectory(const char* path) noexcept { return RemoveDirectoryA(path) != 0; }
+    bool RemoveDirectory(const char* path) noexcept { return RemoveDirectoryW(WidePath(path).Get()) != 0; }
 
     bool ListDirectory(const char* path, DirEntryCallback cb, void* ctx) noexcept
     {
-        char pattern[MAX_PATH];
-        const int n = std::snprintf(pattern, sizeof(pattern), "%s\\*", path);
-        if (n < 0 || n >= static_cast<int>(sizeof(pattern)))
+        const WidePath directory(path);
+        const std::size_t length = std::wcslen(directory.Get());
+        if (length == 0)
         {
             return false;
         }
+        auto* pattern = static_cast<wchar_t*>(std::malloc((length + 3) * sizeof(wchar_t)));
+        if (pattern == nullptr)
+        {
+            return false;
+        }
+        std::memcpy(pattern, directory.Get(), length * sizeof(wchar_t));
+        std::size_t end = length;
+        if (pattern[end - 1] != L'\\')
+        {
+            pattern[end++] = L'\\';
+        }
+        pattern[end++] = L'*';
+        pattern[end] = L'\0';
 
-        WIN32_FIND_DATAA data{};
-        HANDLE handle = FindFirstFileA(pattern, &data);
+        WIN32_FIND_DATAW data{};
+        HANDLE handle = FindFirstFileW(pattern, &data);
+        std::free(pattern);
         if (handle == INVALID_HANDLE_VALUE)
         {
             return false;
         }
 
+        // A name is one component, at most MAX_PATH UTF-16 units: three UTF-8 bytes each at most.
+        char name[MAX_PATH * 3 + 1];
         do
         {
-            const char* name = data.cFileName;
-            if (name[0] == '.' && (name[1] == '\0' || (name[1] == '.' && name[2] == '\0')))
+            const wchar_t* wide = data.cFileName;
+            if (wide[0] == L'.' && (wide[1] == L'\0' || (wide[1] == L'.' && wide[2] == L'\0')))
             {
                 continue; // skip "." and ".."
             }
+            if (ToUtf8(wide, -1, name, sizeof(name)) == 0)
+            {
+                continue;
+            }
             const bool isDir = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
             cb(ctx, name, isDir);
-        } while (FindNextFileA(handle, &data));
+        } while (FindNextFileW(handle, &data));
 
         FindClose(handle);
         return true;

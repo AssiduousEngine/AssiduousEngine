@@ -51,6 +51,9 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- Windows: files and folders whose path is longer than 260 characters, or whose name is not ASCII,
+  open, list, move and delete. The engine's file calls used the narrow Windows functions, which stop
+  at 260 characters and read names in the system's code page.
 - Web: a text field can be typed into in a browser build. A key press that types a character is
   text input while a field takes it, as on the desktop; shortcuts and named keys type nothing.
 - Saves: two copies of a game running at once (two play-in-editor instances, or a game started

@@ -287,6 +287,65 @@ TEST_CASE("system: CreateDirectories makes every missing segment")
     (void)RemoveDirectory(root);
 }
 
+TEST_CASE("system: a file past 260 characters, its name not ASCII, is made, read, listed, moved and removed")
+{
+    // Windows' narrow file calls stopped at MAX_PATH (260) and read names in the ANSI code page.
+    const StringView root = u8"scratch_sys_long";
+    String directory(root);
+    for (int i = 0; i < 5; ++i)
+    {
+        directory += Format(u8"/segment-of-sixty-characters-to-pass-the-old-windows-limit-{}", i).AsView();
+    }
+    REQUIRE(CreateDirectories(directory.AsView()));
+    CHECK(DirectoryExists(directory.AsView()));
+    const String file = PathJoin(directory.AsView(), u8"caf\u00e9.txt");
+    CHECK(PathAbsolute(file.AsView()).Size() > 300u);
+
+    const char data[] = "long";
+    FileHandle out = FileOpen(file.AsView(), FileMode::Write);
+    REQUIRE(out != kInvalidFile);
+    CHECK(FileWrite(out, data, 4) == 4);
+    FileClose(out);
+    CHECK(FileExists(file.AsView()));
+    u64 size = 0;
+    i64 modified = 0;
+    CHECK(FileStat(file.AsView(), size, modified));
+    CHECK(size == 4u);
+
+    // A "." in the path names the same file (a long Windows path is normalised before its prefix).
+    String dotted = directory;
+    dotted += u8"/./caf\u00e9.txt";
+    CHECK(FileExists(dotted.AsView()));
+
+    bool listed = false;
+    CHECK(ListDirectory(directory.AsView(),
+                        [](void* ctx, StringView name, bool isDirectory)
+                        {
+                            if (!isDirectory && name == StringView(u8"caf\u00e9.txt"))
+                                *static_cast<bool*>(ctx) = true;
+                        },
+                        &listed));
+    CHECK(listed);
+
+    const String copied = PathJoin(directory.AsView(), u8"copy.txt");
+    CHECK(FileCopyPreserving(file.AsView(), copied.AsView()));
+    const String moved = PathJoin(directory.AsView(), u8"moved \u00e9.txt");
+    CHECK(FileMove(copied.AsView(), moved.AsView()));
+    CHECK_FALSE(FileExists(copied.AsView()));
+    CHECK(FileExists(moved.AsView()));
+    CHECK(FileDelete(moved.AsView()));
+    CHECK(FileDelete(file.AsView()));
+    CHECK_FALSE(FileExists(file.AsView()));
+
+    while (directory.Size() > root.Size())
+    {
+        CHECK(RemoveDirectory(directory.AsView()));
+        directory = String(PathParent(directory.AsView()));
+    }
+    CHECK(RemoveDirectory(root));
+    CHECK_FALSE(DirectoryExists(root));
+}
+
 TEST_CASE("system: FileCopyPreserving copies bytes and keeps the mode")
 {
     const StringView src = u8"scratch_sys_copy_src.bin";
