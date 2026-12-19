@@ -199,6 +199,28 @@ export namespace engine::runtime
         void Open(StringView folder);
         [[nodiscard]] StringView Folder() const noexcept { return m_folder.AsView(); }
 
+        // Makes the slot calls reach `player`'s slots, in a folder of their own (players/<key>/);
+        // the global store stays the one every player shares, where the game keeps its list of
+        // players. The key is the game's own for the player (a profile's id it made, such as a GUID
+        // without its dashes), named by the slot names' rule: 1 to 32 letters, digits, '-' and '_',
+        // case not counting. Empty returns to the slots outside any player.
+        //
+        // The open slot is written first by its rule and let go, and every slot read and time is
+        // forgotten, so nothing of one player's reaches another's menu. False, and the player as it
+        // was, when the key breaks the rule, there is no folder, or the player's slot files would be
+        // longer than this platform opens.
+        bool SetPlayer(StringView player);
+        // The player whose slots the slot calls reach (folded), empty for those outside any player.
+        [[nodiscard]] StringView Player() const noexcept { return m_player.AsView(); }
+        // Every player with a slots folder (folded keys), in order.
+        [[nodiscard]] Array<String> Players() const;
+        // Deletes a player's slots, their folder and all. Refused for the player set now (set
+        // another first); false when there was none.
+        bool DeletePlayer(StringView player);
+        // The longest path a slot's file may have: a player whose slots would be longer is refused.
+        // Windows' limit there, none elsewhere; tests set their own.
+        void SetPathLimit(usize limit) noexcept { m_pathLimit = limit; }
+
         [[nodiscard]] SaveFile& Global() noexcept { return m_global; }
         [[nodiscard]] SaveStoreHandle GlobalHandle() const noexcept { return {m_global.Serial()}; }
 
@@ -227,6 +249,10 @@ export namespace engine::runtime
         // is written first when it is written as it plays (one written at save points is copied as it
         // was last saved). Refused onto the open slot: its next write would undo the copy.
         bool CopySlot(StringView from, StringView to);
+        // Copies `fromPlayer`'s slot `from` over the slot `to` of the player set now (empty for the
+        // slots outside any player): a game taking slots made before it had players into a
+        // player's. The same rules as CopySlot.
+        bool CopySlotFromPlayer(StringView fromPlayer, StringView from, StringView to);
         // When the slot was last saved (Unix seconds); 0 when it was never saved or there is none.
         [[nodiscard]] i64 SlotTime(StringView name) const;
 
@@ -259,6 +285,9 @@ export namespace engine::runtime
         // and the slot `name`'s (folded; `name` already a slot name).
         [[nodiscard]] static String GlobalFile(StringView folder, IAllocator& allocator);
         [[nodiscard]] static String SlotFile(StringView folder, StringView name, IAllocator& allocator);
+        // The folder of a player's slots in a saves folder (`player` a slot name, folded): one beside
+        // the global store, which every player shares.
+        [[nodiscard]] static String PlayerFolder(StringView folder, StringView player, IAllocator& allocator);
 
     private:
         struct SlotRead
@@ -277,6 +306,9 @@ export namespace engine::runtime
 
         [[nodiscard]] String GlobalPath() const;
         [[nodiscard]] String SlotPath(StringView folded) const;
+        // Where the slot calls reach: the player's folder, or the saves folder outside any player.
+        [[nodiscard]] String SlotFolder() const;
+        bool CopySlot(StringView from, StringView to, StringView fromPlayer, StringView call);
         // The folded name when it is a slot name and there is a folder; else a warning and nothing.
         [[nodiscard]] bool CheckSlotName(StringView name, StringView call, String& folded) const;
         void ForgetReads(StringView folded);
@@ -289,6 +321,12 @@ export namespace engine::runtime
 
         IAllocator* m_allocator;
         String m_folder;
+        // The player whose slots these are (folded), empty for the slots outside any player.
+        String m_player;
+        usize m_pathLimit;
+        // A player was set in this run: a slot opened outside any player since is worth a warning.
+        bool m_playersUsed = false;
+        bool m_warnedNoPlayer = false;
         SaveFile m_global;
         UniquePtr<SaveFile> m_slot;
         String m_slotName;
@@ -320,6 +358,13 @@ export namespace engine::runtime
         [[nodiscard]] static bool hasSlot(core::String name);
         static bool deleteSlot(core::String name);
         static bool copySlot(core::String from, core::String to);
+        // Whose slots the slot calls reach (RunSaves::SetPlayer): the game's key for the player, ""
+        // for the slots outside any player. False, and the player as it was, when refused.
+        static bool setPlayer(core::String player);
+        [[nodiscard]] static core::String player();
+        [[nodiscard]] static core::Array<core::String> players();
+        static bool deletePlayer(core::String player);
+        static bool copySlotFromPlayer(core::String fromPlayer, core::String from, core::String to);
         // When the slot was last saved, in Unix seconds (Time.unixNow's clock); 0 when it was never
         // saved or there is none.
         [[nodiscard]] static f64 slotTime(core::String name);

@@ -73,6 +73,49 @@ namespace
         CHECK_FALSE(two.Values().Has(u8"errands"));
         (void)RemoveDirectoryRecursive(folder.AsView());
     }
+
+    // Runs a game script that keeps two players' slots apart, then checks what it saw and what the
+    // files hold: each player's slot in their own folder, the global store shared, a slot taken
+    // into a player's, a player deleted.
+    void CheckPlayers(StringView source, StringView name)
+    {
+        RegisterCoreTypes();
+        foundation::script::RegisterScriptFacadeReflection();
+        engine::runtime::RegisterRunScriptFacade();
+        engine::runtime::RegisterSaveScriptFacade();
+        const String folder = PathJoin(u8"scratch_saves_facade", PathStem(name));
+        (void)RemoveDirectoryRecursive(folder.AsView());
+        g_tick = 0;
+        {
+            engine::runtime::ApplicationRun run;
+            run.SetSavesFolder(folder.AsView());
+            run.Saves().SetClock(&Tick);
+            REQUIRE(run.StartRunBehavior(source, name, u8"Game"));
+            run.StopRunBehavior();
+        }
+
+        engine::runtime::SaveFile global(DefaultAllocator());
+        global.Open(PathJoin(folder.AsView(), u8"global.save.xml").AsView());
+        const auto& seen = global.Values();
+        CHECK(seen.GetBool(u8"refused", false));                         // a key breaking the rule
+        CHECK(seen.GetText(u8"who", u8"") == StringView(u8"ann01"));    // folded
+        CHECK(seen.GetInt(u8"boSlots", -1) == 0);                        // Bo has none of Ann's
+        CHECK(seen.GetInt(u8"players", -1) == 2);
+        CHECK(seen.GetBool(u8"copied", false));
+        CHECK(seen.GetBool(u8"keptSet", false));                         // the player set is not deleted
+        CHECK(seen.GetBool(u8"deleted", false));
+
+        const String ann = PathJoin(folder.AsView(), u8"players/ann01");
+        engine::runtime::SaveFile one(DefaultAllocator());
+        one.Open(PathJoin(ann.AsView(), u8"slot-1.save.xml").AsView());
+        CHECK(one.Values().GetInt(u8"level", 0) == 4);
+        engine::runtime::SaveFile copied(DefaultAllocator());
+        copied.Open(PathJoin(ann.AsView(), u8"slot-2.save.xml").AsView());
+        CHECK(copied.Values().GetInt(u8"level", 0) == 4);
+        CHECK_FALSE(DirectoryExists(PathJoin(folder.AsView(), u8"players/bo").AsView()));
+        CHECK_FALSE(FileExists(PathJoin(folder.AsView(), u8"slot-1.save.xml").AsView()));
+        (void)RemoveDirectoryRecursive(folder.AsView());
+    }
 }
 
 #ifdef HAS_PLUGIN_ANGELSCRIPT
@@ -111,6 +154,32 @@ TEST_CASE("saves-facade: AngelScript plays a title menu's New Game, save point, 
           u8"}\n",
           u8"title.as");
 }
+
+TEST_CASE("saves-facade: AngelScript keeps two players' slots apart")
+{
+    angelscript::RegisterAngelScriptBackend();
+    CheckPlayers(u8"class Game : RunBehavior {\n"
+                 u8"  Game() {}\n"
+                 u8"  void onStart() {\n"
+                 u8"    SaveStore global = Saves::global();\n"
+                 u8"    global.setBool(\"refused\", !Saves::setPlayer(\"a/b\"));\n"
+                 u8"    Saves::setPlayer(\"Ann01\");\n"
+                 u8"    global.setString(\"who\", Saves::player());\n"
+                 u8"    Saves::openSlot(\"1\").setInt(\"level\", 4);\n"
+                 u8"    Saves::setPlayer(\"Bo\");\n"
+                 u8"    Saves::openSlot(\"1\");\n"
+                 u8"    global.setInt(\"boSlots\", Saves::readSlot(\"1\").getInt(\"level\", 0));\n"
+                 u8"    global.setInt(\"players\", Saves::players().length());\n"
+                 u8"    Saves::setPlayer(\"ann01\");\n"
+                 u8"    global.setBool(\"copied\", Saves::copySlotFromPlayer(\"ann01\", \"1\", \"2\"));\n"
+                 u8"    global.setBool(\"keptSet\", !Saves::deletePlayer(\"ann01\"));\n"
+                 u8"    global.setBool(\"deleted\", Saves::deletePlayer(\"bo\"));\n"
+                 u8"  }\n"
+                 u8"  void onUpdate(double dt) {}\n"
+                 u8"  void onStop() {}\n"
+                 u8"}\n",
+                 u8"players.as");
+}
 #endif
 
 #ifdef HAS_PLUGIN_LUAU
@@ -148,5 +217,31 @@ TEST_CASE("saves-facade: Luau plays a title menu's New Game, save point, Continu
           u8"function Game:onUpdate(dt) end\n"
           u8"function Game:onStop() end\n",
           u8"title.luau");
+}
+
+TEST_CASE("saves-facade: Luau keeps two players' slots apart")
+{
+    luau::RegisterLuauScriptBackend();
+    CheckPlayers(u8"Game = {}\n"
+                 u8"Game.__index = Game\n"
+                 u8"function Game.new() return setmetatable({}, Game) end\n"
+                 u8"function Game:onStart()\n"
+                 u8"  local global = Saves.global()\n"
+                 u8"  global:setBool('refused', not Saves.setPlayer('a/b'))\n"
+                 u8"  Saves.setPlayer('Ann01')\n"
+                 u8"  global:setString('who', Saves.player())\n"
+                 u8"  Saves.openSlot('1'):setInt('level', 4)\n"
+                 u8"  Saves.setPlayer('Bo')\n"
+                 u8"  Saves.openSlot('1')\n"
+                 u8"  global:setInt('boSlots', Saves.readSlot('1'):getInt('level', 0))\n"
+                 u8"  global:setInt('players', #Saves.players())\n"
+                 u8"  Saves.setPlayer('ann01')\n"
+                 u8"  global:setBool('copied', Saves.copySlotFromPlayer('ann01', '1', '2'))\n"
+                 u8"  global:setBool('keptSet', not Saves.deletePlayer('ann01'))\n"
+                 u8"  global:setBool('deleted', Saves.deletePlayer('bo'))\n"
+                 u8"end\n"
+                 u8"function Game:onUpdate(dt) end\n"
+                 u8"function Game:onStop() end\n",
+                 u8"players.luau");
 }
 #endif
