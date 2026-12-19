@@ -109,6 +109,10 @@ export namespace pipeline
         // Re-import memory: the review dialog's decisions from the import that wrote this
         // manifest. A re-import merges them onto the fresh plan instead of asking again.
         pipeline::ImportPlan importSelection;
+        // What the import that wrote this made in the model's folder, by identity: its meshes,
+        // materials, textures, skeleton, clips and contributions. A re-import removes what the one
+        // before it made and it no longer does, so parts a changed file dropped do not pile up.
+        Array<Guid> imported;
 
         // A .gltf's sidecars, which sit beside it and move with it.
         [[nodiscard]] Array<String> CompanionFiles(StringView fileOnDisk) const override
@@ -126,6 +130,7 @@ export namespace pipeline
             pipeline::Asset::Serialize(ar); // fileName = the imported model file (re-import seed)
             manifest.Serialize(ar);
             foundation::core::Serialize(ar, "importSelection", importSelection);
+            SerializeAppended(ar, "imported", imported);
         }
     };
 
@@ -934,6 +939,18 @@ export namespace pipeline
             lap(phaseContributorsMs);
             ImportNodes(model, manifest);
 
+            // What this import made, recorded so the next one can tell what it no longer makes. The
+            // manifest's own name is reserved in the list, not made.
+            for (const String& name : claimed)
+            {
+                if (content::NamesEqualIgnoringCase(name.AsView(), stem))
+                    continue;
+                if (const content::Instance* made = modelGroup->GetInstanceIgnoringCase(name.AsView()))
+                    manifestAsset.imported.PushBack(made->Id());
+            }
+            const RefPtr<ISerializable> beforeObject = PreviousManifest(*modelGroup, stem);
+            const auto* before = Cast<ModelManifestAsset>(beforeObject.Get());
+
             // Reuse a previous import's manifest (its guid survives a re-import); a different type
             // holding the name (left by an import that did not reserve it) keeps its instance, and
             // the manifest takes the next free name.
@@ -959,6 +976,10 @@ export namespace pipeline
             if (!written.IsOk())
             {
                 return Err(written.Code());
+            }
+            if (before != nullptr)
+            {
+                RemoveNoLongerMade(*modelGroup, *before, manifestAsset, fileName.Value().AsView());
             }
             LOG_INFO(u8"Import",
                      u8"'{}' phases (this thread, ms): textures {} materials {} animations {} "
@@ -1925,6 +1946,67 @@ export namespace pipeline
                 contribution.extras = &manifest.extras;
                 contributor->Import(contribution);
             }
+        }
+
+        // The manifest an earlier import of this model wrote, or null for a first import.
+        [[nodiscard]] static RefPtr<ISerializable> PreviousManifest(content::Group& group, StringView stem)
+        {
+            content::Instance* previous = group.GetInstanceIgnoringCase(stem);
+            if (previous == nullptr ||
+                previous->TypeName() != StringView(reinterpret_cast<const utf8char*>(ModelManifestAsset::StaticType().name)))
+                return {};
+            return previous->ReadObject();
+        }
+
+        // Deletes what the previous import made in the model's folder and this one did not: the
+        // meshes, materials, textures and clips of parts the file no longer has. A part this
+        // import still makes keeps its instance, matched by name, and so its identity. Only the
+        // model's own folder is touched, so an asset moved out of it, or one it borrowed, stays.
+        static void RemoveNoLongerMade(content::Group& group, const ModelManifestAsset& before,
+                                       const ModelManifestAsset& now, StringView fileName)
+        {
+            HashSet<Guid> kept;
+            for (const Guid& id : now.imported)
+                kept.Insert(id);
+            Array<Guid> listed;
+            if (before.imported.IsEmpty())
+                listed = ListedBy(before.manifest);
+            const Array<Guid>& earlier = before.imported.IsEmpty() ? listed : before.imported;
+
+            content::ContentDatabase& db = group.Database();
+            usize removed = 0;
+            for (const Guid& id : earlier)
+            {
+                if (id.IsNil() || kept.Contains(id))
+                    continue;
+                content::Instance* stale = db.GetInstance(id);
+                if (stale == nullptr || &stale->OwningGroup() != &group ||
+                    stale->TypeName() == StringView(reinterpret_cast<const utf8char*>(ModelManifestAsset::StaticType().name)))
+                    continue;
+                if (db.DeleteInstance(id).IsOk())
+                    ++removed;
+            }
+            if (removed > 0)
+                LOG_INFO(u8"Import", u8"'{}': removed {} asset(s) the model no longer has", fileName, removed);
+        }
+
+        // What a manifest written before imports recorded what they made still names: its meshes,
+        // materials and their albedo textures, skeleton, clips and contributions.
+        [[nodiscard]] static Array<Guid> ListedBy(const ModelManifestSource& manifest)
+        {
+            Array<Guid> ids;
+            for (const Guid& id : manifest.meshGuids)
+                ids.PushBack(id);
+            for (const Guid& id : manifest.materialGuids)
+                ids.PushBack(id);
+            for (const Guid& id : manifest.materialAlbedo)
+                ids.PushBack(id);
+            ids.PushBack(manifest.skeletonGuid);
+            for (const Guid& id : manifest.animationGuids)
+                ids.PushBack(id);
+            for (const foundation::model::ModelMeshExtra& extra : manifest.extras)
+                ids.PushBack(extra.guid);
+            return ids;
         }
 
         // What an earlier import recorded for a contributor not registered now (a plugin the

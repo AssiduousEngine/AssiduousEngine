@@ -2437,6 +2437,107 @@ TEST_CASE("model-import: with a prepared model the geometry writes are LAZY - pr
 // A model whose material is named like the model itself (the platformer kit's Gem_Blue.gltf has a
 // material "Gem_Blue"): the material takes a suffix, and the manifest keeps the file's name and
 // its own instance, rather than being written into the material's.
+namespace
+{
+    // A kit of two parts, and the same file re-exported with one of them gone.
+    constexpr StringView kKitTwoParts =
+        u8R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1]}],
+"nodes":[{"name":"Gem","mesh":0},{"name":"Rock","mesh":1}],
+"meshes":[{"name":"Gem","primitives":[{"attributes":{"POSITION":0},"material":0}]},
+{"name":"Rock","primitives":[{"attributes":{"POSITION":0},"material":1}]}],
+"materials":[{"name":"Shiny","pbrMetallicRoughness":{"baseColorFactor":[0.1,0.5,0.7,1]}},
+{"name":"Stone","pbrMetallicRoughness":{"baseColorFactor":[0.4,0.4,0.4,1]}}],
+"buffers":[{"byteLength":36,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}],
+"bufferViews":[{"buffer":0,"byteLength":36}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}]})";
+    constexpr StringView kKitOnePart =
+        u8R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+"nodes":[{"name":"Gem","mesh":0}],
+"meshes":[{"name":"Gem","primitives":[{"attributes":{"POSITION":0},"material":0}]}],
+"materials":[{"name":"Shiny","pbrMetallicRoughness":{"baseColorFactor":[0.1,0.5,0.7,1]}}],
+"buffers":[{"byteLength":36,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}],
+"bufferViews":[{"buffer":0,"byteLength":36}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}]})";
+
+    // Imports Kit.gltf as `document`, over whatever an earlier import of it left.
+    foundation::content::Instance* ImportKit(editor::EditorProject& project, StringView src, StringView document)
+    {
+        const String source = PathJoin(src, u8"Kit.gltf");
+        REQUIRE(WriteFile(source.AsView(),
+                          Span<const byte>(reinterpret_cast<const byte*>(document.Data()), document.Size()))
+                    .IsOk());
+        pipeline::ModelFileImporter importer;
+        Result<foundation::content::Instance*> imported =
+            importer.Import(source.AsView(), pipeline::ImportContext{DefaultAllocator(), project.SourcesMount()},
+                            *project.SourceDb().RootGroup(), nullptr, nullptr, nullptr);
+        REQUIRE(imported.HasValue());
+        REQUIRE(imported.Value() != nullptr);
+        return imported.Value();
+    }
+}
+
+TEST_CASE("model-import: re-importing a changed file removes what it no longer has")
+{
+    // A re-import reuses what it makes again, by name, so identities survive; what the earlier
+    // import made and this one does not (a part the file dropped, its material) is removed, where
+    // it once stayed in the source database and went on cooking. What someone else put in the
+    // model's folder stays. A manifest from before imports recorded what they made gives what it
+    // lists instead.
+    using namespace editor;
+    pipeline::RegisterModelManifestAsset();
+    pipeline::RegisterTextureAsset();
+    pipeline::RegisterMeshAssets();
+    pipeline::RegisterMaterialAsset();
+    pipeline::RegisterAnimationAssets();
+
+    for (const bool olderManifest : {false, true})
+    {
+        CAPTURE(olderManifest);
+        const String dir(u8"scratch_model_reimport_stale_project");
+        const String src(u8"scratch_model_reimport_stale_src");
+        (void)RemoveDirectoryRecursive(dir.AsView());
+        (void)RemoveDirectoryRecursive(src.AsView());
+        REQUIRE(CreateDirectories(src.AsView()));
+        REQUIRE(EditorProject::Create(DefaultAllocator(), dir.AsView(), u8"P").IsOk());
+        UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir.AsView());
+        REQUIRE(static_cast<bool>(project));
+
+        foundation::content::Instance* first = ImportKit(*project, src.AsView(), kKitTwoParts);
+        RefPtr<ISerializable> firstObject = first->ReadObject();
+        auto* firstManifest = Cast<pipeline::ModelManifestAsset>(firstObject.Get());
+        REQUIRE(firstManifest != nullptr);
+        REQUIRE(firstManifest->manifest.meshGuids.Size() == 2u);
+        REQUIRE(firstManifest->manifest.materialGuids.Size() == 2u);
+        const Guid gem = firstManifest->manifest.meshGuids[0];
+        const Guid rock = firstManifest->manifest.meshGuids[1];
+        const Guid shiny = firstManifest->manifest.materialGuids[0];
+        const Guid stone = firstManifest->manifest.materialGuids[1];
+        CHECK(firstManifest->imported.Size() >= 4u);
+        if (olderManifest)
+        {
+            firstManifest->imported.Clear();
+            REQUIRE(first->WriteObject(*firstManifest).IsOk());
+        }
+        foundation::content::Instance* notes =
+            first->OwningGroup().CreateInstance(u8"Notes", pipeline::MaterialAsset::StaticType());
+        REQUIRE(notes != nullptr);
+        const Guid notesId = notes->Id();
+
+        foundation::content::Instance* second = ImportKit(*project, src.AsView(), kKitOnePart);
+        CHECK(second->Id() == first->Id());
+        foundation::content::ContentDatabase& db = project->SourceDb();
+        CHECK(db.GetInstance(gem) != nullptr);
+        CHECK(db.GetInstance(shiny) != nullptr);
+        CHECK(db.GetInstance(rock) == nullptr);
+        CHECK(db.GetInstance(stone) == nullptr);
+        CHECK(db.GetInstance(notesId) != nullptr);
+
+        project = nullptr;
+        (void)RemoveDirectoryRecursive(dir.AsView());
+        (void)RemoveDirectoryRecursive(src.AsView());
+    }
+}
+
 TEST_CASE("model-import: a material named like the model leaves the manifest its own instance")
 {
     using namespace editor;
