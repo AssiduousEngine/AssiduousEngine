@@ -680,7 +680,8 @@ namespace editor
             .Str(u8"button", u8"a GamepadButton case name")
             .Str(u8"axis", u8"a GamepadAxis case name")
             .Number(u8"value", u8"the axis value, -1 to 1")
-            .Boolean(u8"down", u8"pressed (default true) or let go");
+            .Boolean(u8"down", u8"pressed (default true) or let go")
+            .Str(u8"text", u8"text typed into the focused text field");
         SchemaBuilder probe;
         probe.Str(u8"entity", u8"the entity, by guid, name or slash path")
             .Arr(u8"fields", u8"string", u8"its field paths (default [\"worldPosition\"])")
@@ -694,8 +695,10 @@ namespace editor
                 .ObjectArr(u8"input", entry,
                            u8"the timeline: entries {at, key, down} | {at, mouseButton, down} | {at, "
                            u8"mouseMove: [x, y]} | {at, wheel: [x, y]} | {at, gamepad, button, down} | "
-                           u8"{at, gamepad, axis, value}; `at` is run seconds since the run starts, "
-                           u8"`down` defaults to true, `gamepad` to 0; mouseMove is in the game's "
+                           u8"{at, gamepad, axis, value} | {at, text}; `at` is run seconds since the "
+                           u8"run starts, `down` defaults to true, `gamepad` to 0; `text` is typed into "
+                           u8"the focused text field (click it first), as a keyboard's text input types, "
+                           u8"its keys not pressed; mouseMove is in the game's "
                            u8"render-resolution pixels (a scaled screenshot's divided by its scale)")
                 .ObjectArr(u8"probes", probe,
                            u8"what to read: {entity, fields} (entity by guid, name or slash path; "

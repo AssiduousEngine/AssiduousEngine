@@ -87,7 +87,16 @@ namespace foundation::input
             out.value = static_cast<f32>(value.AsNumber());
             return out;
         }
-        return Err(Format(u8"input[{}]: name one of `key`, `mouseButton`, `mouseMove`, `wheel`, `button` or `axis`", i));
+        if (entry.Has(u8"text"))
+        {
+            const JsonValue text = entry.Get(u8"text");
+            if (!text.IsString() || text.AsString().IsEmpty())
+                return Err(Format(u8"input[{}]: `text` takes the text to type", i));
+            out.kind = ScriptedInputKind::Text;
+            out.text = text.AsString();
+            return out;
+        }
+        return Err(Format(u8"input[{}]: name one of `key`, `mouseButton`, `mouseMove`, `wheel`, `button`, `axis` or `text`", i));
     }
 
     Result<usize, String> AddScriptedTimeline(const JsonValue& timeline, f64 duration, ScriptedInputSource& source)

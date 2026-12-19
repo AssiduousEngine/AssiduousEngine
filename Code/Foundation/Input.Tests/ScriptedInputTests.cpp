@@ -210,3 +210,46 @@ TEST_CASE("scripted input: a timeline read from JSON, as the playtest tools take
     CHECK(error(u8R"([{"at": 0.1, "wheel": [1]}])", 1.0) == String(u8"input[0]: `wheel` takes [x, y]"));
     CHECK(error(u8R"({"at": 0})", 1.0) == String(u8"`input` takes an array of timeline entries"));
 }
+
+TEST_CASE("scripted input: a text entry types into the focused field, split between whole characters")
+{
+    using foundation::json::JsonValue;
+    String longName;
+    for (int i = 0; i < 40; ++i)
+    {
+        longName.Append(u8"\u00e9"); // 80 bytes: more than one event holds
+    }
+    String json(u8R"([{"at": 0.1, "text": "Ann"}, {"at": 0.2, "text": ")");
+    json.Append(longName.AsView());
+    json.Append(u8R"("}])");
+    ScriptedInputSource source(DefaultAllocator());
+    REQUIRE(AddScriptedTimeline(JsonValue::Parse(json), 1.0, source).HasValue());
+
+    const auto typed = [&source](usize& events)
+    {
+        String text;
+        events = 0;
+        for (const shell::InputEvent& e : source.Events())
+        {
+            if (e.kind == shell::InputEventKind::TextInput)
+            {
+                ++events;
+                text.Append(StringView(e.text));
+            }
+        }
+        return text;
+    };
+    usize events = 0;
+    source.Advance(0.15);
+    CHECK(typed(events) == StringView(u8"Ann"));
+    CHECK(events == 1u);
+    CHECK_FALSE(source.Keyboard()->IsKeyDown(shell::KeyCode::A)); // no key pressed for it
+    source.Advance(0.25);
+    CHECK(typed(events) == longName.AsView());
+    CHECK(events > 1u);
+
+    ScriptedInputSource other(DefaultAllocator());
+    Result<usize, String> empty = AddScriptedTimeline(JsonValue::Parse(String(u8R"([{"at": 0.1, "text": ""}])")), 1.0, other);
+    REQUIRE_FALSE(empty.HasValue());
+    CHECK(empty.Error() == String(u8"input[0]: `text` takes the text to type"));
+}

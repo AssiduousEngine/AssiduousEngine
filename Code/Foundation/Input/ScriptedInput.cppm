@@ -33,6 +33,7 @@ export namespace foundation::input
         MouseWheel,  ///< the wheel turns by x, y
         PadButton,   ///< a gamepad button goes down or up
         PadAxis,     ///< a gamepad axis takes `value`
+        Text,        ///< `text` is typed into the focused text field, its keys not pressed
     };
 
     /// One entry of a scripted input timeline: at `at` seconds since the script started, a key,
@@ -50,6 +51,7 @@ export namespace foundation::input
         f32 x = 0.0f;
         f32 y = 0.0f;
         f32 value = 0.0f;
+        String text; ///< Text: what is typed
     };
 
     class ScriptedKeyboard final : public shell::IKeyboard
