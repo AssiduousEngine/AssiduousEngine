@@ -93,7 +93,7 @@ export namespace foundation::scene
         u64 serial = 0;
 
         [[nodiscard]] bool IsAssigned() const noexcept { return serial != 0; }
-        [[nodiscard]] friend bool operator==(const SceneKey& a, const SceneKey& b) noexcept = default;
+        [[nodiscard]] bool operator==(const SceneKey&) const noexcept = default;
     };
 
     /// Whether a scene still exists, for a re-resolving handle over its state (a component's,
