@@ -31,6 +31,7 @@ import foundation.shaders.resource;
 import foundation.core;
 import foundation.rhi;
 import foundation.profiler;
+import foundation.rendergraph;       // GpuPassTimer
 import foundation.runtime;         // Subsystem, Context
 import foundation.scene; // Scene
 import engine.scene; // SceneSubsystem (to register as scene-aware)
