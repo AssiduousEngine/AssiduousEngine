@@ -5,8 +5,10 @@
 //
 // save_list, save_read, save_write and save_delete: play in editor's saves for the open project (its
 // Editor/<project>.saves folder: the global store and the slots), so a test save (a story set just
-// before a beat) is written by a tool, not by hand. A store's values are typed, each `{key, kind,
-// value}` with kind bool, int, float, text or floats. The writes are refused on the editor host while
+// before a beat) is written by a tool, not by hand. A game with player profiles keeps each player's
+// slots apart (`player`, the key the game gives Saves.setPlayer); the global store is every
+// player's. A store's values are typed, each `{key, kind, value}` with kind bool, int, float, text
+// or floats. The writes are refused on the editor host while
 // a Game tab plays, since its run would write over them as it stops; the headless host has no Game
 // tab. A player's saves (in the user data directory) are never touched.
 
@@ -38,8 +40,27 @@ export namespace editor::mcp::detail
                         engine::project::SavesFolder(project.Settings().name.AsView(), editor::EditorRootAllocator()).AsView());
     }
 
-    /// The file of the store a call names: `slot` (a slot name) or none for the global store. The
-    /// reason when the name is not a slot name.
+    inline constexpr StringView kPlayerDescription =
+        u8"the player whose slots these are (the key the game gives Saves.setPlayer); none: the folder's own slots";
+
+    /// The `player` a call names (folded), empty for none; the reason when it breaks the key's rule.
+    [[nodiscard]] inline Result<String, String> PlayerOf(const JsonValue& args)
+    {
+        const JsonValue player = args.Get(u8"player");
+        if (player.IsNull() || (player.IsString() && player.AsString().IsEmpty()))
+        {
+            return String{};
+        }
+        const String key = player.AsString();
+        if (!engine::runtime::RunSaves::IsSlotName(key.AsView()))
+        {
+            return Err(Format(u8"`player` '{}' is not a player's key (1 to 32 letters, digits, '-' and '_')", key.AsView()));
+        }
+        return engine::runtime::RunSaves::FoldSlotName(key.AsView());
+    }
+
+    /// The file of the store a call names: `slot` (a slot name, of `player` when given) or none for
+    /// the global store. The reason when a name breaks its rule.
     [[nodiscard]] inline Result<String, String> StoreFile(StringView folder, const JsonValue& args)
     {
         const JsonValue slot = args.Get(u8"slot");
@@ -52,7 +73,18 @@ export namespace editor::mcp::detail
         {
             return Err(Format(u8"`slot` '{}' is not a slot name (1 to 32 letters, digits, '-' and '_')", name.AsView()));
         }
-        return engine::runtime::RunSaves::SlotFile(folder, name.AsView(), editor::EditorRootAllocator());
+        Result<String, String> player = PlayerOf(args);
+        if (!player.HasValue())
+        {
+            return Err(Move(player.Error()));
+        }
+        if (player.Value().IsEmpty())
+        {
+            return engine::runtime::RunSaves::SlotFile(folder, name.AsView(), editor::EditorRootAllocator());
+        }
+        const String playerFolder =
+            engine::runtime::RunSaves::PlayerFolder(folder, player.Value().AsView(), editor::EditorRootAllocator());
+        return engine::runtime::RunSaves::SlotFile(playerFolder.AsView(), name.AsView(), editor::EditorRootAllocator());
     }
 
     [[nodiscard]] inline JsonValue SaveValuesJson(const foundation::settings::SaveValues& values)
@@ -136,18 +168,33 @@ export namespace editor::mcp
             u8"save_list",
             u8"Play in editor's saves for the open project (its Editor/<project>.saves folder; a player's "
             u8"are never touched): the global store (`global`: whether it exists, `savedAt` in Unix "
-            u8"seconds) and each slot (`slots`: `name`, `savedAt`, 0 for never saved), the slot saved last "
-            u8"first, as Saves.slots() orders them. save_read shows a store's values.",
-            foundation::mcp::SchemaBuilder().Build(), foundation::mcp::ToolAnnotations::ReadOnly(),
-            [s](const JsonValue&) -> ToolResult
+            u8"seconds), every player with slots of their own (`players`, the keys the game gave "
+            u8"Saves.setPlayer), and the slots of `player`, or the folder's own without it (`slots`: "
+            u8"`name`, `savedAt`, 0 for never saved), the slot saved last first, as Saves.slots() orders "
+            u8"them. save_read shows a store's values.",
+            foundation::mcp::SchemaBuilder().Str(u8"player", detail::kPlayerDescription).Build(),
+            foundation::mcp::ToolAnnotations::ReadOnly(),
+            [s](const JsonValue& args) -> ToolResult
             {
                 if (s->project == nullptr)
                     return Err(String(u8"no project is open"));
+                Result<String, String> player = detail::PlayerOf(args);
+                if (!player.HasValue())
+                    return Err(Move(player.Error()));
                 const String folder = detail::PlaySavesFolder(*s->project);
                 engine::runtime::RunSaves saves(editor::EditorRootAllocator());
                 saves.Open(folder.AsView()); // reads only: nothing is written unless flushed
+                if (!saves.SetPlayer(player.Value().AsView()))
+                    return Err(Format(u8"the player '{}''s slots cannot be reached (see the log)", player.Value().AsView()));
                 JsonValue out = JsonValue::MakeObject();
                 out.Set(u8"folder", JsonValue::MakeString(folder));
+                JsonValue players = JsonValue::MakeArray();
+                for (const String& key : saves.Players())
+                {
+                    players.Add(JsonValue::MakeString(key));
+                }
+                out.Set(u8"players", Move(players));
+                out.Set(u8"player", JsonValue::MakeString(player.Value()));
                 JsonValue global = JsonValue::MakeObject();
                 global.Set(u8"exists", JsonValue::MakeBool(FileExists(engine::runtime::RunSaves::GlobalFile(folder.AsView(), editor::EditorRootAllocator()).AsView())));
                 global.Set(u8"savedAt", JsonValue::MakeNumber(static_cast<f64>(saves.Global().SavedAt())));
@@ -170,7 +217,10 @@ export namespace editor::mcp
             u8"Returns `exists`, `savedAt` (Unix seconds, 0 for never saved) and `values`, each `{key, "
             u8"kind, value}` (kind bool, int, float, text or floats) as save_write takes them. The "
             u8"dialogue plugin's flags are `flag.<name>` bools in the store the game gives it.",
-            foundation::mcp::SchemaBuilder().Str(u8"slot", u8"a slot's name; none: the global store").Build(),
+            foundation::mcp::SchemaBuilder()
+                .Str(u8"slot", u8"a slot's name; none: the global store")
+                .Str(u8"player", detail::kPlayerDescription)
+                .Build(),
             foundation::mcp::ToolAnnotations::ReadOnly(),
             [s](const JsonValue& args) -> ToolResult
             {
@@ -200,6 +250,7 @@ export namespace editor::mcp
             u8"while a Game tab plays: its run would write over it as it stops. The next play reads it.",
             foundation::mcp::SchemaBuilder()
                 .Str(u8"slot", u8"a slot's name; none: the global store")
+                .Str(u8"player", detail::kPlayerDescription)
                 .Boolean(u8"clear", u8"empty the store's values first")
                 .Arr(u8"remove", u8"string", u8"keys to take out")
                 .Arr(u8"values", u8"object", u8"{key, kind, value} to set")
@@ -240,11 +291,13 @@ export namespace editor::mcp
 
         server.RegisterTool(
             u8"save_delete",
-            u8"Deletes one of play in editor's saves: `slot` (a slot's name), or `all` (true) for the whole "
-            u8"saves folder (the global store, with the player's bindings, and every slot): a new game. "
-            u8"Refused while a Game tab plays. Returns whether there was anything to delete.",
+            u8"Deletes one of play in editor's saves: `slot` (a slot's name, of `player` when given), "
+            u8"`player` alone for every slot of that player, or `all` (true) for the whole saves folder (the "
+            u8"global store, with the player's bindings, and every player's slots): a new game. Refused "
+            u8"while a Game tab plays. Returns whether there was anything to delete.",
             foundation::mcp::SchemaBuilder()
                 .Str(u8"slot", u8"the slot to delete")
+                .Str(u8"player", u8"the player whose slot it is; without `slot`, every slot of that player")
                 .Boolean(u8"all", u8"delete the whole saves folder")
                 .Build(),
             foundation::mcp::ToolAnnotations::Deletes(),
@@ -263,7 +316,20 @@ export namespace editor::mcp
                     return out;
                 }
                 if (args.Get(u8"slot").IsNull())
-                    return Err(String(u8"give `slot` (a slot's name), or `all` for the whole saves folder"));
+                {
+                    Result<String, String> player = detail::PlayerOf(args);
+                    if (!player.HasValue())
+                        return Err(Move(player.Error()));
+                    if (player.Value().IsEmpty())
+                        return Err(String(u8"give `slot` (a slot's name), `player` for every slot of a player, or `all` for the whole saves folder"));
+                    const String playerFolder = engine::runtime::RunSaves::PlayerFolder(
+                        folder.AsView(), player.Value().AsView(), editor::EditorRootAllocator());
+                    const bool had = DirectoryExists(playerFolder.AsView());
+                    if (had && !RemoveDirectoryRecursive(playerFolder.AsView()))
+                        return Err(Format(u8"could not delete '{}'", playerFolder.AsView()));
+                    out.Set(u8"deleted", JsonValue::MakeBool(had));
+                    return out;
+                }
                 Result<String, String> file = detail::StoreFile(folder.AsView(), args);
                 if (!file.HasValue())
                     return Err(Move(file.Error()));

@@ -131,6 +131,33 @@ TEST_CASE("integration.mcp: an agent writes play in editor's saves, and the game
     // A slot, then every save.
     CHECK(Call(server, u8"save_delete", u8"{\"slot\":\"one\"}").value.Get(u8"deleted").AsBool());
     CHECK(Call(server, u8"save_list", u8"{}").value.Get(u8"slots").Count() == 1);
+
+    // A player's slots, apart from the folder's own, as the game reaches them after
+    // Saves.setPlayer; listed, read, and deleted whole.
+    {
+        REQUIRE_FALSE(Call(server, u8"save_write",
+                           u8"{\"slot\":\"1\",\"player\":\"Ann01\",\"values\":[{\"key\":\"level\",\"kind\":\"int\",\"value\":4}]}")
+                          .error);
+        Answer mine = Call(server, u8"save_list", u8"{\"player\":\"ann01\"}");
+        REQUIRE_FALSE(mine.error);
+        REQUIRE(mine.value.Get(u8"players").Count() == 1);
+        CHECK(mine.value.Get(u8"players").At(0).AsString() == StringView(u8"ann01"));
+        REQUIRE(mine.value.Get(u8"slots").Count() == 1);
+        CHECK(mine.value.Get(u8"slots").At(0).Get(u8"name").AsString() == StringView(u8"1"));
+        CHECK_FALSE(Call(server, u8"save_read", u8"{\"slot\":\"1\"}").value.Get(u8"exists").AsBool()); // not the folder's own
+
+        engine::runtime::RunSaves saves(DefaultAllocator());
+        saves.Open(mine.value.Get(u8"folder").AsString().AsView());
+        REQUIRE(saves.SetPlayer(u8"ANN01"));
+        engine::runtime::SaveFile* one = saves.Resolve(saves.ReadSlot(u8"1"));
+        REQUIRE(one != nullptr);
+        CHECK(one->Values().GetInt(u8"level", 0) == 4);
+
+        CHECK(Call(server, u8"save_list", u8"{\"player\":\"a/b\"}").error);
+        CHECK(Call(server, u8"save_delete", u8"{\"player\":\"ann01\"}").value.Get(u8"deleted").AsBool());
+        CHECK(Call(server, u8"save_list", u8"{}").value.Get(u8"players").Count() == 0);
+    }
+
     CHECK(Call(server, u8"save_delete", u8"{\"all\":true}").value.Get(u8"deleted").AsBool());
     CHECK_FALSE(Call(server, u8"save_list", u8"{}").value.Get(u8"global").Get(u8"exists").AsBool());
     (void)RemoveDirectoryRecursive(u8"mcp_saves");
