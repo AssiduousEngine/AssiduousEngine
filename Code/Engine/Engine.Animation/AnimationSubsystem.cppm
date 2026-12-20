@@ -23,6 +23,7 @@ import engine.scene; // SceneSubsystem (to register as scene-aware)
 import :components;
 import :propertyanimator;
 import :attachment;
+import :effects;
 import :ik;
 
 using namespace foundation::core;
@@ -40,6 +41,7 @@ export namespace engine::animation
         scene.AddSystem<PropertyAnimatorComponentManager>();  // reflected property-curve animation
         AddIkSceneManagers(scene); // inverse kinematics: pose modifiers on the players above
         scene.AddSystem<BoneAttachmentComponentManager>(); // entities that follow a bone
+        scene.AddSystem<AnimationEffectsComponentManager>(); // the effects clip events play at one
     }
 
     // The entity events an animation posts to its scene (Scene::PostEntityEvent), which an entity's

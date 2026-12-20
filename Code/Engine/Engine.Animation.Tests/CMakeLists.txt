@@ -10,6 +10,7 @@ add_executable(Engine.Animation.Tests
     OneShotTests.cpp
     RestPoseTests.cpp
     BoneAttachmentTests.cpp
+    AnimationEffectsTests.cpp
     ClipTrackTests.cpp
     PosedMeshesTests.cpp
     TestsMain.cpp)

@@ -17,6 +17,7 @@ import foundation.animation.resource;
 import foundation.propertyanimation.resource;
 import foundation.animation; // AnimationClip: the clip list registered as an array type
 import foundation.resource;  // Ref<T>
+import foundation.scene.resource; // PrefabResource: an animation effect spawns one
 
 import foundation.core;
 import foundation.script;
@@ -183,6 +184,36 @@ namespace engine::animation
             .Property<&BoneAttachmentComponent::bone>("bone")
             .PropAttribute("boneName", true)
             .PropAttribute("description", String(u8"The bone this entity follows."));
+    }
+
+    // An animation effect (AnimationEffects.cppm): one row of what a clip event plays.
+    REFLECT_VALUE(AnimationEffect, "rtti::engine::animation")
+    {
+        builder.Property<&AnimationEffect::event>("event")
+            .PropAttribute("description", String(u8"The clip event that plays it, by name."))
+            .Property<&AnimationEffect::prefab>("prefab")
+            .PropAttribute("description",
+                           String(u8"The prefab it spawns. Give it a Transient component so it goes once it has played."))
+            .Property<&AnimationEffect::bone>("bone")
+            .PropAttribute("boneName", true)
+            .PropAttribute("description", String(u8"The bone it plays at; empty plays it at this entity."))
+            .Property<&AnimationEffect::offset>("offset")
+            .PropAttribute("description", String(u8"Where it plays from the bone (or this entity), in the bone's space."))
+            .Property<&AnimationEffect::follow>("follow")
+            .PropAttribute("description",
+                           String(u8"On: it moves with the bone (or this entity); off: it stays where it started."));
+    }
+
+    REFLECT_VALUE(AnimationEffectsComponent, "rtti::engine::animation")
+    {
+        builder.Attribute("displayName", String(u8"Animation Effects"))
+            .Attribute("category", String(u8"Animation"))
+            .Attribute("description",
+                       String(u8"Plays effect prefabs when this entity's clips pass their events, at a bone or at the "
+                              u8"entity, with no game code."))
+            .Apply(&foundation::script::ComponentMethods<AnimationEffectsComponent>)
+            .Property<&AnimationEffectsComponent::effects>("effects")
+            .PropAttribute("description", String(u8"Each an effect a clip event plays."));
     }
 
     REFLECT_VALUE(AimIkBone, "rtti::engine::animation")
@@ -383,6 +414,9 @@ namespace engine::animation
             core::RegisterArrayType<FootIkLegBones>();
             RttiRegisterValue_FootIkComponent();
             RttiRegisterValue_BoneAttachmentComponent();
+            RttiRegisterValue_AnimationEffect();
+            core::RegisterArrayType<AnimationEffect>(); // the effect list (list editor and scripts)
+            RttiRegisterValue_AnimationEffectsComponent();
             RttiRegisterEnum_PropertyLoopMode();
             RttiRegisterValue_PropertyAnimatorComponent();
             RegisterAnimationSequenceTracks(); // a sequence's clips
@@ -409,7 +443,8 @@ namespace engine::animation
             {&core::TypeOf<TwoBoneIkComponent>(), u8"TwoBoneIkComponent"},
             {&core::TypeOf<AimIkComponent>(), u8"AimIkComponent"},
             {&core::TypeOf<FootIkComponent>(), u8"FootIkComponent"},
-            {&core::TypeOf<BoneAttachmentComponent>(), u8"BoneAttachmentComponent"}};
+            {&core::TypeOf<BoneAttachmentComponent>(), u8"BoneAttachmentComponent"},
+            {&core::TypeOf<AnimationEffectsComponent>(), u8"AnimationEffectsComponent"}};
         for (const Entry& component : components)
         {
             GlobalTypeRegistry().Register(*component.type);
@@ -516,6 +551,10 @@ namespace engine::animation
             {
                 clips->DrainEnded(m_ended);
                 clips->DrainEvents(m_events);
+            }
+            if (auto* effects = scene->GetSystem<AnimationEffectsComponentManager>())
+            {
+                effects->Play(Span<const ClipEventFired>(m_events.Data(), m_events.Size()));
             }
             if (!scene->WantsEntityEvents())
             {

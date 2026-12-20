@@ -19,6 +19,7 @@ target_sources(Engine.Animation
             PropertyAnimatorComponent.cppm
             IkComponents.cppm
             BoneAttachment.cppm
+            AnimationEffects.cppm
             AnimationSequence.cppm
             AnimationSubsystem.cppm
             AnimationSubsystemModule.cppm)

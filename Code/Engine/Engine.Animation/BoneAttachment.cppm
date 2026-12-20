@@ -116,6 +116,37 @@ export namespace engine::animation
             }
         }
 
+        /// Where the named bone of the animator at, above or below `near` (as an attachment finds
+        /// it) stands in the world now. False with no animator, before its first pose, or for a
+        /// bone its skeleton does not have.
+        [[nodiscard]] bool TryGetBoneWorld(scene::EntityHandle near, StringView bone, Float4x4& world)
+        {
+            world = Float4x4::Identity();
+            if (m_scene == nullptr)
+            {
+                return false;
+            }
+            Animator animator;
+            if (ik_detail::FindAnimatorFrom(*m_scene, near, [&](scene::EntityHandle e) { return AnimatorOn(e, animator); }) !=
+                ik_detail::Lookup::Found)
+            {
+                return false;
+            }
+            if (animator.skeleton == nullptr || animator.palette.IsEmpty())
+            {
+                return false;
+            }
+            const i32 index = animator.skeleton->FindBone(bone);
+            if (index < 0 || static_cast<usize>(index) >= animator.palette.Size())
+            {
+                return false;
+            }
+            const animation::Bone* found = animator.skeleton->GetBone(index);
+            const Float4x4 bindModel = found != nullptr ? Inverse(found->inverseBindPose) : Float4x4::Identity();
+            world = bindModel * animator.palette[static_cast<usize>(index)] * m_scene->ComposeWorldMatrix(animator.modelEntity);
+            return true;
+        }
+
     private:
         struct Pending
         {
