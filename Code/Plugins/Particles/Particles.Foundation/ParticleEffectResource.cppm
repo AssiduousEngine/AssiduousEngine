@@ -118,12 +118,9 @@ export namespace particles
         ar.EndArray();
     }
 
-    // `effectLinks`: the layout before a system owned its sub-emitters (see SerializeEffect), with none.
-    // `stretch`: false for the layout before a system carried its stretch scale, which then keeps
-    // the 0.1 every stretched billboard drew with. `startDelay`: false for the layout before an
-    // emitter carried its start delay, which then starts at once.
-    inline void SerializeSystem(ISerializer& ar, ParticleEffect& fx, i32 index, bool effectLinks = false,
-                                bool stretch = true, bool startDelay = true)
+    // One system, in `layout` (kParticleEffectLayout).
+    inline void SerializeSystem(ISerializer& ar, ParticleEffect& fx, i32 index,
+                                u32 layout = kParticleEffectLayout)
     {
         const bool reading = ar.Mode() == SerializeMode::Read;
         i32 maxParticles = reading ? 0 : fx.GetSystem(index)->MaxParticles();
@@ -162,7 +159,7 @@ export namespace particles
         core::Serialize(ar, "sort", sys->sortParticles);
         core::Serialize(ar, "soft", sys->softParticles);
         core::Serialize(ar, "softDistance", sys->softDistance);
-        if (stretch)
+        if (layout >= 2)
         {
             core::Serialize(ar, "stretch", sys->stretchScale);
         }
@@ -183,7 +180,7 @@ export namespace particles
         core::Serialize(ar, "isEmitting", sys->emitter.isEmitting);
         core::Serialize(ar, "duration", sys->emitter.duration);
         core::Serialize(ar, "looping", sys->emitter.looping);
-        if (startDelay)
+        if (layout >= 3)
         {
             core::Serialize(ar, "startDelay", sys->emitter.startDelay);
         }
@@ -195,7 +192,7 @@ export namespace particles
             return;
         }
         SerializeBehaviors(ar, *sys);
-        if (!ar.IsPayloadOk() || effectLinks)
+        if (!ar.IsPayloadOk() || layout < 1)
         {
             return;
         }
@@ -221,12 +218,9 @@ export namespace particles
         ar.EndArray();
     }
 
-    /// An effect either way. `effectLinks`: the layout before a system owned its sub-emitters, the
-    /// effect's own list of links each into a system on every other system's births or deaths
-    /// (the authoring asset's data version 0); read, each becomes a sub-emitter of every system but
-    /// the one it spawns into, as it behaved. `stretch` and `startDelay`: as SerializeSystem's.
-    inline void SerializeEffect(ISerializer& ar, ParticleEffect& fx, bool effectLinks = false,
-                                bool stretch = true, bool startDelay = true)
+    /// An effect either way, in `layout` (a write takes the current one). Layout 0's effect links
+    /// read as sub-emitters of every system but the one each spawns into, as they behaved.
+    inline void SerializeEffect(ISerializer& ar, ParticleEffect& fx, u32 layout = kParticleEffectLayout)
     {
         const bool reading = ar.Mode() == SerializeMode::Read;
         if (reading)
@@ -241,7 +235,7 @@ export namespace particles
         for (u32 i = 0; i < systemCount; ++i)
         {
             ar.BeginObject();
-            SerializeSystem(ar, fx, static_cast<i32>(i), reading && effectLinks, stretch, startDelay);
+            SerializeSystem(ar, fx, static_cast<i32>(i), layout);
             if (!ar.IsPayloadOk())
             {
                 return; // refused above: do not read the next system's budget from a shifted stream
@@ -250,7 +244,7 @@ export namespace particles
         }
         ar.EndArray();
 
-        if (!reading || !effectLinks)
+        if (layout >= 1)
         {
             return;
         }

@@ -64,9 +64,7 @@ namespace particles
     // The asset types' reflection: their display names (the editor shows them as the asset's kind).
     REFLECT_MEMBERS(ParticleEffectAsset, "rtti::pipeline::particles")
     {
-        // v1: each system its sub-emitters; v0's effect-level links read onto them. v2: each
-        // system its stretch scale; an older asset's systems keep 0.1. v3: each emitter its start
-        // delay; an older asset's emitters start at once.
-        builder.DataVersion(3).ReadsDataVersionsFrom(0).Attribute("displayName", String(u8"Particle Effect"));
+        // The effect's layout (kParticleEffectLayout): an asset reads in the one it was written in.
+        builder.DataVersion(kParticleEffectLayout).ReadsDataVersionsFrom(0).Attribute("displayName", String(u8"Particle Effect"));
     }
 }

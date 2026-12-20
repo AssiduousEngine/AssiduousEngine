@@ -136,7 +136,7 @@ TEST_CASE("particles.serializer: the effect-level links of before are read onto 
         for (u32 i = 0; i < systems; ++i)
         {
             writer.BeginObject();
-            SerializeSystem(writer, fx, static_cast<i32>(i), true);
+            SerializeSystem(writer, fx, static_cast<i32>(i), 0);
             writer.EndObject();
         }
         writer.EndArray();
@@ -158,7 +158,7 @@ TEST_CASE("particles.serializer: the effect-level links of before are read onto 
     (void)buffer.Seek(0, SeekOrigin::Begin);
     BinarySerializer reader(buffer, SerializeMode::Read);
     ParticleEffect read;
-    SerializeEffect(reader, read, true);
+    SerializeEffect(reader, read, 0);
     REQUIRE(reader.IsPayloadOk());
     REQUIRE(read.SystemCount() == 3);
     // As it behaved: every other system's events spawned into the third.

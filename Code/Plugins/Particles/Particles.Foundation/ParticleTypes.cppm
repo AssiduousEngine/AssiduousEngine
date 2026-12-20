@@ -643,6 +643,14 @@ export namespace particles
         core::Serialize(ar, "arc", s.arc);
         core::Serialize(ar, "shell", s.emitFromShell);
     }
+    // The effect's layout, which the authoring asset stores as its data version so an older asset
+    // reads in the layout it was written in. 0: the effect held the sub-emitter links, each into a
+    // system on every other system's births or deaths. 1: each system its sub-emitters. 2: each
+    // system its stretch scale (older systems keep the 0.1 every stretched billboard drew with).
+    // 3: each emitter its start delay (older ones start at once). A cooked product is always
+    // written and read in this one.
+    inline constexpr u32 kParticleEffectLayout = 3;
+
     inline void Serialize(ISerializer& ar, TrailSettings& t)
     {
         core::Serialize(ar, "enabled", t.enabled);

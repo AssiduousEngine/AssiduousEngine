@@ -64,10 +64,9 @@ export namespace particles
         void Serialize(ISerializer& ar) override
         {
             pipeline::Asset::Serialize(ar); // fileName (unused for authored effects)
-            // the authored effect graph; a version 0 asset's effect-level links read onto its systems
-            const bool reading = ar.Mode() == SerializeMode::Read;
-            SerializeEffect(ar, m_effect, reading && ar.Version() < 1, !reading || ar.Version() >= 2,
-                            !reading || ar.Version() >= 3);
+            // The authored effect graph, read in the layout it was written in (its data version).
+            SerializeEffect(ar, m_effect,
+                            (ar.Mode() == SerializeMode::Read) ? ar.Version() : kParticleEffectLayout);
             core::Serialize(ar, "texturePaths", m_systemTexturePaths); // edit-time soft refs
         }
 
