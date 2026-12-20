@@ -218,6 +218,10 @@ export namespace particles
         // per-system by clearing softParticles. Read every frame at extract, so it toggles live.
         bool softParticles = true;
         f32 softDistance = 0.6f;
+        // How far toward the camera a billboard is depth tested, in world units: an impact flash at
+        // a target shows in front of the target, while a wall nearer than that still hides it. Only
+        // its depth moves; where it draws on screen and its size do not.
+        f32 depthBias = 0.0f;
         // How much a stretched billboard lengthens with speed: its length is its size times one
         // plus its speed times this.
         f32 stretchScale = 0.1f;

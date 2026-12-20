@@ -290,6 +290,8 @@ namespace
         StringBuilder older;
         older.Append(u8"<u32 name=\"version\">").AppendUInt(version).Append(u8"</u32>");
         String out = ReplaceOnce(text, current.View(), older.View());
+        if (version < 5)
+            out = WithoutField(out, u8"depthBias");
         if (version < 4)
             out = WithoutField(out, u8"offset");
         if (version < 3)
@@ -351,9 +353,9 @@ TEST_CASE("particles.pipeline: a start delay persists, and a version 2 asset has
     (void)RemoveDirectoryRecursive(u8"scratch_pfx_delay_db");
 }
 
-// A system's offset persists through the asset's text; the same asset as version 3 wrote it reads
-// with none, and nothing after it shifts.
-TEST_CASE("particles.pipeline: an offset persists, and a version 3 asset has none")
+// A system's offset and depth bias persist through the asset's text; the same asset as an older
+// layout wrote it reads with none of what came after, and nothing after them shifts.
+TEST_CASE("particles.pipeline: an offset and a depth bias persist, and older assets have none")
 {
     RegisterParticleEffectAsset();
     (void)RemoveDirectoryRecursive(u8"scratch_pfx_offset_db");
@@ -366,6 +368,7 @@ TEST_CASE("particles.pipeline: an offset persists, and a version 3 asset has non
         ParticleEffectAsset asset;
         ParticleSystem& flash = asset.Effect().AddSystem(16);
         flash.offset = Float3{0.0f, 1.5f, 0.25f};
+        flash.depthBias = 0.4f;
         flash.emitter.startDelay = 0.5f;
         REQUIRE(inst->WriteObject(asset).IsOk());
 
@@ -393,6 +396,14 @@ TEST_CASE("particles.pipeline: an offset persists, and a version 3 asset has non
         REQUIRE(read != nullptr);
         CHECK(read->Effect().GetSystem(0)->offset.y == doctest::Approx(1.5f));
         CHECK(read->Effect().GetSystem(0)->offset.z == doctest::Approx(0.25f));
+        CHECK(read->Effect().GetSystem(0)->depthBias == doctest::Approx(0.4f));
+
+        // Written before a system carried its depth bias: none, and the offset still read.
+        RefPtr<ISerializable> unbiased = readText(AsVersion(text, 4));
+        auto* readUnbiased = Cast<ParticleEffectAsset>(unbiased.Get());
+        REQUIRE(readUnbiased != nullptr);
+        CHECK(readUnbiased->Effect().GetSystem(0)->depthBias == 0.0f);
+        CHECK(readUnbiased->Effect().GetSystem(0)->offset.y == doctest::Approx(1.5f));
 
         RefPtr<ISerializable> old = readText(AsVersion(text, 3));
         auto* readOld = Cast<ParticleEffectAsset>(old.Get());

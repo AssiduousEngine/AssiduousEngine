@@ -163,6 +163,10 @@ export namespace particles
         core::Serialize(ar, "sort", sys->sortParticles);
         core::Serialize(ar, "soft", sys->softParticles);
         core::Serialize(ar, "softDistance", sys->softDistance);
+        if (layout >= 5)
+        {
+            core::Serialize(ar, "depthBias", sys->depthBias);
+        }
         if (layout >= 2)
         {
             core::Serialize(ar, "stretch", sys->stretchScale);
@@ -376,9 +380,9 @@ export namespace particles
 
     // v1: curves of Core's keys and gradients, size as `size`, `separateAxes` and `sizeY`. v2: each
     // system owns its sub-emitters; there are no effect-level links. v3: each system its stretch
-    // scale. v4: each emitter its start delay. v5: each system its offset. Each bump cooks effects
-    // again.
-    RTTI_DEFINE_OBJECT_VERSIONED(ParticleEffectResource, "rtti::particles", 5)
+    // scale. v4: each emitter its start delay. v5: each system its offset. v6: each system its
+    // depth bias. Each bump cooks effects again.
+    RTTI_DEFINE_OBJECT_VERSIONED(ParticleEffectResource, "rtti::particles", 6)
 }
 
 export namespace particles

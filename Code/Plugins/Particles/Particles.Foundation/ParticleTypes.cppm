@@ -648,8 +648,9 @@ export namespace particles
     // system on every other system's births or deaths. 1: each system its sub-emitters. 2: each
     // system its stretch scale (older systems keep the 0.1 every stretched billboard drew with).
     // 3: each emitter its start delay (older ones start at once). 4: each system its offset
-    // (older ones emit from their entity). A cooked product is always written and read in this one.
-    inline constexpr u32 kParticleEffectLayout = 4;
+    // (older ones emit from their entity). 5: each system its depth bias (older ones have none).
+    // A cooked product is always written and read in this one.
+    inline constexpr u32 kParticleEffectLayout = 5;
 
     inline void Serialize(ISerializer& ar, TrailSettings& t)
     {

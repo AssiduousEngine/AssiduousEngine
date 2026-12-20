@@ -377,6 +377,35 @@ TEST_CASE("particles: a placement's size scale scales its billboards")
     CHECK(second->worldRadius > first->worldRadius);
 }
 
+// A system's depth bias rides on each of its billboards to the vertex shader, which tests the
+// billboard's depth that much nearer the camera.
+TEST_CASE("particles: a system's depth bias reaches its billboards")
+{
+    particles::RegisterParticleEffectResource();
+    scene::Scene sceneObj{DefaultAllocator()};
+    auto* manager = sceneObj.AddSystem<particles::ParticleEffectComponentManager>();
+
+    RefPtr<particles::ParticleEffectResource> res =
+        MakeRef<particles::ParticleEffectResource>(DefaultAllocator());
+    particles::ParticleSystem& sys = res->Effect().AddSystem(8);
+    sys.AddInitializer<particles::LifetimeInitializer>().lifetime = particles::RangeFloat{5.0f, 5.0f};
+    sys.emitter.mode = particles::EmissionMode::Burst;
+    sys.emitter.burstCount = 2;
+    sys.depthBias = 0.75f;
+
+    const scene::EntityHandle e = sceneObj.CreateEntity(u8"Hit");
+    manager->Add(e).effectAsset = res.Get();
+    sceneObj.Update(0.016f);
+
+    foundation::render::ExtractedScene snapshot{DefaultAllocator()};
+    manager->ExtractRenderData(snapshot);
+    REQUIRE(snapshot.Items().Size() == 1u);
+    const auto* data = static_cast<const particles::ParticleBillboardRenderData*>(snapshot.Items()[0]);
+    REQUIRE(data->count == 2u);
+    CHECK(data->instances[0].depthBias == doctest::Approx(0.75f));
+    CHECK(data->instances[1].depthBias == doctest::Approx(0.75f));
+}
+
 TEST_CASE("particles: the manager takes its camera position from the scene's primary camera")
 {
     // The alpha sort and the trail ribbons work from this point; it must follow the scene's primary

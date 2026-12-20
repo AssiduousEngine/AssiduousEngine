@@ -417,6 +417,8 @@ export namespace particles
                 o.rotation = (rots != nullptr) ? (*rots)[i] : 0.0f;
                 o.mode = modeF;
                 o.softDistance = softDist;
+                o.depthBias = sys.depthBias;
+                o.pad0 = o.pad1 = o.pad2 = 0.0f;
                 o.color = (cols != nullptr) ? ParticleColorToLinear((*cols)[i])
                                             : Float4{1.0f, 1.0f, 1.0f, 1.0f};
                 const f32 lifeRatio = (ages != nullptr && lifes != nullptr && (*lifes)[i] > 0.0f)

@@ -243,12 +243,6 @@
 - **Particles, from a battle-effects proof** (reported 2026-12-20 on the C# port, each checked
   against this engine's code; in priority order; P = `Code/Plugins/Particles`):
   - P1, wrong output or blocks common effects:
-    4. **A per-system depth bias, or a draw-over-characters option:** the depth test is always on
-       (`ParticleRenderer.cppm:593`, the trail's at :712), so an impact flash hides behind its
-       target.
-    - To check: a looping window's restart re-arms the burst count but not `m_burstTimer`
-      (`ParticleEffect.cppm:107`), so interval bursts may drift against the cycle.
-  - P2, polish:
     5. **Rotation for ground-aligned and vertical billboards:** `particle.vs.hlsl:78-81` hard-codes
        their axes and only camera-facing applies `rot`, so rings and decals cannot spin.
     6. **Colour and alpha over lifetime that multiply** rather than replace (`ParticleModules.cppm`

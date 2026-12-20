@@ -581,17 +581,17 @@ export namespace particles
                 return {};
             }
 
-            // Five float4s, each carrying four of ParticleBillboardInstance's named fields (its offset
+            // Six float4s, each carrying four of ParticleBillboardInstance's named fields (its offset
             // asserts); particle.vs.hlsl unpacks them by name.
             const rhi::VertexAttribute attrs[] = {
                 {rhi::VertexFormat::Float32x4, 0, 0},  {rhi::VertexFormat::Float32x4, 16, 1},
                 {rhi::VertexFormat::Float32x4, 32, 2}, {rhi::VertexFormat::Float32x4, 48, 3},
-                {rhi::VertexFormat::Float32x4, 64, 4},
+                {rhi::VertexFormat::Float32x4, 64, 4}, {rhi::VertexFormat::Float32x4, 80, 5},
             };
             rhi::VertexBufferLayout vbl{};
             vbl.stride = sizeof(ParticleBillboardInstance);
             vbl.stepMode = rhi::VertexStepMode::Instance;
-            vbl.attributes = Span<const rhi::VertexAttribute>{attrs, 5};
+            vbl.attributes = Span<const rhi::VertexAttribute>{attrs, 6};
 
             rhi::ColorTargetState target{};
             target.format = colorFormat;

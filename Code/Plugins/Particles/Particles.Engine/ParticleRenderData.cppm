@@ -34,8 +34,8 @@ export namespace particles
         return Float4{l.r, l.g, l.b, l.a};
     }
 
-    // One packed billboard instance (80 bytes). The vertex layout reads it as five float4s at
-    // locations 0 to 4 (ParticleRenderer's billboard pipeline); particle.vs.hlsl unpacks each into
+    // One packed billboard instance (96 bytes). The vertex layout reads it as six float4s at
+    // locations 0 to 5 (ParticleRenderer's billboard pipeline); particle.vs.hlsl unpacks each into
     // the fields named here, so the offsets below are the shader's contract.
     struct ParticleBillboardInstance
     {
@@ -49,8 +49,12 @@ export namespace particles
         Float4 uvRect;    // xy uv min, zw uv size (flipbook)
         Float3 velocity;  // world velocity
         f32 stretch;      // the stretch scale (0 = plain billboard)
+        f32 depthBias;    // how far toward the camera its depth is tested, in world units (0 = where it is)
+        f32 pad0;
+        f32 pad1;
+        f32 pad2;
     };
-    static_assert(sizeof(ParticleBillboardInstance) == 80);
+    static_assert(sizeof(ParticleBillboardInstance) == 96);
     static_assert(offsetof(ParticleBillboardInstance, position) == 0);
     static_assert(offsetof(ParticleBillboardInstance, width) == 12);
     static_assert(offsetof(ParticleBillboardInstance, height) == 16);
@@ -61,6 +65,7 @@ export namespace particles
     static_assert(offsetof(ParticleBillboardInstance, uvRect) == 48);
     static_assert(offsetof(ParticleBillboardInstance, velocity) == 64);
     static_assert(offsetof(ParticleBillboardInstance, stretch) == 76);
+    static_assert(offsetof(ParticleBillboardInstance, depthBias) == 80);
 
     // Both particle render-data kinds ride the one particle rendererId; this tells them apart in Resolve.
     struct ParticleRenderDataBase : foundation::render::RenderData
