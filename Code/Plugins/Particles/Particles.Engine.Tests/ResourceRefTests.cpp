@@ -539,3 +539,46 @@ TEST_CASE("particles: a sorted alpha system's billboards come farthest first, fr
         CHECK(farthestFirst);
     }
 }
+
+TEST_CASE("particles: a one-shot keeps its transient entity until its last particle dies")
+{
+    particles::RegisterParticleEffectResource();
+
+    scene::Scene sceneObj{DefaultAllocator()};
+    auto* manager = sceneObj.AddSystem<particles::ParticleEffectComponentManager>();
+    auto* transients = sceneObj.AddSystem<scene::TransientComponentManager>();
+    const scene::EntityHandle root = sceneObj.CreateEntity(u8"Hit");
+    const scene::EntityHandle sparks = sceneObj.CreateEntity(u8"Sparks");
+    sceneObj.SetParent(sparks, root);
+    (void)transients->Add(root);
+
+    RefPtr<particles::ParticleEffectResource> res =
+        MakeRef<particles::ParticleEffectResource>(DefaultAllocator());
+    particles::ParticleSystem& sys = res->Effect().AddSystem(64);
+    sys.AddInitializer<particles::LifetimeInitializer>().lifetime = particles::RangeFloat{0.5f, 0.5f};
+    sys.emitter.mode = particles::EmissionMode::Burst;
+    sys.emitter.burstCount = 8;
+    sys.emitter.duration = 0.5f;
+    sys.emitter.looping = false;
+    manager->Add(sparks).effectAsset = res.Get();
+
+    scene::IScenePlayback* playback = manager->AsPlayback();
+    REQUIRE(playback != nullptr);
+    CHECK(playback->IsPlaying(sparks)); // set to play, not attached yet
+
+    sceneObj.Update(0.25f);
+    CHECK(sceneObj.IsValid(root));
+    sceneObj.Update(0.25f);
+    CHECK(sceneObj.IsValid(root)); // the sparks still live
+    for (i32 i = 0; i < 8 && sceneObj.IsValid(root); ++i)
+    {
+        sceneObj.Update(0.25f);
+    }
+    CHECK_FALSE(sceneObj.IsValid(root));
+
+    const scene::EntityHandle held = sceneObj.CreateEntity(u8"Held");
+    particles::ParticleEffectComponent& quiet = manager->Add(held);
+    quiet.autoPlay = false;
+    quiet.effectAsset = res.Get();
+    CHECK_FALSE(playback->IsPlaying(held));
+}

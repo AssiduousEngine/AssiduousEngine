@@ -87,6 +87,19 @@ export namespace foundation::scene
         [[nodiscard]] virtual bool EntityBounds(Scene& scene, EntityHandle entity, AABB& out) = 0;
     };
 
+    // A system whose components play and then end (particles: an effect that runs out; audio: a
+    // sound that is not looping), so a transient entity can tell when everything under it has
+    // finished.
+    class IScenePlayback
+    {
+    public:
+        virtual ~IScenePlayback() = default;
+
+        // Whether `entity` has a component of this system that is playing, or that is set to play
+        // and has not started yet (its content still loading). False when it has none, or it ended.
+        [[nodiscard]] virtual bool IsPlaying(EntityHandle entity) = 0;
+    };
+
     // A skinned mesh's bone matrices this frame: borrowed from whatever poses it, valid until
     // that system's next update. `previous` is the frame before's (null: reuse `current`).
     struct SkinningPalette
@@ -219,6 +232,8 @@ export namespace foundation::scene
         [[nodiscard]] virtual ISkinningPaletteSource* AsSkinningPaletteSource() noexcept { return nullptr; }
         // And for one that answers rays against what it draws (ISceneSurfaceQuery).
         [[nodiscard]] virtual ISceneSurfaceQuery* AsSurfaceQuery() noexcept { return nullptr; }
+        // And for one whose components play and end (IScenePlayback).
+        [[nodiscard]] virtual IScenePlayback* AsPlayback() noexcept { return nullptr; }
         // And for a component manager with networked state of its own (IReplicatedStateSource).
         [[nodiscard]] virtual IReplicatedStateSource* AsReplicatedStateSource() noexcept { return nullptr; }
 

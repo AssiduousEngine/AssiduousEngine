@@ -1045,7 +1045,51 @@ export namespace foundation::scene
         foundation::resource::ResourceManager* m_resources = nullptr; // borrowed from the host
     };
 
-    /// The scene module: the spawn system, inert until a host gives it a source.
+    /// An entity that goes away on its own once it has played out, such as an effect spawned for
+    /// a hit: with no time set, it and its children are removed once nothing under it plays any
+    /// more, which every system with playing components (IScenePlayback) answers for its own; with
+    /// a time, they are removed when it has passed, whatever still plays. Something under it that
+    /// never ends (a looping effect) needs the time.
+    struct TransientComponent
+    {
+        f32 seconds = 0.0f; // 0: until nothing under it plays any more
+        f32 elapsed = 0.0f; // seconds it has been running; not saved
+    };
+
+    inline void Serialize(ISerializer& ar, TransientComponent& c)
+    {
+        foundation::core::Serialize(ar, "seconds", c.seconds);
+    }
+
+    /// Removes each transient entity once it has played out, late in the update so what plays
+    /// under it has stepped this frame. A removal waits for the end of the step, as every destroy
+    /// asked for during one does. Simulation only: an editor's scene keeps what the author placed.
+    class TransientComponentManager final : public SerializableComponentManager<TransientComponent>
+    {
+    public:
+        TransientComponentManager() : SerializableComponentManager<TransientComponent>(u8"transient") {}
+
+        void OnSceneCreate(Scene& scene) override { m_scene = &scene; }
+        [[nodiscard]] bool IsSimulationOnly() const noexcept override { return true; }
+        // After the managers of the update phase it may share with what plays under it.
+        [[nodiscard]] i32 UpdateOrder() const noexcept override { return 100; }
+
+        void OnUpdate(ScenePhase phase, f32 deltaTime) override;
+
+    private:
+        // Whether the entity or anything below it has a component still playing.
+        [[nodiscard]] bool AnythingPlaysUnder(EntityHandle root);
+
+        Scene* m_scene = nullptr; // borrowed: the scene outlives its systems
+        Array<IScenePlayback*> m_playback;
+        Array<EntityHandle> m_stack;
+    };
+
+    /// The transient component's reflection (the inspector's fields). Idempotent.
+    void RegisterTransientComponentReflection();
+
+    /// The scene module of what is spawned at runtime: the spawn system, inert until a host gives
+    /// it a source, and the transient entities that remove themselves once they have played out.
     void AddPrefabSpawnSceneManagers(Scene& scene);
 
     // Unresolved component records (their manager was absent at load; preserved verbatim)
@@ -1937,6 +1981,7 @@ export namespace foundation::scene
         GlobalTypeRegistry().Register(PrefabDocument::StaticType());
         RegisterSerializable<PrefabDocument>();
         GlobalTypeRegistry().Register(PrefabResource::StaticType());
+        RegisterTransientComponentReflection();
     }
 
     inline constexpr foundation::resource::ResourceFactoryDesc kSceneResourceFactories[] = {

@@ -118,7 +118,7 @@ export namespace engine::audio
         RegisterSerializable<AudioUserSettings>();
     }
 
-    class AudioSceneSystem final : public scene::SceneSystem, public IAudioReleaser
+    class AudioSceneSystem final : public scene::SceneSystem, public IAudioReleaser, public scene::IScenePlayback
     {
     public:
         void OnSceneCreate(scene::Scene& scene) override { m_scene = &scene; }
@@ -274,11 +274,14 @@ export namespace engine::audio
             }
         }
 
-        [[nodiscard]] bool IsPlaying(scene::EntityHandle entity)
+        [[nodiscard]] scene::IScenePlayback* AsPlayback() noexcept override { return this; }
+
+        // Whether the source's voice is playing, or a looping one waits for a voice to come free.
+        [[nodiscard]] bool IsPlaying(scene::EntityHandle entity) override
         {
             AudioSourceComponent* component = Component(entity);
-            return component != nullptr && m_engine != nullptr &&
-                   m_engine->IsPlaying(component->voice);
+            return component != nullptr &&
+                   (component->awaitingVoice || (m_engine != nullptr && m_engine->IsPlaying(component->voice)));
         }
 
         // ---- per-frame sync (PostTransform: final transforms are ready) ----

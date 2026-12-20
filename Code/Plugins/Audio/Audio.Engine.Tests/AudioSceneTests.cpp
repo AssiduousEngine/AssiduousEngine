@@ -771,3 +771,27 @@ TEST_CASE("audio.scene: a looping autoplay source taken for another voice comes 
     CHECK(play.engine.IsPlaying(sources->Get(e)->voice));
     CHECK_FALSE(sources->Get(e)->awaitingVoice);
 }
+
+// A sound that does not loop keeps a transient entity above it while its voice plays, and the
+// entity goes once the voice has ended.
+TEST_CASE("audio.scene: a sound keeps its transient entity until it ends")
+{
+    PlayScene play;
+    auto* transients = play.scene.AddSystem<scene::TransientComponentManager>();
+    RefPtr<AudioClip> clip = MakeToneClip(0.25f);
+    const scene::EntityHandle root = play.scene.CreateEntity(u8"hit");
+    (void)transients->Add(root);
+    const scene::EntityHandle sound = play.AddSource(clip, Float3{0.0f, 0.0f, 0.0f}, true, false);
+    play.scene.SetParent(sound, root);
+    play.Start();
+
+    REQUIRE(play.audio->AsPlayback() != nullptr);
+    CHECK(play.audio->AsPlayback()->IsPlaying(sound));
+    play.Frame(0.1f);
+    CHECK(play.scene.IsValid(root));
+    for (i32 i = 0; i < 20 && play.scene.IsValid(root); ++i)
+    {
+        play.Frame(0.1f);
+    }
+    CHECK_FALSE(play.scene.IsValid(root));
+}

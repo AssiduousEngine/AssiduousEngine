@@ -187,12 +187,44 @@ export namespace particles
 
     class ParticleEffectComponentManager final
         : public scene::SerializableComponentManager<ParticleEffectComponent>,
-          public render::IRenderDataProvider
+          public render::IRenderDataProvider,
+          public scene::IScenePlayback
     {
     public:
         ParticleEffectComponentManager()
             : scene::SerializableComponentManager<ParticleEffectComponent>(u8"particle_effect")
         {
+        }
+
+        [[nodiscard]] scene::IScenePlayback* AsPlayback() noexcept override { return this; }
+
+        // True while the effect is still emitting or still has live particles, and while one set to
+        // play has not attached yet (its effect still loading), so a transient entity spawned with
+        // it is not taken for finished before it starts. An effect that failed to load has ended.
+        [[nodiscard]] bool IsPlaying(scene::EntityHandle entity) override
+        {
+            const ParticleEffectComponent* c = Get(entity);
+            if (c == nullptr)
+            {
+                return false;
+            }
+            if (c->instance.Get() != nullptr)
+            {
+                return !c->instance->IsFinished();
+            }
+            const bool willPlay = c->playRequest == ParticlePlayRequest::Play ||
+                                  (c->playRequest == ParticlePlayRequest::None && c->autoPlay);
+            if (!willPlay)
+            {
+                return false;
+            }
+            if (c->effect != nullptr || c->effectAsset.Get() != nullptr)
+            {
+                return true;
+            }
+            const auto* handle = c->effectAsset.GetProxy().Handle();
+            return c->effectAsset.id != Guid{} &&
+                   (handle == nullptr || handle->State() != foundation::resource::ResourceState::Failed);
         }
 
         void OnSceneCreate(scene::Scene& scene) override { m_scene = &scene; }

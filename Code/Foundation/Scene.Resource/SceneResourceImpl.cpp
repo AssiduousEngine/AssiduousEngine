@@ -817,6 +817,83 @@ namespace foundation::scene
     void AddPrefabSpawnSceneManagers(Scene& scene)
     {
         scene.AddSystem<PrefabSpawnSystem>();
+        scene.AddSystem<TransientComponentManager>();
+    }
+
+    void TransientComponentManager::OnUpdate(ScenePhase phase, f32 deltaTime)
+    {
+        if (phase != ScenePhase::PostUpdate || m_scene == nullptr || deltaTime <= 0.0f)
+        {
+            return;
+        }
+        m_playback.Clear();
+        m_scene->ForEachSystem(
+            [&](SceneSystem& system)
+            {
+                if (IScenePlayback* playback = system.AsPlayback())
+                {
+                    m_playback.PushBack(playback);
+                }
+            });
+        // Unmarked: the elapsed time is runtime state, not an edit.
+        ForEachUnmarked(
+            [&](TransientComponent& c, EntityHandle owner)
+            {
+                c.elapsed += deltaTime;
+                const bool done = c.seconds > 0.0f ? c.elapsed >= c.seconds : !AnythingPlaysUnder(owner);
+                if (done)
+                {
+                    m_scene->DestroyEntity(owner);
+                }
+            });
+    }
+
+    bool TransientComponentManager::AnythingPlaysUnder(EntityHandle root)
+    {
+        m_stack.Clear();
+        m_stack.PushBack(root);
+        while (!m_stack.IsEmpty())
+        {
+            const EntityHandle entity = m_stack.Back();
+            m_stack.PopBack();
+            for (IScenePlayback* playback : m_playback)
+            {
+                if (playback->IsPlaying(entity))
+                {
+                    return true;
+                }
+            }
+            for (EntityHandle child = m_scene->GetFirstChild(entity); m_scene->IsValid(child);
+                 child = m_scene->GetNextSibling(child))
+            {
+                m_stack.PushBack(child);
+            }
+        }
+        return false;
+    }
+
+    REFLECT_VALUE(TransientComponent, "rtti::scene")
+    {
+        builder.Attribute("displayName", String(u8"Transient"))
+            .Attribute("category", String(u8"Utility"))
+            .Attribute("description",
+                       String(u8"Removes this entity and its children while the scene runs: once nothing under it "
+                              u8"plays any more, or after a set time."))
+            .Property<&TransientComponent::seconds>("seconds")
+            .PropAttribute("description",
+                           String(u8"Seconds it lasts; 0 lasts until nothing under it plays any more (an effect "
+                                  u8"that ran out, a sound that ended)."));
+    }
+
+    void RegisterTransientComponentReflection()
+    {
+        static const bool once = []
+        {
+            RttiRegisterValue_TransientComponent();
+            GlobalTypeRegistry().Register(TypeOf<TransientComponent>());
+            return true;
+        }();
+        (void)once;
     }
 
     Status CapturePrefab(Scene& scene, EntityHandle root, IStream& out,
