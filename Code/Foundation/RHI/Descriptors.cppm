@@ -334,6 +334,14 @@ export namespace foundation::rhi
             return {{BlendFactor::One, BlendFactor::One, BlendOperation::Add},
                     {BlendFactor::One, BlendFactor::One, BlendOperation::Add}};
         }
+        // Adds the source weighted by its alpha, the way additive particles and materials glow:
+        // clear texels add nothing, and fading the alpha fades the glow rather than only darkening
+        // its colour. The alpha channel accumulates as Additive's does.
+        static constexpr BlendState AlphaAdditive()
+        {
+            return {{BlendFactor::SrcAlpha, BlendFactor::One, BlendOperation::Add},
+                    {BlendFactor::One, BlendFactor::One, BlendOperation::Add}};
+        }
         // Multiply: src * dst.
         static constexpr BlendState Multiply()
         {

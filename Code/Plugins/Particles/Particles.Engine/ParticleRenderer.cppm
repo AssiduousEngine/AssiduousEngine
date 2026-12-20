@@ -510,9 +510,7 @@ export namespace particles
             switch (mode)
             {
             case ParticleBlendMode::Additive:
-                return {
-                    {rhi::BlendFactor::SrcAlpha, rhi::BlendFactor::One, rhi::BlendOperation::Add},
-                    {rhi::BlendFactor::One, rhi::BlendFactor::One, rhi::BlendOperation::Add}};
+                return rhi::BlendState::AlphaAdditive();
             case ParticleBlendMode::Premultiplied:
                 return rhi::BlendState::PremultipliedAlpha();
             case ParticleBlendMode::Multiply:

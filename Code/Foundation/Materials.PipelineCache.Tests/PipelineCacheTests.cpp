@@ -229,3 +229,56 @@ TEST_CASE("pso cache: a depth-clamp config clamps where the device can, and clip
     }
     device.DestroyPipelineLayout(layout);
 }
+
+namespace
+{
+    // The Null device, remembering the blend of the last pipeline it built (its first target's).
+    class BlendRecordingDevice final : public rhi::null::NullDevice
+    {
+    public:
+        using rhi::null::NullDevice::NullDevice;
+        bool lastBlends = false;
+        rhi::BlendState lastBlend{};
+        Status CreateRenderPipeline(const rhi::RenderPipelineDesc& desc, rhi::RenderPipelineHandle& out) override
+        {
+            lastBlends = false;
+            if (desc.fragment.HasValue() && !desc.fragment->targets.IsEmpty() &&
+                desc.fragment->targets[0].blend.HasValue())
+            {
+                lastBlends = true;
+                lastBlend = *desc.fragment->targets[0].blend;
+            }
+            return rhi::null::NullDevice::CreateRenderPipeline(desc, out);
+        }
+    };
+}
+
+// An additive material adds its colour weighted by its alpha, the blend additive particles draw
+// with: a mesh particle under one fades with its tint's alpha rather than only darkening.
+TEST_CASE("pso cache: an additive material adds its colour weighted by its alpha")
+{
+    BlendRecordingDevice device{DefaultAllocator()};
+    shaders::CookedShaderPack pack;
+    AddPlaceholder(pack, u8"forward", shaders::ShaderStage::Vertex);
+    AddPlaceholder(pack, u8"forward", shaders::ShaderStage::Fragment);
+    shaders::ShaderSystem shaderSystem(device);
+    shaderSystem.SetCookedPack(&pack);
+    rhi::PipelineLayoutHandle layout{};
+    REQUIRE(device.CreatePipelineLayout(rhi::PipelineLayoutDesc{}, layout).IsOk());
+
+    PipelineConfig additive = PipelineConfig::ForOpaqueMesh(u8"forward");
+    additive.blendMode = BlendMode::Additive;
+    {
+        PipelineStateCache cache(shaderSystem, device);
+        REQUIRE(cache.GetPipeline(additive, layout).IsValid());
+        REQUIRE(device.lastBlends);
+        const rhi::BlendState expected = rhi::BlendState::AlphaAdditive();
+        CHECK(device.lastBlend.color.srcFactor == rhi::BlendFactor::SrcAlpha);
+        CHECK(device.lastBlend.color.dstFactor == rhi::BlendFactor::One);
+        CHECK(device.lastBlend.color.operation == expected.color.operation);
+        CHECK(device.lastBlend.alpha.srcFactor == expected.alpha.srcFactor);
+        CHECK(device.lastBlend.alpha.dstFactor == expected.alpha.dstFactor);
+        cache.Clear();
+    }
+    device.DestroyPipelineLayout(layout);
+}

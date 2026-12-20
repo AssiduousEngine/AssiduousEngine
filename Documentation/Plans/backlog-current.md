@@ -243,9 +243,6 @@
 - **Particles, from a battle-effects proof** (reported 2026-12-20 on the C# port, each checked
   against this engine's code; in priority order; P = `Code/Plugins/Particles`):
   - P1, wrong output or blocks common effects:
-    7. **Additive mesh materials that honour alpha:** `PipelineStateCache.cppm:266` blends One/One,
-       so a mesh particle fades only by darkening (the per-particle tint does reach the unlit
-       shader).
     8. **A random flipbook start frame per particle** (`FlipbookSettings::startFrame` is per
        system).
     9. **Sub-emitters on an interval or by distance** along a particle's path, not only on birth

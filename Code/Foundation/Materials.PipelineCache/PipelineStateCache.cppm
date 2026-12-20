@@ -264,9 +264,7 @@ export namespace foundation::materials
             case BlendMode::AlphaBlend:
                 return rhi::BlendState::AlphaBlend();
             case BlendMode::Additive:
-                return rhi::BlendState{
-                    {rhi::BlendFactor::One, rhi::BlendFactor::One, rhi::BlendOperation::Add},
-                    {rhi::BlendFactor::One, rhi::BlendFactor::One, rhi::BlendOperation::Add}};
+                return rhi::BlendState::AlphaAdditive(); // fades with its alpha, as particles do
             case BlendMode::Multiply:
                 return rhi::BlendState{
                     {rhi::BlendFactor::Dst, rhi::BlendFactor::Zero, rhi::BlendOperation::Add},
