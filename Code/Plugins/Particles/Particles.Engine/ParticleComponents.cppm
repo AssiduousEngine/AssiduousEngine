@@ -278,6 +278,7 @@ export namespace particles
                         return;
                     }
                     c.instance->position = m_scene->GetWorldPosition(owner);
+                    c.instance->rotation = m_scene->GetWorldRotation(owner);
                     c.instance->Update(deltaTime, m_cameraPos);
                 });
         }

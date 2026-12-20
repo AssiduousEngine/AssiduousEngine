@@ -7,7 +7,7 @@
 //
 // REFLECT_MEMBERS bodies live out of the ParticleModules.cppm interface: GCC emits a cluster into
 // the module file for property member pointers in an interface. A module's authored config fields are reflected
-// here; the fields the system sets at run time (emitterPosition, emitterVelocity) are not. Range
+// here; the fields the system sets at run time (the emitter state) are not. Range
 // struct fields are Nested (particle value types are traversed through reflection, not marshalled
 // to scripts as leaves); Core math types (Float3) are plain Properties.
 

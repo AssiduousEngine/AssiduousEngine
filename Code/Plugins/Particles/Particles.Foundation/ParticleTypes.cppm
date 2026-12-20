@@ -553,6 +553,16 @@ export namespace particles
     // ---- Per-frame update context ------------------------------------------------------------
     // Passed by reference to every behavior each frame. Rng is borrowed (owned by the system).
 
+    // What the system tells its initializers before a spawn: where the emitter is, how it moves
+    // and which way it faces. A world-space spawn's shapes, start velocities and fixed mesh axis
+    // turn by the rotation; a local-space system gets an identity, since its draw turns it.
+    struct EmitterState
+    {
+        Float3 position{0.0f, 0.0f, 0.0f};
+        Float3 velocity{0.0f, 0.0f, 0.0f};
+        Quaternion rotation = Quaternion::Identity;
+    };
+
     struct ParticleUpdateContext
     {
         f32 totalTime = 0.0f;

@@ -542,6 +542,42 @@ TEST_CASE("Local space: particles spawn emitter-relative (near origin), not at t
     CHECK(Length((*sys.Streams().Positions())[0]) < 1.0f);
 }
 
+// A world-space spawn is authored in the emitter's frame: turned a quarter about y, the shape's x
+// runs along -z and a velocity along z runs along x; a local-space system spawns unturned.
+TEST_CASE("World space: a spawn turns with the emitter's rotation")
+{
+    particles::ParticleEffect fx(u8"turned");
+    particles::ParticleSystem& sys = fx.AddSystem(100);
+    sys.AddInitializer<particles::PositionInitializer>().shape = particles::EmissionShape::Edge(2.0f);
+    sys.AddInitializer<particles::VelocityInitializer>().baseVelocity = Float3{0.0f, 0.0f, 3.0f};
+    sys.AddInitializer<particles::LifetimeInitializer>().lifetime = particles::RangeFloat(5.0f, 5.0f);
+    sys.emitter.mode = particles::EmissionMode::Burst;
+    sys.emitter.burstCount = 50;
+
+    particles::ParticleEffectInstance inst(fx);
+    inst.position = Float3{10.0f, 0.0f, 0.0f};
+    inst.rotation = Quaternion::FromAxisAngle(Float3::UnitY, 1.5707964f);
+    inst.Update(0.0f);
+    REQUIRE(sys.AliveCount() == 50);
+    f32 farthest = 0.0f;
+    for (i32 i = 0; i < sys.AliveCount(); ++i)
+    {
+        const Float3 p = (*sys.Streams().Positions())[i];
+        const Float3 v = (*sys.Streams().StartVelocities())[i];
+        CHECK(Abs(p.x - 10.0f) < 1e-4f);
+        CHECK(Abs(v.x - 3.0f) < 1e-4f);
+        CHECK(Abs(v.z) < 1e-4f);
+        farthest = Max(farthest, Abs(p.z));
+    }
+    CHECK(farthest > 0.5f);
+
+    sys.Reset();
+    sys.simulationSpace = particles::ParticleSpace::Local;
+    inst.Update(0.0f);
+    CHECK(Abs((*sys.Streams().StartVelocities())[0].x) < 1e-4f);
+    CHECK(Abs((*sys.Streams().StartVelocities())[0].z - 3.0f) < 1e-4f);
+}
+
 TEST_CASE("Emitter duration: one-shot stops, looping re-arms")
 {
     particles::ParticleEmitter oneShot;

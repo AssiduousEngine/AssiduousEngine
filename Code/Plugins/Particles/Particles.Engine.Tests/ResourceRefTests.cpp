@@ -448,6 +448,38 @@ TEST_CASE("particles: a spawned one-shot bursts where its entity is")
     }
 }
 
+// The entity's rotation reaches its effect: a world-space start velocity authored along z leaves
+// along x from an entity turned a quarter about y.
+TEST_CASE("particles: an effect spawns in its entity's facing")
+{
+    particles::RegisterParticleEffectResource();
+
+    scene::Scene sceneObj{DefaultAllocator()};
+    auto* manager = sceneObj.AddSystem<particles::ParticleEffectComponentManager>();
+
+    RefPtr<particles::ParticleEffectResource> res =
+        MakeRef<particles::ParticleEffectResource>(DefaultAllocator());
+    particles::ParticleSystem& sys = res->Effect().AddSystem(8);
+    sys.AddInitializer<particles::LifetimeInitializer>().lifetime = particles::RangeFloat{5.0f, 5.0f};
+    sys.AddInitializer<particles::VelocityInitializer>().baseVelocity = Float3{0.0f, 0.0f, 2.0f};
+    sys.emitter.mode = particles::EmissionMode::Burst;
+    sys.emitter.burstCount = 1;
+
+    const scene::EntityHandle e = sceneObj.CreateEntity(u8"Breath");
+    Transform turned = sceneObj.GetLocalTransform(e);
+    turned.rotation = Quaternion::FromAxisAngle(Float3::UnitY, 1.5707964f);
+    sceneObj.SetLocalTransform(e, turned);
+    particles::ParticleEffectComponent& c = manager->Add(e);
+    c.effectAsset = res.Get();
+    sceneObj.Update(0.016f);
+
+    REQUIRE(c.instance.Get() != nullptr);
+    const particles::ParticleSystem* live = c.instance->Effect().GetSystem(0);
+    REQUIRE(live->AliveCount() == 1);
+    CHECK((*live->Streams().StartVelocities())[0].x == doctest::Approx(2.0f).epsilon(1e-4));
+    CHECK(Abs((*live->Streams().StartVelocities())[0].z) < 1e-4f);
+}
+
 TEST_CASE("particles: the simulated (sRGB) colour reaches billboards and lights decoded to linear")
 {
     // An effect's colours are authored sRGB like every colour; they are simulated as entered and

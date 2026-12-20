@@ -243,10 +243,6 @@
 - **Particles, from a battle-effects proof** (reported 2026-12-20 on the C# port, each checked
   against this engine's code; in priority order; P = `Code/Plugins/Particles`):
   - P1, wrong output or blocks common effects:
-    2. **World-space emitters ignore the entity's rotation:** `ParticleComponents.cppm:280` passes
-       only the world position, and `PositionInitializer` adds an unrotated shape sample, so shapes
-       and velocities are in world axes. The rotation should orient them while the particles stay
-       in world space.
     3. **A position offset per system** within an effect: `ParticleSystem` has none and
        `EmissionShape` no centre, so a flash cannot sit at chest height above a ground ring.
     4. **A per-system depth bias, or a draw-over-characters option:** the depth test is always on

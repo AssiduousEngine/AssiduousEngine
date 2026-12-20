@@ -36,13 +36,10 @@ export namespace particles
         [[nodiscard]] virtual BehaviorSupport Support() const noexcept = 0;
         virtual void DeclareStreams(ParticleStreamContainer& streams) = 0;
         virtual void Initialize(ParticleStreamContainer& streams, i32 index, Random& rng) = 0;
-        // Hook: the system pushes its transform state before a spawn burst so emitter-aware
-        // initializers (Position, Velocity) can offset or inherit. Default no-op (avoids an RTTI cast).
-        virtual void SetEmitterState(Float3 position, Float3 velocity) noexcept
-        {
-            (void)position;
-            (void)velocity;
-        }
+        // Hook: the system pushes its emitter state before a spawn burst so emitter-aware
+        // initializers (Position, Velocity, MeshOrientation) can offset, turn or inherit. Default
+        // no-op (avoids an RTTI cast).
+        virtual void SetEmitterState(const EmitterState& state) noexcept { (void)state; }
         void Serialize(ISerializer& ar) override
         {
             (void)ar;
@@ -76,7 +73,7 @@ export namespace particles
         RTTI_OBJECT(PositionInitializer, ParticleInitializer)
     public:
         EmissionShape shape = EmissionShape::Point();
-        Float3 emitterPosition{0.0f, 0.0f, 0.0f}; // set by the system each spawn (hidden)
+        EmitterState emitter; // set by the system each spawn (hidden)
         bool localSpace = false;
 
         void Serialize(ISerializer& ar) override
@@ -89,15 +86,13 @@ export namespace particles
             return BehaviorSupport::Both;
         }
         void DeclareStreams(ParticleStreamContainer&) override {} // Position is a core stream
-        void SetEmitterState(Float3 position, Float3) noexcept override
-        {
-            emitterPosition = position;
-        }
+        void SetEmitterState(const EmitterState& state) noexcept override { emitter = state; }
         void Initialize(ParticleStreamContainer& streams, i32 index, Random& rng) override
         {
             Float3 pos, dir;
             shape.Sample(rng, pos, dir);
-            (*streams.Positions())[index] = localSpace ? pos : emitterPosition + pos;
+            (*streams.Positions())[index] =
+                localSpace ? pos : emitter.position + RotateVector(emitter.rotation, pos);
         }
     };
 
@@ -110,7 +105,7 @@ export namespace particles
         f32 shapeDirectionSpeed = 0.0f;
         f32 velocityInheritance = 0.0f;
         EmissionShape shape = EmissionShape::Point();
-        Float3 emitterVelocity{0.0f, 0.0f, 0.0f}; // set by the system each spawn (hidden)
+        EmitterState emitter; // set by the system each spawn (hidden)
 
         void Serialize(ISerializer& ar) override
         {
@@ -129,10 +124,7 @@ export namespace particles
             streams.EnsureStream(ParticleStreamId::Velocity, StreamElementType::Float3);
             streams.EnsureStream(ParticleStreamId::StartVelocity, StreamElementType::Float3);
         }
-        void SetEmitterState(Float3, Float3 velocity) noexcept override
-        {
-            emitterVelocity = velocity;
-        }
+        void SetEmitterState(const EmitterState& state) noexcept override { emitter = state; }
         void Initialize(ParticleStreamContainer& streams, i32 index, Random& rng) override
         {
             Float3 pos, dir;
@@ -140,8 +132,9 @@ export namespace particles
             const Float3 rnd{rng.NextFloat(-randomness.x, randomness.x),
                              rng.NextFloat(-randomness.y, randomness.y),
                              rng.NextFloat(-randomness.z, randomness.z)};
-            const Float3 v = baseVelocity + rnd + dir * shapeDirectionSpeed +
-                             emitterVelocity * velocityInheritance;
+            // Authored in the emitter's frame; the emitter's own motion is already in the world's.
+            const Float3 v = RotateVector(emitter.rotation, baseVelocity + rnd + dir * shapeDirectionSpeed) +
+                             emitter.velocity * velocityInheritance;
             (*streams.Velocities())[index] = v;
             (*streams.StartVelocities())[index] = v;
         }
@@ -238,11 +231,13 @@ export namespace particles
     public:
         bool randomAxis = true;
         Float3 fixedAxis{0.0f, 1.0f, 0.0f};
+        EmitterState emitter; // set by the system each spawn (hidden)
         void Serialize(ISerializer& ar) override
         {
             core::Serialize(ar, "randomAxis", randomAxis);
             core::Serialize(ar, "fixedAxis", fixedAxis);
         }
+        void SetEmitterState(const EmitterState& state) noexcept override { emitter = state; }
         [[nodiscard]] BehaviorSupport Support() const noexcept override
         {
             return BehaviorSupport::Both;
@@ -263,7 +258,8 @@ export namespace particles
             }
             else
             {
-                axis = (LengthSquared(fixedAxis) > 1e-6f) ? Normalized(fixedAxis) : Float3::UnitY;
+                axis = RotateVector(emitter.rotation,
+                                    (LengthSquared(fixedAxis) > 1e-6f) ? Normalized(fixedAxis) : Float3::UnitY);
             }
             (*streams.Axes())[index] = axis;
         }

@@ -232,6 +232,9 @@ export namespace particles
         // Runtime transform state
         Float3 position{0.0f, 0.0f, 0.0f};
         Float3 prevPosition{0.0f, 0.0f, 0.0f};
+        // Which way the emitter faces: a world-space spawn's shape and start velocity turn by it,
+        // so an effect authored once plays the same way whichever way its entity faces.
+        Quaternion rotation = Quaternion::Identity;
 
         ParticleEmitter emitter;
         // Sub-emitters: on this system's particles' births or deaths, each spawns into the
@@ -548,15 +551,17 @@ export namespace particles
             // Local space: particles are stored relative to the emitter (origin) and re-based to world at
             // extract, so spawn positions and velocities are emitter-relative (zero emitter state).
             const bool local = (simulationSpace == ParticleSpace::Local);
-            const Float3 emState = local ? Float3::Zero : position;
-            const Float3 emitterVel =
-                local
-                    ? Float3::Zero
-                    : (position - prevPosition) /
-                          Max(m_stepDeltaTime, 0.001f); // the emitter's displacement over the last step
+            EmitterState emState;
+            if (!local)
+            {
+                emState.position = position;
+                // The emitter's displacement over the last step.
+                emState.velocity = (position - prevPosition) / Max(m_stepDeltaTime, 0.001f);
+                emState.rotation = rotation;
+            }
             for (usize k = 0; k < m_initializers.Size(); ++k)
             {
-                m_initializers[k]->SetEmitterState(emState, emitterVel);
+                m_initializers[k]->SetEmitterState(emState);
             }
             for (i32 n = 0; n < count; ++n)
             {
@@ -570,7 +575,7 @@ export namespace particles
                 // dead particle last was.
                 if (CPUStream<Float3>* positions = m_streams.Positions())
                 {
-                    (*positions)[index] = emState;
+                    (*positions)[index] = emState.position;
                 }
                 for (usize k = 0; k < m_initializers.Size(); ++k)
                 {
@@ -890,6 +895,8 @@ export namespace particles
     {
     public:
         Float3 position{0.0f, 0.0f, 0.0f};
+        // Which way the effect faces, handed to every system with its position.
+        Quaternion rotation = Quaternion::Identity;
         bool isActive = true;
 
         explicit ParticleEffectInstance(ParticleEffect& effect) noexcept : m_effect(&effect) {}
@@ -907,6 +914,7 @@ export namespace particles
             {
                 ParticleSystem* sys = m_effect->GetSystem(i);
                 sys->position = position;
+                sys->rotation = rotation;
                 sys->Update(deltaTime, cameraPos);
             }
             RouteSubEmitterEvents();
