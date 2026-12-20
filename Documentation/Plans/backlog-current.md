@@ -243,8 +243,6 @@
 - **Particles, from a battle-effects proof** (reported 2026-12-20 on the C# port, each checked
   against this engine's code; in priority order; P = `Code/Plugins/Particles`):
   - P1, wrong output or blocks common effects:
-    5. **Rotation for ground-aligned and vertical billboards:** `particle.vs.hlsl:78-81` hard-codes
-       their axes and only camera-facing applies `rot`, so rings and decals cannot spin.
     6. **Colour and alpha over lifetime that multiply** rather than replace (`ParticleModules.cppm`
        around :752 and :793); there is no stored start colour to multiply yet.
     7. **Additive mesh materials that honour alpha:** `PipelineStateCache.cppm:266` blends One/One,
