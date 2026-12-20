@@ -7,7 +7,7 @@ target_link_libraries(Engine.Render
            Foundation::Geometry Foundation::Materials Foundation::Shaders Foundation::Shaders.System
            Foundation::Texture.Resource Foundation::Resource Foundation::Script.Facades
            Foundation::Materials.PipelineCache Foundation::Profiler Engine::Domain Foundation::Geometry.Resource Foundation::Model.Resource Foundation::Materials.Resource Foundation::Image.Resource Foundation::Shaders.Resource Foundation::Policy
-           Foundation::Sequence)
+           Foundation::Sequence Foundation::PropertyAnimation)
 
 target_sources(Engine.Render
     PRIVATE
@@ -16,6 +16,7 @@ target_sources(Engine.Render
         ExtractImpl.cpp            # out-of-line scene-extraction defs (see Extract.cppm)
         MeshSceneFeederImpl.cpp    # out-of-line MeshSceneFeeder defs (see MeshSceneFeeder.cppm)
         RenderSequenceImpl.cpp     # the camera cut track (see RenderSequence.cppm)
+        MaterialTargetSourceImpl.cpp # the material track source (see MaterialTargetSource.cppm)
     PUBLIC
         FILE_SET render_subsystem_modules TYPE CXX_MODULES FILES
             RenderComponents.cppm
@@ -24,6 +25,7 @@ target_sources(Engine.Render
             Extract.cppm
             MeshSceneFeeder.cppm
             RenderSequence.cppm
+            MaterialTargetSource.cppm
             RenderSubsystem.cppm
             SubsystemModule.cppm)
 

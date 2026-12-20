@@ -90,6 +90,19 @@ export namespace engine::render
             o.name = String(name);
             materialOverrides.PushBack(Move(o));
         }
+        // The value set for a property in `slot` for this mesh alone; false when none is.
+        [[nodiscard]] bool FindMaterialProperty(u32 slot, StringView name, Float4& value) const
+        {
+            for (const foundation::render::MaterialPropertyOverride& o : materialOverrides)
+            {
+                if (o.slot == slot && o.name == name)
+                {
+                    value = o.value;
+                    return true;
+                }
+            }
+            return false;
+        }
         // Back to the material's own value; false if it was not set.
         bool ClearMaterialProperty(u32 slot, StringView name)
         {
@@ -470,6 +483,17 @@ export namespace engine::render
         [[nodiscard]] scene::ISceneEntityBounds* AsEntityBounds() noexcept override { return this; }
         [[nodiscard]] bool EntityBounds(scene::Scene& scene, scene::EntityHandle entity, AABB& out) override;
         [[nodiscard]] scene::ISceneSurfaceQuery* AsSurfaceQuery() noexcept override { return this; }
+        // The material the entity's mesh draws `slot` with; null for no mesh, no such slot, or one
+        // not loaded yet.
+        [[nodiscard]] materials::Material* MaterialIn(scene::EntityHandle entity, i32 slot) const
+        {
+            const MeshComponent* mesh = Get(entity);
+            if (mesh == nullptr || slot < 0 || static_cast<usize>(slot) >= mesh->materials.Size())
+            {
+                return nullptr;
+            }
+            return mesh->materials[static_cast<usize>(slot)].Get();
+        }
         [[nodiscard]] bool RaycastSurface(scene::Scene& scene, Float3 origin, Float3 direction, f32 maxDistance,
                                           const Function<bool(scene::EntityHandle)>& accept,
                                           scene::SceneSurfaceHit& out) override;

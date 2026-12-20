@@ -17,4 +17,5 @@ export import :scene_renderer;
 export import :extract;
 export import :mesh_feed;
 export import :sequence;
+export import :material_targets;
 export import :subsystem;

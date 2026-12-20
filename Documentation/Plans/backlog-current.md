@@ -240,12 +240,6 @@
 
 ## Engine
 
-- **Effects: material parameters a clip can animate** (user 2026-12-20): a mesh's own material
-  overrides (alpha or tint, UV offset or scroll speed, emissive) become reachable by property
-  animation tracks, so one clip or sequence animates a mesh's transform and its material together
-  (shield domes, auras, beams). Today the overrides are runtime-only fields set through
-  `MeshComponent::SetMaterialProperty` (scripts: `setMaterialFloat`, `setMaterialFloat4`), which
-  a track cannot reach.
 - **Particles, from a battle-effects proof** (reported 2026-12-20 on the C# port, each checked
   against this engine's code; in priority order; P = `Code/Plugins/Particles`):
   - P1, wrong output or blocks common effects:

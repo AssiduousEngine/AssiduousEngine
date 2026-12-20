@@ -483,6 +483,34 @@ export namespace foundation::materials
 
         void ClearEffectGroups() { m_effectGroups.Clear(); }
 
+        // A uniform property's declaration and its default value, by name as the material editor
+        // shows it (`Roughness`, an effect's `Wind.Strength`). The value fills `value` from x, the
+        // rest left zero (a float in x, a Float2 in x and y). Null for a name the material does not
+        // have, a texture or a sampler, or a default not written yet.
+        [[nodiscard]] const MaterialPropertyDef* FindUniformDefault(StringView n, Float4& value) const noexcept
+        {
+            value = Float4{0.0f, 0.0f, 0.0f, 0.0f};
+            usize group = 0;
+            const MaterialPropertyDef* d = FindEffectProperty(n, &group);
+            const Array<u8>* source = d != nullptr ? &m_effectGroups[group].defaults : nullptr;
+            if (d == nullptr)
+            {
+                d = FindProperty(n);
+                if (d == nullptr || !d->IsUniform())
+                {
+                    return nullptr;
+                }
+                source = &m_defaultUniformData;
+            }
+            const usize bytes = d->size < sizeof(Float4) ? d->size : sizeof(Float4);
+            if (static_cast<usize>(d->offset) + bytes > source->Size())
+            {
+                return nullptr;
+            }
+            MemCopy(&value, source->Data() + d->offset, bytes);
+            return d;
+        }
+
     private:
         // A copy of `n` in the stable name backing; the view stays valid for the material's life.
         StringView OwnName(StringView n)

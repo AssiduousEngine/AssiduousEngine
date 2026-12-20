@@ -16,6 +16,9 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   the slot calls reach that player's slots, in a folder of their own, while the global store stays
   shared; `player`, `players`, `deletePlayer` and `copySlotFromPlayer` go with it. A saves folder
   too deep for a player's files to open on Windows is refused when the player is set.
+- Animation: property tracks animate a mesh's material properties (a shield's fade, an aura's glow,
+  a beam's scroll) through the `material` source: a track names a material slot and a property as
+  the material editor shows it, custom shaders' included, and writes it for that mesh alone.
 - Animation: an Animation Effects component plays effect prefabs on its entity's clip events, at a
   bone or at the entity, with an offset, staying where they start or following the bone, with no
   game code.

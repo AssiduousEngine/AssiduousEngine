@@ -22,6 +22,7 @@ import foundation.rhi;
 import foundation.render;          // debug::DebugDraw (the DebugDraw facade wraps DebugScene's accumulator)
 import foundation.script;          // IScriptContext::GetService, CurrentScriptContext (the render service)
 import foundation.script.facades; // ComponentMethods<T> (of, addTo, removeFrom), RegisterExtra*
+import :material_targets;          // RegisterRenderPropertyTargets
 import :subsystem;                 // RenderSubsystem, RenderScriptBinding (the DebugDraw facade target)
 
 using namespace foundation::core;
@@ -999,6 +1000,7 @@ namespace engine::render
             RttiRegisterValue_DecalComponent();
             RttiRegisterValue_ReflectionProbeComponent();
             RegisterRenderSequenceTracks(); // a sequence's camera cuts
+            RegisterRenderPropertyTargets(); // tracks on a mesh's material properties
             return true;
         }();
         (void)once;
