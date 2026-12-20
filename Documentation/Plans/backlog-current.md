@@ -34,9 +34,9 @@
 
 - **The dialogue stock box's first frame** (user 2026-11-21): the box is pushed on the run's
   screen stack and its sheet set over it (`DialogueStockBox::Ensure`), and the next frame's style
-  pass styles it, so its first frame may show it unstyled, as a picker opened before
-  `gui-style-popup-before-measure` (827115902). Look frame by frame; if it shows, style the box as
-  it is pushed with that branch's `StyleManager::ApplyNewSubtree`.
+  pass styles it, so its first frame may show it unstyled, as a picker opened before ac48c1c9f
+  ("a popup is styled before it is measured"). Look frame by frame; if it shows, style the box as
+  it is pushed with `StyleManager::ApplyNewSubtree`, on master since that commit.
 
 - **Two main-thread stalls in the editor** (measured 2026-11-08 on the flagship's 2000-asset
   project, while finding the import hang; the user put them here): `script_validate` compiles on
@@ -54,8 +54,9 @@
   bucket 1.01 to 1.17), so every bar is full height. The picture is true, but it shows nothing of
   the music's shape. Draw an inner loudness layer (RMS per bucket) inside the peaks, as audio
   editors do, so loud music still shows where it rises and falls
-  (`Code/Foundation/Audio/AudioEngineImpl.cpp` `BuildWaveformPeaks`,
-  `Code/Editor/Editor.Audio/WaveformView.cppm`, and the import window's preview, which uses both).
+  (`Code/Foundation/Audio.Codec/AudioCodecImpl.cpp` `BuildWaveformPeaks`,
+  `Code/Plugins/Audio/Audio.Editor/WaveformView.cppm`, and the import window's preview,
+  `SoundFilePreviewImpl.cpp`, which uses both).
 - **A prefab page has no light of its own** (user 2026-11-05, from the website's screenshots): a
   prefab opens with the scene defaults (a procedural sky for IBL and a 0.3 flat ambient), which
   light the engine's materials, but a custom shader that lights only from lights and the flat
@@ -63,9 +64,10 @@
   prefab page an editor-only preview light while the prefab has none of its own, never saved with
   it; decide whether a scene page with no light gets it too.
 - **The viewport's Overlays menu has no navmesh entry** (user 2026-11-05, from the website's
-  screenshots): Colliders is a view setting (`SceneViewSettings::showColliders`, editor state, never
-  in the scene), but the navmesh draws only through the scene's own
-  `NavigationSceneSettings.debugDraw` (`Engine.Navigation` `NavigationComponents.cppm`), so looking
+  screenshots): Colliders is a view setting (`SceneOverlaySettings::showColliders` in
+  `Editor.Scene/SceneOverlays.cppm`, editor state, never in the scene), but the navmesh draws only
+  through the scene's own `NavigationSceneSettings.debugDraw` (the Navigation plugin's
+  `Navigation.Engine/NavigationComponents.cppm`), so looking
   at it means changing and saving the scene. Add a Navmesh entry beside Colliders that draws the
   loaded navmesh as an editor overlay, the scene's setting left for the runtime.
 
@@ -116,9 +118,11 @@
   - `pie_run` does not create its `screenshotDir`: a capture into a folder that is not there fails
     ("could not write ..."). Make the folder, as `editor_screenshot` does its own (check).
   - An Image asset's tile in the Assets panel shows a placeholder, not its picture.
-  - A delete (and likely an import) asked for during a cook waits for the cook and then runs, but
-    nothing says it is waiting; the old "queued until the current cook finishes" notice is gone.
-    Say so in the status bar or a toast.
+  - A delete asked for during a cook waits for the cook and then runs, and the user saw nothing say
+    so. The panel's delete and the import do post a notice ("... waits for the cook to finish",
+    `AssetOperations::Waits`, since 42e57aff3); the agent's delete (`DeleteOne`, which does its own
+    waiting) posts none, which is likely what was seen (inferred). Find which path it was, and give
+    the agent's delete the same notice.
 
 - **The editor's frame, what is left** (user 2026-11-02, after comparing the old UI and the GUI):
   The user finds the editor slower than the old one, which was snappy even in Debug. Measured so far
@@ -186,7 +190,7 @@
 
 - **A Game tab made active focuses its run** (user 2026-10-31): today a run takes the focus (the
   one heard, the one the run manager reports focused) only when Play is pressed in its tab
-  (`GamePageImpl.cpp:536`) or its viewport takes the keyboard (`:706`); selecting the tab alone
+  (`GamePageImpl.cpp:531`) or its viewport takes the keyboard (`:701-703`); selecting the tab alone
   does not, so switching tabs keeps the other run's sound. The editor knows the active page
   (`EditorContext::ActivePage()`, following the dock's active tab through `NoteActivePanel` in
   `EditorPages.cppm`): the Game tab focuses its run when it becomes the active page, as well as on
@@ -240,14 +244,6 @@
 
 ## Engine
 
-- **C# on Android** (user 2026-11-30: within the next two releases, beta.6 or beta.7): C# scripting
-  left Android and iOS out by scope (`../Archive/dotnet-scripting-history.md`, "NativeAOT's support
-  there is its own question"); the `csharp` plugin's manifest leaves Android out, so the editor does
-  not offer it and an Android export refuses a C# game. An exported C# game is compiled into the
-  player with NativeAOT, as the web compiles it with NativeAOT-LLVM. First a spike: the
-  NativeSample-style C# built for `android-arm64` with NativeAOT (`linux-bionic-arm64`) and run on
-  the phone, to learn whether the gap is build flags or more; then the manifest, the export, CI and
-  the Scripting and BUILDING docs.
 - **A sequence play's start order, per scene** (user 2026-11-21): `SequencePlay::Begin` takes its
   start order from a process-wide counter (`s_nextStartOrder`, `SequenceImpl.cpp`), the order by
   which the later-begun of two plays wins a scene's view camera or fade (`SceneClaims`). It is
@@ -275,9 +271,9 @@
   dllexport suppresses that copy without making the consumer import one, and taking the constant's
   address then yields its own value - it links clean and faults when read (a `CHECK` binding a
   `const&` to `kRecentProjectsSettingsMaxEntries` crashed `Editor.Core.Tests`). Those three are
-  fixed and `Prelude.h` says so. Six class statics still carry the macro, which is the documented
+  fixed and `Prelude.h` says so. Ten class statics now carry the macro (six then; four added since), which is the documented
   correct use, but `McpActivity` dropped it from its class static too, so there are now two patterns
-  in the tree. Audit the six for which are odr-used by address across a library boundary, settle on
+  in the tree. Audit the ten for which are odr-used by address across a library boundary, settle on
   one pattern, and say which in `Prelude.h`.
 
 - **A VG gradient's lookup texture uploaded once a frame, each upload waiting** (user 2026-11-02,
@@ -329,7 +325,7 @@
   projection carries no jitter.
 - **Smoother shadow edges** (user 2026-10-12; found checking the toon's shadows): a directional
   shadow is filtered by a fixed 3x3 PCF grid (`SampleCascade` in `Data/Engine/Shaders/lighting.hlsli`),
-  at 1024 texels per cascade (`kShadowResolution`, `ShadowSystem.cppm`). Soft shading hides the
+  at up to 1024 texels per cascade (`ShadowResolutionFor`, `RenderComponents.cppm`, by tier). Soft shading hides the
   grid; a hard edge (a toon's) traces it as a wavy outline. Filter with a disk of 12 to 16 taps
   rotated per pixel, and make the resolution a render setting (1024, 2048, 4096; the size follows
   the quality tier since 1b095766b, 512/768/1024, `ShadowResolutionFor`); local-light
@@ -337,7 +333,8 @@
   game's shadows slightly: the full lanes and a visual check on the sample games.
 
 - **Luau variants of the sample games, and whether we keep two languages** (user 2026-10-09):
-  perhaps write a Luau version of each sample game's scripts (all four are AngelScript), as an
+  perhaps write a Luau version of each sample game's scripts (seven are AngelScript, Holdout C#,
+  NativeSample C++; none Luau), as an
   exercise of the Luau side end to end either way. First decide whether we really want to
   support two scripting languages (the cost of every script facade, test and doc twice, against
   what each brings). The heist plan already had a Luau-only game coming after Lamplight.
@@ -421,13 +418,13 @@ the audit wrote it is in git history.
   `min-width` are ignored on the main axis unless the line shrinks; lines break on unclamped base
   sizes (`GUI/Layout/LayoutImpl.cpp:246-248, 278-288, 357-361`). Grid `auto` columns never shrink
   toward min-content (`:713`).
-- Style sheets: `@import`, `@font-face` and `@spritesheet` do nothing in subtree sheets, which is
-  how the engine applies every component sheet, and a failed import is silent
-  (`StyleManager.cppm:784-845`, `GuiSubsystemImpl.cpp:1167`); bad values fail silently and the cook
+- Style sheets: `@import` and `@spritesheet` do nothing in subtree sheets, which is how the engine
+  applies every component sheet (`@font-face` does since 506c86a04), and a failed import is silent
+  (`StyleManager.cppm:794-855`, `GuiSubsystemImpl.cpp:1278`); bad values fail silently and the cook
   checks names only (`StyleSheet.cppm:319-326`, `StyleCheck.cppm:72-91`); a nested `@media`
-  replaces the outer condition instead of combining with it (`CSSParser.cppm:225-226`); an unclosed
+  replaces the outer condition instead of combining with it (`CSSParser.cppm:233-234`); an unclosed
   at-rule gives no diagnostic; a duplicate `@keyframes` keeps the first where CSS keeps the last
-  (`StyleSheet.cppm:686-692`); `! important` with a space is not taken (`CSSParser.cppm:536-541`);
+  (`StyleSheet.cppm:686-692`); `! important` with a space is not taken (`CSSParser.cppm:545-551`);
   `currentColor` is replaced as a bare substring, inside `url()` and quoted names too
   (`StyleSheet.cppm:392-424`); property and style lookups are linear by name.
 - Rendering: backdrop blur draws nothing inside a path clip (`VG/Context.cppm:528`), so a frosted
@@ -528,14 +525,15 @@ website and the flagship game.
   documentation as a user of the engine meets it, current and organised (getting started, the
   editor, each system, scripting, exporting, the MCP guide). Ruled 2026-10-11: it is written
   fresh in its own repository, `AssiduousEngine/docs` (Astro Starlight, private source, published
-  to the public `docs-site` at https://assiduousengine.github.io/docs-site/), from the DeepWiki
+  at https://docs.assiduousengine.com since 2026-11-04), from the DeepWiki
   page, corrected against `Documentation/` and the source; this repository's `Documentation/`
   stays as the engine's development documentation. Started 2026-10-11: the home page and the
   introduction, with the outline in its README.
 
-  Where it stands (2026-10-31, paused by the user): every page was checked against the source and
-  rewritten plainly (docs 95cf7ba); the four screenshots from the old editor UI are replaced; 37
-  screenshots are in, through docs 26cc8a9. Still to capture, each under the section named:
+  Where it stands: every page was checked against the source and rewritten plainly (docs 95cf7ba);
+  the four screenshots from the old editor UI are replaced; 37 screenshots through docs 26cc8a9,
+  then the project manager's (docs 37b4995); page text went on through docs ab2ca9c (2026-12-12).
+  None of the following has been captured yet, each under the section named:
   - editor: the import dialog for a .glb (assets "Importing your own files"); the Snap step menu
     (scene-viewport toolbar); the F3 overlay in a running game (profiler); paused at a breakpoint
     with Call stack and Locals (debugging "Looking around");
@@ -557,11 +555,10 @@ website and the flagship game.
   with `editor_screenshot`, cropped and placed under each section's first paragraph.
 - **The 0.1 release** (user 2026-10-09): the release itself, with
   - **a website** for the engine: started 2026-10-11 as `AssiduousEngine/website` (Astro, private
-    source, published to the public `assiduousengine.github.io`, live at
-    https://assiduousengine.github.io/): a landing page and the sample games, whose web builds
-    publish apart to the public `AssiduousEngine/demos` at `/demos/` (the website's
-    `scripts/publish-demos.sh`), replacing the old GameEngineDemos site (user 2026-10-11); the
-    domains are the user's, their DNS not yet set up;
+    source, live at https://assiduousengine.com since 2026-11-04): a landing page and the sample
+    games, whose web builds publish apart to the public `AssiduousEngine/demos` at `/demos/` (the
+    website's `scripts/publish-demos.sh`), replacing the old GameEngineDemos site (user
+    2026-10-11); left: what 0.1 adds to it;
   - **a showcase game**: the engine's flagship, released on Steam. Separate from the sample
     games in this repository and not part of it (its own project and repository); the samples
     stay the engine's examples.
@@ -578,7 +575,8 @@ website and the flagship game.
   and `scripts/build-export-templates.*` are the starting point), and the sample projects
   packaged so users have something to open and play with. The packaging is in place (the dist
   and template scripts, the Deck template in the release workflow, the beta tags) and the editor's
-  Samples tab downloads the release's sample games (63288dcdd); left: the 0.1 build itself.
+  Samples tab downloads the release's sample games (63288dcdd); 0.1.0-rc.1 is out (2026-12-11,
+  d690a6e45); left: the 0.1 build itself.
 - **The players' size in the export templates** (user 2026-10-29), measured 2026-10-29:
   - Native: neither template's player is fully stripped, so every exported game carries 5.5 to
     5.8 MB of symbol names (Linux 22.8 MB, Deck 24.9 MB). The Linux template strips only the debug
