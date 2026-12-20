@@ -92,6 +92,7 @@ namespace
         GuiDocumentFactory documents{DefaultAllocator()};
         GuiStyleSheetFactory sheets{DefaultAllocator()};
         foundation::vg::VectorImageFactory vectors{DefaultAllocator()};
+        foundation::fonts::FontFactory fonts{DefaultAllocator()};
         UniquePtr<foundation::texture::TextureFactory> textures;
         UniquePtr<foundation::resource::ResourceManager> resources;
 
@@ -100,6 +101,7 @@ namespace
             RegisterGuiResource();
             foundation::vg::RegisterVGResource();
             foundation::texture::RegisterTextureResource();
+            foundation::fonts::RegisterFontResource();
             Clean();
             mount = MakeUnique<foundation::vfs::NativeFileSystem>(DefaultAllocator(), folder.AsView(), DefaultAllocator());
             db = MakeUnique<foundation::content::ContentDatabase>(DefaultAllocator(), DefaultAllocator(), *mount, BinarySerializerFactory(), u8".rasset");
@@ -109,6 +111,7 @@ namespace
             resources->AddFactory(&sheets);
             resources->AddFactory(&vectors);
             resources->AddFactory(textures.Get());
+            resources->AddFactory(&fonts);
         }
         ~Project()
         {
@@ -120,7 +123,7 @@ namespace
         }
         void Clean()
         {
-            const StringView files[] = {u8"menu", u8"base", u8"game", u8"icon", u8"map"};
+            const StringView files[] = {u8"menu", u8"base", u8"game", u8"icon", u8"map", u8"brand"};
             for (const StringView file : files)
                 FileDelete(PathJoin(folder.AsView(), Format(u8"{}.rasset", file).AsView()).AsView());
             RemoveDirectory(folder.AsView());
@@ -146,6 +149,42 @@ namespace
             source.css = String(css);
             REQUIRE(db->GetInstance(id)->WriteObject(source).IsOk());
             (void)resources->Reload(id);
+        }
+        // A font asset of family `family`: one 24 pixel coverage bake of an 'A' over a 2x2 atlas,
+        // enough to be bound and chosen.
+        Guid Font(StringView name, StringView family)
+        {
+            auto* instance = db->RootGroup()->CreateInstance(name, foundation::fonts::FontResource::StaticType());
+            foundation::fonts::FontResource record;
+            record.family = String(family);
+            record.pixels = foundation::fonts::FontResourcePixels::Coverage;
+            foundation::fonts::FontResourceEntry entry;
+            entry.pixelHeight = 24.0f;
+            entry.ascent = 19.2f;
+            entry.descent = -4.8f;
+            entry.lineGap = 1.0f;
+            entry.scale = 1.0f;
+            foundation::fonts::FontResourceGlyph glyph;
+            glyph.codepoint = 'A';
+            glyph.info.codepoint = 'A';
+            glyph.info.glyphIndex = 1;
+            glyph.info.advanceWidth = 12.0f;
+            glyph.info.hasBitmap = true;
+            entry.glyphs.PushBack(glyph);
+            foundation::fonts::FontResourceRegion region;
+            region.glyph = 1;
+            region.region = foundation::fonts::AtlasRegion(0, 0, 2, 2, 0.0f, -entry.ascent, 12.0f);
+            entry.regions.PushBack(region);
+            entry.atlasWidth = 2;
+            entry.atlasHeight = 2;
+            entry.whitePixelU = 0.25f;
+            entry.whitePixelV = 0.25f;
+            entry.pixelBytes = 4u;
+            record.entries.PushBack(Move(entry));
+            REQUIRE(instance->WriteObject(record).IsOk());
+            const u8 pixels[4] = {0x40, 0x80, 0xC0, 0xFF};
+            REQUIRE(instance->WriteData(u8"data", Span<const byte>(reinterpret_cast<const byte*>(pixels), sizeof(pixels))).IsOk());
+            return instance->Id();
         }
         Guid Vector(StringView name, StringView svg)
         {
@@ -1351,6 +1390,40 @@ namespace
         font->AddEntry(Move(entry));
         return font;
     }
+}
+
+// A game sheet's @font-face names a font asset by its guid, as every url() of a game's sheet does:
+// the font joins the project's fonts under the face's name, which a label asking for that family
+// and weight chooses. With no project font, the built-in draws and the face waits.
+TEST_CASE("engine.gui: a game sheet's @font-face is a font asset the project's fonts take under the face's name")
+{
+    Project project(u8"scratch_engine_gui_font_face");
+    const Guid brand = project.Font(u8"brand", u8"Fredoka");
+    const String css = Format(u8"@font-face {{ font-family: Brand; font-weight: 600; src: url(\"{{{}}}\"); }}", brand);
+    const Guid game = project.Sheet(u8"game", css.AsView());
+    const Guid menu = project.Document(u8"menu", u8"<Screen><Label id=\"title\" text=\"A\"/></Screen>");
+    Engine engine;
+    engine.gui->SetResourceManager(project.resources.Get());
+    engine.gui->SetStyleSheets(Span<const Guid>(&game, 1));
+    REQUIRE(engine.gui->Screens()->PushDocument(Braced(menu).AsView()) != nullptr);
+    engine.gui->ScreenRoot()->SetViewportSize(Float2{800.0f, 600.0f});
+    engine.Frame();
+    CHECK_FALSE(engine.gui->Fonts()->HasFamily(u8"Brand SemiBold")); // no project font yet
+
+    RefPtr<foundation::fonts::Font> body = MakeFontProduct(u8"Body");
+    engine.gui->SetFonts(body.Get(), {});
+    engine.Frame();
+    foundation::fonts::IFontService* fonts = engine.gui->Fonts();
+    REQUIRE(fonts->HasFamily(u8"Brand SemiBold"));
+    foundation::fonts::CachedFont* face = fonts->GetFont(u8"Brand SemiBold", 24.0f);
+    REQUIRE(face != nullptr);
+    CHECK(face->font->PixelHeight() == doctest::Approx(24.0f));
+    CHECK(face != fonts->GetFont(u8"Body", 24.0f));
+    const foundation::gui::detail::FaceChoice choice = foundation::gui::detail::ChooseFace(*fonts, u8"Brand", 600, false);
+    CHECK(choice.Face == StringView(u8"Brand SemiBold"));
+    CHECK_FALSE(choice.SyntheticBold);
+
+    engine.gui->SetResourceManager(nullptr); // before the project goes
 }
 
 // The built-in font is the GUI's own, not a data file: with nothing in the data mount it still

@@ -804,6 +804,7 @@ namespace engine::gui
         m_resources = MakeUnique<GuiResourceProvider>(m_allocator, m_allocator);
         m_context->SetResourceProvider(m_resources.Get());
         m_styles.SetResourceProvider(m_resources.Get()); // the sheets' @import, url() and fonts
+        m_styles.SetFontFaceLoader([this](StringView face, StringView source) { return LoadFontFace(face, source); });
         m_context->SetStylePass(&m_styling); // a popup is styled before it is measured as it opens
     }
     GuiSubsystem::~GuiSubsystem() = default;
@@ -1132,6 +1133,33 @@ namespace engine::gui
             css.Append(StringView(u8"\"; font-size: var(--font-body); }\n"));
         }
         m_styles.SetUserAgentSheet(CSSParser::Parse(css.AsView(), StringView(u8"theme")));
+    }
+
+    // A sheet's @font-face: its src is a font asset's guid, as every url() in a game's sheet is, and
+    // the font joins the project's fonts under the face's name (the service keeps the product).
+    // With no project font there is nothing for it to join: the built-in font draws.
+    bool GuiSubsystem::LoadFontFace(StringView face, StringView source)
+    {
+        if (!m_projectFonts)
+        {
+            LOG_WARNING(u8"GUI", u8"the @font-face {} waits for the project's default UI font", face);
+            return false;
+        }
+        resource::ResourceManager* resources = m_resources->GetResourceManager();
+        Guid id;
+        if (resources == nullptr || !GuiResourceProvider::ParseGuid(source, id))
+        {
+            LOG_WARNING(u8"GUI", u8"the @font-face {} names no font asset ({})", face, source);
+            return false;
+        }
+        auto font = resources->Bind<foundation::fonts::Font>(id);
+        if (!font)
+        {
+            LOG_WARNING(u8"GUI", u8"the @font-face {}'s font {} did not load", face, id);
+            return false;
+        }
+        m_projectFonts->AddFont(font.Get(), face);
+        return true;
     }
 
     // Applies the game's sheets as one author sheet that imports each of them in order. The style

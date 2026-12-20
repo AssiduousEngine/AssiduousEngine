@@ -678,6 +678,7 @@ export namespace engine::gui
 
         void ApplySheets();
         void ApplyUserAgentSheet();
+        bool LoadFontFace(StringView face, StringView source);
         void PumpInput();
         void PumpInputNow();
         void SyncCanvases(SceneTier& tier);
@@ -776,11 +777,11 @@ export namespace engine::gui
         Styling m_styling{m_styles};
         UniquePtr<GuiResourceProvider> m_resources;
         UniquePtr<foundation::fonts::IFontService> m_fonts;        // the built-in font
-        UniquePtr<foundation::fonts::IFontService> m_projectFonts; // the project's fonts, when it names a default
+        UniquePtr<foundation::fonts::ResourceFontService> m_projectFonts; // the project's fonts, when it names a default
         // Services SetFonts replaced, kept until the GUI goes (see RetiredFontServices). A label
         // holds its font from the service it was styled with, and input may lay a root out (a hit
         // test) before the frame's style pass gives the label the new one.
-        Array<UniquePtr<foundation::fonts::IFontService>> m_retiredFonts;
+        Array<UniquePtr<foundation::fonts::ResourceFontService>> m_retiredFonts;
         RefPtr<foundation::fonts::Font> m_defaultFont;
         Array<RefPtr<foundation::fonts::Font>> m_otherFonts;
         Array<Guid> m_sheets;
