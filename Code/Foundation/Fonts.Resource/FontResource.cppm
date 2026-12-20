@@ -482,6 +482,16 @@ export namespace foundation::fonts
         // TODO: rebind on resource reload so the served font is also fresh.
         void AddFont(const Font* font)
         {
+            if (font != nullptr)
+            {
+                AddFont(font, font->Family());
+            }
+        }
+
+        // As AddFont, under `family` rather than the product's own: a face a sheet declares,
+        // which text chooses by the family, weight and style the sheet gave it ("Brand SemiBold").
+        void AddFont(const Font* font, StringView family)
+        {
             if (font == nullptr)
             {
                 return;
@@ -491,7 +501,7 @@ export namespace foundation::fonts
             {
                 const Font::Entry& productEntry = font->EntryAt(i);
                 Entry entry;
-                entry.family = String(font->Family());
+                entry.family = String(family);
                 entry.pixelHeight = productEntry.pixelHeight;
                 entry.cached = m_allocator->New<CachedFont>(
                     *m_allocator, productEntry.font.Get(), productEntry.atlas.Get(),
@@ -501,7 +511,7 @@ export namespace foundation::fonts
             }
             if (m_defaultFamily.IsEmpty() && font->EntryCount() > 0)
             {
-                m_defaultFamily = String(font->Family());
+                m_defaultFamily = String(family);
             }
         }
 

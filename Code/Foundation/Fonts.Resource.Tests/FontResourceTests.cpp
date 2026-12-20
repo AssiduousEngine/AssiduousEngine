@@ -367,6 +367,16 @@ TEST_CASE("font.service: ResourceFontService resolves (family, size) over bound 
     REQUIRE(width.HasValue());
     CHECK(width.Value() == doctest::Approx(6.0f)); // 12px * 0.5 advance from AuthorFont
 
+    // Registered under a name of the caller's (a sheet's face): it answers to that name, and the
+    // default stays the first family's.
+    service.AddFont(font.Get(), u8"Brand SemiBold");
+    CHECK(service.HasFamily(u8"Brand SemiBold"));
+    CHECK(service.DefaultFontFamily() == u8"TestFamily");
+    CachedFont* brand = service.GetFont(u8"Brand SemiBold", 12.0f);
+    REQUIRE(brand != nullptr);
+    CHECK(brand != at12);
+    CHECK(service.GetFont(u8"TestFamily", 12.0f) == at12);
+
     RemoveTree(dir);
 }
 
