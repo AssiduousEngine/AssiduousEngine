@@ -34,6 +34,7 @@ export namespace particles
         Rotation = 7,
         RotationSpeed = 8,
         Axis = 9,
+        StartColor = 10,
         Custom = 32,
         MaxStreams = 64,
     };
@@ -285,6 +286,12 @@ export namespace particles
         [[nodiscard]] CPUStream<Float4>* Colors() const noexcept
         {
             return GetCPUStream<Float4>(ParticleStreamId::Color);
+        }
+        // The colour a particle was born with, kept for the lifetime curves to scale: the system
+        // sets Colors back to it before its behaviours run each step.
+        [[nodiscard]] CPUStream<Float4>* StartColors() const noexcept
+        {
+            return GetCPUStream<Float4>(ParticleStreamId::StartColor);
         }
         [[nodiscard]] CPUStream<Float2>* Sizes() const noexcept
         {

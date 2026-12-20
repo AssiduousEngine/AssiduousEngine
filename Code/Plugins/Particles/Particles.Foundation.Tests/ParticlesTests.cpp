@@ -905,12 +905,14 @@ TEST_CASE("CollisionBehavior: sphere + box obstacles push out and reflect")
           doctest::Approx(1.0f)); // reflected off the top face
 }
 
-TEST_CASE("AlphaOverLifetime sets the envelope (no per-frame accumulation)")
+// The alpha curve scales the alpha it is given, at the particle's life ratio, and leaves the hue.
+// (The system gives it the start colour each step: the case after this.)
+TEST_CASE("AlphaOverLifetime scales the alpha it is given")
 {
     particles::ParticleStreamContainer streams(8);
     streams.EnsureStream(particles::ParticleStreamId::Color, particles::StreamElementType::Float4);
     streams.aliveCount = 1;
-    (*streams.Colors())[0] = Float4{1, 1, 1, 1};
+    (*streams.Colors())[0] = Float4{0.2f, 0.4f, 0.6f, 0.8f};
     (*streams.Ages())[0] = 0.5f;
     (*streams.Lifetimes())[0] = 1.0f;
     Random rng(1);
@@ -919,11 +921,35 @@ TEST_CASE("AlphaOverLifetime sets the envelope (no per-frame accumulation)")
     a.curve = particles::ParticleCurveFloat::Linear(1.0f, 0.0f); // curve(0.5) = 0.5
 
     a.Update(streams, ctx);
-    const f32 first = (*streams.Colors())[0].w;
-    a.Update(streams, ctx); // the same t across frames must not keep multiplying (a `*=` would collapse it to 0)
-    a.Update(streams, ctx);
-    CHECK(first == doctest::Approx(0.5f));
-    CHECK((*streams.Colors())[0].w == doctest::Approx(first)); // stable, not 0.5^3
+    CHECK((*streams.Colors())[0].w == doctest::Approx(0.4f));
+    CHECK((*streams.Colors())[0].x == doctest::Approx(0.2f));
+}
+
+// The lifetime curves scale each particle's start colour, its random tint included, and do not
+// compound however many steps run: a start of (0.5, 1, 1, 0.8) under a colour curve of
+// (1, 0.5, 1, 1) and an alpha curve of a half reads (0.5, 0.5, 1, 0.4) step after step.
+TEST_CASE("Lifetime colour curves scale the start colour without compounding")
+{
+    particles::ParticleSystem sys(8);
+    sys.AddInitializer<particles::LifetimeInitializer>().lifetime = particles::RangeFloat(100.0f, 100.0f);
+    sys.AddInitializer<particles::ColorInitializer>().color =
+        particles::RangeColor::Constant(Float4{0.5f, 1.0f, 1.0f, 0.8f});
+    sys.AddBehavior<particles::AlphaOverLifetimeBehavior>().curve = particles::ParticleCurveFloat::Constant(0.5f);
+    sys.AddBehavior<particles::ColorOverLifetimeBehavior>().curve =
+        particles::ParticleCurveColor::Constant(Float4{1.0f, 0.5f, 1.0f, 1.0f});
+    sys.emitter.mode = particles::EmissionMode::Burst;
+    sys.emitter.burstCount = 1;
+
+    for (i32 step = 0; step < 5; ++step)
+    {
+        sys.Update(0.0625f);
+        REQUIRE(sys.AliveCount() == 1);
+        const Float4 c = (*sys.Streams().Colors())[0];
+        CHECK(c.x == doctest::Approx(0.5f));
+        CHECK(c.y == doctest::Approx(0.5f));
+        CHECK(c.z == doctest::Approx(1.0f));
+        CHECK(c.w == doctest::Approx(0.4f));
+    }
 }
 
 TEST_CASE("particle reflection (batch 1): flat/range module types reflect their config")

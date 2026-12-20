@@ -649,8 +649,9 @@ export namespace particles
     // system its stretch scale (older systems keep the 0.1 every stretched billboard drew with).
     // 3: each emitter its start delay (older ones start at once). 4: each system its offset
     // (older ones emit from their entity). 5: each system its depth bias (older ones have none).
-    // A cooked product is always written and read in this one.
-    inline constexpr u32 kParticleEffectLayout = 5;
+    // 6: the colour and alpha lifetime curves scale the start colour, where they replaced it (see
+    // KeepOlderCurveColours). A cooked product is always written and read in this one.
+    inline constexpr u32 kParticleEffectLayout = 6;
 
     inline void Serialize(ISerializer& ar, TrailSettings& t)
     {

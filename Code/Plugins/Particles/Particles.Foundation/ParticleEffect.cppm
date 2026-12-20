@@ -490,6 +490,7 @@ export namespace particles
             const i32 spawnCount =
                 emitter.CalculateSpawnCount(deltaTime, Max(m_lodRateMultiplier, 0.0f)); // 4
             SpawnParticles(spawnCount);
+            RestoreStartColors();
             ParticleUpdateContext ctx{m_totalTime, deltaTime, EmitterOrigin(), &m_random}; // 5
             m_simulator->Simulate(m_streams, m_behaviors, ctx);                     // 6
             IntegrateVelocityAndAge(deltaTime); // 7 (hardcoded finalize)
@@ -591,6 +592,8 @@ export namespace particles
             {
                 m_initializers[k]->SetEmitterState(emState);
             }
+            CPUStream<Float4>* colors = m_streams.Colors();
+            CPUStream<Float4>* startColors = m_streams.StartColors();
             for (i32 n = 0; n < count; ++n)
             {
                 if (m_streams.aliveCount >= m_maxParticles)
@@ -604,6 +607,11 @@ export namespace particles
                 if (CPUStream<Float3>* positions = m_streams.Positions())
                 {
                     (*positions)[index] = emState.position;
+                }
+                // White unless an initializer colours it, rather than the slot's leftover.
+                if (colors != nullptr)
+                {
+                    (*colors)[index] = Float4{1.0f, 1.0f, 1.0f, 1.0f};
                 }
                 for (usize k = 0; k < m_initializers.Size(); ++k)
                 {
@@ -619,14 +627,34 @@ export namespace particles
                     {
                         (*v)[index] += inheritedVelocity;
                     } // add parent velocity
-                    if (CPUStream<Float4>* c = m_streams.Colors())
+                    if (colors != nullptr)
                     {
-                        Float4& cc = (*c)[index];
+                        Float4& cc = (*colors)[index];
                         cc = Float4{cc.x * inheritedColor.x, cc.y * inheritedColor.y,
                                     cc.z * inheritedColor.z, cc.w * inheritedColor.w}; // modulate
                     }
                 }
+                if (startColors != nullptr && colors != nullptr)
+                {
+                    (*startColors)[index] = (*colors)[index];
+                }
                 RecordBirthEvent(index);
+            }
+        }
+
+        // Sets every particle's colour back to the one it was born with, for the lifetime curves
+        // to scale this step: each multiplies rather than replaces, without compounding.
+        void RestoreStartColors() noexcept
+        {
+            CPUStream<Float4>* colors = m_streams.Colors();
+            CPUStream<Float4>* startColors = m_streams.StartColors();
+            if (colors == nullptr || startColors == nullptr)
+            {
+                return;
+            }
+            for (i32 i = 0; i < m_streams.aliveCount; ++i)
+            {
+                (*colors)[i] = (*startColors)[i];
             }
         }
 

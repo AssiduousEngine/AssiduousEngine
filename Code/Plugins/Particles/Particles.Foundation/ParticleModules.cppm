@@ -720,6 +720,8 @@ export namespace particles
 
     // ---- Over-lifetime behaviors (sample t = GetLifeRatio) -----------------------------------
 
+    // Scales a particle's start colour by a gradient sampled at its normalised lifetime: a white
+    // gradient keeps the colour it was born with, and its random start tint lasts its life.
     class ColorOverLifetimeBehavior final : public ParticleBehavior
     {
         RTTI_OBJECT(ColorOverLifetimeBehavior, ParticleBehavior)
@@ -733,6 +735,7 @@ export namespace particles
         void DeclareStreams(ParticleStreamContainer& streams) override
         {
             streams.EnsureStream(ParticleStreamId::Color, StreamElementType::Float4);
+            streams.EnsureStream(ParticleStreamId::StartColor, StreamElementType::Float4);
         }
         void Update(ParticleStreamContainer& streams, ParticleUpdateContext&) override
         {
@@ -745,13 +748,19 @@ export namespace particles
             {
                 return;
             }
+            // Multiplied into what the system set back to the start colour this step, so it does
+            // not compound and an alpha curve beside it multiplies as well, in either order.
             for (i32 i = 0; i < streams.aliveCount; ++i)
             {
-                (*col)[i] = curve.Evaluate(streams.GetLifeRatio(i));
+                const Float4 scale = curve.Evaluate(streams.GetLifeRatio(i));
+                Float4& c = (*col)[i];
+                c = Float4{c.x * scale.x, c.y * scale.y, c.z * scale.z, c.w * scale.w};
             }
         }
     };
 
+    // Scales ONLY alpha by a curve, leaving the hue to whatever set it: the start alpha a colour
+    // initializer gave each particle times the curve.
     class AlphaOverLifetimeBehavior final : public ParticleBehavior
     {
         RTTI_OBJECT(AlphaOverLifetimeBehavior, ParticleBehavior)
@@ -765,6 +774,7 @@ export namespace particles
         void DeclareStreams(ParticleStreamContainer& streams) override
         {
             streams.EnsureStream(ParticleStreamId::Color, StreamElementType::Float4);
+            streams.EnsureStream(ParticleStreamId::StartColor, StreamElementType::Float4);
         }
         void Update(ParticleStreamContainer& streams, ParticleUpdateContext&) override
         {
@@ -777,13 +787,11 @@ export namespace particles
             {
                 return;
             }
-            // Set the alpha to the curve's opacity envelope (as ColorOverLifetime sets colour). This runs
-            // every frame, so it must not accumulate: `w *= curve` would multiply w by a value below 1 each
-            // frame and collapse alpha to about 0 within a fraction of a second, so a fade-in curve would
-            // render nothing.
+            // Multiplied into what the system set back to the start colour this step, which is
+            // what keeps it from compounding frame on frame.
             for (i32 i = 0; i < streams.aliveCount; ++i)
             {
-                (*col)[i].w = curve.Evaluate(streams.GetLifeRatio(i));
+                (*col)[i].w *= curve.Evaluate(streams.GetLifeRatio(i));
             }
         }
     };

@@ -243,8 +243,6 @@
 - **Particles, from a battle-effects proof** (reported 2026-12-20 on the C# port, each checked
   against this engine's code; in priority order; P = `Code/Plugins/Particles`):
   - P1, wrong output or blocks common effects:
-    6. **Colour and alpha over lifetime that multiply** rather than replace (`ParticleModules.cppm`
-       around :752 and :793); there is no stored start colour to multiply yet.
     7. **Additive mesh materials that honour alpha:** `PipelineStateCache.cppm:266` blends One/One,
        so a mesh particle fades only by darkening (the per-particle tint does reach the unlit
        shader).

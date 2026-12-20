@@ -118,6 +118,49 @@ export namespace particles
         ar.EndArray();
     }
 
+    // A system from before the lifetime curves scaled the start colour draws as it did: a colour
+    // curve replaced the whole colour, so its colour initializers become white; an alpha curve
+    // replaced the alpha, so theirs becomes one. (Both curves in one system set the alpha in their
+    // order before, and now multiply.)
+    inline void KeepOlderCurveColours(ParticleSystem& sys)
+    {
+        bool colourCurve = false;
+        bool alphaCurve = false;
+        for (i32 i = 0; i < sys.BehaviorCount(); ++i)
+        {
+            ParticleBehavior* behavior = sys.GetBehavior(i);
+            if (const auto* colour = Cast<ColorOverLifetimeBehavior>(behavior))
+            {
+                colourCurve = colourCurve || colour->curve.IsActive();
+            }
+            if (const auto* alpha = Cast<AlphaOverLifetimeBehavior>(behavior))
+            {
+                alphaCurve = alphaCurve || alpha->curve.IsActive();
+            }
+        }
+        if (!colourCurve && !alphaCurve)
+        {
+            return;
+        }
+        for (i32 i = 0; i < sys.InitializerCount(); ++i)
+        {
+            auto* initializer = Cast<ColorInitializer>(sys.GetInitializer(i));
+            if (initializer == nullptr)
+            {
+                continue;
+            }
+            if (colourCurve)
+            {
+                initializer->color = RangeColor::Constant(Float4{1.0f, 1.0f, 1.0f, 1.0f});
+            }
+            else
+            {
+                initializer->color.min.w = 1.0f;
+                initializer->color.max.w = 1.0f;
+            }
+        }
+    }
+
     // One system, in `layout` (kParticleEffectLayout).
     inline void SerializeSystem(ISerializer& ar, ParticleEffect& fx, i32 index,
                                 u32 layout = kParticleEffectLayout)
@@ -200,6 +243,10 @@ export namespace particles
             return;
         }
         SerializeBehaviors(ar, *sys);
+        if (reading && layout < 6)
+        {
+            KeepOlderCurveColours(*sys);
+        }
         if (!ar.IsPayloadOk() || layout < 1)
         {
             return;
@@ -381,8 +428,9 @@ export namespace particles
     // v1: curves of Core's keys and gradients, size as `size`, `separateAxes` and `sizeY`. v2: each
     // system owns its sub-emitters; there are no effect-level links. v3: each system its stretch
     // scale. v4: each emitter its start delay. v5: each system its offset. v6: each system its
-    // depth bias. Each bump cooks effects again.
-    RTTI_DEFINE_OBJECT_VERSIONED(ParticleEffectResource, "rtti::particles", 6)
+    // depth bias. v7: the lifetime colour curves scale the start colour. Each bump cooks effects
+    // again.
+    RTTI_DEFINE_OBJECT_VERSIONED(ParticleEffectResource, "rtti::particles", 7)
 }
 
 export namespace particles

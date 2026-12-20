@@ -414,6 +414,81 @@ TEST_CASE("particles.pipeline: an offset and a depth bias persist, and older ass
     (void)RemoveDirectoryRecursive(u8"scratch_pfx_offset_db");
 }
 
+namespace
+{
+    // One system tinted `tint`, under no curve (0), an alpha curve (1) or a colour curve (2), as the
+    // asset's text.
+    String WrittenWithCurve(foundation::content::Instance* inst, Float4 tint, i32 curve,
+                            StringView root)
+    {
+        ParticleEffectAsset asset;
+        ParticleSystem& sys = asset.Effect().AddSystem(8);
+        sys.AddInitializer<ColorInitializer>().color = RangeColor::Constant(tint);
+        if (curve == 1)
+        {
+            sys.AddBehavior<AlphaOverLifetimeBehavior>().curve = ParticleCurveFloat::Linear(1.0f, 0.0f);
+        }
+        else if (curve == 2)
+        {
+            sys.AddBehavior<ColorOverLifetimeBehavior>().curve =
+                ParticleCurveColor::Linear(Float4{1, 0, 0, 1}, Float4{0, 0, 1, 0});
+        }
+        REQUIRE(inst->WriteObject(asset).IsOk());
+        String file = inst->Path();
+        file.Append(u8".xasset");
+        Result<Array<byte>> bytes = ReadFile(PathJoin(root, file.AsView()).AsView());
+        REQUIRE(bytes.HasValue());
+        return String(StringView(reinterpret_cast<const utf8char*>(bytes.Value().Data()), bytes.Value().Size()));
+    }
+}
+
+// An asset from before the lifetime curves scaled the start colour reads drawing as it did: under
+// an alpha curve its colour initializer's alpha becomes one (the curve replaced it), under a colour
+// curve the whole start colour white; a system without a curve keeps its own.
+TEST_CASE("particles.pipeline: a version 5 asset's curve colours draw as they did")
+{
+    RegisterParticleEffectAsset();
+    (void)RemoveDirectoryRecursive(u8"scratch_pfx_curves_db");
+    (void)CreateDirectory(u8"scratch_pfx_curves_db");
+    {
+        NativeFileSystem mount(u8"scratch_pfx_curves_db", DefaultAllocator());
+        foundation::content::ContentDatabase db(DefaultAllocator(), mount, foundation::xml::XmlSerializerFactory(), u8".xasset");
+        auto* inst = db.RootGroup()->CreateInstance(u8"Dust", ParticleEffectAsset::StaticType());
+        REQUIRE(inst != nullptr);
+        const Float4 tint{0.78f, 0.72f, 0.62f, 0.75f};
+        const String none = WrittenWithCurve(inst, tint, 0, u8"scratch_pfx_curves_db");
+        const String alpha = WrittenWithCurve(inst, tint, 1, u8"scratch_pfx_curves_db");
+        const String colour = WrittenWithCurve(inst, tint, 2, u8"scratch_pfx_curves_db");
+
+        auto startTint = [&](const String& from) -> Float4
+        {
+            MemoryStream stream;
+            (void)stream.Write(from.CStr(), from.Size());
+            (void)stream.Seek(0, SeekOrigin::Begin);
+            Result<RefPtr<ISerializable>, String> read = inst->ReadObjectFrom(stream);
+            if (!read.HasValue())
+                MESSAGE(doctest::String(reinterpret_cast<const char*>(read.Error().CStr())));
+            REQUIRE(read.HasValue());
+            auto* asset = Cast<ParticleEffectAsset>(read.Value().Get());
+            REQUIRE(asset != nullptr);
+            auto* initializer = Cast<ColorInitializer>(asset->Effect().GetSystem(0)->GetInitializer(0));
+            REQUIRE(initializer != nullptr);
+            return initializer->color.min;
+        };
+
+        auto same = [](Float4 a, Float4 b)
+        {
+            return Abs(a.x - b.x) < 1e-6f && Abs(a.y - b.y) < 1e-6f && Abs(a.z - b.z) < 1e-6f &&
+                   Abs(a.w - b.w) < 1e-6f;
+        };
+        CHECK(same(startTint(alpha), tint));
+        CHECK(same(startTint(AsVersion(none, 5)), tint));
+        CHECK(same(startTint(AsVersion(alpha, 5)), Float4{0.78f, 0.72f, 0.62f, 1.0f}));
+        CHECK(same(startTint(AsVersion(colour, 5)), Float4{1, 1, 1, 1}));
+    }
+    (void)RemoveDirectoryRecursive(u8"scratch_pfx_curves_db");
+}
+
 TEST_CASE("particles.pipeline: an effect declares what its systems draw with as references, so a cook of it cooks them")
 {
     ParticleEffectAsset asset;
