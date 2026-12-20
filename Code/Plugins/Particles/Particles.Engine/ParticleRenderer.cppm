@@ -523,6 +523,17 @@ export namespace particles
             }
         }
 
+        // The pixel shader a blend mode draws with: multiply has its own, which leaves the scene
+        // alone where the particle is clear (the Multiply blend multiplies by whatever it outputs).
+        static const char8_t* PixelShaderFor(bool trail, ParticleBlendMode mode)
+        {
+            if (mode == ParticleBlendMode::Multiply)
+            {
+                return trail ? u8"particletrail_multiply" : u8"particle_multiply";
+            }
+            return trail ? u8"particletrail" : u8"particle";
+        }
+
         static const char8_t* BlendLabel(ParticleBlendMode mode)
         {
             switch (mode)
@@ -542,7 +553,9 @@ export namespace particles
         rhi::RenderPipelineHandle EnsurePipeline(rhi::TextureFormat colorFormat, ParticleBlendMode mode)
         {
             Pipelines& p = m_billboard[static_cast<u32>(mode)];
-            const u64 shaderVersion = m_shaders->Version(u8"particle"); // hot reload rebuilds
+            const char8_t* pixelShader = PixelShaderFor(false, mode);
+            // A hot reload of either stage rebuilds.
+            const u64 shaderVersion = m_shaders->Version(u8"particle") + m_shaders->Version(pixelShader);
             if (p.pso.IsValid() && p.format == colorFormat && p.shaderVersion == shaderVersion)
             {
                 return p.pso;
@@ -556,7 +569,7 @@ export namespace particles
             rhi::ShaderModuleHandle vs = m_shaders->GetVariant(
                 u8"particle", shaders::ShaderStage::Vertex, shaders::ShaderFlags::None);
             rhi::ShaderModuleHandle ps = m_shaders->GetVariant(
-                u8"particle", shaders::ShaderStage::Fragment, shaders::ShaderFlags::None);
+                pixelShader, shaders::ShaderStage::Fragment, shaders::ShaderFlags::None);
             if (!vs.IsValid() || !ps.IsValid())
             {
                 if (!m_loggedBillboardPipelineMiss)
@@ -670,7 +683,10 @@ export namespace particles
                                                  ParticleBlendMode mode)
         {
             Pipelines& p = m_trail[static_cast<u32>(mode)];
-            const u64 shaderVersion = m_shaders->Version(u8"particletrail"); // hot reload rebuilds
+            const char8_t* pixelShader = PixelShaderFor(true, mode);
+            // A hot reload of either stage rebuilds.
+            const u64 shaderVersion =
+                m_shaders->Version(u8"particletrail") + m_shaders->Version(pixelShader);
             if (p.pso.IsValid() && p.format == colorFormat && p.shaderVersion == shaderVersion)
             {
                 return p.pso;
@@ -684,7 +700,7 @@ export namespace particles
             rhi::ShaderModuleHandle vs = m_shaders->GetVariant(
                 u8"particletrail", shaders::ShaderStage::Vertex, shaders::ShaderFlags::None);
             rhi::ShaderModuleHandle ps = m_shaders->GetVariant(
-                u8"particletrail", shaders::ShaderStage::Fragment, shaders::ShaderFlags::None);
+                pixelShader, shaders::ShaderStage::Fragment, shaders::ShaderFlags::None);
             if (!vs.IsValid() || !ps.IsValid())
             {
                 return {};

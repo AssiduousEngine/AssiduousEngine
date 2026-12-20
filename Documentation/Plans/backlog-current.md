@@ -243,11 +243,6 @@
 - **Particles, from a battle-effects proof** (reported 2026-12-20 on the C# port, each checked
   against this engine's code; in priority order; P = `Code/Plugins/Particles`):
   - P1, wrong output or blocks common effects:
-    1. **Multiply blend ignores alpha** (a bug): `particle.ps.hlsl:18` returns texture times colour
-       for every blend mode (the trail's shader too), and `ParticleRenderer.cppm:518` maps
-       Multiply to `BlendState::Multiply()` (dst times src), so transparent texels still darken:
-       a multiply quad draws as a dark square and cannot fade. The multiply variant should output
-       `lerp(1, c.rgb, c.a)`.
     2. **World-space emitters ignore the entity's rotation:** `ParticleComponents.cppm:280` passes
        only the world position, and `PositionInitializer` adds an unrotated shape sample, so shapes
        and velocities are in world axes. The rotation should orient them while the particles stay

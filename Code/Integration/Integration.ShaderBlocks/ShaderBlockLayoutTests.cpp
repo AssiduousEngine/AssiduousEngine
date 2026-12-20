@@ -735,6 +735,8 @@ namespace
         {u8"particle", ShaderStage::Vertex, ShaderFlags::None, u8"type.ParticleView", Span<const FieldRow>(kParticleView)},
         {u8"particle", ShaderStage::Fragment, ShaderFlags::None, u8"type.ParticleView", Span<const FieldRow>(kParticleView)},
         {u8"particletrail", ShaderStage::Vertex, ShaderFlags::None, u8"type.ParticleView", Span<const FieldRow>(kParticleView)},
+        // Multiply's own pixel shader, the shading shared with the others through particle_ps.hlsli.
+        {u8"particle_multiply", ShaderStage::Fragment, ShaderFlags::None, u8"type.ParticleView", Span<const FieldRow>(kParticleView)},
         {u8"terrain", ShaderStage::Fragment, ShaderFlags::None, u8"type.TerrainView", Span<const FieldRow>(kTerrainView)},
         {u8"terrain", ShaderStage::Vertex, ShaderFlags::None, u8"type.TerrainView", Span<const FieldRow>(kTerrainView, kTerrainVertexViewMembers)},
         {u8"terrain_depth", ShaderStage::Vertex, ShaderFlags::None, u8"type.TerrainView", Span<const FieldRow>(kTerrainView, kTerrainDepthViewMembers)},
@@ -837,6 +839,10 @@ TEST_CASE("shader blocks: every engine block matches its C++ mirror, member by m
             CHECK(member.offset == field.offset);
         }
     }
+
+    // The multiply trail's pixel shader has no block to check; it cooks.
+    CHECK(corpus.pack.Find(u8"particletrail_multiply", ShaderStage::Fragment, ShaderFlags::None,
+                           shaders::CookedShaderFormat::SpirV) != nullptr);
 }
 
 TEST_CASE("shader blocks: the built-in materials' buffers match their MaterialBuilder layouts")
