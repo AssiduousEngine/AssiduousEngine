@@ -16,6 +16,9 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   the slot calls reach that player's slots, in a folder of their own, while the global store stays
   shared; `player`, `players`, `deletePlayer` and `copySlotFromPlayer` go with it. A saves folder
   too deep for a player's files to open on Windows is refused when the player is set.
+- Particles: an emitter's start delay holds a system back for that many seconds before it emits,
+  its duration and bursts counting from the end of the wait, so the systems of one effect can
+  start one after another. A looping system waits once; a restart waits again. Effects cook again.
 - Particles: a particle effect component's `sizeScale` draws its effect's particles larger or
   smaller at that placement (billboards, mesh particles and trail widths), so one effect serves a
   small target and a large one.

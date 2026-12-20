@@ -561,6 +561,75 @@ TEST_CASE("Emitter duration: one-shot stops, looping re-arms")
     CHECK(loop.CalculateSpawnCount(0.10f) > 0); // wraps and keeps emitting
 }
 
+// A start delay holds every emission off, the bursts too; the part of a step past its end emits;
+// the window counts from its end; a loop does not wait again; a reset waits again. Step lengths
+// are powers of two, so the sums are exact.
+TEST_CASE("Emitter start delay: emission waits for it, and the window starts after it")
+{
+    particles::ParticleEmitter burst;
+    burst.mode = particles::EmissionMode::Burst;
+    burst.burstCount = 10;
+    burst.startDelay = 0.5f;
+    CHECK(burst.Waiting());
+    CHECK(burst.CalculateSpawnCount(0.25f) == 0);
+    CHECK(burst.CalculateSpawnCount(0.5f) == 10);
+    CHECK_FALSE(burst.Waiting());
+
+    // A rate of 8 a second: the half second past the delay's end emits 4, not the step's 8.
+    particles::ParticleEmitter oneShot;
+    oneShot.mode = particles::EmissionMode::Continuous;
+    oneShot.spawnRate = 8.0f;
+    oneShot.startDelay = 0.5f;
+    oneShot.duration = 1.0f;
+    oneShot.looping = false;
+    CHECK(oneShot.CalculateSpawnCount(1.0f) == 4);
+    // The window runs a whole second from the delay's end: a second and a quarter in, a quarter
+    // second of it is left.
+    CHECK(oneShot.CalculateSpawnCount(0.25f) == 2);
+    CHECK_FALSE(oneShot.CycleDone());
+    CHECK(oneShot.CalculateSpawnCount(0.5f) == 0);
+    CHECK(oneShot.CycleDone());
+
+    particles::ParticleEmitter loop;
+    loop.mode = particles::EmissionMode::Continuous;
+    loop.spawnRate = 8.0f;
+    loop.startDelay = 0.5f;
+    loop.duration = 1.0f;
+    loop.looping = true;
+    CHECK(loop.CalculateSpawnCount(0.5f) == 0);
+    CHECK(loop.CalculateSpawnCount(1.0f) == 8);
+    CHECK(loop.CalculateSpawnCount(0.5f) == 4); // into the second cycle with no second wait
+
+    loop.Reset();
+    CHECK(loop.Waiting());
+    CHECK(loop.CalculateSpawnCount(0.25f) == 0);
+}
+
+// A system with a start delay has nothing alive until it ends, and a restart waits again. A
+// prewarm runs as the system's first seconds would, so it spends the delay before anything else.
+TEST_CASE("Emitter start delay: a system stays empty until it ends, and prewarm spends it")
+{
+    particles::ParticleSystem sys(1000, 7);
+    BuildFountain(sys);
+    sys.emitter.startDelay = 0.5f;
+    sys.Update(0.25f);
+    CHECK(sys.AliveCount() == 0);
+    sys.Update(0.5f);
+    CHECK(sys.AliveCount() > 0);
+
+    sys.Reset();
+    sys.Update(0.25f);
+    CHECK(sys.AliveCount() == 0);
+
+    particles::ParticleSystem prewarmed(1000, 7);
+    BuildFountain(prewarmed);
+    prewarmed.emitter.startDelay = 0.5f;
+    prewarmed.prewarmTime = 1.0f;
+    prewarmed.Update(0.0f);
+    CHECK(prewarmed.AliveCount() > 0);
+    CHECK_FALSE(prewarmed.emitter.Waiting());
+}
+
 TEST_CASE("Prewarm: the effect is already populated on its first Update")
 {
     particles::ParticleEffect fx(u8"prewarm");

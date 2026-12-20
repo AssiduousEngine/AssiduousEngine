@@ -50,6 +50,10 @@ export namespace particles
         f32 burstInterval = 0.0f; // seconds between bursts (<=0 = single burst on first frame)
         i32 burstCycles = 0;      // 0 = infinite bursts
         bool isEmitting = true;
+        // Seconds from the system's start before it emits anything: the window, its loop and the
+        // bursts begin when it ends, so the systems of one effect can start one after another (a
+        // flash, then a ring, then debris). Once per start; a loop does not wait again.
+        f32 startDelay = 0.0f;
         f32 duration = 0.0f; // active emission window in seconds (0 = emit forever)
         bool looping = true; // when duration>0: restart the window (else emit once then stop)
 
@@ -63,6 +67,18 @@ export namespace particles
             if (!isEmitting)
             {
                 return 0;
+            }
+            // The start delay swallows time first; the part of a step past its end is what the
+            // window and the bursts see, so a delay that ends mid-step loses none of the step.
+            if (m_delayElapsed < startDelay)
+            {
+                const f32 waited = startDelay - m_delayElapsed < deltaTime ? startDelay - m_delayElapsed : deltaTime;
+                m_delayElapsed += waited;
+                deltaTime -= waited;
+                if (m_delayElapsed < startDelay)
+                {
+                    return 0;
+                }
             }
             // Duration window: outside it, stop (one-shot) or wrap and re-arm bursts (looping).
             if (duration > 0.0f)
@@ -116,6 +132,9 @@ export namespace particles
             return count;
         }
 
+        // Whether the start delay is still running.
+        [[nodiscard]] bool Waiting() const noexcept { return m_delayElapsed < startDelay; }
+
         // A one-shot whose duration has run out (its cycle starts over on Reset).
         [[nodiscard]] bool CycleDone() const noexcept { return duration > 0.0f && !looping && m_cycleTime >= duration; }
 
@@ -126,6 +145,7 @@ export namespace particles
             m_burstCyclesCompleted = 0;
             m_singleBurstDone = false;
             m_cycleTime = 0.0f;
+            m_delayElapsed = 0.0f;
         }
 
     private:
@@ -136,6 +156,7 @@ export namespace particles
                                      : static_cast<i32>(static_cast<f32>(burstCount) * rateScale + 0.5f);
         }
 
+        f32 m_delayElapsed = 0.0f;
         f32 m_cycleTime = 0.0f;
         f32 m_spawnAccumulator = 0.0f;
         f32 m_burstTimer = 0.0f;

@@ -121,6 +121,8 @@ namespace particles
             .Property<&ParticleEmitter::isEmitting>("isEmitting")
             .PropAttribute("displayName", String(u8"Emits"))
             .PropAttribute("description", String(u8"Off: it emits only when another system's sub-emitter link spawns it"))
+            .Property<&ParticleEmitter::startDelay>("startDelay")
+            .PropAttribute("description", String(u8"Seconds before it starts emitting"))
             .Property<&ParticleEmitter::duration>("duration")
             .PropAttribute("description", String(u8"Seconds it emits; 0 emits on and on"))
             .Property<&ParticleEmitter::looping>("looping")

@@ -65,7 +65,8 @@ namespace particles
     REFLECT_MEMBERS(ParticleEffectAsset, "rtti::pipeline::particles")
     {
         // v1: each system its sub-emitters; v0's effect-level links read onto them. v2: each
-        // system its stretch scale; an older asset's systems keep 0.1.
-        builder.DataVersion(2).ReadsDataVersionsFrom(0).Attribute("displayName", String(u8"Particle Effect"));
+        // system its stretch scale; an older asset's systems keep 0.1. v3: each emitter its start
+        // delay; an older asset's emitters start at once.
+        builder.DataVersion(3).ReadsDataVersionsFrom(0).Attribute("displayName", String(u8"Particle Effect"));
     }
 }

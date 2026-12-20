@@ -240,12 +240,6 @@
 
 ## Engine
 
-- **Effects: a start delay per particle system** (user 2026-12-20): a system inside an effect
-  waits a set time before it emits, and its Duration and Looping cycle count from the end of the
-  wait, so one effect's layers stagger (a flash at 0 s, a ring at 0.1 s, debris at 0.15 s). Today
-  an emitter has rate, bursts, Duration, Looping and prewarm, and nothing that holds off its start.
-  Saved in the effect asset, shown in the particle editor, and how prewarm and a restart treat the
-  delay decided with it.
 - **Effects: clip events that play an effect, as data** (user 2026-12-20): event X on a clip plays
   effect prefab Y at a bone or hang point, with an offset, following the bone or left where it
   spawned, authored on the asset (on the clip's event or on a component) with no game code. Today a

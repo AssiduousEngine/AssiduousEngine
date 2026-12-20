@@ -120,9 +120,10 @@ export namespace particles
 
     // `effectLinks`: the layout before a system owned its sub-emitters (see SerializeEffect), with none.
     // `stretch`: false for the layout before a system carried its stretch scale, which then keeps
-    // the 0.1 every stretched billboard drew with.
+    // the 0.1 every stretched billboard drew with. `startDelay`: false for the layout before an
+    // emitter carried its start delay, which then starts at once.
     inline void SerializeSystem(ISerializer& ar, ParticleEffect& fx, i32 index, bool effectLinks = false,
-                                bool stretch = true)
+                                bool stretch = true, bool startDelay = true)
     {
         const bool reading = ar.Mode() == SerializeMode::Read;
         i32 maxParticles = reading ? 0 : fx.GetSystem(index)->MaxParticles();
@@ -182,6 +183,10 @@ export namespace particles
         core::Serialize(ar, "isEmitting", sys->emitter.isEmitting);
         core::Serialize(ar, "duration", sys->emitter.duration);
         core::Serialize(ar, "looping", sys->emitter.looping);
+        if (startDelay)
+        {
+            core::Serialize(ar, "startDelay", sys->emitter.startDelay);
+        }
         ar.EndObject();
 
         SerializeInitializers(ar, *sys);
@@ -219,9 +224,9 @@ export namespace particles
     /// An effect either way. `effectLinks`: the layout before a system owned its sub-emitters, the
     /// effect's own list of links each into a system on every other system's births or deaths
     /// (the authoring asset's data version 0); read, each becomes a sub-emitter of every system but
-    /// the one it spawns into, as it behaved.
+    /// the one it spawns into, as it behaved. `stretch` and `startDelay`: as SerializeSystem's.
     inline void SerializeEffect(ISerializer& ar, ParticleEffect& fx, bool effectLinks = false,
-                                bool stretch = true)
+                                bool stretch = true, bool startDelay = true)
     {
         const bool reading = ar.Mode() == SerializeMode::Read;
         if (reading)
@@ -236,7 +241,7 @@ export namespace particles
         for (u32 i = 0; i < systemCount; ++i)
         {
             ar.BeginObject();
-            SerializeSystem(ar, fx, static_cast<i32>(i), reading && effectLinks, stretch);
+            SerializeSystem(ar, fx, static_cast<i32>(i), reading && effectLinks, stretch, startDelay);
             if (!ar.IsPayloadOk())
             {
                 return; // refused above: do not read the next system's budget from a shifted stream
@@ -373,8 +378,8 @@ export namespace particles
 
     // v1: curves of Core's keys and gradients, size as `size`, `separateAxes` and `sizeY`. v2: each
     // system owns its sub-emitters; there are no effect-level links. v3: each system its stretch
-    // scale. Each bump cooks effects again.
-    RTTI_DEFINE_OBJECT_VERSIONED(ParticleEffectResource, "rtti::particles", 3)
+    // scale. v4: each emitter its start delay. Each bump cooks effects again.
+    RTTI_DEFINE_OBJECT_VERSIONED(ParticleEffectResource, "rtti::particles", 4)
 }
 
 export namespace particles
