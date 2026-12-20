@@ -381,6 +381,9 @@ export namespace foundation::scene
         [[nodiscard]] Float4x4 GetPrevWorldMatrix(EntityHandle entity) const;
         // Translation row of the world matrix (row-vector convention).
         [[nodiscard]] Float3 GetWorldPosition(EntityHandle entity) const;
+        // The rotation in the world: the entity's own turn and every ancestor's, scale aside, as
+        // GetWorldPosition is its place. Identity for a dead entity or a degenerate (zero scale) one.
+        [[nodiscard]] Quaternion GetWorldRotation(EntityHandle entity) const;
         // True iff the world matrix was recomputed in the most recent UpdateTransforms
         // (moved, reparented, or a dirty ancestor cascaded through it). Read in PostTransform.
         [[nodiscard]] bool IsTransformUpdatedThisFrame(EntityHandle entity) const;

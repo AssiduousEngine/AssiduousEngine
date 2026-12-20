@@ -411,6 +411,18 @@ namespace foundation::scene
         return Float3{w.m[3][0], w.m[3][1], w.m[3][2]};
     }
 
+    Quaternion Scene::GetWorldRotation(EntityHandle entity) const
+    {
+        Float3 translation;
+        Quaternion rotation = Quaternion::Identity;
+        Float3 scale;
+        if (!Decompose(GetWorldMatrix(entity), translation, rotation, scale))
+        {
+            return Quaternion::Identity;
+        }
+        return rotation;
+    }
+
     bool Scene::IsTransformUpdatedThisFrame(EntityHandle entity) const
     {
         return IsValid(entity) && m_transforms[entity.index].updatedThisFrame;

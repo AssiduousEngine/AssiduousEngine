@@ -62,6 +62,30 @@ TEST_CASE("world matrix composes local with parent (after UpdateTransforms)")
     CHECK(scene.TransformsUpdatedThisFrame().Size() == 2);
 }
 
+TEST_CASE("world rotation composes the entity's turn with its ancestors', scale aside")
+{
+    Scene scene{DefaultAllocator()};
+    EntityHandle parent = scene.CreateEntity();
+    EntityHandle child = scene.CreateEntity();
+    const Quaternion quarter = Quaternion::FromAxisAngle(Float3::UnitY, 1.5707964f);
+    Transform turned = scene.GetLocalTransform(parent);
+    turned.rotation = quarter;
+    turned.scale = Float3{2, 2, 2};
+    scene.SetLocalTransform(parent, turned);
+    Transform own = scene.GetLocalTransform(child);
+    own.rotation = quarter;
+    scene.SetLocalTransform(child, own);
+    scene.SetParent(child, parent);
+    scene.UpdateTransforms();
+
+    CHECK(NearlyEqual(scene.GetWorldRotation(parent), quarter));
+    // Two quarter turns about y: a half turn, which takes x to -x.
+    const Float3 x = RotateVector(scene.GetWorldRotation(child), Float3::UnitX);
+    CHECK(Near(x.x, -1.0f));
+    CHECK(Near(x.z, 0.0f));
+    CHECK(NearlyEqual(scene.GetWorldRotation(EntityHandle::Invalid()), Quaternion::Identity));
+}
+
 TEST_CASE("dirty cascade: moving a parent recomputes its descendants; nothing else")
 {
     Scene scene{DefaultAllocator()};
