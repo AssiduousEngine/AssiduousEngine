@@ -51,6 +51,8 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- Text: a page whose style names a font family the project does not have no longer grows in
+  memory while it draws. Its text is drawn in the default font, and each size is now made once.
 - Windows: files and folders whose path is longer than 260 characters, or whose name is not ASCII,
   open, list, move and delete. The engine's file calls used the narrow Windows functions, which stop
   at 260 characters and read names in the system's code page.

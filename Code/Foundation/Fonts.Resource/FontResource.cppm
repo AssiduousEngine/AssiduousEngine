@@ -515,15 +515,14 @@ export namespace foundation::fonts
 
         [[nodiscard]] CachedFont* GetFont(StringView familyName, f32 pixelHeight) override
         {
-            if (Entry* exact = FindExact(familyName, pixelHeight))
+            // A family with no bake is drawn in the default, so it is looked up as the default: a
+            // view made for it is cached under the default's name, and found there the next time.
+            const StringView family = HasBase(familyName) ? familyName : m_defaultFamily.AsView();
+            if (Entry* exact = FindExact(family, pixelHeight))
             {
                 return exact->cached;
             }
-            Entry* entry = FindClosest(familyName, pixelHeight);
-            if (entry == nullptr)
-            {
-                entry = FindClosest(m_defaultFamily.AsView(), pixelHeight);
-            }
+            Entry* entry = FindClosest(family, pixelHeight);
             if (entry == nullptr)
             {
                 return nullptr;
@@ -628,6 +627,19 @@ export namespace foundation::fonts
                 }
             }
             return nullptr;
+        }
+
+        // Whether `family` has a base bake.
+        [[nodiscard]] bool HasBase(StringView family) const
+        {
+            for (const Entry& entry : m_entries)
+            {
+                if (!entry.ownsViews && entry.family.AsView() == family)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         // Whether `family` has a base bake at least `pixelHeight` tall: a size below one is within

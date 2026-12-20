@@ -422,6 +422,17 @@ TEST_CASE("font.service: DF families synthesize cached per-size scaled views")
     CHECK(service.GetAtlasTexture(at16) != nullptr);
     CHECK(service.GetAtlasTexture(at16) == service.GetAtlasTexture(at12));
 
+    // A family with no bake is drawn in the default, and gets the same cached view: asked
+    // again, under any name, no new one is made. Each ask made another, a shaper with each, so
+    // a page naming such a family grew without end.
+    CachedFont* missing20 = service.GetFont(u8"NoSuchFamily", 20.0f);
+    REQUIRE(missing20 != nullptr);
+    CHECK(missing20->font->PixelHeight() == doctest::Approx(20.0f));
+    CHECK(service.GetFont(u8"NoSuchFamily", 20.0f) == missing20);
+    CHECK(service.GetFont(u8"OtherMissing", 20.0f) == missing20);
+    CHECK(service.GetFont(u8"TestFamily", 20.0f) == missing20);
+    CHECK(service.GetFont(u8"NoSuchFamily", 16.0f) == at16);
+
     // Shaping runs over the view (IFont-generic shaper).
     Array<GlyphPosition> positions;
     Result<f32> width = at16->shaper->ShapeText(*at16->font, u8"A", positions);
