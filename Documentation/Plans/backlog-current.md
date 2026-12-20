@@ -240,6 +240,14 @@
 
 ## Engine
 
+- **Distance-field fonts speckle where a glyph's contours overlap** (user 2026-12-20): Fredoka
+  Bold baked as a distance field at about 52 px shows specks inside o, r, a, s and i; the coverage
+  bake is clean. The baker (`msdfgen_impl.cpp`) runs normalize, edgeColoringByDistance(3.0) and
+  generateMTSDF with the default config, and never merges overlapping contours. Fix: union each
+  glyph's contours before generating (msdfgen's resolveShapeGeometry, its Skia extension, or an
+  outline union of our own); a scanline sign-correction pass with the nonzero rule is cheaper but
+  may leave specks. Test on a glyph with overlapping contours. Diligent's baker has the same fault.
+
 - **C# on Android** (user 2026-11-30: within the next two releases, beta.6 or beta.7): C# scripting
   left Android and iOS out by scope (`../Archive/dotnet-scripting-history.md`, "NativeAOT's support
   there is its own question"); the `csharp` plugin's manifest leaves Android out, so the editor does
