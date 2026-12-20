@@ -14,11 +14,10 @@
 > commit as the work; an item leaves it when it merges (its weekly section is the record). Check
 > it, and the Specs folder's status lines, before saying what is queued.
 
-- **`win32-long-paths`** (pushed): Windows file calls take long and non-ASCII paths. Owed: a green
-  CI run (the rerun after the rename fix 6f5c1e3f6), then lanes. Open: whether the save code's
-  259-character path limit on Windows stays (proposed: it stays, as Explorer and zip tools still
-  fail past 260). Process launch, environment variables and library loading still use the narrow
-  calls.
+- **Windows path follow-ups** (from the long path work, merged 2026-12-20): whether the save
+  code's 259-character path limit on Windows stays (proposed: it stays, as Explorer and zip tools
+  still fail past 260); process launch, environment variables and library loading still use the
+  narrow calls. wasm and ASAN were not run on it (CI covers neither).
 - **`sequence-track-fields`**: add_track resolves the field as playback does. Owed: gcc and
   android-arm64 builds (it moved code between modules), then lanes.
 - **`pie-run-text`**: pie_run types text into a focused field. Owed: lanes.
