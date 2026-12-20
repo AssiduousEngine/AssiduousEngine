@@ -80,17 +80,26 @@ export namespace particles
                     return 0;
                 }
             }
-            // Duration window: outside it, stop (one-shot) or wrap and re-arm bursts (looping).
+            // A one-shot: the part of the step inside the window emits, and the window closes after
+            // it, so a step longer than the whole window (a hitch) still fires its burst.
+            if (duration > 0.0f && !looping)
+            {
+                const f32 left = duration - m_cycleTime;
+                const f32 inside = left <= 0.0f ? 0.0f : (deltaTime < left ? deltaTime : left);
+                m_cycleTime += deltaTime;
+                const i32 emitted = Emit(inside, rateScale);
+                if (m_cycleTime >= duration)
+                {
+                    isEmitting = false; // a one-shot done: the effect can finish
+                }
+                return emitted;
+            }
+            // A loop: past the window, wrap and re-arm the bursts.
             if (duration > 0.0f)
             {
                 m_cycleTime += deltaTime;
                 if (m_cycleTime >= duration)
                 {
-                    if (!looping)
-                    {
-                        isEmitting = false; // a one-shot done: the effect can finish
-                        return 0;
-                    }
                     while (m_cycleTime >= duration)
                     {
                         m_cycleTime -= duration;
@@ -99,37 +108,7 @@ export namespace particles
                     m_burstCyclesCompleted = 0;
                 }
             }
-            i32 count = 0;
-            if (mode == EmissionMode::Continuous || mode == EmissionMode::ContinuousAndBurst)
-            {
-                m_spawnAccumulator += spawnRate * rateScale * deltaTime;
-                const i32 whole = static_cast<i32>(m_spawnAccumulator);
-                count += whole;
-                m_spawnAccumulator -= static_cast<f32>(whole);
-            }
-            if (mode == EmissionMode::Burst || mode == EmissionMode::ContinuousAndBurst)
-            {
-                if (burstInterval <= 0.0f)
-                {
-                    if (!m_singleBurstDone)
-                    {
-                        count += ScaledBurst(rateScale);
-                        m_singleBurstDone = true;
-                    }
-                }
-                else
-                {
-                    m_burstTimer += deltaTime;
-                    while (m_burstTimer >= burstInterval &&
-                           (burstCycles == 0 || m_burstCyclesCompleted < burstCycles))
-                    {
-                        count += ScaledBurst(rateScale);
-                        m_burstTimer -= burstInterval;
-                        ++m_burstCyclesCompleted;
-                    }
-                }
-            }
-            return count;
+            return Emit(deltaTime, rateScale);
         }
 
         // Whether the start delay is still running.
@@ -149,6 +128,42 @@ export namespace particles
         }
 
     private:
+        // The particles `time` seconds of emission bring: the rate's, and the bursts due.
+        [[nodiscard]] i32 Emit(f32 time, f32 rateScale) noexcept
+        {
+            i32 count = 0;
+            if (mode == EmissionMode::Continuous || mode == EmissionMode::ContinuousAndBurst)
+            {
+                m_spawnAccumulator += spawnRate * rateScale * time;
+                const i32 whole = static_cast<i32>(m_spawnAccumulator);
+                count += whole;
+                m_spawnAccumulator -= static_cast<f32>(whole);
+            }
+            if (mode == EmissionMode::Burst || mode == EmissionMode::ContinuousAndBurst)
+            {
+                if (burstInterval <= 0.0f)
+                {
+                    if (!m_singleBurstDone)
+                    {
+                        count += ScaledBurst(rateScale);
+                        m_singleBurstDone = true;
+                    }
+                }
+                else
+                {
+                    m_burstTimer += time;
+                    while (m_burstTimer >= burstInterval &&
+                           (burstCycles == 0 || m_burstCyclesCompleted < burstCycles))
+                    {
+                        count += ScaledBurst(rateScale);
+                        m_burstTimer -= burstInterval;
+                        ++m_burstCyclesCompleted;
+                    }
+                }
+            }
+            return count;
+        }
+
         // A burst thinned by the level of detail, rounded (a burst of 1 at half detail still fires).
         [[nodiscard]] i32 ScaledBurst(f32 rateScale) const noexcept
         {

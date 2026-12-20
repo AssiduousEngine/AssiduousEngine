@@ -550,7 +550,9 @@ TEST_CASE("Emitter duration: one-shot stops, looping re-arms")
     oneShot.duration = 0.1f;
     oneShot.looping = false;
     CHECK(oneShot.CalculateSpawnCount(0.05f) == 5); // inside the window
-    CHECK(oneShot.CalculateSpawnCount(0.10f) == 0); // past it -> stop
+    CHECK(oneShot.CalculateSpawnCount(0.10f) == 5); // its part inside the window, then it closes
+    CHECK(oneShot.CycleDone());
+    CHECK(oneShot.CalculateSpawnCount(0.05f) == 0);
 
     particles::ParticleEmitter loop;
     loop.mode = particles::EmissionMode::Continuous;
@@ -559,6 +561,22 @@ TEST_CASE("Emitter duration: one-shot stops, looping re-arms")
     loop.looping = true;
     CHECK(loop.CalculateSpawnCount(0.05f) == 5);
     CHECK(loop.CalculateSpawnCount(0.10f) > 0); // wraps and keeps emitting
+}
+
+// A step longer than a one-shot's whole window (a frame hitch) still fires its burst and its rate's
+// share, then the one-shot is done.
+TEST_CASE("Emitter duration: a step longer than a one-shot's window still fires its burst")
+{
+    particles::ParticleEmitter flash;
+    flash.mode = particles::EmissionMode::ContinuousAndBurst;
+    flash.spawnRate = 40.0f;
+    flash.burstCount = 6;
+    flash.duration = 0.1f;
+    flash.looping = false;
+    CHECK(flash.CalculateSpawnCount(0.15f) == 10); // the burst, and the rate over the 0.1 s inside
+    CHECK(flash.CycleDone());
+    CHECK_FALSE(flash.isEmitting);
+    CHECK(flash.CalculateSpawnCount(0.15f) == 0);
 }
 
 // A start delay holds every emission off, the bursts too; the part of a step past its end emits;
@@ -587,8 +605,9 @@ TEST_CASE("Emitter start delay: emission waits for it, and the window starts aft
     // second of it is left.
     CHECK(oneShot.CalculateSpawnCount(0.25f) == 2);
     CHECK_FALSE(oneShot.CycleDone());
-    CHECK(oneShot.CalculateSpawnCount(0.5f) == 0);
+    CHECK(oneShot.CalculateSpawnCount(0.5f) == 2);
     CHECK(oneShot.CycleDone());
+    CHECK(oneShot.CalculateSpawnCount(0.5f) == 0);
 
     particles::ParticleEmitter loop;
     loop.mode = particles::EmissionMode::Continuous;
