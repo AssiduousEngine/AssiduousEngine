@@ -175,6 +175,8 @@ namespace particles
             .PropAttribute("displayName", String(u8"Simulation"))
             .Property<&ParticleSystem::simulationSpace>("simulationSpace")
             .PropAttribute("displayName", String(u8"Space"))
+            .Property<&ParticleSystem::offset>("offset")
+            .PropAttribute("description", String(u8"Where it emits from, relative to its entity"))
             .Property<&ParticleSystem::blendMode>("blendMode")
             .Property<&ParticleSystem::renderMode>("renderMode")
             .AccessorProperty<&ParticleSystem::MaxParticles, &ParticleSystem::SetMaxParticles>("maxParticles")

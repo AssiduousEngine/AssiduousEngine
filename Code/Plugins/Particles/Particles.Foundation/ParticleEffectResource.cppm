@@ -134,6 +134,10 @@ export namespace particles
         core::Serialize(ar, "simSpace", sys->simulationSpace);
         core::Serialize(ar, "blend", sys->blendMode);
         core::Serialize(ar, "render", sys->renderMode);
+        if (layout >= 4)
+        {
+            core::Serialize(ar, "offset", sys->offset);
+        }
         // The references are stored as the ids they name (nil = none); a read leaves them unbound.
         Guid textureId = sys->texture.id;
         core::Serialize(ar, "textureRef", textureId);
@@ -372,8 +376,9 @@ export namespace particles
 
     // v1: curves of Core's keys and gradients, size as `size`, `separateAxes` and `sizeY`. v2: each
     // system owns its sub-emitters; there are no effect-level links. v3: each system its stretch
-    // scale. v4: each emitter its start delay. Each bump cooks effects again.
-    RTTI_DEFINE_OBJECT_VERSIONED(ParticleEffectResource, "rtti::particles", 4)
+    // scale. v4: each emitter its start delay. v5: each system its offset. Each bump cooks effects
+    // again.
+    RTTI_DEFINE_OBJECT_VERSIONED(ParticleEffectResource, "rtti::particles", 5)
 }
 
 export namespace particles

@@ -243,8 +243,6 @@
 - **Particles, from a battle-effects proof** (reported 2026-12-20 on the C# port, each checked
   against this engine's code; in priority order; P = `Code/Plugins/Particles`):
   - P1, wrong output or blocks common effects:
-    3. **A position offset per system** within an effect: `ParticleSystem` has none and
-       `EmissionShape` no centre, so a flash cannot sit at chest height above a ground ring.
     4. **A per-system depth bias, or a draw-over-characters option:** the depth test is always on
        (`ParticleRenderer.cppm:593`, the trail's at :712), so an impact flash hides behind its
        target.

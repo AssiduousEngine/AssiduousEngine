@@ -240,6 +240,62 @@ namespace
         out.Append(all.SubStr(at + from.Size(), all.Size() - at - from.Size()));
         return out;
     }
+
+    // `text` without its every element named `name` (`<tag name="...">...</tag>` or `<tag .../>`).
+    String WithoutField(const String& text, StringView name)
+    {
+        String key(u8"name=\"");
+        key.Append(name);
+        key.Append(u8"\"");
+        String out = text;
+        for (;;)
+        {
+            const StringView all = out.AsView();
+            usize at = 0;
+            while (at + key.Size() <= all.Size() && all.SubStr(at, key.Size()) != key.AsView())
+                ++at;
+            if (at + key.Size() > all.Size())
+                return out;
+            usize open = at;
+            while (open > 0 && all[open] != u8'<')
+                --open;
+            usize tagEnd = open + 1;
+            while (tagEnd < all.Size() && all[tagEnd] != u8' ' && all[tagEnd] != u8'>')
+                ++tagEnd;
+            String close(u8"</");
+            close.Append(all.SubStr(open + 1, tagEnd - open - 1));
+            close.Append(u8">");
+            usize end = at;
+            while (end < all.Size() && all[end] != u8'>')
+                ++end;
+            if (end > 0 && all[end - 1] != u8'/')
+            {
+                while (end + close.Size() <= all.Size() && all.SubStr(end, close.Size()) != close.AsView())
+                    ++end;
+                REQUIRE(end + close.Size() <= all.Size());
+                end += close.Size() - 1;
+            }
+            String next(all.SubStr(0, open));
+            next.Append(all.SubStr(end + 1, all.Size() - end - 1));
+            out = next;
+        }
+    }
+
+    // The asset `text` (written at the current layout) as the layout `version` wrote it: the fields
+    // added after it gone, and its version so.
+    String AsVersion(const String& text, u32 version)
+    {
+        StringBuilder current;
+        current.Append(u8"<u32 name=\"version\">").AppendUInt(kParticleEffectLayout).Append(u8"</u32>");
+        StringBuilder older;
+        older.Append(u8"<u32 name=\"version\">").AppendUInt(version).Append(u8"</u32>");
+        String out = ReplaceOnce(text, current.View(), older.View());
+        if (version < 4)
+            out = WithoutField(out, u8"offset");
+        if (version < 3)
+            out = WithoutField(out, u8"startDelay");
+        return out;
+    }
 }
 
 // An emitter's start delay persists through the asset's text; the same asset as version 2 wrote
@@ -285,9 +341,7 @@ TEST_CASE("particles.pipeline: a start delay persists, and a version 2 asset has
         REQUIRE(read->Effect().SystemCount() == 1);
         CHECK(read->Effect().GetSystem(0)->emitter.startDelay == doctest::Approx(0.25f));
 
-        String older = ReplaceOnce(text, u8"<f32 name=\"startDelay\">0.25</f32>", u8"");
-        older = ReplaceOnce(older, u8"<u32 name=\"version\">3</u32>", u8"<u32 name=\"version\">2</u32>");
-        RefPtr<ISerializable> old = readText(older);
+        RefPtr<ISerializable> old = readText(AsVersion(text, 2));
         auto* readOld = Cast<ParticleEffectAsset>(old.Get());
         REQUIRE(readOld != nullptr);
         REQUIRE(readOld->Effect().SystemCount() == 1);
@@ -295,6 +349,58 @@ TEST_CASE("particles.pipeline: a start delay persists, and a version 2 asset has
         CHECK(readOld->Effect().GetSystem(0)->trail.maxPoints == 23);
     }
     (void)RemoveDirectoryRecursive(u8"scratch_pfx_delay_db");
+}
+
+// A system's offset persists through the asset's text; the same asset as version 3 wrote it reads
+// with none, and nothing after it shifts.
+TEST_CASE("particles.pipeline: an offset persists, and a version 3 asset has none")
+{
+    RegisterParticleEffectAsset();
+    (void)RemoveDirectoryRecursive(u8"scratch_pfx_offset_db");
+    (void)CreateDirectory(u8"scratch_pfx_offset_db");
+    {
+        NativeFileSystem mount(u8"scratch_pfx_offset_db", DefaultAllocator());
+        foundation::content::ContentDatabase db(DefaultAllocator(), mount, foundation::xml::XmlSerializerFactory(), u8".xasset");
+        auto* inst = db.RootGroup()->CreateInstance(u8"Flash", ParticleEffectAsset::StaticType());
+        REQUIRE(inst != nullptr);
+        ParticleEffectAsset asset;
+        ParticleSystem& flash = asset.Effect().AddSystem(16);
+        flash.offset = Float3{0.0f, 1.5f, 0.25f};
+        flash.emitter.startDelay = 0.5f;
+        REQUIRE(inst->WriteObject(asset).IsOk());
+
+        String file = inst->Path();
+        file.Append(u8".xasset");
+        const String path = PathJoin(u8"scratch_pfx_offset_db", file.AsView());
+        Result<Array<byte>> bytes = ReadFile(path.AsView());
+        REQUIRE(bytes.HasValue());
+        const String text(StringView(reinterpret_cast<const utf8char*>(bytes.Value().Data()), bytes.Value().Size()));
+
+        auto readText = [&](const String& from) -> RefPtr<ISerializable>
+        {
+            MemoryStream stream;
+            (void)stream.Write(from.CStr(), from.Size());
+            (void)stream.Seek(0, SeekOrigin::Begin);
+            Result<RefPtr<ISerializable>, String> read = inst->ReadObjectFrom(stream);
+            if (!read.HasValue())
+                MESSAGE(doctest::String(reinterpret_cast<const char*>(read.Error().CStr())));
+            REQUIRE(read.HasValue());
+            return read.Value();
+        };
+
+        RefPtr<ISerializable> same = readText(text);
+        auto* read = Cast<ParticleEffectAsset>(same.Get());
+        REQUIRE(read != nullptr);
+        CHECK(read->Effect().GetSystem(0)->offset.y == doctest::Approx(1.5f));
+        CHECK(read->Effect().GetSystem(0)->offset.z == doctest::Approx(0.25f));
+
+        RefPtr<ISerializable> old = readText(AsVersion(text, 3));
+        auto* readOld = Cast<ParticleEffectAsset>(old.Get());
+        REQUIRE(readOld != nullptr);
+        CHECK(readOld->Effect().GetSystem(0)->offset.y == 0.0f);
+        CHECK(readOld->Effect().GetSystem(0)->emitter.startDelay == doctest::Approx(0.5f));
+    }
+    (void)RemoveDirectoryRecursive(u8"scratch_pfx_offset_db");
 }
 
 TEST_CASE("particles.pipeline: an effect declares what its systems draw with as references, so a cook of it cooks them")

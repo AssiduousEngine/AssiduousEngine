@@ -194,6 +194,9 @@ export namespace particles
         String name;
         SimulationMode desiredMode = SimulationMode::CPU;
         ParticleSpace simulationSpace = ParticleSpace::World;
+        // Where it emits from, in its entity's frame: a flash at chest height over a ring on the
+        // ground, in one effect. It turns with the entity as the shapes do.
+        Float3 offset{0.0f, 0.0f, 0.0f};
         ParticleBlendMode blendMode = ParticleBlendMode::Alpha;
         ParticleRenderMode renderMode = ParticleRenderMode::Billboard;
         // Billboard atlas or flipbook sheet, bound where the effect loads (its factory, the editor's
@@ -470,7 +473,7 @@ export namespace particles
             const i32 spawnCount =
                 emitter.CalculateSpawnCount(deltaTime, Max(m_lodRateMultiplier, 0.0f)); // 4
             SpawnParticles(spawnCount);
-            ParticleUpdateContext ctx{m_totalTime, deltaTime, position, &m_random}; // 5
+            ParticleUpdateContext ctx{m_totalTime, deltaTime, EmitterOrigin(), &m_random}; // 5
             m_simulator->Simulate(m_streams, m_behaviors, ctx);                     // 6
             IntegrateVelocityAndAge(deltaTime); // 7 (hardcoded finalize)
             if (trail.IsActive())
@@ -487,6 +490,14 @@ export namespace particles
                 m_streams.CompactDead();
             }
             prevPosition = position; // 11
+        }
+
+        // Where its particles are born from and its forces centre: the offset point, in the world
+        // for a world-space system and in the entity's own frame for a local one.
+        [[nodiscard]] Float3 EmitterOrigin() const noexcept
+        {
+            return (simulationSpace == ParticleSpace::Local) ? offset
+                                                             : position + RotateVector(rotation, offset);
         }
 
         // Spawn `count` new particles through the emitter timing (used by Update).
@@ -552,9 +563,9 @@ export namespace particles
             // extract, so spawn positions and velocities are emitter-relative (zero emitter state).
             const bool local = (simulationSpace == ParticleSpace::Local);
             EmitterState emState;
+            emState.position = EmitterOrigin();
             if (!local)
             {
-                emState.position = position;
                 // The emitter's displacement over the last step.
                 emState.velocity = (position - prevPosition) / Max(m_stepDeltaTime, 0.001f);
                 emState.rotation = rotation;

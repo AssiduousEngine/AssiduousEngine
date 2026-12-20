@@ -9,6 +9,8 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Added
 
+- Particles: each system has an offset, where it emits from in its entity's frame, so one effect
+  can put a flash at chest height over a ring on the ground. It turns with the entity.
 - GUI: a game's sheets can declare `@font-face`. Its `src` is a font asset's guid, as every `url()`
   in a game's sheet is, and a label asking for that family, weight and style draws with it. A face
   declared in a page's own sheet loads too.

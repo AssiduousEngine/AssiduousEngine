@@ -578,6 +578,35 @@ TEST_CASE("World space: a spawn turns with the emitter's rotation")
     CHECK(Abs((*sys.Streams().StartVelocities())[0].z - 3.0f) < 1e-4f);
 }
 
+// The offset is where a system emits from in its entity's frame: in the world it turns with the
+// entity; in local space it is the spawn point itself.
+TEST_CASE("Offset: a system emits from its offset, turned with its entity")
+{
+    particles::ParticleEffect fx(u8"offset");
+    particles::ParticleSystem& sys = fx.AddSystem(16);
+    sys.offset = Float3{2.0f, 1.0f, 0.0f};
+    sys.AddInitializer<particles::PositionInitializer>(); // Point shape
+    sys.AddInitializer<particles::LifetimeInitializer>().lifetime = particles::RangeFloat(5.0f, 5.0f);
+    sys.emitter.mode = particles::EmissionMode::Burst;
+    sys.emitter.burstCount = 1;
+
+    particles::ParticleEffectInstance inst(fx);
+    inst.position = Float3{10.0f, 0.0f, 0.0f};
+    inst.rotation = Quaternion::FromAxisAngle(Float3::UnitY, 1.5707964f); // x turns to -z
+    inst.Update(0.0f);
+    REQUIRE(sys.AliveCount() == 1);
+    const Float3 world = (*sys.Streams().Positions())[0];
+    CHECK(Abs(world.x - 10.0f) < 1e-4f);
+    CHECK(Abs(world.y - 1.0f) < 1e-4f);
+    CHECK(Abs(world.z + 2.0f) < 1e-4f);
+
+    sys.Reset();
+    sys.simulationSpace = particles::ParticleSpace::Local;
+    inst.Update(0.0f);
+    REQUIRE(sys.AliveCount() == 1);
+    CHECK(Length((*sys.Streams().Positions())[0] - Float3{2.0f, 1.0f, 0.0f}) < 1e-4f);
+}
+
 TEST_CASE("Emitter duration: one-shot stops, looping re-arms")
 {
     particles::ParticleEmitter oneShot;

@@ -95,8 +95,9 @@ export namespace particles
         // v6: each system its sub-emitters (the cooked resource's data version 2).
         // v7: each system its stretch scale (the cooked resource's data version 3).
         // v8: each emitter its start delay (the cooked resource's data version 4).
+        // v9: each system its offset (the cooked resource's data version 5).
         // Each bump makes stale products re-cook in the new format (the strict reader needs the new keys).
-        [[nodiscard]] u32 Version() const override { return 8; }
+        [[nodiscard]] u32 Version() const override { return 9; }
         // What each system draws with is a runtime reference (the factory binds it at load): its
         // texture, its mesh and its materials, by id, or a texture by its edit-time path. Declared
         // so a cook of the effect cooks them too (otherwise a scene's first cook would reach the
