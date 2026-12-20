@@ -453,6 +453,9 @@ export namespace particles
         f32 fps = 0.0f;           // frames per second when overLifetime is false (time-based looping)
         bool overLifetime = true; // true: sweep the whole sheet once across the particle's lifetime
         i32 startFrame = 0;
+        // Whether each particle starts on a cell of its own, at random, counted on from
+        // startFrame: a field of flames that do not flicker in step.
+        bool randomStart = false;
 
         [[nodiscard]] constexpr i32 FrameCount() const noexcept { return columns * rows; }
         [[nodiscard]] constexpr bool IsActive() const noexcept
@@ -460,13 +463,14 @@ export namespace particles
             return enabled && FrameCount() > 1;
         }
 
-        // The UV sub-rect (min.xy, size.zw) for a particle at the given life ratio or age.
-        [[nodiscard]] Float4 FrameUV(f32 lifeRatio, f32 age) const noexcept
+        // The UV sub-rect (min.xy, size.zw) for a particle at the given life ratio or age. `start`
+        // is the particle's own start, as a share of the sheet in [0, 1) (0 without randomStart).
+        [[nodiscard]] Float4 FrameUV(f32 lifeRatio, f32 age, f32 start = 0.0f) const noexcept
         {
             const i32 count = FrameCount();
             i32 frame = overLifetime ? static_cast<i32>(lifeRatio * static_cast<f32>(count))
                                      : static_cast<i32>(age * fps);
-            frame = startFrame + frame;
+            frame = startFrame + static_cast<i32>(start * static_cast<f32>(count)) + frame;
             frame = ((frame % count) + count) % count; // wrap (safe for negatives)
             const i32 col = frame % columns;
             const i32 row = frame / columns;
@@ -650,8 +654,9 @@ export namespace particles
     // 3: each emitter its start delay (older ones start at once). 4: each system its offset
     // (older ones emit from their entity). 5: each system its depth bias (older ones have none).
     // 6: the colour and alpha lifetime curves scale the start colour, where they replaced it (see
-    // KeepOlderCurveColours). A cooked product is always written and read in this one.
-    inline constexpr u32 kParticleEffectLayout = 6;
+    // KeepOlderCurveColours). 7: a flipbook's random start (older ones start every particle
+    // alike). A cooked product is always written and read in this one.
+    inline constexpr u32 kParticleEffectLayout = 7;
 
     inline void Serialize(ISerializer& ar, TrailSettings& t)
     {
@@ -665,7 +670,8 @@ export namespace particles
         core::Serialize(ar, "useParticleColor", t.useParticleColor);
         core::Serialize(ar, "trailColor", t.trailColor);
     }
-    inline void Serialize(ISerializer& ar, FlipbookSettings& f)
+    // In the effect's `layout`: randomStart from 7.
+    inline void Serialize(ISerializer& ar, FlipbookSettings& f, u32 layout = kParticleEffectLayout)
     {
         core::Serialize(ar, "enabled", f.enabled);
         core::Serialize(ar, "columns", f.columns);
@@ -673,6 +679,10 @@ export namespace particles
         core::Serialize(ar, "fps", f.fps);
         core::Serialize(ar, "overLifetime", f.overLifetime);
         core::Serialize(ar, "startFrame", f.startFrame);
+        if (layout >= 7)
+        {
+            core::Serialize(ar, "randomStart", f.randomStart);
+        }
     }
     inline void Serialize(ISerializer& ar, SubEmitterLink& l)
     {

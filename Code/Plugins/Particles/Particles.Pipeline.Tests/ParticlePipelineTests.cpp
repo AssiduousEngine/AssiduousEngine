@@ -290,6 +290,8 @@ namespace
         StringBuilder older;
         older.Append(u8"<u32 name=\"version\">").AppendUInt(version).Append(u8"</u32>");
         String out = ReplaceOnce(text, current.View(), older.View());
+        if (version < 7)
+            out = WithoutField(out, u8"randomStart");
         if (version < 5)
             out = WithoutField(out, u8"depthBias");
         if (version < 4)
@@ -353,9 +355,10 @@ TEST_CASE("particles.pipeline: a start delay persists, and a version 2 asset has
     (void)RemoveDirectoryRecursive(u8"scratch_pfx_delay_db");
 }
 
-// A system's offset and depth bias persist through the asset's text; the same asset as an older
-// layout wrote it reads with none of what came after, and nothing after them shifts.
-TEST_CASE("particles.pipeline: an offset and a depth bias persist, and older assets have none")
+// A system's offset, depth bias and flipbook random start persist through the asset's text; the
+// same asset as an older layout wrote it reads with none of what came after, and nothing after
+// them shifts.
+TEST_CASE("particles.pipeline: a system's newer fields persist, and older assets have none")
 {
     RegisterParticleEffectAsset();
     (void)RemoveDirectoryRecursive(u8"scratch_pfx_offset_db");
@@ -369,6 +372,8 @@ TEST_CASE("particles.pipeline: an offset and a depth bias persist, and older ass
         ParticleSystem& flash = asset.Effect().AddSystem(16);
         flash.offset = Float3{0.0f, 1.5f, 0.25f};
         flash.depthBias = 0.4f;
+        flash.flipbook.enabled = true;
+        flash.flipbook.randomStart = true;
         flash.emitter.startDelay = 0.5f;
         REQUIRE(inst->WriteObject(asset).IsOk());
 
@@ -397,6 +402,15 @@ TEST_CASE("particles.pipeline: an offset and a depth bias persist, and older ass
         CHECK(read->Effect().GetSystem(0)->offset.y == doctest::Approx(1.5f));
         CHECK(read->Effect().GetSystem(0)->offset.z == doctest::Approx(0.25f));
         CHECK(read->Effect().GetSystem(0)->depthBias == doctest::Approx(0.4f));
+        CHECK(read->Effect().GetSystem(0)->flipbook.randomStart);
+
+        // Written before a flipbook had a random start: every particle starts alike.
+        RefPtr<ISerializable> aligned = readText(AsVersion(text, 6));
+        auto* readAligned = Cast<ParticleEffectAsset>(aligned.Get());
+        REQUIRE(readAligned != nullptr);
+        CHECK_FALSE(readAligned->Effect().GetSystem(0)->flipbook.randomStart);
+        CHECK(readAligned->Effect().GetSystem(0)->flipbook.enabled);
+        CHECK(readAligned->Effect().GetSystem(0)->depthBias == doctest::Approx(0.4f));
 
         // Written before a system carried its depth bias: none, and the offset still read.
         RefPtr<ISerializable> unbiased = readText(AsVersion(text, 4));

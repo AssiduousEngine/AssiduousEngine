@@ -523,6 +523,56 @@ TEST_CASE("FlipbookSettings: FrameUV walks a grid over lifetime")
     CHECK(fL.y == doctest::Approx(0.75f));
 }
 
+// A particle's own start moves it along the sheet by that share of its cells, from startFrame,
+// and wraps: a start of a half begins a 16-cell sheet on cell 8, and at the end of life is on 7.
+TEST_CASE("FlipbookSettings: a particle's start offsets its frame")
+{
+    particles::FlipbookSettings fb;
+    fb.enabled = true;
+    fb.columns = 4;
+    fb.rows = 4;
+    fb.overLifetime = true;
+
+    const Float4 born = fb.FrameUV(0.0f, 0.0f, 0.5f); // cell 8 -> col0,row2
+    CHECK(born.x == doctest::Approx(0.0f));
+    CHECK(born.y == doctest::Approx(0.5f));
+    const Float4 dying = fb.FrameUV(0.999f, 0.0f, 0.5f); // 15 + 8 wraps to 7 -> col3,row1
+    CHECK(dying.x == doctest::Approx(0.75f));
+    CHECK(dying.y == doctest::Approx(0.25f));
+}
+
+// With randomStart each particle draws its own start at birth, in [0, 1); without it the system
+// keeps no start stream at all.
+TEST_CASE("Flipbook random start: each particle is born with a start of its own")
+{
+    particles::ParticleSystem sys(64);
+    sys.AddInitializer<particles::LifetimeInitializer>().lifetime = particles::RangeFloat(5.0f, 5.0f);
+    sys.flipbook.enabled = true;
+    sys.flipbook.columns = 4;
+    sys.flipbook.rows = 4;
+    sys.emitter.mode = particles::EmissionMode::Burst;
+    sys.emitter.burstCount = 32;
+    sys.Update(0.0f);
+    CHECK(sys.Streams().FlipbookStarts() == nullptr);
+
+    sys.Reset();
+    sys.flipbook.randomStart = true;
+    sys.Update(0.0f);
+    REQUIRE(sys.AliveCount() == 32);
+    const particles::CPUStream<f32>* starts = sys.Streams().FlipbookStarts();
+    REQUIRE(starts != nullptr);
+    f32 lowest = 1.0f;
+    f32 highest = 0.0f;
+    for (i32 i = 0; i < 32; ++i)
+    {
+        CHECK((*starts)[i] >= 0.0f);
+        CHECK((*starts)[i] < 1.0f);
+        lowest = Min(lowest, (*starts)[i]);
+        highest = Max(highest, (*starts)[i]);
+    }
+    CHECK(highest - lowest > 0.25f); // spread, not one value
+}
+
 TEST_CASE("Local space: particles spawn emitter-relative (near origin), not at the world position")
 {
     particles::ParticleEffect fx(u8"local");

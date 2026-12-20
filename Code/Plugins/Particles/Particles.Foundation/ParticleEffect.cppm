@@ -594,6 +594,14 @@ export namespace particles
             }
             CPUStream<Float4>* colors = m_streams.Colors();
             CPUStream<Float4>* startColors = m_streams.StartColors();
+            // Asked for here rather than by a module: the flipbook is the system's own, and its
+            // random start can be switched on while the system runs.
+            const bool randomFrame = flipbook.enabled && flipbook.randomStart;
+            if (randomFrame)
+            {
+                m_streams.EnsureStream(ParticleStreamId::FlipbookStart, StreamElementType::Float);
+            }
+            CPUStream<f32>* flipbookStarts = randomFrame ? m_streams.FlipbookStarts() : nullptr;
             for (i32 n = 0; n < count; ++n)
             {
                 if (m_streams.aliveCount >= m_maxParticles)
@@ -637,6 +645,10 @@ export namespace particles
                 if (startColors != nullptr && colors != nullptr)
                 {
                     (*startColors)[index] = (*colors)[index];
+                }
+                if (flipbookStarts != nullptr)
+                {
+                    (*flipbookStarts)[index] = m_random.NextFloat();
                 }
                 RecordBirthEvent(index);
             }

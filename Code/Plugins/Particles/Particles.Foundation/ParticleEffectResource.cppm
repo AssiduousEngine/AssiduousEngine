@@ -215,7 +215,8 @@ export namespace particles
             core::Serialize(ar, "stretch", sys->stretchScale);
         }
         core::Serialize(ar, "trail", sys->trail);
-        core::Serialize(ar, "flipbook", sys->flipbook);
+        ar.Key("flipbook");
+        Serialize(ar, sys->flipbook, layout);
         core::Serialize(ar, "prewarm", sys->prewarmTime);
         core::Serialize(ar, "lodStart", sys->lodStartDistance);
         core::Serialize(ar, "lodCull", sys->lodCullDistance);
@@ -428,9 +429,9 @@ export namespace particles
     // v1: curves of Core's keys and gradients, size as `size`, `separateAxes` and `sizeY`. v2: each
     // system owns its sub-emitters; there are no effect-level links. v3: each system its stretch
     // scale. v4: each emitter its start delay. v5: each system its offset. v6: each system its
-    // depth bias. v7: the lifetime colour curves scale the start colour. Each bump cooks effects
-    // again.
-    RTTI_DEFINE_OBJECT_VERSIONED(ParticleEffectResource, "rtti::particles", 7)
+    // depth bias. v7: the lifetime colour curves scale the start colour. v8: a flipbook's random
+    // start. Each bump cooks effects again.
+    RTTI_DEFINE_OBJECT_VERSIONED(ParticleEffectResource, "rtti::particles", 8)
 }
 
 export namespace particles

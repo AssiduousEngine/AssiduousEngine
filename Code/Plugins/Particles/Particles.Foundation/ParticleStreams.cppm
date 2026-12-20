@@ -35,6 +35,7 @@ export namespace particles
         RotationSpeed = 8,
         Axis = 9,
         StartColor = 10,
+        FlipbookStart = 11,
         Custom = 32,
         MaxStreams = 64,
     };
@@ -292,6 +293,12 @@ export namespace particles
         [[nodiscard]] CPUStream<Float4>* StartColors() const noexcept
         {
             return GetCPUStream<Float4>(ParticleStreamId::StartColor);
+        }
+        // Where on its flipbook a particle starts, as a share of the sheet in [0, 1): drawn at
+        // birth when the flipbook starts each particle at random.
+        [[nodiscard]] CPUStream<f32>* FlipbookStarts() const noexcept
+        {
+            return GetCPUStream<f32>(ParticleStreamId::FlipbookStart);
         }
         [[nodiscard]] CPUStream<Float2>* Sizes() const noexcept
         {

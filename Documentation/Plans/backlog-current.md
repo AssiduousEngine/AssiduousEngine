@@ -243,8 +243,6 @@
 - **Particles, from a battle-effects proof** (reported 2026-12-20 on the C# port, each checked
   against this engine's code; in priority order; P = `Code/Plugins/Particles`):
   - P1, wrong output or blocks common effects:
-    8. **A random flipbook start frame per particle** (`FlipbookSettings::startFrame` is per
-       system).
     9. **Sub-emitters on an interval or by distance** along a particle's path, not only on birth
        and death (`ParticleEventType`), for sparks shed by a projectile.
   - P3, nice to have:

@@ -160,7 +160,10 @@ namespace particles
             .Property<&FlipbookSettings::fps>("fps")
             .PropAttribute("displayName", String(u8"Frame Rate"))
             .PropAttribute("visibleWhen", String(u8"overLifetime=0"))
-            .Property<&FlipbookSettings::startFrame>("startFrame");
+            .Property<&FlipbookSettings::startFrame>("startFrame")
+            .Property<&FlipbookSettings::randomStart>("randomStart")
+            .PropAttribute("displayName", String(u8"Random Start"))
+            .PropAttribute("description", String(u8"Each particle starts on a random cell"));
     }
 
     // Member hook: has private access to m_initializers and m_behaviors.

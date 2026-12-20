@@ -396,6 +396,7 @@ export namespace particles
             const f32 modeF = OrientationMode(sys.renderMode);
             const f32 softDist = sys.softParticles ? sys.softDistance : 0.0f; // 0: no soft fade
             const bool flip = sys.flipbook.IsActive();
+            CPUStream<f32>* flipStarts = (flip && sys.flipbook.randomStart) ? st.FlipbookStarts() : nullptr;
             const i32 alive = sys.AliveCount();
             const Float4x4 xform =
                 sys.simulationSpace == ParticleSpace::Local ? m_emitterWorld : Float4x4::Identity();
@@ -424,7 +425,8 @@ export namespace particles
                 const f32 lifeRatio = (ages != nullptr && lifes != nullptr && (*lifes)[i] > 0.0f)
                                           ? ((*ages)[i] / (*lifes)[i])
                                           : 0.0f;
-                o.uvRect = flip ? sys.flipbook.FrameUV(lifeRatio, (*ages)[i])
+                o.uvRect = flip ? sys.flipbook.FrameUV(lifeRatio, (*ages)[i],
+                                                       (flipStarts != nullptr) ? (*flipStarts)[i] : 0.0f)
                                 : Float4{0.0f, 0.0f, 1.0f, 1.0f};
                 Float3 v = (stretch && vels != nullptr) ? (*vels)[i] : Float3::Zero;
                 if (localXform && stretch)
