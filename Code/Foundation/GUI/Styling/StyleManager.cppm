@@ -125,6 +125,7 @@ export namespace foundation::gui
             m_subtrees.PushBack(SubtreeSheet{ref, core::Move(sheet)});
             root.MarkStyleDirty(true);
             m_relationsKnown = false;
+            m_fontFacesLoaded = false; // a page's sheet may name faces of its own
             return true;
         }
         void RemoveSubtreeSheet(Node& root)
@@ -840,24 +841,30 @@ export namespace foundation::gui
             }
         }
 
-        // Loads the sheets' @font-face through the host's loader, each under the name ChooseFace
-        // looks for (the family, its weight's name, " Italic").
+        // Loads the sheets' @font-face through the host's loader (the user agent's, the GUI's and
+        // each page's), each under the name ChooseFace looks for (the family, its weight's name,
+        // " Italic").
         void LoadFontFaces()
         {
             m_fontFacesLoaded = true;
             if (!m_fontFaceLoader)
                 return;
-            const StyleSheet* const sheets[] = {&m_userAgent, &m_sheet};
-            for (const StyleSheet* sheet : sheets)
-                for (const FontFaceRule& rule : sheet->FontFaces())
-                {
-                    core::String face = detail::WithSuffix(rule.Family.AsView(), detail::WeightSuffix(rule.Weight));
-                    if (rule.Italic)
-                        face.Append(core::StringView(u8" Italic"));
-                    if (m_fontService != nullptr && m_fontService->HasFamily(face.AsView()))
-                        continue;
-                    (void)m_fontFaceLoader(face.AsView(), rule.Source.AsView());
-                }
+            LoadFontFaces(m_userAgent);
+            LoadFontFaces(m_sheet);
+            for (const SubtreeSheet& subtree : m_subtrees)
+                LoadFontFaces(subtree.Sheet);
+        }
+        void LoadFontFaces(const StyleSheet& sheet)
+        {
+            for (const FontFaceRule& rule : sheet.FontFaces())
+            {
+                core::String face = detail::WithSuffix(rule.Family.AsView(), detail::WeightSuffix(rule.Weight));
+                if (rule.Italic)
+                    face.Append(core::StringView(u8" Italic"));
+                if (m_fontService != nullptr && m_fontService->HasFamily(face.AsView()))
+                    continue;
+                (void)m_fontFaceLoader(face.AsView(), rule.Source.AsView());
+            }
         }
 
         // Finds a @keyframes by name: in the innermost subtree sheet first, then the GUI's sheet,

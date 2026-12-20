@@ -65,6 +65,34 @@ TEST_CASE("font face: the loader is asked once per face per sheet, under the nam
     CHECK(asked.Size() == 3u); // not asked again for the same sheet
 }
 
+TEST_CASE("font face: a page's sheet has its faces asked for when it is set")
+{
+    fonts::TrueTypeFontService service{DefaultAllocator()};
+    Array<String> asked;
+    StyleManager styles;
+    styles.SetFontService(&service);
+    styles.SetFontFaceLoader(
+        [&](StringView face, StringView source)
+        {
+            String line(face);
+            line += StringView(u8"=");
+            line += source;
+            asked.PushBack(Move(line));
+            return false;
+        });
+    RefPtr<SceneRoot> root = MakeRef<SceneRoot>(DefaultAllocator(), MakeRef<GUIContext>(DefaultAllocator()));
+    RefPtr<Panel> page = MakeRef<Panel>(DefaultAllocator());
+    root->AddChild(page.Get());
+    styles.ApplyTree(*root.Get());
+    CHECK(asked.IsEmpty());
+    REQUIRE(styles.SetSubtreeSheet(*page.Get(), CSSParser::Parse(StringView(u8"@font-face { font-family: Title; src: url(t.ttf); font-weight: 600; }"))));
+    styles.ApplyTree(*root.Get());
+    REQUIRE(asked.Size() == 1u);
+    CHECK(asked[0] == StringView(u8"Title SemiBold=t.ttf"));
+    styles.ApplyTree(*root.Get());
+    CHECK(asked.Size() == 1u);
+}
+
 TEST_CASE("font face: a face loaded through the host draws the label that asks for its weight")
 {
     fonts::TrueTypeFontService service{DefaultAllocator()};
