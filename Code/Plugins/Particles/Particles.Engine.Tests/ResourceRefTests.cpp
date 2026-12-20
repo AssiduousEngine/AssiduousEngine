@@ -22,6 +22,7 @@ import engine.render; // CameraComponentManager (the primary camera the manager 
 import foundation.scene;
 import foundation.scene.resource;
 import foundation.render; // ExtractedScene (what the manager extracts into)
+import foundation.geometry; // Primitives (a mesh for mesh particles)
 import foundation.script.facades; // script::Entity (what scene.particles takes)
 import foundation.xml;
 import foundation.xml.serialization; // an older component record, read from its text
@@ -462,6 +463,53 @@ TEST_CASE("particles: a trail lays its texture along its length when stretched")
             CHECK(most == 1.0f);
         }
     }
+}
+
+// A mesh particle scales by its size with separate axes: x across and through the mesh, y up it,
+// times the mesh scale.
+TEST_CASE("particles: a mesh particle takes its height from its size's y")
+{
+    particles::RegisterParticleEffectResource();
+    scene::Scene sceneObj{DefaultAllocator()};
+    auto* manager = sceneObj.AddSystem<particles::ParticleEffectComponentManager>();
+
+    RefPtr<particles::ParticleEffectResource> res =
+        MakeRef<particles::ParticleEffectResource>(DefaultAllocator());
+    particles::ParticleSystem& sys = res->Effect().AddSystem(4);
+    sys.renderMode = particles::ParticleRenderMode::Mesh;
+    sys.AddInitializer<particles::LifetimeInitializer>().lifetime = particles::RangeFloat{5.0f, 5.0f};
+    (void)sys.AddInitializer<particles::SizeInitializer>();
+    sys.emitter.mode = particles::EmissionMode::Burst;
+    sys.emitter.burstCount = 1;
+
+    RefPtr<foundation::geometry::StaticMesh> cube = foundation::geometry::Primitives::Cube(DefaultAllocator());
+    const scene::EntityHandle e = sceneObj.CreateEntity(u8"Shards");
+    particles::ParticleEffectComponent& c = manager->Add(e);
+    c.effectAsset = res.Get();
+    c.mesh = cube.Get();
+    c.meshScale = 2.0f;
+    sceneObj.Update(0.016f);
+
+    REQUIRE(c.instance.Get() != nullptr);
+    particles::ParticleSystem* live = c.instance->Effect().GetSystem(0);
+    REQUIRE(live->AliveCount() == 1);
+    (*live->Streams().Sizes())[0] = Float2{0.25f, 1.0f};
+    (*live->Streams().Positions())[0] = Float3::Zero;
+    if (particles::CPUStream<f32>* rotations = live->Streams().Rotations())
+    {
+        (*rotations)[0] = 0.0f;
+    }
+
+    foundation::render::ExtractedScene snapshot{DefaultAllocator()};
+    manager->ExtractRenderData(snapshot);
+    REQUIRE(snapshot.Items().Size() == 1u);
+    const auto* data = static_cast<const foundation::render::MultiMeshRenderData*>(snapshot.Items()[0]);
+    REQUIRE(data->instanceCount == 1u);
+    const Float4x4& world = data->transforms[0];
+    auto row = [&](i32 r) { return Length(Float3{world.m[r][0], world.m[r][1], world.m[r][2]}); };
+    CHECK(row(0) == doctest::Approx(0.5f));
+    CHECK(row(1) == doctest::Approx(2.0f));
+    CHECK(row(2) == doctest::Approx(0.5f));
 }
 
 TEST_CASE("particles: the manager takes its camera position from the scene's primary camera")

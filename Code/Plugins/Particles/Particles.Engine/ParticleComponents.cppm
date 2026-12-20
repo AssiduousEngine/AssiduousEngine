@@ -66,7 +66,8 @@ export namespace particles
         UniquePtr<ParticleEffectInstance> instance;
         rhi::TextureViewHandle texture{}; // billboard atlas (borrowed); null = untextured (soft dot)
         // Mesh-mode systems (ParticleRenderMode::Mesh) draw this mesh per particle through the instanced-
-        // mesh path. Held while attached; per-particle transform = position * axis/rotation * (size*meshScale).
+        // mesh path. Held while attached; per-particle transform = position * axis/rotation *
+        // (size.x, size.y, size.x) * meshScale.
         foundation::resource::Ref<geometry::StaticMesh> mesh;
         foundation::resource::Ref<materials::Material> material;
         f32 meshScale = 1.0f;
@@ -797,10 +798,12 @@ export namespace particles
             for (i32 i = 0; i < alive; ++i)
             {
                 const Float3 p = (pos != nullptr) ? (*pos)[i] : Float3::Zero;
-                const f32 sz = ((sizes != nullptr) ? (*sizes)[i].x : 0.1f) * meshScale;
+                // Its height from the size's y and its width and depth from x, so a size authored
+                // with separate axes squashes or stretches the mesh as it does a billboard.
+                const Float2 sz = ((sizes != nullptr) ? (*sizes)[i] : Float2{0.1f, 0.1f}) * meshScale;
                 Transform t;
                 t.position = p;
-                t.scale = Float3{sz, sz, sz};
+                t.scale = Float3{sz.x, sz.y, sz.x};
                 if (rots != nullptr)
                 {
                     const Float3 axis = (axes != nullptr) ? (*axes)[i] : Float3::UnitY;

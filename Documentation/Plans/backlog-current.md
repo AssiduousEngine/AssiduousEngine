@@ -240,10 +240,6 @@
 
 ## Engine
 
-- **Particles, from a battle-effects proof** (reported 2026-12-20 on the C# port, each checked
-  against this engine's code; in priority order; P = `Code/Plugins/Particles`):
-  - P1, wrong output or blocks common effects:
-    11. **Non-uniform scale for mesh particles** (only `size.x` is used, around :791).
 - **C# on Android** (user 2026-11-30: within the next two releases, beta.6 or beta.7): C# scripting
   left Android and iOS out by scope (`../Archive/dotnet-scripting-history.md`, "NativeAOT's support
   there is its own question"); the `csharp` plugin's manifest leaves Android out, so the editor does
