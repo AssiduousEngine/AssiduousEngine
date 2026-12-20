@@ -119,7 +119,62 @@ namespace
         {
             (void)scene;
             (void)entity;
-            out.PushBack(PropertyTargetInfo{String(u8"dial"), &TypeOf<GlowSettings>()});
+            out.PushBack(PropertyTargetInfo{String(u8"dial"), &TypeOf<GlowSettings>(), {}});
+        }
+    };
+
+    // A source whose properties are not fields: it binds a path as a key and knows each one's
+    // type, "gust" a float and "haze" of any kind (its type left to each write).
+    class KeyedSource final : public PropertyTargetSource
+    {
+    public:
+        mutable f32 gust = 0.0f;
+
+        [[nodiscard]] StringView Id() const noexcept override { return u8"keyed"; }
+        [[nodiscard]] bool NeedsEntity() const noexcept override { return false; }
+        [[nodiscard]] bool Resolve(scene::Scene& scene, StringView target, TrackTarget& out) const override
+        {
+            (void)scene;
+            (void)out;
+            return target == StringView(u8"wind");
+        }
+        void Bind(TrackTarget& target, StringView propertyPath) const override
+        {
+            target.binding = PropertyBinding{};
+            if (propertyPath == StringView(u8"gust"))
+            {
+                target.binding.key = String(propertyPath);
+                target.binding.keyType = &TypeOf<f32>();
+            }
+            else if (propertyPath == StringView(u8"haze"))
+            {
+                target.binding.key = String(propertyPath);
+            }
+        }
+        [[nodiscard]] Variant Read(scene::Scene& scene, const TrackTarget& target, scene::EntityHandle entity) const override
+        {
+            (void)scene;
+            (void)target;
+            (void)entity;
+            return Variant::From(gust);
+        }
+        bool Write(scene::Scene& scene, const TrackTarget& target, scene::EntityHandle entity, const Variant& value) const override
+        {
+            (void)scene;
+            (void)entity;
+            if (target.binding.key != StringView(u8"gust") || !value.Is<f32>())
+                return false;
+            gust = value.Get<f32>();
+            return true;
+        }
+        void Targets(scene::Scene& scene, scene::EntityHandle entity, Array<PropertyTargetInfo>& out) const override
+        {
+            (void)scene;
+            (void)entity;
+            PropertyTargetInfo info;
+            info.name = String(u8"wind");
+            info.properties.PushBack(PropertyTargetProperty{String(u8"gust"), TrackValueKind::Float});
+            out.PushBack(Move(info));
         }
     };
 
@@ -236,6 +291,45 @@ TEST_CASE("target source: a source registered by a domain resolves, is listed, a
     // The two built in can be neither replaced nor taken back.
     UnregisterPropertyTargetSource(kSettingsSource);
     CHECK(FindPropertyTargetSource(kSettingsSource) != nullptr);
+}
+
+TEST_CASE("target source: a source binds a property by key where it has no fields, and a static one registers borrowed")
+{
+    static const KeyedSource keyed;
+    RegisterPropertyTargetSource(keyed);
+    CHECK(FindPropertyTargetSource(u8"keyed") == &keyed);
+    scene::Scene world{DefaultAllocator()};
+
+    PropertyTrack gust;
+    gust.source = String(u8"keyed");
+    gust.target = String(u8"wind");
+    gust.propertyPath = String(u8"gust");
+    gust.kind = TrackValueKind::Float;
+    TrackTarget target = ResolveTrackTarget(world, gust);
+    REQUIRE(target.IsResolved());
+    CHECK(target.name == String(u8"wind"));
+    CHECK(target.binding.chain.IsEmpty());
+    CHECK(WriteTrackTarget(world, target, scene::EntityHandle{}, Variant::From(0.5f)));
+    CHECK(keyed.gust == doctest::Approx(0.5f));
+
+    gust.kind = TrackValueKind::Color;
+    CHECK(ResolveTrackTarget(world, gust).status == TrackTargetStatus::KindMismatch);
+
+    PropertyTrack haze = gust;
+    haze.propertyPath = String(u8"haze");
+    CHECK(ResolveTrackTarget(world, haze).IsResolved()); // a key of no fixed type leaves the kind to the source
+
+    CHECK(ResolveTrackTarget(world, u8"keyed", u8"wind", u8"calm").status == TrackTargetStatus::UnknownProperty);
+    CHECK(ResolveTrackTarget(world, u8"keyed", u8"rain", u8"gust").status == TrackTargetStatus::UnknownTarget);
+
+    Array<PropertyTargetInfo> targets;
+    keyed.Targets(world, scene::EntityHandle{}, targets);
+    REQUIRE(targets.Size() == 1);
+    REQUIRE(targets[0].properties.Size() == 1);
+    CHECK(targets[0].properties[0].path == String(u8"gust"));
+
+    UnregisterPropertyTargetSource(u8"keyed");
+    CHECK(FindPropertyTargetSource(u8"keyed") == nullptr);
 }
 
 TEST_CASE("target source: a track keeps its source and target, and one saved before sources reads as a component")

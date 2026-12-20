@@ -318,14 +318,14 @@ namespace foundation::propertyanimation
             void Targets(foundation::scene::Scene& scene, foundation::scene::EntityHandle entity,
                          Array<PropertyTargetInfo>& out) const override
             {
-                out.PushBack(PropertyTargetInfo{String(kTransformTarget), &TypeOf<Transform>()});
+                out.PushBack(PropertyTargetInfo{String(kTransformTarget), &TypeOf<Transform>(), {}});
                 scene.ForEachManager(
                     [&](foundation::scene::ComponentManagerBase& manager)
                     {
                         const TypeInfo* type = manager.ComponentType();
                         if (type != nullptr && type->name != nullptr && manager.HasComponent(entity))
                         {
-                            out.PushBack(PropertyTargetInfo{String(reinterpret_cast<const utf8char*>(type->name)), type});
+                            out.PushBack(PropertyTargetInfo{String(reinterpret_cast<const utf8char*>(type->name)), type, {}});
                         }
                     });
             }
@@ -403,7 +403,7 @@ namespace foundation::propertyanimation
                     {
                         if (system.SettingsType() != nullptr && !system.SettingsId().IsEmpty())
                         {
-                            out.PushBack(PropertyTargetInfo{String(system.SettingsId()), system.SettingsType()});
+                            out.PushBack(PropertyTargetInfo{String(system.SettingsId()), system.SettingsType(), {}});
                         }
                     });
             }
@@ -433,16 +433,17 @@ namespace foundation::propertyanimation
                 {
                     return;
                 }
-                ScopedLock lock(m_lock);
-                for (UniquePtr<PropertyTargetSource>& held : m_added)
+                const PropertyTargetSource* found = source.Get();
+                Add(Held{Move(source), found});
+            }
+
+            void Register(const PropertyTargetSource& source)
+            {
+                if (IsBuiltIn(source.Id()))
                 {
-                    if (held->Id() == source->Id())
-                    {
-                        held = Move(source);
-                        return;
-                    }
+                    return;
                 }
-                m_added.PushBack(Move(source));
+                Add(Held{UniquePtr<PropertyTargetSource>{}, &source});
             }
 
             void Unregister(StringView id)
@@ -450,7 +451,7 @@ namespace foundation::propertyanimation
                 ScopedLock lock(m_lock);
                 for (usize i = 0; i < m_added.Size(); ++i)
                 {
-                    if (m_added[i]->Id() == id)
+                    if (m_added[i].source->Id() == id)
                     {
                         m_added.RemoveAt(i);
                         return;
@@ -469,11 +470,11 @@ namespace foundation::propertyanimation
                     return &m_settings;
                 }
                 ScopedLock lock(m_lock);
-                for (const UniquePtr<PropertyTargetSource>& held : m_added)
+                for (const Held& held : m_added)
                 {
-                    if (held->Id() == id)
+                    if (held.source->Id() == id)
                     {
-                        return held.Get();
+                        return held.source;
                     }
                 }
                 return nullptr;
@@ -485,20 +486,41 @@ namespace foundation::propertyanimation
                 all.PushBack(&m_component);
                 all.PushBack(&m_settings);
                 ScopedLock lock(m_lock);
-                for (const UniquePtr<PropertyTargetSource>& held : m_added)
+                for (const Held& held : m_added)
                 {
-                    all.PushBack(held.Get());
+                    all.PushBack(held.source);
                 }
                 return all;
             }
 
         private:
+            // A registered source: owned, or borrowed from a domain that keeps it for the process.
+            struct Held
+            {
+                UniquePtr<PropertyTargetSource> owned;
+                const PropertyTargetSource* source = nullptr;
+            };
+
+            void Add(Held held)
+            {
+                ScopedLock lock(m_lock);
+                for (Held& existing : m_added)
+                {
+                    if (existing.source->Id() == held.source->Id())
+                    {
+                        existing = Move(held);
+                        return;
+                    }
+                }
+                m_added.PushBack(Move(held));
+            }
+
             [[nodiscard]] static bool IsBuiltIn(StringView id) noexcept { return id == kComponentSource || id == kSettingsSource; }
 
             ComponentTargetSource m_component;
             SettingsTargetSource m_settings;
             Mutex m_lock;
-            Array<UniquePtr<PropertyTargetSource>> m_added;
+            Array<Held> m_added;
         };
 
         [[nodiscard]] SourceRegistry& Sources()
@@ -509,6 +531,7 @@ namespace foundation::propertyanimation
     }
 
     void RegisterPropertyTargetSource(UniquePtr<PropertyTargetSource> source) { Sources().Register(Move(source)); }
+    void RegisterPropertyTargetSource(const PropertyTargetSource& source) { Sources().Register(source); }
     void UnregisterPropertyTargetSource(StringView id) { Sources().Unregister(id); }
     const PropertyTargetSource* FindPropertyTargetSource(StringView id) { return Sources().Find(id); }
     Array<const PropertyTargetSource*> PropertyTargetSources() { return Sources().All(); }
@@ -516,20 +539,21 @@ namespace foundation::propertyanimation
     TrackTarget ResolveTrackTarget(foundation::scene::Scene& scene, StringView source, StringView target, StringView propertyPath)
     {
         TrackTarget resolved;
+        resolved.name = String(target);
         resolved.source = FindPropertyTargetSource(source.IsEmpty() ? kComponentSource : source);
         if (resolved.source == nullptr)
         {
             resolved.status = TrackTargetStatus::UnknownSource;
             return resolved;
         }
-        if (!resolved.source->Resolve(scene, target, resolved) || resolved.type == nullptr)
+        if (!resolved.source->Resolve(scene, target, resolved))
         {
             resolved.object = nullptr;
             resolved.type = nullptr;
             resolved.status = TrackTargetStatus::UnknownTarget;
             return resolved;
         }
-        resolved.binding = ResolveBinding(*resolved.type, propertyPath);
+        resolved.source->Bind(resolved, propertyPath);
         resolved.status = resolved.binding.IsResolved() ? TrackTargetStatus::Resolved : TrackTargetStatus::UnknownProperty;
         return resolved;
     }
@@ -537,7 +561,9 @@ namespace foundation::propertyanimation
     TrackTarget ResolveTrackTarget(foundation::scene::Scene& scene, const PropertyTrack& track)
     {
         TrackTarget target = ResolveTrackTarget(scene, track.source.AsView(), track.target.AsView(), track.propertyPath.AsView());
-        if (target.IsResolved() && target.binding.chain[target.binding.chain.Size() - 1]->type != LeafTypeOf(track.kind))
+        // A key whose type varies by entity has none here; its source refuses a wrong write.
+        const TypeInfo* leaf = target.binding.LeafType();
+        if (target.IsResolved() && leaf != nullptr && leaf != LeafTypeOf(track.kind))
         {
             target.status = TrackTargetStatus::KindMismatch;
         }

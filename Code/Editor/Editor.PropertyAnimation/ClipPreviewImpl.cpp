@@ -28,6 +28,22 @@ namespace editor
             return type != nullptr && type->name != nullptr && type->name[0] != '<';
         }
 
+        // A source's target: the properties it lists itself (a material slot's), or its reflected
+        // type's animatable leaves.
+        void CollectTargetProperties(StringView source, const propanim::PropertyTargetInfo& target,
+                                     Array<AnimatablePropertyInfo>& out)
+        {
+            if (!target.properties.IsEmpty())
+            {
+                for (const propanim::PropertyTargetProperty& property : target.properties)
+                    out.PushBack(AnimatablePropertyInfo{String(source), target.name, property.path, property.kind});
+            }
+            else if (IsReflectedType(target.type))
+            {
+                CollectAnimatableProperties(source, target.name.AsView(), *target.type, out);
+            }
+        }
+
         void CollectInto(StringView source, StringView target, const TypeInfo& type, const TypeInfo& current, const String& prefix,
                          Array<AnimatablePropertyInfo>& out)
         {
@@ -102,8 +118,7 @@ namespace editor
             Array<propanim::PropertyTargetInfo> targets;
             source->Targets(*m_scene, handle, targets);
             for (const propanim::PropertyTargetInfo& target : targets)
-                if (IsReflectedType(target.type))
-                    CollectAnimatableProperties(source->Id(), target.name.AsView(), *target.type, seeds);
+                CollectTargetProperties(source->Id(), target, seeds);
         }
         return seeds;
     }
@@ -118,8 +133,7 @@ namespace editor
             Array<propanim::PropertyTargetInfo> targets;
             source->Targets(*m_scene, scene::EntityHandle{}, targets);
             for (const propanim::PropertyTargetInfo& target : targets)
-                if (IsReflectedType(target.type))
-                    CollectAnimatableProperties(source->Id(), target.name.AsView(), *target.type, seeds);
+                CollectTargetProperties(source->Id(), target, seeds);
         }
         return seeds;
     }

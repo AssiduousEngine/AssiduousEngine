@@ -223,12 +223,22 @@ export namespace foundation::propertyanimation
     // A resolved property path: the chain of PropertyInfo from the component type down to the leaf.
     // PropertyInfo pointers are stable static type metadata, so caching the chain is safe; the nested
     // sub-instance addresses are re-walked on every write, because a raw component or sub-object
-    // pointer does not survive a structural change. An empty chain means unresolved.
+    // pointer does not survive a structural change. A source whose properties are not fields (a
+    // material's, named by its shader) binds a `key` instead, with the type a track writes, or none
+    // when that depends on each entity (its source then refuses a write of the wrong kind). An
+    // empty chain and key means unresolved.
     struct PropertyBinding
     {
         Array<const PropertyInfo*> chain;
+        String key;
+        const TypeInfo* keyType = nullptr;
 
-        [[nodiscard]] bool IsResolved() const noexcept { return !chain.IsEmpty(); }
+        [[nodiscard]] bool IsResolved() const noexcept { return !chain.IsEmpty() || !key.IsEmpty(); }
+        // The type a track writes: the chain's last property's, or the key's (null when it varies).
+        [[nodiscard]] const TypeInfo* LeafType() const noexcept
+        {
+            return !chain.IsEmpty() ? chain[chain.Size() - 1]->type : keyType;
+        }
     };
 
     // Resolve a dot-joined `propertyPath` against `componentType`, walking Nested properties for the
@@ -278,6 +288,7 @@ export namespace foundation::propertyanimation
     struct TrackTarget
     {
         const PropertyTargetSource* source = nullptr;
+        String name; // the target's name as the track gives it (a component's, a material slot's)
         void* object = nullptr;
         const TypeInfo* type = nullptr;
         PropertyBinding binding;
@@ -296,12 +307,22 @@ export namespace foundation::propertyanimation
         virtual void Restored() = 0;
     };
 
-    // A target a source offers on a scene, for the editors: its name (a track's `target`) and the
-    // reflected type whose animatable leaves its tracks can key.
+    // A property a source lists itself for a target with no type to walk: its path and the kind a
+    // track of it writes.
+    struct PropertyTargetProperty
+    {
+        String path;
+        TrackValueKind kind = TrackValueKind::Float;
+    };
+
+    // A target a source offers on a scene, for the editors: its name (a track's `target`) and either
+    // the reflected type whose animatable leaves its tracks can key, or the properties its source
+    // lists itself (a material's, named by its shader).
     struct PropertyTargetInfo
     {
         String name;
         const TypeInfo* type = nullptr;
+        Array<PropertyTargetProperty> properties;
     };
 
     // Finds the targets of tracks that name it. Property animation registers `component` and
@@ -320,6 +341,13 @@ export namespace foundation::propertyanimation
         // again, null when it needs nothing) and `out.type` (what the path walks). False when the
         // scene has no such target.
         [[nodiscard]] virtual bool Resolve(foundation::scene::Scene& scene, StringView target, TrackTarget& out) const = 0;
+        // Binds `propertyPath` on a resolved target into `target.binding`: by default a walk of
+        // `target.type`'s properties; a source whose properties are not fields binds a key. Leaves
+        // the binding unresolved for a path it does not know.
+        virtual void Bind(TrackTarget& target, StringView propertyPath) const
+        {
+            target.binding = target.type != nullptr ? ResolveBinding(*target.type, propertyPath) : PropertyBinding{};
+        }
         // The target's value, through `target.binding`; empty when there is none to read (the
         // entity lacks the component).
         [[nodiscard]] virtual Variant Read(foundation::scene::Scene& scene, const TrackTarget& target,
@@ -351,6 +379,8 @@ export namespace foundation::propertyanimation
 
     // Registers `source`, replacing one of the same id. A domain or a plugin calls it as it loads.
     void RegisterPropertyTargetSource(UniquePtr<PropertyTargetSource> source);
+    // Registers a source its domain keeps for the process (a static one), borrowed, not owned.
+    void RegisterPropertyTargetSource(const PropertyTargetSource& source);
     // Takes back the source of `id` (as its domain or plugin unloads). The two built in stay.
     void UnregisterPropertyTargetSource(StringView id);
     // The source registered under `id`, or null.
