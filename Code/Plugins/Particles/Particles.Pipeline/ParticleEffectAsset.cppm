@@ -100,8 +100,9 @@ export namespace particles
         // v11: the lifetime colour curves scale the start colour (data version 7).
         // v12: a flipbook's random start (data version 8).
         // v13: a sub-emitter's every (data version 9).
+        // v14: a trail's texture mode (data version 10).
         // Each bump makes stale products re-cook in the new format (the strict reader needs the new keys).
-        [[nodiscard]] u32 Version() const override { return 13; }
+        [[nodiscard]] u32 Version() const override { return 14; }
         // What each system draws with is a runtime reference (the factory binds it at load): its
         // texture, its mesh and its materials, by id, or a texture by its edit-time path. Declared
         // so a cook of the effect cooks them too (otherwise a scene's first cook would reach the

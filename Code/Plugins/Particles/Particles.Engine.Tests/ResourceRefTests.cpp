@@ -406,6 +406,64 @@ TEST_CASE("particles: a system's depth bias reaches its billboards")
     CHECK(data->instances[1].depthBias == doctest::Approx(0.75f));
 }
 
+// A ribbon draws its texture's centre column along its length by default, and stretched over it,
+// newest to oldest, in Stretch; across it the texture's top to bottom either way.
+TEST_CASE("particles: a trail lays its texture along its length when stretched")
+{
+    particles::RegisterParticleEffectResource();
+    const particles::TrailTextureMode modes[] = {particles::TrailTextureMode::Column,
+                                                 particles::TrailTextureMode::Stretch};
+    for (const particles::TrailTextureMode mode : modes)
+    {
+        scene::Scene sceneObj{DefaultAllocator()};
+        auto* manager = sceneObj.AddSystem<particles::ParticleEffectComponentManager>();
+
+        RefPtr<particles::ParticleEffectResource> res =
+            MakeRef<particles::ParticleEffectResource>(DefaultAllocator());
+        particles::ParticleSystem& sys = res->Effect().AddSystem(4);
+        sys.renderMode = particles::ParticleRenderMode::Trail;
+        sys.AddInitializer<particles::LifetimeInitializer>().lifetime = particles::RangeFloat{10.0f, 10.0f};
+        sys.AddInitializer<particles::VelocityInitializer>().baseVelocity = Float3{4.0f, 0.0f, 0.0f};
+        sys.emitter.mode = particles::EmissionMode::Burst;
+        sys.emitter.burstCount = 1;
+        sys.trail.enabled = true;
+        sys.trail.textureMode = mode;
+
+        const scene::EntityHandle e = sceneObj.CreateEntity(u8"Bolt");
+        sceneObj.SetLocalPosition(e, Float3{0.0f, 0.0f, -10.0f});
+        manager->Add(e).effectAsset = res.Get();
+        for (i32 step = 0; step < 8; ++step)
+        {
+            sceneObj.Update(0.05f);
+        }
+
+        foundation::render::ExtractedScene snapshot{DefaultAllocator()};
+        manager->ExtractRenderData(snapshot);
+        REQUIRE(snapshot.Items().Size() == 1u);
+        const auto* trail = static_cast<const particles::ParticleTrailRenderData*>(snapshot.Items()[0]);
+        REQUIRE(trail->vertexCount > 0u);
+        f32 least = 1.0f;
+        f32 most = 0.0f;
+        for (u32 i = 0; i < trail->vertexCount; ++i)
+        {
+            const Float2 uv = trail->vertices[i].texCoord;
+            least = Min(least, uv.x);
+            most = Max(most, uv.x);
+            CHECK((uv.y == 0.0f || uv.y == 1.0f));
+        }
+        if (mode == particles::TrailTextureMode::Column)
+        {
+            CHECK(least == 0.5f);
+            CHECK(most == 0.5f);
+        }
+        else
+        {
+            CHECK(least == 0.0f);
+            CHECK(most == 1.0f);
+        }
+    }
+}
+
 TEST_CASE("particles: the manager takes its camera position from the scene's primary camera")
 {
     // The alpha sort and the trail ribbons work from this point; it must follow the scene's primary

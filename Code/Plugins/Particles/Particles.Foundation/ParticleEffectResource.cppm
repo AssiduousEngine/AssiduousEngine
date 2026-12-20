@@ -214,7 +214,8 @@ export namespace particles
         {
             core::Serialize(ar, "stretch", sys->stretchScale);
         }
-        core::Serialize(ar, "trail", sys->trail);
+        ar.Key("trail");
+        Serialize(ar, sys->trail, layout);
         ar.Key("flipbook");
         Serialize(ar, sys->flipbook, layout);
         core::Serialize(ar, "prewarm", sys->prewarmTime);
@@ -430,8 +431,8 @@ export namespace particles
     // system owns its sub-emitters; there are no effect-level links. v3: each system its stretch
     // scale. v4: each emitter its start delay. v5: each system its offset. v6: each system its
     // depth bias. v7: the lifetime colour curves scale the start colour. v8: a flipbook's random
-    // start. v9: a sub-emitter's every. Each bump cooks effects again.
-    RTTI_DEFINE_OBJECT_VERSIONED(ParticleEffectResource, "rtti::particles", 9)
+    // start. v9: a sub-emitter's every. v10: a trail's texture mode. Each bump cooks effects again.
+    RTTI_DEFINE_OBJECT_VERSIONED(ParticleEffectResource, "rtti::particles", 10)
 }
 
 export namespace particles

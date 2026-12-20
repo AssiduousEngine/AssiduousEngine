@@ -484,6 +484,14 @@ export namespace particles
     // A Trail-render-mode system records each particle's position history into a ring buffer; the
     // render extractor expands those points into a camera-facing ribbon. Settings are per-system.
 
+    // How a trail ribbon lays its texture along its length (across it, the texture's top to bottom
+    // either way).
+    enum class TrailTextureMode : u8
+    {
+        Column,  // the texture's centre column along the whole ribbon: a soft dot's opaque middle
+        Stretch  // the texture's width laid along the ribbon, newest end to oldest: a streak
+    };
+
     struct TrailSettings
     {
         bool enabled = false;
@@ -495,6 +503,7 @@ export namespace particles
         f32 minVertexDistance = 0.05f; // also record when the particle moves at least this far
         bool useParticleColor = true;  // tint by the particle's color, else trailColor
         Float4 trailColor{1.0f, 1.0f, 1.0f, 1.0f};
+        TrailTextureMode textureMode = TrailTextureMode::Column;
 
         [[nodiscard]] constexpr bool IsActive() const noexcept { return enabled && maxPoints >= 2; }
         [[nodiscard]] static TrailSettings Default() noexcept { return TrailSettings{}; }
@@ -666,10 +675,12 @@ export namespace particles
     // 6: the colour and alpha lifetime curves scale the start colour, where they replaced it (see
     // KeepOlderCurveColours). 7: a flipbook's random start (older ones start every particle
     // alike). 8: a sub-emitter's every, for the interval and distance triggers. A cooked product
-    // is always written and read in this one.
-    inline constexpr u32 kParticleEffectLayout = 8;
+    // is always written and read in this one. 9: a trail's texture mode (older trails keep the
+    // column).
+    inline constexpr u32 kParticleEffectLayout = 9;
 
-    inline void Serialize(ISerializer& ar, TrailSettings& t)
+    // In the effect's `layout`: textureMode from 9.
+    inline void Serialize(ISerializer& ar, TrailSettings& t, u32 layout = kParticleEffectLayout)
     {
         core::Serialize(ar, "enabled", t.enabled);
         core::Serialize(ar, "maxPoints", t.maxPoints);
@@ -680,6 +691,10 @@ export namespace particles
         core::Serialize(ar, "minVertexDistance", t.minVertexDistance);
         core::Serialize(ar, "useParticleColor", t.useParticleColor);
         core::Serialize(ar, "trailColor", t.trailColor);
+        if (layout >= 9)
+        {
+            core::Serialize(ar, "textureMode", t.textureMode);
+        }
     }
     // In the effect's `layout`: randomStart from 7.
     inline void Serialize(ISerializer& ar, FlipbookSettings& f, u32 layout = kParticleEffectLayout)

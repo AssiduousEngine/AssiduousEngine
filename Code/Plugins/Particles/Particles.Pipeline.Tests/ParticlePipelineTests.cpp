@@ -290,6 +290,8 @@ namespace
         StringBuilder older;
         older.Append(u8"<u32 name=\"version\">").AppendUInt(version).Append(u8"</u32>");
         String out = ReplaceOnce(text, current.View(), older.View());
+        if (version < 9)
+            out = WithoutField(out, u8"textureMode");
         if (version < 8)
             out = WithoutField(out, u8"every");
         if (version < 7)
@@ -357,8 +359,8 @@ TEST_CASE("particles.pipeline: a start delay persists, and a version 2 asset has
     (void)RemoveDirectoryRecursive(u8"scratch_pfx_delay_db");
 }
 
-// A system's offset, depth bias, flipbook random start and sub-emitter every persist through the
-// asset's text; the same asset as an older layout wrote it reads with none of what came after, and
+// A system's offset, depth bias, flipbook random start, sub-emitter every and trail texture mode
+// persist through the asset's text; the same asset as an older layout wrote it reads with none of what came after, and
 // nothing after them shifts.
 TEST_CASE("particles.pipeline: a system's newer fields persist, and older assets have none")
 {
@@ -376,6 +378,7 @@ TEST_CASE("particles.pipeline: a system's newer fields persist, and older assets
         flash.depthBias = 0.4f;
         flash.flipbook.enabled = true;
         flash.flipbook.randomStart = true;
+        flash.trail.textureMode = TrailTextureMode::Stretch;
         (void)asset.Effect().AddSystem(16); // what the link spawns into
         SubEmitterLink shed = SubEmitterLink::Default();
         shed.trigger = ParticleEventType::Distance;
@@ -413,6 +416,14 @@ TEST_CASE("particles.pipeline: a system's newer fields persist, and older assets
         CHECK(read->Effect().GetSystem(0)->flipbook.randomStart);
         REQUIRE(read->Effect().GetSystem(0)->subEmitters.Size() == 1u);
         CHECK(read->Effect().GetSystem(0)->subEmitters[0].every == doctest::Approx(0.75f));
+        CHECK(read->Effect().GetSystem(0)->trail.textureMode == TrailTextureMode::Stretch);
+
+        // Written before a trail had its texture mode: the column, and its every still read.
+        RefPtr<ISerializable> column = readText(AsVersion(text, 8));
+        auto* readColumn = Cast<ParticleEffectAsset>(column.Get());
+        REQUIRE(readColumn != nullptr);
+        CHECK(readColumn->Effect().GetSystem(0)->trail.textureMode == TrailTextureMode::Column);
+        CHECK(readColumn->Effect().GetSystem(0)->subEmitters[0].every == doctest::Approx(0.75f));
 
         // Written before a link had its every: the default, and the link otherwise whole.
         RefPtr<ISerializable> untimed = readText(AsVersion(text, 7));

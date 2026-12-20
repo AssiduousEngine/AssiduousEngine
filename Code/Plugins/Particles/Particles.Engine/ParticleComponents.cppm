@@ -694,11 +694,12 @@ export namespace particles
             verts.Clear();
             Float3 bmin{1e30f, 1e30f, 1e30f}, bmax{-1e30f, -1e30f, -1e30f};
 
-            auto push = [&](const Float3& p, f32 v, const Float4& col)
+            // `u` runs along the ribbon (TrailTextureMode) and `v` across it, so its edges take the
+            // texture's top and bottom.
+            const bool stretchTexture = t.textureMode == TrailTextureMode::Stretch;
+            auto push = [&](const Float3& p, f32 u, f32 v, const Float4& col)
             {
-                verts.PushBack(TrailVertex{
-                    p, Float2{0.5f, v},
-                    col}); // u=0.5: sample the dot's opaque center column, v across for soft edges
+                verts.PushBack(TrailVertex{p, Float2{u, v}, col});
                 bmin = Float3{Min(bmin.x, p.x), Min(bmin.y, p.y), Min(bmin.z, p.z)};
                 bmax = Float3{Max(bmax.x, p.x), Max(bmax.y, p.y), Max(bmax.z, p.z)};
             };
@@ -749,12 +750,15 @@ export namespace particles
 
                     const Float3 l0 = pos0 + side * w0, r0 = pos0 - side * w0;
                     const Float3 l1 = pos1 + side * w1, r1 = pos1 - side * w1;
-                    push(l0, 0.0f, c0);
-                    push(r0, 1.0f, c0);
-                    push(l1, 0.0f, c1); // tri 1
-                    push(r0, 1.0f, c0);
-                    push(r1, 1.0f, c1);
-                    push(l1, 0.0f, c1); // tri 2
+                    // Along it: the centre column, or newest to oldest over the texture's width.
+                    const f32 u0 = stretchTexture ? f0 : 0.5f;
+                    const f32 u1 = stretchTexture ? f1 : 0.5f;
+                    push(l0, u0, 0.0f, c0);
+                    push(r0, u0, 1.0f, c0);
+                    push(l1, u1, 0.0f, c1); // tri 1
+                    push(r0, u0, 1.0f, c0);
+                    push(r1, u1, 1.0f, c1);
+                    push(l1, u1, 0.0f, c1); // tri 2
                 }
             }
 

@@ -136,6 +136,12 @@ namespace particles
             .PropAttribute("description", String(u8"With a duration: emits for it again and again"));
     }
 
+    REFLECT_ENUM(TrailTextureMode, "rtti::particles")
+    {
+        builder.Value("Column", TrailTextureMode::Column);
+        builder.Value("Stretch", TrailTextureMode::Stretch);
+    }
+
     REFLECT_VALUE(TrailSettings, "rtti::particles")
     {
         builder.Property<&TrailSettings::enabled>("enabled")
@@ -152,7 +158,10 @@ namespace particles
             .Property<&TrailSettings::useParticleColor>("useParticleColor")
             .Property<&TrailSettings::trailColor>("trailColor")
             .PropAttribute("color", true)
-            .PropAttribute("visibleWhen", String(u8"useParticleColor=0"));
+            .PropAttribute("visibleWhen", String(u8"useParticleColor=0"))
+            .Property<&TrailSettings::textureMode>("textureMode")
+            .PropAttribute("displayName", String(u8"Texture"))
+            .PropAttribute("description", String(u8"Along the ribbon: the texture's centre column, or its width stretched over it"));
     }
 
     REFLECT_VALUE(FlipbookSettings, "rtti::particles")
@@ -270,6 +279,7 @@ namespace particles
         RttiRegisterEnum_ParticleRenderMode();
         RttiRegisterEnum_EmissionMode();
         RttiRegisterValue_ParticleEmitter();
+        RttiRegisterEnum_TrailTextureMode();
         RttiRegisterValue_TrailSettings();
         RttiRegisterValue_FlipbookSettings();
         RttiRegisterEnum_ParticleEventType();
