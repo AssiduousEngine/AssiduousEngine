@@ -235,6 +235,14 @@ TEST_CASE("particle page: a system's sub-emitters, each into another system chos
     CHECK(link->DisplayName == String(u8"On death into Smoke"));
     // It shows in the tree under the system that owns it, and choosing it there opens it in place.
     CHECK(bed.page->Tree().AsView().ContainsIgnoreCase(StringView(u8"  Sub-emitters\n    On death into Smoke\nSmoke")));
+
+    // A timed one is named by how often it fires; its Every row shows for it alone.
+    CHECK_FALSE(bed.Info(u8"subEmitters.0", u8"every")->Visible);
+    bed.Edit(u8"subEmitters.0.trigger", gui::Variant(static_cast<i64>(particles::ParticleEventType::Distance)));
+    CHECK(bed.Info(u8"subEmitters.0", u8"every")->Visible);
+    bed.Edit(u8"subEmitters.0.every", gui::Variant(0.5));
+    CHECK(bed.Info(u8"subEmitters", u8"0")->DisplayName == String(u8"Every 0.5 units into Smoke"));
+    bed.Edit(u8"subEmitters.0.trigger", gui::Variant(static_cast<i64>(particles::ParticleEventType::OnDeath)));
     bed.page->Choose(ParticleTreeRow{ParticleRowKind::SubEmitter, 0, 0});
     CHECK(bed.page->ChosenSystem() == 0);
 

@@ -487,6 +487,10 @@ export namespace particles
                 prevPosition = position;
                 m_hasPrevPosition = true;
             }
+            if (FiresByDistance())
+            {
+                m_streams.EnsureStream(ParticleStreamId::Travelled, StreamElementType::Float);
+            }
             const i32 spawnCount =
                 emitter.CalculateSpawnCount(deltaTime, Max(m_lodRateMultiplier, 0.0f)); // 4
             SpawnParticles(spawnCount);
@@ -535,6 +539,53 @@ export namespace particles
         {
             return Span<const ParticleEvent>{m_deathEvents, static_cast<usize>(m_deathCount)};
         }
+        // The events a timed sub-emitter fires for the last step: one for each time a particle's
+        // age (Interval) or distance travelled (Distance) crossed a multiple of `link.every` during
+        // it, placed back along its path where the crossing fell. Read from the streams rather than
+        // kept, so links can be added or changed at any time; at most `into`'s size. A particle born
+        // this step counts from its birth.
+        [[nodiscard]] i32 CollectTimedEvents(const SubEmitterLink& link, Span<ParticleEvent> into) const noexcept
+        {
+            const bool distance = link.trigger == ParticleEventType::Distance;
+            const CPUStream<f32>* measure = distance ? m_streams.Travelled() : m_streams.Ages();
+            if (!link.IsTimed() || link.every <= 0.0f || measure == nullptr)
+            {
+                return 0;
+            }
+            const CPUStream<Float3>* positions = m_streams.Positions();
+            const CPUStream<Float3>* velocities = m_streams.Velocities();
+            const CPUStream<Float4>* colors = m_streams.Colors();
+            i32 count = 0;
+            for (i32 i = 0; i < m_streams.aliveCount; ++i)
+            {
+                const Float3 velocity = (velocities != nullptr) ? (*velocities)[i] : Float3::Zero;
+                const f32 speed = Length(velocity);
+                const f32 after = (*measure)[i];
+                const f32 before = Max(after - (distance ? speed * m_stepDeltaTime : m_stepDeltaTime), 0.0f);
+                const i32 last = static_cast<i32>(Floor(after / link.every));
+                for (i32 k = static_cast<i32>(Floor(before / link.every)) + 1; k <= last; ++k)
+                {
+                    if (static_cast<usize>(count) >= into.Size())
+                    {
+                        return count;
+                    }
+                    // How far past the crossing the particle went, in seconds or in distance.
+                    const f32 past = after - static_cast<f32>(k) * link.every;
+                    const Float3 back = distance ? ((speed > 0.0f) ? velocity * (past / speed) : Float3::Zero)
+                                                 : velocity * past;
+                    ParticleEvent fired;
+                    fired.position = ((positions != nullptr) ? (*positions)[i] : Float3::Zero) - back;
+                    fired.velocity = velocity;
+                    if (colors != nullptr)
+                    {
+                        fired.color = (*colors)[i];
+                    }
+                    into[static_cast<usize>(count++)] = fired;
+                }
+            }
+            return count;
+        }
+
         [[nodiscard]] Span<const ParticleEvent> BirthEvents() const noexcept
         {
             return Span<const ParticleEvent>{m_birthEvents, static_cast<usize>(m_birthCount)};
@@ -602,6 +653,7 @@ export namespace particles
                 m_streams.EnsureStream(ParticleStreamId::FlipbookStart, StreamElementType::Float);
             }
             CPUStream<f32>* flipbookStarts = randomFrame ? m_streams.FlipbookStarts() : nullptr;
+            CPUStream<f32>* travelled = m_streams.Travelled();
             for (i32 n = 0; n < count; ++n)
             {
                 if (m_streams.aliveCount >= m_maxParticles)
@@ -650,6 +702,10 @@ export namespace particles
                 {
                     (*flipbookStarts)[index] = m_random.NextFloat();
                 }
+                if (travelled != nullptr)
+                {
+                    (*travelled)[index] = 0.0f;
+                }
                 RecordBirthEvent(index);
             }
         }
@@ -675,18 +731,35 @@ export namespace particles
             CPUStream<Float3>* pos = m_streams.Positions();
             CPUStream<Float3>* vel = m_streams.Velocities();
             CPUStream<f32>* ages = m_streams.Ages();
+            CPUStream<f32>* travelled = m_streams.Travelled();
             const bool applyVel = (pos != nullptr && vel != nullptr);
             for (i32 i = 0; i < m_streams.aliveCount; ++i)
             {
                 if (applyVel)
                 {
                     (*pos)[i] += (*vel)[i] * deltaTime;
+                    if (travelled != nullptr)
+                    {
+                        (*travelled)[i] += Length((*vel)[i]) * deltaTime;
+                    }
                 }
                 if (ages != nullptr)
                 {
                     (*ages)[i] += deltaTime;
                 }
             }
+        }
+
+        [[nodiscard]] bool FiresByDistance() const noexcept
+        {
+            for (const SubEmitterLink& link : subEmitters)
+            {
+                if (link.trigger == ParticleEventType::Distance)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         // Size the trail ring buffers to the current capacity and maxPoints (clears existing trails on resize).
@@ -1066,9 +1139,20 @@ export namespace particles
                         continue; // nothing, or itself: a system never spawns into itself
                     }
                     ParticleSystem* child = m_effect->GetSystem(link.childSystemIndex);
-                    const Span<const ParticleEvent> events =
-                        (link.trigger == ParticleEventType::OnDeath) ? parent->DeathEvents()
-                                                                     : parent->BirthEvents();
+                    Span<const ParticleEvent> events;
+                    switch (link.trigger)
+                    {
+                    case ParticleEventType::OnDeath: events = parent->DeathEvents(); break;
+                    case ParticleEventType::OnBirth: events = parent->BirthEvents(); break;
+                    case ParticleEventType::Interval:
+                    case ParticleEventType::Distance:
+                    {
+                        const i32 timed = parent->CollectTimedEvents(
+                            link, Span<ParticleEvent>{m_timedEvents, static_cast<usize>(kMaxEventsPerFrame)});
+                        events = Span<const ParticleEvent>{m_timedEvents, static_cast<usize>(timed)};
+                        break;
+                    }
+                    }
                     for (usize e = 0; e < events.Size(); ++e)
                     {
                         const ParticleEvent& evt = events[e];
@@ -1102,5 +1186,7 @@ export namespace particles
         }
 
         ParticleEffect* m_effect = nullptr;
+        // Where a timed sub-emitter's events are gathered, one link at a time.
+        ParticleEvent m_timedEvents[kMaxEventsPerFrame];
     };
 }

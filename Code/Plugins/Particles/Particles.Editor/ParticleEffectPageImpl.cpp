@@ -109,7 +109,15 @@ namespace particles
         String LinkName(particles::ParticleEffect& effect, const particles::SubEmitterLink& link)
         {
             const particles::ParticleSystem* child = link.childSystemIndex >= 0 ? effect.GetSystem(link.childSystemIndex) : nullptr;
-            return Format(u8"{} into {}", link.trigger == particles::ParticleEventType::OnDeath ? StringView(u8"On death") : StringView(u8"On birth"),
+            String head;
+            switch (link.trigger)
+            {
+            case particles::ParticleEventType::OnDeath: head = String(u8"On death"); break;
+            case particles::ParticleEventType::OnBirth: head = String(u8"On birth"); break;
+            case particles::ParticleEventType::Interval: head = Format(u8"Every {} s", link.every); break;
+            case particles::ParticleEventType::Distance: head = Format(u8"Every {} units", link.every); break;
+            }
+            return Format(u8"{} into {}", head.AsView(),
                           child != nullptr ? SystemName(*child, static_cast<usize>(link.childSystemIndex)).AsView() : StringView(u8"nothing"));
         }
 

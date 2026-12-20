@@ -290,6 +290,8 @@ namespace
         StringBuilder older;
         older.Append(u8"<u32 name=\"version\">").AppendUInt(version).Append(u8"</u32>");
         String out = ReplaceOnce(text, current.View(), older.View());
+        if (version < 8)
+            out = WithoutField(out, u8"every");
         if (version < 7)
             out = WithoutField(out, u8"randomStart");
         if (version < 5)
@@ -355,9 +357,9 @@ TEST_CASE("particles.pipeline: a start delay persists, and a version 2 asset has
     (void)RemoveDirectoryRecursive(u8"scratch_pfx_delay_db");
 }
 
-// A system's offset, depth bias and flipbook random start persist through the asset's text; the
-// same asset as an older layout wrote it reads with none of what came after, and nothing after
-// them shifts.
+// A system's offset, depth bias, flipbook random start and sub-emitter every persist through the
+// asset's text; the same asset as an older layout wrote it reads with none of what came after, and
+// nothing after them shifts.
 TEST_CASE("particles.pipeline: a system's newer fields persist, and older assets have none")
 {
     RegisterParticleEffectAsset();
@@ -374,6 +376,12 @@ TEST_CASE("particles.pipeline: a system's newer fields persist, and older assets
         flash.depthBias = 0.4f;
         flash.flipbook.enabled = true;
         flash.flipbook.randomStart = true;
+        (void)asset.Effect().AddSystem(16); // what the link spawns into
+        SubEmitterLink shed = SubEmitterLink::Default();
+        shed.trigger = ParticleEventType::Distance;
+        shed.every = 0.75f;
+        shed.childSystemIndex = 1;
+        flash.subEmitters.PushBack(shed);
         flash.emitter.startDelay = 0.5f;
         REQUIRE(inst->WriteObject(asset).IsOk());
 
@@ -403,6 +411,17 @@ TEST_CASE("particles.pipeline: a system's newer fields persist, and older assets
         CHECK(read->Effect().GetSystem(0)->offset.z == doctest::Approx(0.25f));
         CHECK(read->Effect().GetSystem(0)->depthBias == doctest::Approx(0.4f));
         CHECK(read->Effect().GetSystem(0)->flipbook.randomStart);
+        REQUIRE(read->Effect().GetSystem(0)->subEmitters.Size() == 1u);
+        CHECK(read->Effect().GetSystem(0)->subEmitters[0].every == doctest::Approx(0.75f));
+
+        // Written before a link had its every: the default, and the link otherwise whole.
+        RefPtr<ISerializable> untimed = readText(AsVersion(text, 7));
+        auto* readUntimed = Cast<ParticleEffectAsset>(untimed.Get());
+        REQUIRE(readUntimed != nullptr);
+        REQUIRE(readUntimed->Effect().GetSystem(0)->subEmitters.Size() == 1u);
+        CHECK(readUntimed->Effect().GetSystem(0)->subEmitters[0].every == doctest::Approx(0.1f));
+        CHECK(readUntimed->Effect().GetSystem(0)->subEmitters[0].childSystemIndex == 1);
+        CHECK(readUntimed->Effect().GetSystem(0)->flipbook.randomStart);
 
         // Written before a flipbook had a random start: every particle starts alike.
         RefPtr<ISerializable> aligned = readText(AsVersion(text, 6));

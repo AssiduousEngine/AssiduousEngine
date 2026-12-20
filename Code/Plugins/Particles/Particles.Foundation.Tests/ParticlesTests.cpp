@@ -867,6 +867,56 @@ TEST_CASE("Seeded RNG: same seed reproduces spawns; Reset replays deterministica
     CHECK(Length((*sa.Streams().Positions())[3] - first) == doctest::Approx(0.0f));
 }
 
+// An interval sub-emitter spawns every so long of each particle's life, and a distance one every
+// so far it travels, each where the particle was at the crossing: a bolt at eight units a second
+// shedding a spark every half second, and one every unit. Steps of a sixteenth, so the sums are
+// exact.
+TEST_CASE("Sub-emitter: timed links spawn along a particle's life and path")
+{
+    const particles::ParticleEventType triggers[] = {particles::ParticleEventType::Interval,
+                                                     particles::ParticleEventType::Distance};
+    for (const particles::ParticleEventType trigger : triggers)
+    {
+        particles::ParticleEffect fx(u8"bolt");
+        particles::ParticleSystem& bolt = fx.AddSystem(4);
+        bolt.AddInitializer<particles::LifetimeInitializer>().lifetime = particles::RangeFloat(10.0f, 10.0f);
+        bolt.AddInitializer<particles::VelocityInitializer>().baseVelocity = Float3{8.0f, 0.0f, 0.0f};
+        bolt.emitter.mode = particles::EmissionMode::Burst;
+        bolt.emitter.burstCount = 1;
+
+        particles::ParticleSystem& sparks = fx.AddSystem(100);
+        sparks.AddInitializer<particles::LifetimeInitializer>().lifetime = particles::RangeFloat(10.0f, 10.0f);
+        sparks.emitter.isEmitting = false;
+
+        particles::SubEmitterLink link = particles::SubEmitterLink::Default();
+        link.trigger = trigger;
+        link.every = (trigger == particles::ParticleEventType::Interval) ? 0.5f : 1.0f;
+        link.childSystemIndex = 1;
+        bolt.subEmitters.PushBack(link);
+
+        // One second: the bolt goes eight units, so two half seconds or eight units.
+        particles::ParticleEffectInstance inst(fx);
+        for (i32 step = 0; step < 16; ++step)
+        {
+            inst.Update(0.0625f);
+        }
+        const i32 expected = (trigger == particles::ParticleEventType::Interval) ? 2 : 8;
+        REQUIRE(sparks.AliveCount() == expected);
+
+        // Each where the bolt was at its crossing: x of 4 and 8, or 1 to 8.
+        for (i32 k = 1; k <= expected; ++k)
+        {
+            const f32 x = static_cast<f32>(k) * 8.0f / static_cast<f32>(expected);
+            bool found = false;
+            for (i32 i = 0; i < sparks.AliveCount(); ++i)
+            {
+                found = found || Abs((*sparks.Streams().Positions())[i].x - x) < 1e-3f;
+            }
+            CHECK(found);
+        }
+    }
+}
+
 TEST_CASE("Sub-emitter SpawnAt: inherits (adds) velocity and modulates color")
 {
     particles::ParticleEffect fx(u8"inherit");

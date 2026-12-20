@@ -530,7 +530,9 @@ export namespace particles
     enum class ParticleEventType : u8
     {
         OnBirth,
-        OnDeath
+        OnDeath,
+        Interval, // every so many seconds of each particle's life (SubEmitterLink::every)
+        Distance  // every so far each particle travels (SubEmitterLink::every): sparks along a path
     };
 
     struct ParticleEvent
@@ -550,6 +552,14 @@ export namespace particles
         bool inheritVelocity = false;
         f32 velocityInheritFactor = 0.5f;
         bool inheritColor = false;
+        // Seconds between spawns for Interval, world units travelled for Distance.
+        f32 every = 0.1f;
+
+        // Whether it fires while a particle lives rather than once at a birth or a death.
+        [[nodiscard]] bool IsTimed() const noexcept
+        {
+            return trigger == ParticleEventType::Interval || trigger == ParticleEventType::Distance;
+        }
 
         [[nodiscard]] static SubEmitterLink Default() noexcept { return SubEmitterLink{}; }
     };
@@ -655,8 +665,9 @@ export namespace particles
     // (older ones emit from their entity). 5: each system its depth bias (older ones have none).
     // 6: the colour and alpha lifetime curves scale the start colour, where they replaced it (see
     // KeepOlderCurveColours). 7: a flipbook's random start (older ones start every particle
-    // alike). A cooked product is always written and read in this one.
-    inline constexpr u32 kParticleEffectLayout = 7;
+    // alike). 8: a sub-emitter's every, for the interval and distance triggers. A cooked product
+    // is always written and read in this one.
+    inline constexpr u32 kParticleEffectLayout = 8;
 
     inline void Serialize(ISerializer& ar, TrailSettings& t)
     {
@@ -684,7 +695,8 @@ export namespace particles
             core::Serialize(ar, "randomStart", f.randomStart);
         }
     }
-    inline void Serialize(ISerializer& ar, SubEmitterLink& l)
+    // In the effect's `layout`: every from 8 (older links fire only at births and deaths).
+    inline void Serialize(ISerializer& ar, SubEmitterLink& l, u32 layout = kParticleEffectLayout)
     {
         core::Serialize(ar, "trigger", l.trigger);
         core::Serialize(ar, "child", l.childSystemIndex);
@@ -694,5 +706,9 @@ export namespace particles
         core::Serialize(ar, "inheritVelocity", l.inheritVelocity);
         core::Serialize(ar, "velInheritFactor", l.velocityInheritFactor);
         core::Serialize(ar, "inheritColor", l.inheritColor);
+        if (layout >= 8)
+        {
+            core::Serialize(ar, "every", l.every);
+        }
     }
 }

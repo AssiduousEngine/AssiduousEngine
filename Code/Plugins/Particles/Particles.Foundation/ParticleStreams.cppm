@@ -36,6 +36,7 @@ export namespace particles
         Axis = 9,
         StartColor = 10,
         FlipbookStart = 11,
+        Travelled = 12,
         Custom = 32,
         MaxStreams = 64,
     };
@@ -299,6 +300,11 @@ export namespace particles
         [[nodiscard]] CPUStream<f32>* FlipbookStarts() const noexcept
         {
             return GetCPUStream<f32>(ParticleStreamId::FlipbookStart);
+        }
+        // How far a particle has moved since its birth, kept while a sub-emitter fires by distance.
+        [[nodiscard]] CPUStream<f32>* Travelled() const noexcept
+        {
+            return GetCPUStream<f32>(ParticleStreamId::Travelled);
         }
         [[nodiscard]] CPUStream<Float2>* Sizes() const noexcept
         {

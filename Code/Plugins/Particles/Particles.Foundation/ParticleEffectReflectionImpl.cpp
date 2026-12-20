@@ -67,14 +67,21 @@ namespace particles
     {
         builder.Value("OnBirth", ParticleEventType::OnBirth);
         builder.Value("OnDeath", ParticleEventType::OnDeath);
+        builder.Value("Interval", ParticleEventType::Interval);
+        builder.Value("Distance", ParticleEventType::Distance);
     }
 
-    // A system's sub-emitter: on its particles' births or deaths, spawns into the system it names.
+    // A system's sub-emitter: on its particles' births or deaths, every so often while they live or
+    // every so far they travel, spawns into the system it names.
     REFLECT_VALUE(SubEmitterLink, "rtti::particles")
     {
         builder.Attribute("displayName", String(u8"Sub-emitter"));
         builder.Property<&SubEmitterLink::trigger>("trigger")
-            .PropAttribute("description", String(u8"When this system's particles spawn it: as they are born, or as they die"))
+            .PropAttribute("description", String(u8"When this system's particles spawn it: born, dying, every so long, or every so far"))
+            .Property<&SubEmitterLink::every>("every")
+            .PropAttribute("description", String(u8"Seconds between spawns, or how far a particle travels between them"))
+            .PropAttribute("range", Float4{0.01f, 100.0f, 0.01f, 0.0f})
+            .PropAttribute("visibleWhen", String(u8"trigger=2,3"))
             .Property<&SubEmitterLink::childSystemIndex>("childSystemIndex")
             .PropAttribute("displayName", String(u8"Into"))
             .PropAttribute("description", String(u8"The system it spawns into (with Emits off, that system shows only what is spawned)"))

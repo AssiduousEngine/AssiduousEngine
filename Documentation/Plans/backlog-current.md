@@ -243,9 +243,6 @@
 - **Particles, from a battle-effects proof** (reported 2026-12-20 on the C# port, each checked
   against this engine's code; in priority order; P = `Code/Plugins/Particles`):
   - P1, wrong output or blocks common effects:
-    9. **Sub-emitters on an interval or by distance** along a particle's path, not only on birth
-       and death (`ParticleEventType`), for sparks shed by a projectile.
-  - P3, nice to have:
     10. **Trail ribbons map the texture along their length:** `ParticleComponents.cppm:695` fixes
         U at 0.5 (V spans the width), so nothing runs along the trail.
     11. **Non-uniform scale for mesh particles** (only `size.x` is used, around :791).

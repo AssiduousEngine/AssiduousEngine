@@ -150,7 +150,7 @@ TEST_CASE("particles.serializer: the effect-level links of before are read onto 
             SubEmitterLink link;
             link.childSystemIndex = child;
             link.spawnCount = 7;
-            Serialize(writer, link);
+            Serialize(writer, link, 0);
             writer.EndObject();
         }
         writer.EndArray();
