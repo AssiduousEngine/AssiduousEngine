@@ -8,6 +8,29 @@
 >
 > Was `backlog-0.1.md` (started 2026-10-10); renamed 2026-12-02.
 
+## In flight
+
+> Work on a branch, or owed before it can merge, newest first. Update this section in the same
+> commit as the work; an item leaves it when it merges (its weekly section is the record). Check
+> it, and the Specs folder's status lines, before saying what is queued.
+
+- **`win32-long-paths`** (pushed): Windows file calls take long and non-ASCII paths. Owed: a green
+  CI run (the rerun after the rename fix 6f5c1e3f6), then lanes. Open: whether the save code's
+  259-character path limit on Windows stays (proposed: it stays, as Explorer and zip tools still
+  fail past 260). Process launch, environment variables and library loading still use the narrow
+  calls.
+- **`sequence-track-fields`**: add_track resolves the field as playback does. Owed: gcc and
+  android-arm64 builds (it moved code between modules), then lanes.
+- **`pie-run-text`**: pie_run types text into a focused field. Owed: lanes.
+- **`performance-pass`** (20 commits, local only): needs a fresh rebase onto master, lanes and a
+  force-push. `performance-pass-draws` is its copy from before the last rebase.
+- **The Code node** in the Assets panel (`Specs/code-node.md`, approved 2026-12-15, not built).
+  Open: whether it also lists `Plugins/`.
+- **Owed, not on a branch:** the Sedulous port notes for what landed since the last batch and the
+  release note; check the CI runs on master since 412ac0942 (its wasm job failed, fixed by
+  32c14fb53); the Net.WebSocket idle-deadline test fails under load on gcc (WebSocketTests.cpp,
+  the idle test; passes alone).
+
 ## Editor
 
 - **The dialogue stock box's first frame** (user 2026-11-21): the box is pushed on the run's
