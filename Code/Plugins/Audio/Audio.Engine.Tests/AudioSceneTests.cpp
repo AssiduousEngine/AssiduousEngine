@@ -795,3 +795,34 @@ TEST_CASE("audio.scene: a sound keeps its transient entity until it ends")
     }
     CHECK_FALSE(play.scene.IsValid(root));
 }
+
+// A source added while the scene runs, as a spawned prefab's is, starts on its first frame when it
+// plays on its own; one added inactive waits for its activation; one that does not play on its own
+// stays quiet.
+TEST_CASE("audio.scene: a source added while the scene runs starts when it plays on its own")
+{
+    PlayScene play;
+    RefPtr<AudioClip> clip = MakeToneClip(1.0f);
+    play.Start();
+    play.Frame();
+
+    const scene::EntityHandle spawned = play.AddSource(clip, Float3{1.0f, 0.0f, 0.0f}, true, false);
+    const scene::EntityHandle quiet = play.AddSource(clip, Float3{2.0f, 0.0f, 0.0f}, false);
+    const scene::EntityHandle hidden = play.AddSource(clip, Float3{3.0f, 0.0f, 0.0f}, true, false);
+    play.scene.SetActive(hidden, false);
+    play.Frame();
+
+    auto* sources = play.scene.GetSystem<AudioSourceComponentManager>();
+    CHECK(play.engine.IsPlaying(sources->Get(spawned)->voice));
+    CHECK_FALSE(sources->Get(quiet)->voice.IsValid());
+    CHECK_FALSE(sources->Get(hidden)->voice.IsValid());
+
+    play.scene.SetActive(hidden, true);
+    play.Frame();
+    CHECK(play.engine.IsPlaying(sources->Get(hidden)->voice));
+
+    // Once: a source that has had its start is not started again.
+    const VoiceHandle first = sources->Get(spawned)->voice;
+    play.Frame();
+    CHECK(sources->Get(spawned)->voice == first);
+}

@@ -240,13 +240,6 @@
 
 ## Engine
 
-- **A one-shot emitter's step past its whole window emits nothing** (found 2026-12-20): a step
-  longer than an emitter's duration (a frame hitch of 150 ms over a 0.1 s one-shot) ends the window
-  before anything is counted, so its burst is lost. The window should spend the step's part inside
-  it before it closes.
-- **An auto-play sound spawned while the game runs never starts** (read in the code 2026-12-20, not
-  run): an audio source's auto-play starts on the scene's start (or its entity's activation) only,
-  so a sound in a prefab spawned later, a hit effect's included, stays silent.
 - **Effects: material parameters a clip can animate** (user 2026-12-20): a mesh's own material
   overrides (alpha or tint, UV offset or scroll speed, emissive) become reachable by property
   animation tracks, so one clip or sequence animates a mesh's transform and its material together

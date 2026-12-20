@@ -168,6 +168,7 @@ export namespace engine::audio
                 sources->ForEachEdit(
                     [&](AudioSourceComponent& c, scene::EntityHandle e)
                     {
+                        c.startPending = false;
                         if (c.autoPlay)
                         {
                             if (m_scene->IsEffectivelyActive(e))
@@ -335,6 +336,16 @@ export namespace engine::audio
                         if (c.activeSuspended)
                         {
                             c.activeSuspended = false;
+                            if (c.autoPlay)
+                            {
+                                (void)PlayComponent(c, e);
+                            }
+                        }
+                        // Added while the scene runs (a spawned prefab's sound): an autoplay source
+                        // starts on its first frame active, as one there at the scene's start did.
+                        if (c.startPending)
+                        {
+                            c.startPending = false;
                             if (c.autoPlay)
                             {
                                 (void)PlayComponent(c, e);

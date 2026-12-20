@@ -68,6 +68,10 @@ export namespace engine::audio
 
         // Runtime (transient):
         VoiceHandle voice;
+        // True until the source has had its start: the scene's start takes it for the sources it
+        // has then, and the first sync while its entity is active takes it for one added later (a
+        // spawned prefab's), which an autoplay source plays then. Runtime only, never serialized.
+        bool startPending = true;
         // Entity-active latch: true while the voice is stopped because the entity is
         // effectively inactive; reactivation restarts autoplay sources from it. Runtime only,
         // never serialized.

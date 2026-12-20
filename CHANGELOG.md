@@ -64,6 +64,8 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 - Particles: a one-shot emitter no longer loses its burst when a frame is longer than its whole
   duration (a hitch over a short hit effect); the part of the frame inside the window emits.
+- Audio: an auto-play sound added while the scene runs, such as one in a spawned prefab, starts on
+  its first frame instead of staying silent.
 - Fonts: a distance-field font whose glyphs' outlines cross themselves (common in rounded display
   fonts) no longer shows specks inside those glyphs. Cooked fonts re-cook to pick the fix up.
 - Text: a page whose style names a font family the project does not have no longer grows in
