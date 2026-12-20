@@ -94,18 +94,31 @@ export namespace particles
                 }
                 return emitted;
             }
-            // A loop: past the window, wrap and re-arm the bursts.
+            // A loop: the step is split at each window's end. The part before it emits in the old
+            // cycle, then the new one re-arms the bursts and their timer, so each cycle's bursts
+            // fall at the same times from its start (a step longer than a window covers each).
             if (duration > 0.0f)
             {
-                m_cycleTime += deltaTime;
-                if (m_cycleTime >= duration)
+                i32 emitted = 0;
+                for (;;)
                 {
-                    while (m_cycleTime >= duration)
+                    const f32 left = duration - m_cycleTime;
+                    const f32 inside = deltaTime < left ? deltaTime : left;
+                    emitted += Emit(inside, rateScale);
+                    m_cycleTime += inside;
+                    deltaTime -= inside;
+                    if (m_cycleTime < duration)
                     {
-                        m_cycleTime -= duration;
+                        return emitted;
                     }
-                    m_singleBurstDone = false; // re-arm single or looping bursts for the new cycle
+                    m_cycleTime = 0.0f;
+                    m_burstTimer = 0.0f;
+                    m_singleBurstDone = false;
                     m_burstCyclesCompleted = 0;
+                    if (deltaTime <= 0.0f)
+                    {
+                        return emitted;
+                    }
                 }
             }
             return Emit(deltaTime, rateScale);

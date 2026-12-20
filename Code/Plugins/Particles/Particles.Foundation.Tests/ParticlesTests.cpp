@@ -630,6 +630,40 @@ TEST_CASE("Emitter duration: one-shot stops, looping re-arms")
 
 // A step longer than a one-shot's whole window (a frame hitch) still fires its burst and its rate's
 // share, then the one-shot is done.
+// A looping window's interval bursts fall at the same times in every cycle: a one second window
+// bursting every quarter three times bursts at 0.25, 0.5, 0.75 and again at 1.25, 1.5, 1.75, not
+// early in the second cycle. A step longer than two windows covers each cycle's bursts.
+TEST_CASE("Emitter duration: a looping window's bursts keep their times every cycle")
+{
+    particles::ParticleEmitter em;
+    em.mode = particles::EmissionMode::Burst;
+    em.burstCount = 1;
+    em.burstInterval = 0.25f;
+    em.burstCycles = 3;
+    em.duration = 1.0f;
+    em.looping = true;
+
+    Array<f32> times;
+    const f32 step = 1.0f / 16.0f;
+    for (i32 i = 1; i <= 32; ++i)
+    {
+        if (em.CalculateSpawnCount(step) > 0)
+        {
+            times.PushBack(static_cast<f32>(i) * step);
+        }
+    }
+    const f32 expected[] = {0.25f, 0.5f, 0.75f, 1.25f, 1.5f, 1.75f};
+    REQUIRE(times.Size() == 6u);
+    for (usize i = 0; i < 6u; ++i)
+    {
+        CHECK(times[i] == doctest::Approx(expected[i]));
+    }
+
+    particles::ParticleEmitter hitch = em;
+    hitch.Reset();
+    CHECK(hitch.CalculateSpawnCount(2.0f) == 6);
+}
+
 TEST_CASE("Emitter duration: a step longer than a one-shot's window still fires its burst")
 {
     particles::ParticleEmitter flash;
