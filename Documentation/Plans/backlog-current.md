@@ -257,6 +257,41 @@
   (shield domes, auras, beams). Today the overrides are runtime-only fields set through
   `MeshComponent::SetMaterialProperty` (scripts: `setMaterialFloat`, `setMaterialFloat4`), which
   a track cannot reach.
+- **Particles, from a battle-effects proof** (reported 2026-12-20 on the C# port, each checked
+  against this engine's code; in priority order; P = `Code/Plugins/Particles`):
+  - P1, wrong output or blocks common effects:
+    1. **Multiply blend ignores alpha** (a bug): `particle.ps.hlsl:18` returns texture times colour
+       for every blend mode (the trail's shader too), and `ParticleRenderer.cppm:518` maps
+       Multiply to `BlendState::Multiply()` (dst times src), so transparent texels still darken:
+       a multiply quad draws as a dark square and cannot fade. The multiply variant should output
+       `lerp(1, c.rgb, c.a)`.
+    2. **World-space emitters ignore the entity's rotation:** `ParticleComponents.cppm:280` passes
+       only the world position, and `PositionInitializer` adds an unrotated shape sample, so shapes
+       and velocities are in world axes. The rotation should orient them while the particles stay
+       in world space.
+    3. **A position offset per system** within an effect: `ParticleSystem` has none and
+       `EmissionShape` no centre, so a flash cannot sit at chest height above a ground ring.
+    4. **A per-system depth bias, or a draw-over-characters option:** the depth test is always on
+       (`ParticleRenderer.cppm:593`, the trail's at :712), so an impact flash hides behind its
+       target.
+    - To check: a looping window's restart re-arms the burst count but not `m_burstTimer`
+      (`ParticleEffect.cppm:107`), so interval bursts may drift against the cycle.
+  - P2, polish:
+    5. **Rotation for ground-aligned and vertical billboards:** `particle.vs.hlsl:78-81` hard-codes
+       their axes and only camera-facing applies `rot`, so rings and decals cannot spin.
+    6. **Colour and alpha over lifetime that multiply** rather than replace (`ParticleModules.cppm`
+       around :752 and :793); there is no stored start colour to multiply yet.
+    7. **Additive mesh materials that honour alpha:** `PipelineStateCache.cppm:266` blends One/One,
+       so a mesh particle fades only by darkening (the per-particle tint does reach the unlit
+       shader).
+    8. **A random flipbook start frame per particle** (`FlipbookSettings::startFrame` is per
+       system).
+    9. **Sub-emitters on an interval or by distance** along a particle's path, not only on birth
+       and death (`ParticleEventType`), for sparks shed by a projectile.
+  - P3, nice to have:
+    10. **Trail ribbons map the texture along their length:** `ParticleComponents.cppm:695` fixes
+        U at 0.5 (V spans the width), so nothing runs along the trail.
+    11. **Non-uniform scale for mesh particles** (only `size.x` is used, around :791).
 - **C# on Android** (user 2026-11-30: within the next two releases, beta.6 or beta.7): C# scripting
   left Android and iOS out by scope (`../Archive/dotnet-scripting-history.md`, "NativeAOT's support
   there is its own question"); the `csharp` plugin's manifest leaves Android out, so the editor does
