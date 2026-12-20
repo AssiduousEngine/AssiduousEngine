@@ -4,6 +4,9 @@ add_executable(Fonts.DistanceField.Baker.Tests TestsMain.cpp DistanceFieldBakerT
 target_link_libraries(Fonts.DistanceField.Baker.Tests PRIVATE Foundation::VFS
     Foundation::Fonts.DistanceField.Baker Foundation::Fonts.DistanceField Foundation::Fonts Foundation::Fonts.TrueType
     doctest::doctest)
+# The msdfgen wrapper's plain header: a test bakes an outline of its own through it.
+target_include_directories(Fonts.DistanceField.Baker.Tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Fonts.DistanceField.Baker)
 target_compile_definitions(Fonts.DistanceField.Baker.Tests PRIVATE
     DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS)
 target_compile_options(Fonts.DistanceField.Baker.Tests PRIVATE

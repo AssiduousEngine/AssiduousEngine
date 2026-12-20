@@ -137,7 +137,9 @@ export namespace pipeline{
         // those the range's codepoints map to.
         // 10: a distance-field atlas carries the true signed distance in alpha (MTSDF), which
         // outlines, glows and soft shadows read.
-        [[nodiscard]] u32 Version() const override { return 10; }
+        // 11: a distance-field bake takes the outline's nonzero fill for its signs, so a glyph
+        // whose contour crosses itself has no specks.
+        [[nodiscard]] u32 Version() const override { return 11; }
 
         [[nodiscard]] Status Build(const pipeline::Asset& asset,
                                    pipeline::AssetBuildContext& ctx) override

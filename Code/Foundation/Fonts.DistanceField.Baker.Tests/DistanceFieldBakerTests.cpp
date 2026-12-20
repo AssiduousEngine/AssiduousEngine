@@ -9,6 +9,7 @@
 #include <doctest/doctest.h>
 #include <cstdio>
 #include "Core/Prelude.h" // <new> for container instantiation under GCC modules
+#include "msdfgen_impl.h"
 
 import foundation.core;
 import foundation.vfs; // the engine data root (FindDataRoot / DataPath)
@@ -494,4 +495,83 @@ TEST_CASE("distancefield: Initialize is safe to call from many threads at once (
     jobs.ParallelFor(64, [](u32) { DistanceFieldFonts::Initialize(); }, 1);
     CHECK(DistanceFieldFonts::IsInitialized());
     DistanceFieldFonts::Shutdown();
+}
+
+TEST_CASE("df.baker: a contour that crosses itself decodes inside where its outline fills")
+{
+    // A stem and an arch drawn as one contour that doubles back on itself where they meet, as a
+    // font's r or n can be. Its little loop is filled by the nonzero rule, as the coverage bake
+    // fills it, but msdfgen's own overlap handling covers separate contours only: without the
+    // scanline sign pass the field decodes specks of outside inside the glyph.
+    using foundation::fonts::df::OutlineVertex;
+    const f64 points[][2] = {{0, 0},     {0, 500},   {200, 500}, {200, 440},
+                             {180, 446}, {190, 455}, {250, 500}, {420, 500},
+                             {420, 320}, {220, 320}, {220, 0}};
+    constexpr i32 kPoints = static_cast<i32>(sizeof(points) / sizeof(points[0]));
+    OutlineVertex outline[kPoints + 1];
+    for (i32 i = 0; i <= kPoints; ++i)
+    {
+        outline[i].kind = (i == 0) ? OutlineVertex::Kind::Move : OutlineVertex::Kind::Line;
+        outline[i].x = points[i % kPoints][0];
+        outline[i].y = points[i % kPoints][1];
+    }
+
+    // 52 pixels to a 1000 unit em, a 4 pixel range, and the range's margin round the outline.
+    const f64 scale = 52.0 / 1000.0;
+    const f64 range = 4.0;
+    const f64 margin = (range + 1.0) / scale;
+    const i32 width = static_cast<i32>(420.0 * scale + 2.0 * (range + 1.0)) + 1;
+    const i32 height = static_cast<i32>(500.0 * scale + 2.0 * (range + 1.0)) + 1;
+    Array<u8> rgba(DefaultAllocator());
+    rgba.Resize(static_cast<usize>(width * height * 4));
+    REQUIRE(foundation::fonts::df::GenerateOutlineMTSDF(outline, kPoints + 1, width, height, range,
+                                                        scale, scale, margin, margin,
+                                                        rgba.Data()));
+
+    // The outline's own nonzero fill at a pixel's centre: its winding number, from the edges a
+    // ray to the right crosses. Rows are top-down, the outline Y up.
+    auto filled = [&](i32 x, i32 row) -> bool
+    {
+        const f64 px = (x + 0.5) / scale - margin;
+        const f64 py = (height - 1 - row + 0.5) / scale - margin;
+        i32 winding = 0;
+        for (i32 i = 0; i < kPoints; ++i)
+        {
+            const f64* a = points[i];
+            const f64* b = points[(i + 1) % kPoints];
+            if ((a[1] <= py) != (b[1] <= py))
+            {
+                const f64 crossX = a[0] + (py - a[1]) * (b[0] - a[0]) / (b[1] - a[1]);
+                if (crossX > px)
+                    winding += (b[1] > a[1]) ? 1 : -1;
+            }
+        }
+        return winding != 0;
+    };
+
+    // Every pixel whose neighbours all agree with it (so not on an edge, where the field and the
+    // fill may round either way) decodes as the outline fills it.
+    i32 specks = 0;
+    i32 insidePixels = 0;
+    for (i32 row = 1; row < height - 1; ++row)
+    {
+        for (i32 x = 1; x < width - 1; ++x)
+        {
+            const bool inside = filled(x, row);
+            bool edge = false;
+            for (i32 dy = -1; dy <= 1; ++dy)
+                for (i32 dx = -1; dx <= 1; ++dx)
+                    edge = edge || (filled(x + dx, row + dy) != inside);
+            if (edge)
+                continue;
+            const usize idx = static_cast<usize>((row * width + x) * 4);
+            const u8 r = rgba[idx + 0], g = rgba[idx + 1], b = rgba[idx + 2];
+            const u8 median = Max(Min(r, g), Min(Max(r, g), b));
+            insidePixels += inside ? 1 : 0;
+            specks += ((median > 127) != inside) ? 1 : 0;
+        }
+    }
+
+    CHECK(insidePixels > 100);
+    CHECK(specks == 0);
 }

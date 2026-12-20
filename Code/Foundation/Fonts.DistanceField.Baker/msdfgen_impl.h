@@ -23,4 +23,32 @@ namespace foundation::fonts::df
                             i32 height, f64 pxRange, f64 scaleX, f64 scaleY, f64 translateX,
                             f64 translateY, u8* rgbaOut);
 
+    // One step of an outline, in font units, Y up: Move starts a contour at (x, y), Line,
+    // Quadratic (through cx, cy) and Cubic (through cx, cy and cx1, cy1) continue it to (x, y).
+    // TrueType's order: an outer contour clockwise, filled by the nonzero rule.
+    struct OutlineVertex
+    {
+        enum class Kind : u8
+        {
+            Move,
+            Line,
+            Quadratic,
+            Cubic,
+        };
+
+        Kind kind = Kind::Move;
+        f64 x = 0.0;
+        f64 y = 0.0;
+        f64 cx = 0.0;
+        f64 cy = 0.0;
+        f64 cx1 = 0.0;
+        f64 cy1 = 0.0;
+    };
+
+    // GenerateGlyphMTSDF for an outline given as its vertices instead of a font's glyph: the
+    // same field, the same projection and the same RGBA8 rows.
+    bool GenerateOutlineMTSDF(const OutlineVertex* outline, i32 count, i32 width, i32 height,
+                              f64 pxRange, f64 scaleX, f64 scaleY, f64 translateX,
+                              f64 translateY, u8* rgbaOut);
+
 } // namespace foundation::fonts::df
