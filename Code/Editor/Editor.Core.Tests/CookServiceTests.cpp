@@ -144,7 +144,7 @@ TEST_CASE("cook-service: a Sources/ change swept on a task lane cooks, held whil
 
 // Under Code/, what a language's tools write (the folders its backend names, as C# names obj/) and
 // a hidden folder are not walked: a build from an outside editor writing there starts no cook,
-// while a file beside them does.
+// while a file beside them does, and is told to OnSourcesSwept.
 TEST_CASE("cook-service: a language's build output and hidden folders under Code are not swept")
 {
     foundation::script::ScriptBackendDesc builds;
@@ -161,6 +161,12 @@ TEST_CASE("cook-service: a language's build output and hidden folders under Code
     EditorCookService cook;
     cook.Initialize(*project, builders);
     cook.SetTasks(&tasks, lane);
+    Array<String> swept;
+    cook.OnSourcesSwept = [&swept](Span<const String> changed)
+    {
+        for (const String& path : changed)
+            swept.PushBack(path);
+    };
 
     const String code = project->CodeRoot();
     const auto write = [&code](StringView path)
@@ -178,12 +184,16 @@ TEST_CASE("cook-service: a language's build output and hidden folders under Code
     tasks.Finish();
     // Given the time a cook takes, none comes.
     CHECK_FALSE(PumpWithTasks(cook, tasks, [&cook]() { return cook.Revision() != 0u; }));
+    CHECK(swept.IsEmpty());
 
     write(u8"Notes.txt");
     cook.PollSoon();
     cook.Update({});
     tasks.Finish();
     REQUIRE(PumpWithTasks(cook, tasks, [&cook]() { return cook.Revision() == 1u && cook.IsIdle(); }));
+    // What the sweep found is told as it is found, in the mount's paths (the code tree follows it).
+    REQUIRE(swept.Size() == 1u);
+    CHECK(swept[0].AsView() == StringView(u8"Code/Notes.txt"));
 
     cook.Shutdown();
     project = nullptr;

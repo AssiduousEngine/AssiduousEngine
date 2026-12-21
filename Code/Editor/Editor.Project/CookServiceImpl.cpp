@@ -427,7 +427,10 @@ namespace editor
     void EditorCookService::PollSources()
     {
         SkipNoCodeUnderCode();
+        const usize before = m_watchChanged.Size();
         (void)m_watcher->Poll(m_watchChanged);
+        if (OnSourcesSwept && m_watchChanged.Size() > before)
+            OnSourcesSwept(Span<const String>{m_watchChanged.Data() + before, m_watchChanged.Size() - before});
     }
 
     // The sources sweep passes by what under Code/ is no code (a language's build output, a hidden
@@ -460,6 +463,8 @@ namespace editor
             [self, sweep](Status)
             {
                 self->m_sourcesSweep.Reset();
+                if (self->OnSourcesSwept && !sweep->changed.IsEmpty())
+                    self->OnSourcesSwept(Span<const String>{sweep->changed.Data(), sweep->changed.Size()});
                 for (String& path : sweep->changed)
                 {
                     self->m_watchChanged.PushBack(Move(path));

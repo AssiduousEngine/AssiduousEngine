@@ -1,6 +1,6 @@
 # The Code node in the Assets panel
 
-**Status:** APPROVED 2026-12-15, not built.
+**Status:** APPROVED 2026-12-15; step 1 built on branch code-node.
 
 ## The problem
 
@@ -19,16 +19,20 @@ Editor preference says (the built-in page, VS Code or a command).
 ## The design
 
 - **A "Code" node beside "Content"** in the panel's tree, listing the folders and files under
-  `Code/` as they are on disk, folders first. Build output and dot-folders (`bin/`, `obj/`,
-  `.cache/`, any name starting with a dot) are not listed.
+  `Code/` as they are on disk, folders first. What a script language's tools write (the folders
+  its backend names, C#'s `bin/` and `obj/`) and anything whose name starts with a dot are not
+  listed; the cook's sweep and new code adoption pass the same folders by.
+- **A "Plugins" node beside it**, when the project has a `Plugins/` folder: the project's own
+  plugin packages (its game's native code, project-local plugins), listed by the same rules. It
+  is a node of its own because `Plugins/` is a folder of its own on disk, beside `Code/`.
 - **Opening a file:** a file an asset owns opens as that asset (its page, or its usual opener). Any
   other file opens where the Code Editor preference says, the same path a log line's file
   reference takes, so one rule covers both. The preference wins for every kind of file.
 - **The node's menu:** Open, Open in Outside Editor (when the preference is the built-in editor),
   Reveal in File Manager, Copy Path.
-- **Kept in step with the disk:** the node refreshes from a watch on `Code/`, swept off the frame.
-  The cook's sweep already walks the code link through the sources mount; the node is told what
-  that sweep found, rather than walking the folder a second time.
+- **Kept in step with the disk:** the cook's sweep already walks the code link through the
+  sources mount; the Code node is told what that sweep found, rather than walking the folder a
+  second time. `Plugins/` is in no mount, so it has a watch of its own, swept off the frame.
 - **MCP:** nothing new; `code_open` already opens a file by its `Code/...` path.
 
 ## Not in the first pass
@@ -37,13 +41,8 @@ Making, renaming, deleting or moving files from the node. A plain file operation
 project (a moved script project file, a renamed folder a group is named after), so those need
 rules of their own.
 
-## Open question
-
-Whether the node also lists the project's own plugin packages under `Plugins/`, which are code
-too.
-
 ## Steps
 
-1. The code folder's tree as a model (folders, files, the skip rule, refreshed from a sweep's
-   changes), with tests.
+1. The code folders' tree as a model (folders, files, the skip rule, refreshed from a sweep's
+   changes), with tests. Built: `CodeTree`, `CodeFolders`.
 2. The panel's node, its opening rule and its menu, with tests through the panel.

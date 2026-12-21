@@ -9,7 +9,7 @@ endif()
 if(OPTION_PLUGIN_LUAU)
     list(APPEND _editor_core_script_libs $<TARGET_NAME_IF_EXISTS:Plugins::Luau.Pipeline> $<TARGET_NAME_IF_EXISTS:Plugins::Luau.Foundation>)
 endif()
-add_executable(Editor.Core.Tests TestsMain.cpp CommandTests.cpp ActionsTests.cpp ProjectTests.cpp CookServiceTests.cpp
+add_executable(Editor.Core.Tests TestsMain.cpp CommandTests.cpp ActionsTests.cpp ProjectTests.cpp CookServiceTests.cpp CodeTreeTests.cpp
     ProjectRegistryTests.cpp
     McpFoldersTests.cpp
     ExportTests.cpp ThumbnailServiceTests.cpp ContextTests.cpp LogBufferTests.cpp

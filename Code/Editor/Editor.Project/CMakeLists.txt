@@ -32,6 +32,8 @@ target_sources(Editor.Project
         AllocatorImpl.cpp
         CookServiceImpl.cpp
         ContentWatcherImpl.cpp
+        CodeTreeImpl.cpp
+        CodeFoldersImpl.cpp
         ProjectScaffoldImpl.cpp
         ProjectSeedImpl.cpp
         ExportTemplateImpl.cpp
@@ -54,6 +56,8 @@ target_sources(Editor.Project
             ToolPlugins.cppm
             ExportHooks.cppm
             CodeTooling.cppm
+            CodeTree.cppm
+            CodeFolders.cppm
             McpFolders.cppm
             LogReferences.cppm
             EditorProjectModule.cppm)

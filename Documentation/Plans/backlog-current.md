@@ -23,8 +23,8 @@
 - **`pie-run-text`**: pie_run types text into a focused field. Owed: lanes.
 - **`performance-pass`** (20 commits, local only): needs a fresh rebase onto master, lanes and a
   force-push. `performance-pass-draws` is its copy from before the last rebase.
-- **The Code node** in the Assets panel (`Specs/code-node.md`, approved 2026-12-15, not built).
-  Open: whether it also lists `Plugins/`.
+- **`code-node`**: the Code and Plugins nodes in the Assets panel (`Specs/code-node.md`). The
+  build output fix and the tree model are built; the panel's nodes are next, then lanes.
 - **Owed, not on a branch:** the Sedulous port notes for what landed since the last batch and the
   release note; check the CI runs on master since 412ac0942 (its wasm job failed, fixed by
   32c14fb53); the Net.WebSocket idle-deadline test fails under load on gcc (WebSocketTests.cpp,

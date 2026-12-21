@@ -84,6 +84,12 @@ export namespace editor
         /// valid for the call.
         Function<void(const foundation::content::ContentChanges&, Span<const ContentWatcher::RemovedRecord>)> OnContentChanged;
 
+        /// The files a sweep of Sources/ found added, changed or removed (paths in the sources
+        /// mount: Code/... for the code folder), on the main thread, as each sweep ends and before
+        /// the cook acts on them; the view of the code folder follows it (CodeFolders). Valid for
+        /// the call.
+        Function<void(Span<const String>)> OnSourcesSwept;
+
         /// The editor's window regained focus: Sources/ and Content/ are looked at on the next
         /// Update, since what changed on disk changed while the user was elsewhere.
         void PollSoon() noexcept
