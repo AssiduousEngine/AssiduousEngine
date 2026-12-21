@@ -40,6 +40,10 @@ export namespace foundation::script
         // Declarations), so the editor knows that file for tooling and never imports it as a
         // script. Empty: it writes none.
         String declarationsFile;
+        // The folders its own tools write beside a project's code, named as they are in any folder
+        // under Code/ (C#'s bin/ and obj/, where a build from an outside editor goes): never the
+        // project's code, so the editor's walks of Code/ pass them by. Empty: none.
+        Array<String> buildOutputFolders;
         // The allocator becomes the manager's own (MakeRef records it; everything
         // the manager creates inherits via MemoryAllocator()).
         Function<RefPtr<IScriptManager>(IAllocator&)> create;

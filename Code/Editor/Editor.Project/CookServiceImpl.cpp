@@ -36,6 +36,7 @@ import pipeline.core;
 import pipeline.cook;
 import :project;
 import :content_watcher;
+import :code_tooling; // what under Code/ is no code (CodeBuildOutputFolders)
 import engine.project; // the plugin content links (kPluginContentGroup, the engine's version)
 
 using namespace foundation::core;
@@ -106,6 +107,7 @@ namespace editor
             m_watcher = watchable->ChangeSource();
             if (m_watcher != nullptr)
             {
+                SkipNoCodeUnderCode();
                 m_watcher->Track(u8"");
             }
         }
@@ -424,11 +426,27 @@ namespace editor
 
     void EditorCookService::PollSources()
     {
+        SkipNoCodeUnderCode();
         (void)m_watcher->Poll(m_watchChanged);
+    }
+
+    // The sources sweep passes by what under Code/ is no code (a language's build output, a hidden
+    // folder), so a build from an outside editor neither cooks again nor is adopted. The languages
+    // are read here, on the main thread, each time: a plugin may have brought one since.
+    void EditorCookService::SkipNoCodeUnderCode()
+    {
+        m_sources->SetChangeSkip(
+            [buildOutput = CodeBuildOutputFolders()](StringView folder)
+            {
+                StringView rest;
+                return foundation::vfs::AfterFolder(folder, pipeline::kCodeGroup, rest) && !rest.IsEmpty() &&
+                       IsSkippedCodeFolder(PathFilename(rest), Span<const String>{buildOutput.Data(), buildOutput.Size()});
+            });
     }
 
     void EditorCookService::StartSourcesSweep()
     {
+        SkipNoCodeUnderCode();
         RefPtr<SourcesSweep> sweep = MakeRef<SourcesSweep>(editor::EditorRootAllocator());
         foundation::vfs::IChangeSource* watcher = m_watcher; // only this sweep touches it while it runs
         EditorCookService* self = this;

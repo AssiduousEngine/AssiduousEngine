@@ -39,6 +39,11 @@ export namespace foundation::vfs
     public:
         explicit NativeChangeSource(IFileSystem& fs) : m_fs(&fs) {}
 
+        /// The folders the walk does not enter (`skip` given a folder's path on the mount): what
+        /// changes there is no change of the mount's. Set between polls, never while one runs;
+        /// files already known under a folder newly passed by are reported removed at the next.
+        void SetSkipFolder(Function<bool(StringView folder)> skip) { m_skipFolder = Move(skip); }
+
         void Track(StringView locator) override
         {
             for (const String& existing : m_roots)
@@ -132,7 +137,10 @@ export namespace foundation::vfs
 
                 if (entry.isDirectory)
                 {
-                    Sweep(path.AsView(), outChanged);
+                    if (!m_skipFolder || !m_skipFolder(path.AsView()))
+                    {
+                        Sweep(path.AsView(), outChanged);
+                    }
                     continue;
                 }
                 FileStatInfo info;
@@ -164,6 +172,7 @@ export namespace foundation::vfs
         IFileSystem* m_fs;
         Array<String> m_roots;
         HashMap<String, Entry> m_snapshot;
+        Function<bool(StringView)> m_skipFolder; // empty: every folder is walked
     };
 
     class NativeFileSystem final : public IFileSystem,
@@ -216,6 +225,13 @@ export namespace foundation::vfs
                 m_changeSource = MakeUnique<NativeChangeSource>(*m_allocator, *this);
             }
             return m_changeSource.Get();
+        }
+
+        /// The folders this mount's change source does not walk (NativeChangeSource::SetSkipFolder).
+        void SetChangeSkip(Function<bool(StringView folder)> skip)
+        {
+            (void)ChangeSource();
+            m_changeSource->SetSkipFolder(foundation::core::Move(skip)); // the class's own Move renames a file
         }
 
         // --- IStatFileSystem ---

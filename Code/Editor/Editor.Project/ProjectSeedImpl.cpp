@@ -257,6 +257,7 @@ namespace editor
         u32 adopted = 0;
         Array<foundation::content::Instance*> all(*m_allocator); // read once, when a candidate needs it
         bool collected = false;
+        const Array<String> buildOutput = CodeBuildOutputFolders();
         for (const String& path : changed)
         {
             StringView rest;
@@ -265,6 +266,10 @@ namespace editor
             // The editor writes an outside editor's files here (the declarations, engine.d.luau
             // among them, whose extension a script importer takes): they are not the project's code.
             if (IsCodeToolingFile(rest))
+                continue;
+            // A language's build output, or a hidden folder (CodeBuildOutputFolders): the walk passes
+            // them by, but a folder only newly passed by reports its files once, as removed.
+            if (InSkippedCodeFolder(rest, Span<const String>{buildOutput.Data(), buildOutput.Size()}))
                 continue;
             const String onDisk = SourceFile(path.AsView());
             if (!FileExists(onDisk.AsView()))

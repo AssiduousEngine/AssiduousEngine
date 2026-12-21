@@ -395,6 +395,9 @@ namespace csharp
         desc.fileExtensions.PushBack(String(u8"cs"));
         // The C# extension reads the project file beside the scripts (Code/<name>.csproj).
         desc.vscodeExtension = String(u8"ms-dotnettools.csharp");
+        // A build of that project from an outside editor writes beside it: never the project's code.
+        desc.buildOutputFolders.PushBack(String(u8"bin"));
+        desc.buildOutputFolders.PushBack(String(u8"obj"));
         desc.create = [](IAllocator& allocator) { return CreateDotNetScriptManager(allocator); };
         ScriptBackendRegistry::Get().Register(Move(desc));
     }

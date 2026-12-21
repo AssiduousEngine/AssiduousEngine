@@ -307,6 +307,42 @@ TEST_CASE("vfs: NativeFileSystem change source detects adds, edits, and removals
     (void)RemoveDirectory(dir);
 }
 
+// A folder the mount's change source is told to skip is not walked, a linked one included: what
+// changes there is no change. Skipped after the baseline, the files it knew are reported removed
+// once, and are quiet after.
+TEST_CASE("vfs: a change source passes by the folders it is told to skip")
+{
+    const StringView dir = u8"scratch_vfs_watch_skip";
+    (void)RemoveDirectoryRecursive(dir);
+    const String sources = PathJoin(dir, u8"Sources");
+    const String code = PathJoin(dir, u8"Code");
+    REQUIRE(CreateDirectories(PathJoin(code.AsView(), u8"obj").AsView()));
+    REQUIRE(CreateDirectories(sources.AsView()));
+    NativeFileSystem fs(sources.AsView(), DefaultAllocator());
+    fs.Link(u8"Code", code.AsView());
+    const byte a[2] = {byte{1}, byte{2}};
+    REQUIRE(fs.AsWritable()->Save(u8"Code/obj/Known.cs", Span<const byte>(a, 2)).IsOk());
+
+    IChangeSource* source = fs.ChangeSource();
+    REQUIRE(source != nullptr);
+    source->Track(u8"");
+    fs.SetChangeSkip([](StringView folder) { return folder == StringView(u8"Code/obj"); });
+    Array<String> changed;
+    CHECK(source->Poll(changed));
+    REQUIRE(changed.Size() == 1u);
+    CHECK(changed[0] == StringView(u8"Code/obj/Known.cs"));
+
+    changed.Clear();
+    REQUIRE(fs.AsWritable()->Save(u8"Code/obj/Generated.cs", Span<const byte>(a, 2)).IsOk());
+    REQUIRE(fs.AsWritable()->Save(u8"Code/Player.cs", Span<const byte>(a, 2)).IsOk());
+    CHECK(source->Poll(changed));
+    REQUIRE(changed.Size() == 1u);
+    CHECK(changed[0] == StringView(u8"Code/Player.cs"));
+    changed.Clear();
+    CHECK_FALSE(source->Poll(changed));
+    (void)RemoveDirectoryRecursive(dir);
+}
+
 // --- SourcePath (foundation.vfs:source_path) ---------------------------------------------
 
 TEST_CASE("vfs.sourcePath: normalization table")

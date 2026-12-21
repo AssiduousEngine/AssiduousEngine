@@ -31,6 +31,10 @@ TEST_CASE("csharp plugin: its backend is registered while it is loaded, and a ru
     const ScriptBackendDesc* backend = backends.FindByLanguage(u8"csharp");
     REQUIRE(backend != nullptr);
     CHECK(backends.FindByExtension(u8"cs") == backend);
+    // What a build from an outside editor writes beside the project's code.
+    REQUIRE(backend->buildOutputFolders.Size() == 2u);
+    CHECK(backend->buildOutputFolders[0] == StringView(u8"bin"));
+    CHECK(backend->buildOutputFolders[1] == StringView(u8"obj"));
 
     host.Unload();
     CHECK_FALSE(host.IsLoaded(u8"csharp"));

@@ -20,6 +20,7 @@ import engine.render;  // a quality level's values
 import render.pipeline; // RenderQualityAsset: an older project's upgrade
 import pipeline.core;   // Asset: what a source file names
 import script.pipeline; // ScriptClassAsset: code, which an older project kept under Sources/
+import foundation.script; // a language backend naming its build output
 import pipeline.importer; // ImporterRegistry (new code found under Code/)
 #ifdef HAS_PLUGIN_ANGELSCRIPT
 import angelscript.foundation; // a code language's backend for the adoption test
@@ -1684,6 +1685,45 @@ TEST_CASE("editor-project: new code under Code becomes an asset where it lies")
     CHECK_FALSE(FileExists(project->SourceFile(u8"Code/Enemies/Boss.2.as").AsView())); // no copy beside it
     // Reported again: it is an asset's now.
     CHECK(project->AdoptNewCode(Span<const String>{changed, 4}, importers) == 0u);
+    project.Reset();
+    (void)RemoveDirectoryRecursive(dir);
+}
+#endif
+
+#ifdef HAS_PLUGIN_ANGELSCRIPT
+// What a language's own tools write under Code/ (the folders its backend names, as C# names bin/
+// and obj/, where a build from an outside editor puts generated sources) and a hidden folder
+// (.vscode/) are not the project's code: a script there is not adopted, at any depth, while the
+// script beside them is. They used to become assets in groups named obj and Debug.
+TEST_CASE("editor-project: a language's build output and hidden folders under Code are not adopted")
+{
+    angelscript::RegisterAngelScriptBackend();
+    pipeline::RegisterScriptAssets();
+    foundation::script::ScriptBackendDesc builds;
+    builds.languageId = String(u8"build-output-test");
+    builds.buildOutputFolders.PushBack(String(u8"obj"));
+    foundation::script::ScriptBackendRegistry::Get().Register(Move(builds));
+    const StringView dir = u8"scratch_editor_adopt_build_output";
+    (void)RemoveDirectoryRecursive(dir);
+    REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P").IsOk());
+    UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
+    REQUIRE(static_cast<bool>(project));
+    pipeline::ImporterRegistry importers(DefaultAllocator());
+    (void)importers.Register(MakeUnique<pipeline::ScriptFileImporter>(DefaultAllocator()));
+    const String changed[] = {String(u8"Code/Enemies/Boss.as"), String(u8"Code/obj/Debug/Generated.as"),
+                              String(u8"Code/Tools/obj/Generated.as"), String(u8"Code/.vscode/Tool.as")};
+    for (const String& path : changed)
+    {
+        const String full = project->SourceFile(path.AsView());
+        REQUIRE(CreateDirectories(PathParent(full.AsView())));
+        const StringView text = u8"class Boss { void onStart() {} }";
+        REQUIRE(WriteFile(full.AsView(), Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size())).IsOk());
+    }
+    CHECK(project->AdoptNewCode(Span<const String>{changed, 4}, importers) == 1u);
+    CHECK(project->SourceDb().RootGroup()->GetGroup(u8"obj") == nullptr);
+    CHECK(project->SourceDb().RootGroup()->GetGroup(u8"Tools") == nullptr);
+    CHECK(project->SourceDb().RootGroup()->GetGroup(u8".vscode") == nullptr);
+    CHECK(foundation::script::ScriptBackendRegistry::Get().Unregister(u8"build-output-test"));
     project.Reset();
     (void)RemoveDirectoryRecursive(dir);
 }

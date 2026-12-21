@@ -208,6 +208,7 @@ export namespace editor
         };
         void PollSources();
         void StartSourcesSweep();
+        void SkipNoCodeUnderCode();
         void StartContentSweep();
         // What a Content/ sweep found, taken in: the source database refreshed, OnContentChanged
         // told, a cook asked for when what changed cooks.

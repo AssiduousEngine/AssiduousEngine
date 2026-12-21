@@ -28,6 +28,47 @@ using namespace foundation::core;
 
 export namespace editor
 {
+    /// The folders the registered languages' tools write under Code/ (each backend's
+    /// buildOutputFolders). The registry is the main thread's: a walk on a worker is handed this
+    /// copy.
+    [[nodiscard]] inline Array<String> CodeBuildOutputFolders()
+    {
+        Array<String> folders;
+        for (const foundation::script::ScriptBackendDesc& backend : foundation::script::ScriptBackendRegistry::Get().All())
+            for (const String& folder : backend.buildOutputFolders)
+                folders.PushBack(folder);
+        return folders;
+    }
+
+    /// Whether a folder named `name`, anywhere under Code/, is passed by as no code of the
+    /// project's: a hidden one (.vscode/, .vs/), or one a language's tools write (`buildOutput`,
+    /// CodeBuildOutputFolders).
+    [[nodiscard]] inline bool IsSkippedCodeFolder(StringView name, Span<const String> buildOutput)
+    {
+        if (!name.IsEmpty() && name[0] == utf8char('.'))
+            return true;
+        for (const String& folder : buildOutput)
+            if (folder.AsView() == name)
+                return true;
+        return false;
+    }
+
+    /// Whether `pathInCode`, a file's path inside the Code folder ("Tools/obj/Generated.cs"), lies
+    /// in a folder IsSkippedCodeFolder passes by, at any depth.
+    [[nodiscard]] inline bool InSkippedCodeFolder(StringView pathInCode, Span<const String> buildOutput)
+    {
+        usize start = 0;
+        for (usize i = 0; i < pathInCode.Size(); ++i)
+        {
+            if (pathInCode[i] != utf8char('/') && pathInCode[i] != utf8char('\\'))
+                continue;
+            if (IsSkippedCodeFolder(pathInCode.SubStr(start, i - start), buildOutput))
+                return true;
+            start = i + 1;
+        }
+        return false;
+    }
+
     /// One tooling file: its path under the Code folder (forward slashes), its text, and whether a
     /// user may edit it (then it is not written over their edit).
     struct CodeToolingFile

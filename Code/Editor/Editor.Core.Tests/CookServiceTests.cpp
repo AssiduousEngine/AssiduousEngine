@@ -12,6 +12,7 @@ import foundation.core;
 import pipeline.core;
 import script.pipeline; // ScriptClassAsset and its builder: a script whose language is not loaded
 import foundation.script.resource; // RegisterScriptResource (the builder's product type)
+import foundation.script; // a language backend naming its build output
 import foundation.content;
 import editor.core;
 
@@ -34,6 +35,18 @@ namespace
             SleepMilliseconds(1);
         }
         return false;
+    }
+
+    // PumpUntil with sweeps on a task lane: each one's completion runs as it goes, so the next
+    // can start.
+    template <typename Done>
+    bool PumpWithTasks(EditorCookService& cook, TaskPool& tasks, Done done)
+    {
+        return PumpUntil(cook, [&tasks, &done]()
+                         {
+                             tasks.Finish();
+                             return done();
+                         });
     }
 }
 
@@ -127,6 +140,55 @@ TEST_CASE("cook-service: a Sources/ change swept on a task lane cooks, held whil
     cook.Shutdown();
     project = nullptr;
     (void)RemoveDirectoryRecursive(u8"cook_service_sources");
+}
+
+// Under Code/, what a language's tools write (the folders its backend names, as C# names obj/) and
+// a hidden folder are not walked: a build from an outside editor writing there starts no cook,
+// while a file beside them does.
+TEST_CASE("cook-service: a language's build output and hidden folders under Code are not swept")
+{
+    foundation::script::ScriptBackendDesc builds;
+    builds.languageId = String(u8"build-output-test");
+    builds.buildOutputFolders.PushBack(String(u8"obj"));
+    foundation::script::ScriptBackendRegistry::Get().Register(Move(builds));
+    (void)RemoveDirectoryRecursive(u8"cook_service_code_skip");
+    REQUIRE(EditorProject::Create(DefaultAllocator(), u8"cook_service_code_skip", u8"Skipped").IsOk());
+    UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), u8"cook_service_code_skip");
+    REQUIRE(project);
+    pipeline::BuilderRegistry builders{DefaultAllocator()};
+    TaskPool tasks(DefaultAllocator(), 1);
+    const TaskLane lane = tasks.CreateLane(u8"Watch");
+    EditorCookService cook;
+    cook.Initialize(*project, builders);
+    cook.SetTasks(&tasks, lane);
+
+    const String code = project->CodeRoot();
+    const auto write = [&code](StringView path)
+    {
+        const String full = PathJoin(code.AsView(), path);
+        REQUIRE(CreateDirectories(PathParent(full.AsView())));
+        const StringView text = u8"written outside";
+        REQUIRE(WriteFile(full.AsView(), Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size())).IsOk());
+    };
+    write(u8"obj/Debug/Generated.cs");
+    write(u8"Tools/obj/project.assets.json");
+    write(u8".vscode/launch.json");
+    cook.PollSoon();
+    cook.Update({});
+    tasks.Finish();
+    // Given the time a cook takes, none comes.
+    CHECK_FALSE(PumpWithTasks(cook, tasks, [&cook]() { return cook.Revision() != 0u; }));
+
+    write(u8"Notes.txt");
+    cook.PollSoon();
+    cook.Update({});
+    tasks.Finish();
+    REQUIRE(PumpWithTasks(cook, tasks, [&cook]() { return cook.Revision() == 1u && cook.IsIdle(); }));
+
+    cook.Shutdown();
+    project = nullptr;
+    CHECK(foundation::script::ScriptBackendRegistry::Get().Unregister(u8"build-output-test"));
+    (void)RemoveDirectoryRecursive(u8"cook_service_code_skip");
 }
 
 // A script whose language's plugin is not loaded is skipped, not failed: the summary counts it

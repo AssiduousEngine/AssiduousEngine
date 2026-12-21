@@ -77,6 +77,9 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- Editor: a build from an outside editor no longer turns its generated sources into assets, nor
+  starts a cook: under Code/, the folders a script language's tools write (C#'s bin/ and obj/)
+  and hidden folders (.vscode/) are passed by.
 - Particles: a mesh particle takes its height from its size's Y and its width and depth from X, so
   a size with separate axes squashes or stretches the mesh as it does a billboard.
 - Materials: an additive material adds its colour weighted by its alpha, so an additive mesh
