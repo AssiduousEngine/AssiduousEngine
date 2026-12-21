@@ -196,7 +196,7 @@ TEST_CASE("code opener: the Code folder opens in the folder command, else the fi
     CHECK(bed.shownFolders.Size() == 2u);
 }
 
-TEST_CASE("code opener: a file in the Code folder that is no asset opens as plain text")
+TEST_CASE("code opener: a file in the Code folder or under Plugins that is no asset opens as plain text")
 {
     Bed bed;
     Array<String> files;
@@ -219,10 +219,18 @@ TEST_CASE("code opener: a file in the Code folder that is no asset opens as plai
     CHECK(files[0] == project);
     CHECK(bed.page.line == 2u);
 
-    // A file outside the Code folder, or one not there, is not opened.
+    // The project's own plugin packages are code too (the Assets panel's Plugins node).
+    const String manifest = PathJoin(bed.project->Directory(), u8"Plugins/Weather/Plugin.xml");
+    REQUIRE(CreateDirectories(PathParent(manifest.AsView())));
+    REQUIRE(WriteFile(manifest.AsView(), Span<const byte>(reinterpret_cast<const byte*>("<Plugin/>"), 9)).IsOk());
+    CHECK(opener.Open(manifest.AsView(), 0, 0));
+    REQUIRE(files.Size() == 2u);
+    CHECK(files[1] == manifest);
+
+    // A file outside those folders, or one not there, is not opened.
     const String outside = PathJoin(bed.project->SourcesRoot().AsView(), u8"notes.txt");
     REQUIRE(WriteFile(outside.AsView(), Span<const byte>(reinterpret_cast<const byte*>("x"), 1)).IsOk());
     CHECK_FALSE(opener.Open(outside.AsView(), 0, 0));
     CHECK_FALSE(opener.Open(PathJoin(bed.project->CodeRoot().AsView(), u8"gone.luaurc").AsView(), 0, 0));
-    CHECK(files.Size() == 1u);
+    CHECK(files.Size() == 2u);
 }

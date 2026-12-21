@@ -387,6 +387,8 @@ export namespace editor::app
             context.Tasks().Finish();
             m_services.cook->Shutdown(); // joins a cook in flight before the databases go
             m_services.cook->OnContentChanged = {};
+            m_services.cook->OnSourcesSwept = {};
+            m_codeFolders.Reset(); // after the pool's work, which may hold it
             m_thumbnailStage.Reset(); // unstages and drops its GPU objects while the renderer lives
             m_services.thumbnails->Reset();
             context.OnCookRequested = {};
@@ -425,6 +427,15 @@ export namespace editor::app
         }
 
         [[nodiscard]] editor::EditorProject* Project() const noexcept { return m_project.Get(); }
+        /// The project's code folders as they are on disk (the Assets panel's Code and Plugins
+        /// nodes); null with no project, or until their first walk has ended.
+        [[nodiscard]] const editor::CodeTree* Code() const noexcept { return m_codeFolders ? m_codeFolders->Tree() : nullptr; }
+        /// Once a frame: the code folders' own watch.
+        void UpdateCodeFolders()
+        {
+            if (m_codeFolders)
+                m_codeFolders->Update();
+        }
         /// The per-project editor store (dock layout, favorites, open pages); null with no project.
         [[nodiscard]] foundation::settings::Settings* Store() const noexcept { return m_store.Get(); }
         [[nodiscard]] foundation::resource::ResourceManager* Resources() const noexcept { return m_resources.Get(); }
@@ -602,6 +613,12 @@ export namespace editor::app
             cook->OnContentChanged = [told](const foundation::content::ContentChanges& changes,
                                             Span<const editor::ContentWatcher::RemovedRecord> removed)
             { told->ApplyContentChanges(changes, removed); };
+            // The code folders follow what the cook's sweep finds under Code/, and walk Plugins/
+            // themselves.
+            m_codeFolders = MakeUnique<editor::CodeFolders>(m_allocator, m_project->Directory(), m_allocator);
+            m_codeFolders->Start(context.Tasks(), context.WatchLane());
+            editor::CodeFolders* folders = m_codeFolders.Get();
+            cook->OnSourcesSwept = [folders](Span<const String> changed) { folders->TakeSourceChanges(changed); };
         }
 
         // Rebuilt products swap in behind their handles (live scenes see them without reopening),
@@ -651,6 +668,7 @@ export namespace editor::app
         bool m_closingViews = false; // Close is closing the views: a save writes the store without capturing them
         UniquePtr<foundation::resource::ResourceManager> m_resources;
         UniquePtr<editor::ThumbnailStage> m_thumbnailStage;
+        UniquePtr<editor::CodeFolders> m_codeFolders; // with the cook, from StartCook
         // What the projects' Pipeline parts add to the editor's registries, attached to each
         // project's plugin host, which goes before it.
         UniquePtr<pipeline::PipelinePluginServices> m_pipelinePlugins;

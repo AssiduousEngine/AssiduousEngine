@@ -24,6 +24,7 @@ import pipeline.core; // kCodeGroup
 import foundation.settings;
 import editor.project;
 import editor.core;
+import engine.project; // kProjectPluginsDir
 
 using namespace foundation::core;
 
@@ -91,6 +92,9 @@ export namespace editor::app
             return Open(project->SourceFile(instance.SourceName()).AsView(), 0, 0, builtIn);
         }
 
+        /// Whether code opens in an outside editor (the Code Editor preference names one).
+        [[nodiscard]] bool OpensOutside() const { return editor::CodeEditorCommandsOf(Preference()).Outside(); }
+
         /// Whether the asset's file is code (it lives in the project's Code/ folder).
         [[nodiscard]] static bool IsCode(const foundation::content::Instance& instance)
         {
@@ -128,17 +132,15 @@ export namespace editor::app
         }
 
         // The asset whose file `file` is opens its page at the line; another file in the Code
-        // folder opens as plain text.
+        // folder or under Plugins/ opens as plain text.
         bool OpenBuiltIn(editor::EditorProject& project, StringView file, u32 line, u32 column)
         {
             const String name = SourceNameOf(project, file);
             foundation::content::Instance* instance = name.IsEmpty() ? nullptr : FindBySource(*project.SourceDb().RootGroup(), name.AsView());
             editor::EditorPage* page = nullptr;
-            StringView rest;
             if (instance != nullptr && m_services.openPage)
                 page = m_services.openPage(*instance);
-            else if (instance == nullptr && m_services.openFile &&
-                     foundation::vfs::AfterFolder(name.AsView(), pipeline::kCodeGroup, rest) && FileExists(file))
+            else if (instance == nullptr && m_services.openFile && InCodeFolder(project, file, name.AsView()) && FileExists(file))
                 page = m_services.openFile(file);
             if (page == nullptr)
             {
@@ -166,6 +168,21 @@ export namespace editor::app
             if (foundation::vfs::AfterFolder(path.AsView(), sources.AsView(), rest) && !rest.IsEmpty())
                 return String(rest);
             return String{};
+        }
+
+        // Whether a file that is no asset opens as plain text here: one under the code folder (its
+        // source path `name` starts Code/) or under the project's own plugin packages (Plugins/).
+        [[nodiscard]] static bool InCodeFolder(editor::EditorProject& project, StringView file, StringView name)
+        {
+            StringView rest;
+            if (foundation::vfs::AfterFolder(name, pipeline::kCodeGroup, rest) && !rest.IsEmpty())
+                return true;
+            String path(file);
+            for (usize i = 0; i < path.Size(); ++i)
+                if (path[i] == utf8char('\\'))
+                    path[i] = utf8char('/');
+            const String plugins = PathJoin(project.Directory(), engine::project::kProjectPluginsDir);
+            return foundation::vfs::AfterFolder(path.AsView(), plugins.AsView(), rest) && !rest.IsEmpty();
         }
 
         [[nodiscard]] static foundation::content::Instance* FindBySource(foundation::content::Group& group, StringView name)

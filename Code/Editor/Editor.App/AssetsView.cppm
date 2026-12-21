@@ -35,6 +35,7 @@ import :name_prompt;         // NameRequest (a new group's or asset's name, aske
 import :asset_create_dialog; // AssetNames (the names a group or an asset may take)
 import :group_picker_dialog; // GroupPicker::ShownName
 import :code_opener;         // EditorCodeOpener::IsCode (Open in Built-in Editor)
+import foundation.script;    // a code file's language, for its icon
 
 using namespace foundation::core;
 
@@ -264,10 +265,23 @@ export namespace editor::app
             /// Asks for a name (the name prompt) before something new is made; unset: what is made
             /// takes a name of its own ("Group", "Group.2"), as in a test.
             Function<void(NameRequest)> askName;
+            /// The project's code folders as they are on disk (the Code and Plugins nodes, below
+            /// Content); unset, or null while they load: no such nodes.
+            Function<const editor::CodeTree*()> code;
+            /// Opens a code file (a path on disk) where the Code Editor preference says, or in the
+            /// built-in editor when `builtIn`; unset: the code nodes' files do not open.
+            Function<void(StringView file, bool builtIn)> openCode;
+            /// Whether code opens in an outside editor (the preference): a file's menu offers the
+            /// built-in one then, and the desktop's program for the file otherwise.
+            Function<bool()> codeOpensOutside;
+            /// Opens a path with the desktop: a file in its program, a folder in the file manager;
+            /// unset: no such items.
+            Function<void(StringView path)> openPath;
         };
 
         AssetsView(IAllocator& allocator, Services services, RefPtr<gui::Node> content)
-            : m_allocator(allocator), m_services(Move(services)), m_content(Move(content)), m_rows(allocator), m_treeGroups(allocator), m_model(*this)
+            : m_allocator(allocator), m_services(Move(services)), m_content(Move(content)), m_rows(allocator), m_treeGroups(allocator),
+              m_treeCode(allocator), m_treeCodeFolders(allocator), m_codeOpen(allocator), m_codeTopsShown(allocator), m_model(*this)
         {
             if (!m_content)
                 return;
@@ -280,10 +294,16 @@ export namespace editor::app
                                               {
                                                   if (self->m_building || !index.IsValid())
                                                       return;
-                                                  const i64 node = index.InternalId;
-                                                  if (node >= 0 && static_cast<usize>(node) < self->m_treeGroups.Size())
-                                                      self->Navigate(*self->m_treeGroups[static_cast<usize>(node)]);
+                                                  if (content::Group* group = self->TreeGroupAt(index))
+                                                      self->Navigate(*group); // a code node shows nothing in the content
                                               });
+                // A code file opens.
+                m_tree->SetOnActivated([self](gui::ModelIndex index)
+                                       {
+                                           const editor::CodeEntry* entry = self->TreeCodeAt(index);
+                                           if (entry != nullptr && !entry->isFolder)
+                                               self->OpenCode(entry->path.AsView(), false);
+                                       });
             }
             m_list = Find<gui::ListView>(u8"assets-content");
             if (m_list != nullptr)
@@ -317,11 +337,13 @@ export namespace editor::app
             }
             if (m_tree != nullptr)
             {
-                // The tree's menu, for the group it shows (a right press selects the group under it
-                // first).
+                // The tree's menu, for the code node or the group it shows (a right press selects
+                // the one under it first).
                 (void)m_tree->AddEventListener(gui::EventType::ContextMenu, [self](const gui::Event& e)
                                                {
-                                                   if (self->m_current != nullptr)
+                                                   if (const editor::CodeEntry* code = self->SelectedTreeCode())
+                                                       self->ShowCodeMenu(*self->m_tree, static_cast<const gui::MouseEvent&>(e).Position, *code);
+                                                   else if (self->m_current != nullptr)
                                                        self->ShowGroupMenu(*self->m_tree, static_cast<const gui::MouseEvent&>(e).Position, *self->m_current, true);
                                                    e.Handled = true;
                                                });
@@ -329,7 +351,7 @@ export namespace editor::app
                                                {
                                                    const auto& key = static_cast<const gui::KeyEvent&>(e);
                                                    if (static_cast<gui::KeyCode>(key.KeyCode) == gui::KeyCode::Delete && key.Modifiers == 0 &&
-                                                       self->m_current != nullptr)
+                                                       self->m_current != nullptr && self->SelectedTreeCode() == nullptr)
                                                    {
                                                        self->ConfirmDeleteGroup(*self->m_current);
                                                        e.Handled = true;
@@ -395,8 +417,11 @@ export namespace editor::app
             content::ContentDatabase* db = Sources();
             const u64 revision = db != nullptr ? db->Revision() : 0;
             const u64 cooked = m_services.cook != nullptr ? m_services.cook->Revision() : 0;
+            const editor::CodeTree* code = m_services.code ? m_services.code() : nullptr;
             if (db != m_db || revision != m_dbRevision)
                 Rebuild();
+            else if (code != m_codeTree || (code != nullptr && code->Version() != m_codeVersion))
+                BuildTree(); // the code folders changed on disk
             else if (cooked != m_cookRevision)
             {
                 m_cookRevision = cooked;
@@ -751,18 +776,47 @@ export namespace editor::app
             return guid.SubStr(0, Min(m_search.Size(), guid.Size())).ContainsIgnoreCase(m_search.AsView()) && m_search.Size() <= guid.Size();
         }
 
-        // Builds the group tree: a node per group, the top one shown as Content, all expanded.
+        // Builds the tree: a node per group, the top one shown as Content, all expanded; then the
+        // code folders (Code, Plugins) as they are on disk, each folder open as the user left it, a
+        // code folder's top open the first time it shows.
         void BuildTree()
         {
             if (m_tree == nullptr)
                 return;
             m_building = true;
+            // By the folders' paths: the entries shown may be gone from the tree by now.
+            for (usize node = 0; node < m_treeCodeFolders.Size(); ++node)
+            {
+                const String& folder = m_treeCodeFolders[node];
+                if (folder.IsEmpty())
+                    continue;
+                if (m_tree->IsIdExpanded(static_cast<gui::ItemId>(node)))
+                    (void)m_codeOpen.Insert(folder);
+                else
+                    (void)m_codeOpen.Remove(folder);
+            }
             m_groupModel.Clear();
             m_treeGroups.Clear();
+            m_treeCode.Clear();
+            m_treeCodeFolders.Clear();
             if (content::ContentDatabase* db = Sources())
                 AddTreeGroup(*db->RootGroup(), gui::kTreeModelRoot);
+            m_codeTree = m_services.code ? m_services.code() : nullptr;
+            m_codeVersion = m_codeTree != nullptr ? m_codeTree->Version() : 0;
+            if (m_codeTree != nullptr)
+                for (const StringView folder : editor::CodeTree::Folders())
+                    if (const editor::CodeEntry* top = m_codeTree->Root(folder))
+                    {
+                        if (m_codeTopsShown.Insert(top->path))
+                            (void)m_codeOpen.Insert(top->path);
+                        AddTreeCode(*top, gui::kTreeModelRoot);
+                    }
             for (usize node = 0; node < m_treeGroups.Size(); ++node)
-                m_tree->SetIdExpanded(static_cast<gui::ItemId>(node), true);
+            {
+                const editor::CodeEntry* entry = m_treeCode[node];
+                m_tree->SetIdExpanded(static_cast<gui::ItemId>(node),
+                                      m_treeGroups[node] != nullptr || (entry != nullptr && m_codeOpen.Contains(entry->path)));
+            }
             if (m_current != nullptr)
                 SelectTreeGroup(*m_current);
             m_building = false;
@@ -771,11 +825,49 @@ export namespace editor::app
         {
             const i32 node = m_groupModel.AddNode(parent, group.Parent() == nullptr ? kTopGroup : group.Name());
             m_groupModel.SetIcon(node, GroupIcon(group));
-            while (m_treeGroups.Size() <= static_cast<usize>(node))
-                m_treeGroups.PushBack(nullptr);
+            Pad(node);
             m_treeGroups[static_cast<usize>(node)] = &group;
             for (content::Group* child : group.Groups())
                 AddTreeGroup(*child, node);
+        }
+        void AddTreeCode(const editor::CodeEntry& entry, i32 parent)
+        {
+            const i32 node = m_groupModel.AddNode(parent, entry.name.AsView());
+            m_groupModel.SetIcon(node, CodeIcon(entry));
+            Pad(node);
+            m_treeCode[static_cast<usize>(node)] = &entry;
+            if (entry.isFolder)
+                m_treeCodeFolders[static_cast<usize>(node)] = entry.path;
+            for (const UniquePtr<editor::CodeEntry>& child : entry.children)
+                AddTreeCode(*child, node);
+        }
+        // Both node tables reach `node`.
+        void Pad(i32 node)
+        {
+            while (m_treeGroups.Size() <= static_cast<usize>(node))
+            {
+                m_treeGroups.PushBack(nullptr);
+                m_treeCode.PushBack(nullptr);
+                m_treeCodeFolders.PushBack(String(m_allocator));
+            }
+        }
+        // A folder, a file a script language reads, or any other file.
+        [[nodiscard]] static StringView CodeIcon(const editor::CodeEntry& entry)
+        {
+            if (entry.isFolder)
+                return u8"Editor/Icons/folder.svg";
+            const StringView name = entry.name.AsView();
+            usize dot = name.Size();
+            while (dot > 0 && name[dot - 1] != utf8char('.'))
+                --dot;
+            if (dot == 0 || dot == name.Size())
+                return u8"Editor/Icons/file.svg";
+            String extension(name.SubStr(dot, name.Size() - dot));
+            for (usize i = 0; i < extension.Size(); ++i)
+                if (extension[i] >= utf8char('A') && extension[i] <= utf8char('Z'))
+                    extension[i] = utf8char(extension[i] - utf8char('A') + utf8char('a'));
+            return foundation::script::ScriptBackendRegistry::Get().FindByExtension(extension.AsView()) != nullptr ? StringView(u8"Editor/Icons/script.svg")
+                                                                                                                      : StringView(u8"Editor/Icons/file.svg");
         }
         void SelectTreeGroup(const content::Group& group)
         {
@@ -1101,6 +1193,58 @@ export namespace editor::app
         {
             const i64 node = index.InternalId;
             return node >= 0 && static_cast<usize>(node) < m_treeGroups.Size() ? m_treeGroups[static_cast<usize>(node)] : nullptr;
+        }
+        // Null too once the tree has changed since the nodes were built: their entries may be gone,
+        // and the next Refresh builds them again.
+        [[nodiscard]] const editor::CodeEntry* TreeCodeAt(const gui::ModelIndex& index) const
+        {
+            const editor::CodeTree* code = m_services.code ? m_services.code() : nullptr;
+            if (code == nullptr || code != m_codeTree || code->Version() != m_codeVersion)
+                return nullptr;
+            const i64 node = index.InternalId;
+            return node >= 0 && static_cast<usize>(node) < m_treeCode.Size() ? m_treeCode[static_cast<usize>(node)] : nullptr;
+        }
+        // The code entry selected in the tree; null when a group is, or nothing.
+        [[nodiscard]] const editor::CodeEntry* SelectedTreeCode() const
+        {
+            const i32 item = m_tree != nullptr ? m_tree->GetSelectedItem() : -1;
+            return item < 0 ? nullptr : TreeCodeAt(m_tree->GetItemIndex(item));
+        }
+        // A code node's menu: open a file (where the preference says, or the other way), reveal it in
+        // the file manager, copy its path within the project.
+        void ShowCodeMenu(gui::Node& owner, Float2 at, const editor::CodeEntry& entry)
+        {
+            AssetsView* self = this;
+            const String path = entry.path;
+            m_menu = MakeRef<gui::Menu>(m_allocator);
+            if (!entry.isFolder && m_services.openCode)
+            {
+                (void)m_menu->AddItem(u8"Open", [self, path]() { self->OpenCode(path.AsView(), false); });
+                if (m_services.codeOpensOutside && m_services.codeOpensOutside())
+                    (void)m_menu->AddItem(u8"Open in Built-in Editor", [self, path]() { self->OpenCode(path.AsView(), true); });
+                else if (m_services.openPath)
+                    (void)m_menu->AddItem(u8"Open in Outside Editor", [self, path]() { self->m_services.openPath(self->OnDisk(path.AsView()).AsView()); });
+                m_menu->AddSeparator();
+            }
+            if (m_services.openPath)
+            {
+                const String folder = entry.isFolder || entry.parent == nullptr ? path : entry.parent->path;
+                (void)m_menu->AddItem(u8"Reveal in File Manager", [self, folder]() { self->m_services.openPath(self->OnDisk(folder.AsView()).AsView()); });
+            }
+            (void)m_menu->AddItem(u8"Copy Path", [self, path]() { self->CopyText(path.AsView(), u8"path"); });
+            m_menu->Open(owner, owner.GetRootNode()->ConvertToNodeSpace(at));
+        }
+        // Opens a code file by its path within the project.
+        void OpenCode(StringView path, bool builtIn)
+        {
+            if (m_services.openCode && m_services.context != nullptr && m_services.context->Project() != nullptr)
+                m_services.openCode(OnDisk(path).AsView(), builtIn);
+        }
+        // A path within the project, on disk.
+        [[nodiscard]] String OnDisk(StringView path) const
+        {
+            editor::EditorProject* project = m_services.context != nullptr ? m_services.context->Project() : nullptr;
+            return project != nullptr ? PathJoin(project->Directory(), path) : String(path);
         }
 
         void ShowMenuAt(gui::Node& owner, Float2 at, i32 row)
@@ -1452,6 +1596,12 @@ export namespace editor::app
         bool m_building = false; // the tree is being filled: its selection does not navigate
         Array<Row> m_rows;
         Array<content::Group*> m_treeGroups; // indexed by tree node id
+        Array<const editor::CodeEntry*> m_treeCode; // indexed by tree node id, beside the groups
+        Array<String> m_treeCodeFolders;            // a code folder's path by tree node id; empty: none
+        HashSet<String> m_codeOpen;      // the code folders open in the tree, by path
+        HashSet<String> m_codeTopsShown; // the code folders' tops shown once (each opens the first time)
+        const editor::CodeTree* m_codeTree = nullptr; // the tree the code nodes show
+        u64 m_codeVersion = 0;
         GroupTreeModel m_groupModel{*this};
         Model m_model;
     };

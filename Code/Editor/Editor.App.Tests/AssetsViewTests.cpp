@@ -6,7 +6,7 @@
 // with its name, kind and star. Covers entering a group and opening an asset; the search over every
 // group, which shows where each match is, and the type filter, each with an empty state and a way
 // back; the tiles or list choice saved with the project; rebuilding when the database changes
-// shape; Reveal; and dragging the selection, which carries its assets.
+// shape; Reveal; dragging the selection, which carries its assets; and the code folders' nodes.
 
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
@@ -76,6 +76,10 @@ namespace
         content::Instance* crate = nullptr;
         content::Instance* barrel = nullptr;
         Array<Guid> opened;
+        editor::CodeTree* code = nullptr; // the code folders shown (none: no code nodes)
+        Array<String> codeOpened;          // what the code nodes opened, "<file> builtIn" or "<file>"
+        Array<String> pathsOpened;         // what went to the desktop
+        bool codeOutside = false;          // the preference names an outside editor
 
         Bed()
         {
@@ -112,6 +116,10 @@ namespace
             };
             services.askName = [self](editor::app::NameRequest request) { self->asked.PushBack(Move(request)); };
             services.picture = [self](const Guid& id) { return id == self->pictured ? self->picture : RefPtr<gui::Drawable>{}; };
+            services.code = [self]() -> const editor::CodeTree* { return self->code; };
+            services.openCode = [self](StringView file, bool builtIn) { self->codeOpened.PushBack(builtIn ? Format(u8"{} builtIn", file) : String(file)); };
+            services.codeOpensOutside = [self]() { return self->codeOutside; };
+            services.openPath = [self](StringView path) { self->pathsOpened.PushBack(String(path)); };
             view = MakeUnique<AssetsView>(DefaultAllocator(), DefaultAllocator(), Move(services), LoadAssets());
             RefPtr<gui::Node> panel = view->Content();
             REQUIRE(panel);
@@ -746,4 +754,121 @@ TEST_CASE("assets: an asset or a group always exported is marked: a tile's corne
     crate = bed.Cell(bed.RowOf(u8"Crate"));
     REQUIRE(crate != nullptr);
     CHECK_FALSE(crate->ShowsAlwaysExport());
+}
+
+namespace
+{
+    i32 TreeItemNamed(gui::TreeView& tree, StringView text)
+    {
+        for (i32 item = 0; item < static_cast<i32>(tree.GetItemCount()); ++item)
+            if (tree.GetItemText(item) == String(text))
+                return item;
+        return -1;
+    }
+    void WriteProjectFile(StringView path)
+    {
+        const String full = PathJoin(u8"assets_view_project", path);
+        REQUIRE(CreateDirectories(PathParent(full.AsView())));
+        const StringView text = u8"x";
+        REQUIRE(WriteFile(full.AsView(), Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size())).IsOk());
+    }
+}
+
+// The code folders show below Content: Code and Plugins, each top open the first time, a folder
+// within closed until opened and kept as it was when the folders change on disk. A file opens on
+// activation, its menu offering the other editor and the file manager, and copying its path; a
+// code node is no group (its selection navigates nowhere, Delete deletes nothing).
+TEST_CASE("assets: the project's code shows below Content and opens from the tree")
+{
+    Bed bed;
+    WriteProjectFile(u8"Code/Enemies/Boss.luau");
+    WriteProjectFile(u8"Code/.luaurc");
+    WriteProjectFile(u8"Plugins/Weather/Plugin.xml");
+    editor::CodeTree code(bed.project->Directory(), DefaultAllocator());
+    code.Load({});
+    bed.code = &code;
+    bed.view->Refresh(); // the code folders appeared
+    gui::TreeView& tree = *bed.view->Tree();
+    const i32 content = TreeItemNamed(tree, u8"Content");
+    const i32 codeTop = TreeItemNamed(tree, u8"Code");
+    const i32 plugins = TreeItemNamed(tree, u8"Plugins");
+    REQUIRE(codeTop >= 0);
+    REQUIRE(plugins >= 0);
+    CHECK(content < codeTop);
+    CHECK(codeTop < plugins);
+    CHECK(tree.IsItemExpanded(codeTop));
+    CHECK(tree.IsItemExpanded(plugins));
+    CHECK(TreeItemNamed(tree, u8".luaurc") < 0);
+    // Enemies is listed and closed, so Boss.luau is not an item yet.
+    const i32 enemies = TreeItemNamed(tree, u8"Enemies");
+    REQUIRE(enemies >= 0);
+    CHECK_FALSE(tree.IsItemExpanded(enemies));
+    CHECK(TreeItemNamed(tree, u8"Boss.luau") < 0);
+    tree.SetIdExpanded(tree.GetItemIndex(enemies).InternalId, true);
+    const i32 boss = TreeItemNamed(tree, u8"Boss.luau");
+    REQUIRE(boss >= 0);
+
+    // Selecting a code node shows no group, and Delete over it asks nothing.
+    tree.SetSelectedItem(boss);
+    CHECK(bed.view->CurrentGroup() == bed.top);
+    tree.ActivateItemFromAccess(boss);
+    REQUIRE(bed.codeOpened.Size() == 1u);
+    CHECK(bed.codeOpened[0] == PathJoin(bed.project->Directory(), u8"Code/Enemies/Boss.luau"));
+
+    // Its menu: the preference is the built-in editor, so the other way is the desktop's program.
+    gui::EventDispatcher& d = *bed.root->GetEventDispatcher();
+    tree.RequestFocus();
+    d.InjectKeyDown(static_cast<u32>(gui::KeyCode::Delete));
+    CHECK(bed.view->OpenConfirm() == nullptr);
+    tree.EditLayoutStyle([](gui::LayoutStyle& s)
+    {
+        s.Width = gui::LayoutLength::Px(200.0f);
+        s.Height = gui::LayoutLength::Px(400.0f);
+    });
+    (void)bed.root->UpdateLayout();
+    const gui::Rect box = tree.GetScreenBounds();
+    const f32 rowHeight = tree.GetRowHeight() > 0.0f ? tree.GetRowHeight() : 26.0f;
+    const auto rightClick = [&](i32 item)
+    {
+        const Float2 at{box.x + 60.0f, box.y + rowHeight * (static_cast<f32>(item) + 0.5f)};
+        d.InjectMouseMove(at);
+        d.InjectMouseDown(at, gui::MouseButton::Right);
+        d.InjectMouseUp(at, gui::MouseButton::Right);
+    };
+    rightClick(boss);
+    REQUIRE(bed.view->OpenMenu() != nullptr);
+    CHECK(ItemNamed(*bed.view->OpenMenu(), u8"Open") != nullptr);
+    CHECK(ItemNamed(*bed.view->OpenMenu(), u8"Open in Built-in Editor") == nullptr);
+    CHECK(ItemNamed(*bed.view->OpenMenu(), u8"Delete Group...") == nullptr);
+    REQUIRE(ItemNamed(*bed.view->OpenMenu(), u8"Open in Outside Editor") != nullptr);
+    CHECK(ItemNamed(*bed.view->OpenMenu(), u8"Open in Outside Editor")->HandleActivate());
+    REQUIRE(bed.pathsOpened.Size() == 1u);
+    CHECK(bed.pathsOpened[0] == PathJoin(bed.project->Directory(), u8"Code/Enemies/Boss.luau"));
+    // An outside editor preferred: the other way is the built-in one.
+    bed.codeOutside = true;
+    rightClick(boss);
+    REQUIRE(bed.view->OpenMenu() != nullptr);
+    REQUIRE(ItemNamed(*bed.view->OpenMenu(), u8"Open in Built-in Editor") != nullptr);
+    CHECK(ItemNamed(*bed.view->OpenMenu(), u8"Open in Built-in Editor")->HandleActivate());
+    REQUIRE(bed.codeOpened.Size() == 2u);
+    CHECK(bed.codeOpened[1] == Format(u8"{} builtIn", PathJoin(bed.project->Directory(), u8"Code/Enemies/Boss.luau")));
+    // Reveal shows the file's folder.
+    rightClick(boss);
+    REQUIRE(bed.view->OpenMenu() != nullptr);
+    REQUIRE(ItemNamed(*bed.view->OpenMenu(), u8"Reveal in File Manager") != nullptr);
+    CHECK(ItemNamed(*bed.view->OpenMenu(), u8"Reveal in File Manager")->HandleActivate());
+    REQUIRE(bed.pathsOpened.Size() == 2u);
+    CHECK(bed.pathsOpened[1] == PathJoin(bed.project->Directory(), u8"Code/Enemies"));
+
+    // A file new on disk: the tree builds again, Enemies still open.
+    WriteProjectFile(u8"Code/Enemies/Grunt.luau");
+    const String found(u8"Code/Enemies/Grunt.luau");
+    REQUIRE(code.Apply(Span<const String>{&found, 1}, {}));
+    bed.view->Refresh();
+    CHECK(TreeItemNamed(tree, u8"Grunt.luau") >= 0);
+    CHECK(TreeItemNamed(tree, u8"Boss.luau") >= 0);
+
+    bed.code = nullptr;
+    bed.view->Refresh();
+    CHECK(TreeItemNamed(tree, u8"Code") < 0);
 }

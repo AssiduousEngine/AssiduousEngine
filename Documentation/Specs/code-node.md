@@ -1,6 +1,6 @@
 # The Code node in the Assets panel
 
-**Status:** APPROVED 2026-12-15; step 1 built on branch code-node.
+**Status:** APPROVED 2026-12-15; built on branch code-node.
 
 ## The problem
 
@@ -45,4 +45,4 @@ rules of their own.
 
 1. The code folders' tree as a model (folders, files, the skip rule, refreshed from a sweep's
    changes), with tests. Built: `CodeTree`, `CodeFolders`.
-2. The panel's node, its opening rule and its menu, with tests through the panel.
+2. The panel's node, its opening rule and its menu, with tests through the panel. Built.

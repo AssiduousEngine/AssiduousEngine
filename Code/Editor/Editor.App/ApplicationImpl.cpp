@@ -479,6 +479,14 @@ namespace editor::app
             assets.create = [self](const pipeline::AssetCreator& creator, foundation::content::Group* group, StringView name)
             { self->m_creation.CreateAndOpen(creator, group, name); };
             assets.askName = [self](NameRequest request) { self->AskName(Move(request)); };
+            assets.code = [self]() { return self->m_session.Code(); };
+            assets.openCode = [self](StringView file, bool builtIn) { (void)self->m_codeOpener->Open(file, 0, 0, builtIn); };
+            assets.codeOpensOutside = [self]() { return self->m_codeOpener->OpensOutside(); };
+            assets.openPath = [self](StringView path)
+            {
+                if (foundation::shell::IDialogService* dialogs = self->ShellDialogs())
+                    dialogs->OpenPath(path);
+            };
             m_assets = MakeUnique<AssetsView>(m_editorAllocator, m_editorAllocator, Move(assets), m_window.LoadMarkup(AssetsView::kPath));
             // Revealing an asset (from a slot or anywhere else) shows it at its location in the
             // Assets panel and brings the panel to the front.
@@ -1572,6 +1580,7 @@ namespace editor::app
         {
             PROFILE_SCOPE("Editor.Cook");
             m_cookService.Update(Function<void(StringView)>{[self](StringView line) { self->m_context.SetStatus(line); }});
+            m_session.UpdateCodeFolders();
             if (m_export)
                 m_export->Pump();
         }
