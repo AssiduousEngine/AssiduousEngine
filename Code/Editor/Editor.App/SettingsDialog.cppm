@@ -38,6 +38,9 @@ import engine.project; // ProjectSettings' reflected settings
 import foundation.runtime; // the plugins' entries and host
 import editor.core;
 import :resource_ref_editor;
+import :behavior_class_choices;
+import foundation.script; // BehaviorKinds
+import foundation.script.resource;
 
 using namespace foundation::core;
 
@@ -66,7 +69,7 @@ export namespace editor::app
         /// `linked` does (the plugins the editor links, which the project may enable).
         ProjectSettingsDialog(IAllocator& allocator, editor::EditorContext& context, const ResourceRefServices& refs,
                               Span<const foundation::runtime::LinkedPlugin> linked, RefPtr<gui::Node> body)
-            : m_allocator(allocator), m_context(&context), m_linked(linked), m_pluginSettings(allocator),
+            : m_allocator(allocator), m_context(&context), m_linked(linked), m_pluginSettings(allocator), m_behaviorRows(allocator),
               m_available(allocator), m_body(Move(body))
         {
             if (!m_body)
@@ -185,18 +188,32 @@ export namespace editor::app
             return nullptr;
         }
 
+        // Whether `property` is the language another setting of `type` names as its behavior's: the
+        // behavior's picker sets it, so it has no row of its own.
+        static bool IsBehaviorLanguage(const TypeInfo& type, const PropertyInfo& property)
+        {
+            for (const PropertyInfo& other : Properties(type))
+            {
+                const String* language = engine::project::SettingAttribute(other, foundation::settings::kSettingBehaviorLanguageAttribute);
+                if (language != nullptr && *language == NameOf(property))
+                    return true;
+            }
+            return false;
+        }
+
         // Makes a row per labelled setting, in its category, from the manifest's values.
         void Fill(const engine::project::ProjectSettings& settings)
         {
             m_bag = MakeUnique<gui::PropertyBag>(m_allocator, m_allocator);
+            m_behaviorRows.Clear();
             const Instance instance(const_cast<engine::project::ProjectSettings*>(&settings), &SettingsType());
             for (const PropertyInfo& property : Properties(SettingsType()))
             {
                 const String* label = engine::project::SettingAttribute(property, foundation::settings::kSettingLabelAttribute);
-                if (label == nullptr || property.address == nullptr)
+                if (label == nullptr || property.address == nullptr || IsBehaviorLanguage(SettingsType(), property))
                     continue;
                 const void* address = property.address(instance);
-                gui::PropertyInfo* row = AddRow(NameOf(property), property, address);
+                gui::PropertyInfo* row = AddRow(NameOf(property), property, address, instance);
                 if (row == nullptr)
                     continue;
                 row->DisplayName = *label;
@@ -253,10 +270,10 @@ export namespace editor::app
                 for (const PropertyInfo& property : Properties(*object->GetType()))
                 {
                     const String* label = engine::project::SettingAttribute(property, foundation::settings::kSettingLabelAttribute);
-                    if (label == nullptr || property.address == nullptr)
+                    if (label == nullptr || property.address == nullptr || IsBehaviorLanguage(*object->GetType(), property))
                         continue;
                     const String path = Format(u8"{}.{}", group, NameOf(property));
-                    gui::PropertyInfo* row = AddRow(path.AsView(), property, property.address(instance));
+                    gui::PropertyInfo* row = AddRow(path.AsView(), property, property.address(instance), instance);
                     if (row == nullptr)
                         continue;
                     row->DisplayName = *label;
@@ -342,10 +359,42 @@ export namespace editor::app
                 stateRow.ReadOnly = true;
             }
         }
+        // The String setting `name` of `instance`'s type, null when it has none.
+        [[nodiscard]] static String* StringSetting(const Instance& instance, StringView name)
+        {
+            for (const PropertyInfo& property : Properties(*instance.Type()))
+                if (NameOf(property) == name && property.type == &TypeOf<String>() && property.address != nullptr)
+                    return static_cast<String*>(property.address(instance));
+            return nullptr;
+        }
+
+        // A behavior setting's key and the setting holding its language.
+        struct BehaviorRow
+        {
+            String name; // the row's
+            BehaviorClassChoices choices;
+        };
+
         // Adds the row for a setting at `name`, or returns null for one no row shows.
-        gui::PropertyInfo* AddRow(StringView name, const PropertyInfo& property, const void* address)
+        gui::PropertyInfo* AddRow(StringView name, const PropertyInfo& property, const void* address, const Instance& instance)
         {
             const TypeInfo& type = *property.type;
+            const String* behaviorKind = engine::project::SettingAttribute(property, foundation::settings::kSettingBehaviorKindAttribute);
+            const String* languageSetting = engine::project::SettingAttribute(property, foundation::settings::kSettingBehaviorLanguageAttribute);
+            if (behaviorKind != nullptr && languageSetting != nullptr && &type == &TypeOf<String>())
+            {
+                const String* language = StringSetting(instance, languageSetting->AsView());
+                const foundation::script::BehaviorClassKey held{language != nullptr ? *language : String{},
+                                                                *static_cast<const String*>(address)};
+                BehaviorRow behavior{String(name), BehaviorClassChoices{}};
+                behavior.choices.Gather(m_context, foundation::script::BehaviorKinds::FromTypeName(behaviorKind->AsView()), held);
+                gui::PropertyInfo info = behavior.choices.Row(name, name);
+                const i64 value = behavior.choices.ValueOf(held);
+                m_behaviorRows.PushBack(Move(behavior));
+                gui::PropertyInfo& row = m_bag->Add(name, gui::PropertyKind::Enum, gui::Variant(value));
+                row.Choices = Move(info.Choices);
+                return &row;
+            }
             const String* assetType = engine::project::SettingAttribute(property, foundation::settings::kSettingAssetTypeAttribute);
             const String* emptyText = engine::project::SettingAttribute(property, foundation::settings::kSettingEmptyTextAttribute);
             if (engine::project::IsAssetSetting(property) && assetType != nullptr)
@@ -455,7 +504,18 @@ export namespace editor::app
                 void* address = property.address(instance);
                 const gui::Variant value = m_bag->GetValue(name, 0);
                 const TypeInfo& valueType = *property.type;
-                if (engine::project::IsAssetSetting(property))
+                const BehaviorRow* behavior = nullptr;
+                for (const BehaviorRow& row : m_behaviorRows)
+                    behavior = row.name == name ? &row : behavior;
+                if (behavior != nullptr)
+                {
+                    const foundation::script::BehaviorClassKey key = behavior->choices.KeyAt(value.AsInt());
+                    *static_cast<String*>(address) = key.key;
+                    const String* languageSetting = engine::project::SettingAttribute(property, foundation::settings::kSettingBehaviorLanguageAttribute);
+                    if (String* language = languageSetting != nullptr ? StringSetting(instance, languageSetting->AsView()) : nullptr)
+                        *language = key.language;
+                }
+                else if (engine::project::IsAssetSetting(property))
                 {
                     Guid id;
                     (void)Guid::TryParse(Trim(value.AsString()), id); // empty: none
@@ -514,6 +574,7 @@ export namespace editor::app
         editor::EditorContext* m_context;
         Span<const foundation::runtime::LinkedPlugin> m_linked; // the plugins the editor links
         Array<PluginSettingsRows> m_pluginSettings; // rebuilt at each open
+        Array<BehaviorRow> m_behaviorRows;          // the behavior settings' choices, rebuilt at each open
         Array<engine::project::AvailablePlugin> m_available; // what the project could enable, at each open
         bool m_pluginsChanged = false; // the last Save added or removed an entry
         RefPtr<gui::Node> m_body;

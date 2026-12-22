@@ -7,6 +7,7 @@
 #include "Core/Prelude.h"
 
 import foundation.core;
+import foundation.script.resource; // BehaviorClassKey
 import foundation.input;
 import foundation.json;
 import foundation.mcp;
@@ -246,7 +247,7 @@ TEST_CASE("scene-edit-tools: an agent builds a level one undo step at a time")
 
     // A script on an entity: entity_inspect lists the behaviour, and one that is not cooked is
     // refused.
-    const Guid script = Guid::Generate(rng);
+    const foundation::script::BehaviorClassKey script{String(u8"luau"), String(u8"Scripts/Platform.luau")};
     Guid platform;
     REQUIRE(Guid::TryParse(platformId.AsView(), platform));
     REQUIRE(page->EditContext().MutateComponent<engine::behavior::BehaviorComponent>(platform, [](engine::behavior::BehaviorComponent&) {}) ==
@@ -257,7 +258,7 @@ TEST_CASE("scene-edit-tools: an agent builds a level one undo step at a time")
         [&](engine::behavior::BehaviorComponent& component)
         {
             engine::behavior::AttachedBehavior behavior;
-            behavior.behaviorClass.SetId(script);
+            behavior.SetClass(script);
             component.behaviors.PushBack(Move(behavior));
         }));
     Answer inspected = Call(server, u8"entity_inspect", u8"{\"entity\":\"Platform\"}");
@@ -272,12 +273,10 @@ TEST_CASE("scene-edit-tools: an agent builds a level one undo step at a time")
         }
     }
     REQUIRE(behaviors.Count() == 1);
-    CHECK(behaviors.At(0).Get(u8"class").AsString() == GuidText(script).AsView());
-    Answer refused = Call(server, u8"behavior_add",
-                          Format(u8"{{\"entity\":\"Platform\",\"class\":\"{}\"}}",
-                                 GuidText(script).AsView())
-                              .AsView());
-    CHECK(refused.error.AsView().ContainsIgnoreCase(u8"is not a cooked script class"));
+    CHECK(behaviors.At(0).Get(u8"class").AsString() == StringView(u8"Scripts/Platform.luau"));
+    // A behavior is found among the project's code; with no project there is none to add.
+    Answer refused = Call(server, u8"behavior_add", u8"{\"entity\":\"Platform\",\"class\":\"Scripts/Platform.luau\"}");
+    CHECK(refused.error.AsView().ContainsIgnoreCase(u8"no project is open"));
     Answer noBehaviour = Call(server, u8"behavior_set", u8"{\"entity\":\"Platform\",\"index\":3}");
     CHECK(noBehaviour.error.AsView().StartsWith(u8"'Platform' has no behaviour 3"));
 

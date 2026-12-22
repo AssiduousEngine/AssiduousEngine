@@ -69,6 +69,20 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 - C#: a class is known by its full type name (`Holdout.Turret`, a nested class's names joined by
   a dot), so two classes named alike in different namespaces no longer take each other's place.
+- Scripts: code is files. A behavior is named by what it is, with its language: a script by its
+  path within Code/ (`Scripts/Coin.luau`), a C# class by its full type name, a native class by its
+  name. Every script under Code/ cooks with no asset of its own, and the export ships all of the
+  project's code. A project made with code assets has its scenes, prefabs and settings rewritten
+  to the names as it opens, and the assets removed; their files stay.
+- Scripts: `addBehavior(entity, language, key)` takes the behavior's language and name, where it
+  took a class asset's guid.
+- Editor: an entity's or a scene's behavior and the project's Run behavior are picked from the
+  behaviors the project's code provides, by name. File > New > Native Behavior is gone: a native
+  class is named as it registers.
+- MCP: `behavior_add` takes the behavior's name as `class`, with `language` when two languages
+  have one of that name; `entity_inspect` shows a behavior's `language` and `class` by name.
+  The run behavior is `runBehaviorLanguage` and `runBehaviorClass`, where it was `runBehaviorId`.
+  `native_behavior_list` answers no assets.
 - Editor: the main window opens where it was left, at its size and maximized when it was; a
   first run opens it maximized over most of the primary screen.
 - MCP: `asset_cook`'s `unbuildable` counts only sources nothing can cook, as `project_health`'s does; scenes and prefabs, which ship as their sources hold them, are staged, and the cook tool says how many.

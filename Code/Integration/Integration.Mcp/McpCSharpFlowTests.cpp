@@ -34,6 +34,7 @@ import csharp.pipeline; // RegisterDotNetScriptCook: what the csharp plugin's Pi
 #endif
 import engine.behavior;
 import editor.mcp;
+import editor.project; // EditorProject: naming an older project's behaviors
 import foundation.net.replication; // NetworkComponent: a component the behaviour reaches with of()
 import particles.engine; // ParticleEffectComponent: a plugin's component, reached from C# as the engine's are
 
@@ -135,9 +136,11 @@ TEST_CASE("integration.mcp: a C# project cooks whole through the MCP tools, and 
     Write(u8"Game.csproj", csharp->NewProjectTemplate(u8"Game").AsView());
     Write(u8"Speeds.cs", u8"public static class Speeds\n{\n    public static float Doubled(float v) => v * 2.0f;\n}\n");
     Write(u8"Mover.cs", kMover);
-    const String project = Import(server, u8"Game.csproj");
+    (void)Import(server, u8"Game.csproj");
+    // The assembly is known by its language and its folder within Code/, its classes by their names.
+    const Guid assemblyId = foundation::script::ScriptAssemblyId(u8"csharp", u8"scripts");
     (void)Import(server, u8"Speeds.cs");
-    const String mover = Import(server, u8"Mover.cs");
+    (void)Import(server, u8"Mover.cs");
 
     JsonValue cooked = CallOk(server, u8"asset_cook", Obj());
     INFO(std::string(reinterpret_cast<const char*>(cooked.ToString().Data()), cooked.ToString().Size()));
@@ -153,15 +156,14 @@ TEST_CASE("integration.mcp: a C# project cooks whole through the MCP tools, and 
         foundation::resource::ResourceManager resources(DefaultAllocator(), cookedDb);
         resources.AddFactory(&classes);
         resources.AddFactory(&assemblies);
-        const Guid moverId(mover.AsView());
-        REQUIRE_FALSE(moverId.IsNil());
+        // The class is known by its full type name, under the id that makes: no asset names it.
+        const Guid moverId = foundation::script::BehaviorClassId(u8"csharp", u8"Mover");
         foundation::resource::Proxy<foundation::script::BehaviorClass> moverClass =
             resources.Bind<foundation::script::BehaviorClass>(moverId);
         REQUIRE(moverClass);
         CHECK(moverClass->language == u8"csharp");
         CHECK(moverClass->HasHandler(u8"onUpdate"));
         REQUIRE(moverClass->assembly.Get() != nullptr);
-        CHECK_FALSE(Guid(project.AsView()).IsNil());
         const foundation::script::BehaviorProperty* speed =
             moverClass->FindProperty(foundation::script::BehaviorPropertyNameHash(u8"speed"));
         REQUIRE(speed != nullptr);
@@ -217,7 +219,7 @@ TEST_CASE("integration.mcp: a C# project cooks whole through the MCP tools, and 
         JsonValue recooked = CallOk(server, u8"asset_cook", Obj());
         CHECK(recooked.Get(u8"failed").AsInt() == 0);
         const foundation::script::BehaviorClass* before = moverClass.Get();
-        CHECK(resources.Reload(Guid(project.AsView())));
+        CHECK(resources.Reload(assemblyId));
         CHECK(moverClass.Get() != before); // the class rebuilt with its assembly
         host.Binding().deltaSeconds = 0.5f;
         run.Events().Drain();
@@ -230,7 +232,7 @@ TEST_CASE("integration.mcp: a C# project cooks whole through the MCP tools, and 
     Write(Format(u8"{}/Code/scripts/Speeds.cs", projectDir).AsView(), u8"public static class Speeds { broken }\n");
     JsonValue broken = CallOk(server, u8"asset_cook", Obj());
     CHECK(broken.Get(u8"failed").AsInt() >= 1);
-    CHECK(FileExists(Format(u8"{}/Cooked/scripts/Mover.rasset", projectDir).AsView()));
+    CHECK(FileExists(Format(u8"{}/Cooked/Code/scripts/Mover.rasset", projectDir).AsView()));
 
     (void)RemoveDirectoryRecursive(projectDir);
 }
@@ -277,7 +279,7 @@ TEST_CASE("integration.mcp: C# reaches an official plugin's component as it reac
     Write(u8"Game.csproj", csharp->NewProjectTemplate(u8"Game").AsView());
     Write(u8"Widener.cs", kWidener);
     (void)Import(server, u8"Game.csproj");
-    const String widener = Import(server, u8"Widener.cs");
+    (void)Import(server, u8"Widener.cs");
     JsonValue cooked = CallOk(server, u8"asset_cook", Obj());
     INFO(std::string(reinterpret_cast<const char*>(cooked.ToString().Data()), cooked.ToString().Size()));
     REQUIRE(cooked.Get(u8"failed").AsInt() == 0); // it compiled against the plugin's binding
@@ -290,7 +292,7 @@ TEST_CASE("integration.mcp: C# reaches an official plugin's component as it reac
     resources.AddFactory(&classes);
     resources.AddFactory(&assemblies);
     foundation::resource::Proxy<foundation::script::BehaviorClass> widenerClass =
-        resources.Bind<foundation::script::BehaviorClass>(Guid(widener.AsView()));
+        resources.Bind<foundation::script::BehaviorClass>(foundation::script::BehaviorClassId(u8"csharp", u8"Widener"));
     REQUIRE(widenerClass);
 
     // A headless scene with the plugin's manager and facade, as a run with the plugin loaded has.
@@ -326,3 +328,64 @@ TEST_CASE("integration.mcp: C# reaches an official plugin's component as it reac
     (void)RemoveDirectoryRecursive(projectDir);
 }
 #endif // HAS_PLUGIN_CSHARP
+
+// A C# project made when its code was assets names its behaviors by their full type names as it
+// opens: a class asset recording no class name is named by the one behavior its file declares, a
+// file of helpers (no behavior) has its asset removed with nothing to name, and the project's
+// assembly asset goes with its classes. The files stay: they are the code.
+TEST_CASE("integration.mcp: a C# project made when code was assets names its behaviors by their type names")
+{
+    const StringView projectDir = u8"mcp_csharp_keys_project";
+    (void)RemoveDirectoryRecursive(projectDir);
+    pipeline::RegisterPipelineTypes();
+    csharp::RegisterDotNetScriptCook(DefaultAllocator());
+    pipeline::IScriptAssemblyCook* csharp = pipeline::ScriptAssemblyCookRegistry::Get().FindByLanguage(u8"csharp");
+    REQUIRE(csharp != nullptr);
+    REQUIRE(editor::EditorProject::Create(DefaultAllocator(), projectDir, u8"Keys").IsOk());
+    UniquePtr<editor::EditorProject> project = editor::EditorProject::Open(DefaultAllocator(), projectDir);
+    REQUIRE(project);
+    const auto write = [&project](StringView path, StringView text)
+    {
+        const String file = project->SourceFile(path);
+        REQUIRE(CreateDirectories(PathParent(file.AsView())));
+        REQUIRE(WriteFile(file.AsView(), Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size())).IsOk());
+    };
+    write(u8"Code/Game/Game.csproj", csharp->NewProjectTemplate(u8"Game").AsView());
+    write(u8"Code/Game/Speeds.cs", u8"public static class Speeds\n{\n    public static float Doubled(float v) => v * 2.0f;\n}\n");
+    write(u8"Code/Game/Mover.cs", kMover);
+
+    foundation::content::Group* root = project->SourceDb().RootGroup();
+    const auto classAsset = [root](StringView name, StringView file) -> Guid
+    {
+        foundation::content::Instance* instance = root->CreateInstance(name, pipeline::ScriptClassAsset::StaticType());
+        REQUIRE(instance != nullptr);
+        pipeline::ScriptClassAsset asset;
+        asset.fileName = foundation::vfs::SourcePath(file);
+        asset.language = String(u8"csharp");
+        REQUIRE(instance->WriteObject(asset).IsOk());
+        return instance->Id();
+    };
+    const Guid mover = classAsset(u8"Mover", u8"Code/Game/Mover.cs");
+    const Guid speeds = classAsset(u8"Speeds", u8"Code/Game/Speeds.cs");
+    foundation::content::Instance* assembly = root->CreateInstance(u8"Game", pipeline::ScriptAssemblyAsset::StaticType());
+    REQUIRE(assembly != nullptr);
+    pipeline::ScriptAssemblyAsset assemblyAsset;
+    assemblyAsset.fileName = foundation::vfs::SourcePath(u8"Code/Game/Game.csproj");
+    assemblyAsset.language = String(u8"csharp");
+    REQUIRE(assembly->WriteObject(assemblyAsset).IsOk());
+    const Guid assemblyId = assembly->Id();
+    project->Settings().runBehaviorIdBeforeKeys = mover; // any behavior: the run behavior names it as a scene would
+
+    const editor::EditorProject::BehaviorNaming naming = project->NameBehaviorsByKey();
+    CHECK(naming.unnamed.IsEmpty());
+    CHECK(naming.assetsRemoved == 3u);
+    CHECK(naming.runBehaviorNamed);
+    CHECK(project->Settings().runBehaviorLanguage == u8"csharp");
+    CHECK(project->Settings().runBehaviorClass == u8"Mover");
+    CHECK(project->SourceDb().GetInstance(mover) == nullptr);
+    CHECK(project->SourceDb().GetInstance(speeds) == nullptr);
+    CHECK(project->SourceDb().GetInstance(assemblyId) == nullptr);
+    CHECK(FileExists(project->SourceFile(u8"Code/Game/Speeds.cs").AsView()));
+    project.Reset();
+    (void)RemoveDirectoryRecursive(projectDir);
+}

@@ -19,6 +19,7 @@ target_link_libraries(Editor.App
         Foundation::Http.Client Foundation::Net.Tls Foundation::Net.Tls.MbedTLS Foundation::Zip Foundation::Json # the Samples tab's downloads
         Editor::ViewportTools # the viewport tools' panels
         Pipeline::Script # the script checks prepared when a project opens
+        Foundation::Script Foundation::Script.Resource # the behavior class choices
         Editor::Mcp Foundation::Mcp Foundation::Mcp.Http) # the MCP host: the shared engine surface over HTTP
 
 target_sources(Editor.App
@@ -36,6 +37,7 @@ target_sources(Editor.App
         EditorActionToolsImpl.cpp
         ImageInspectViewImpl.cpp
         ImageFilePreviewImpl.cpp
+        BehaviorClassChoicesImpl.cpp
     PUBLIC
         FILE_SET editorapp_modules TYPE CXX_MODULES FILES
             UIPage.cppm
@@ -75,6 +77,7 @@ target_sources(Editor.App
             AssetPickerWindow.cppm
             GroupPickerDialog.cppm
             AssetCreateDialog.cppm
+            BehaviorClassChoices.cppm
             SettingsDialog.cppm
             TemplatesDialog.cppm
             ExportDialog.cppm

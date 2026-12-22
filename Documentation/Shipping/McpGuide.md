@@ -85,11 +85,12 @@ are. To look at the Samples tab without a release: `scripts/pack-samples.py 0.1.
 
 To build ON AN OPEN PAGE instead, live and undoable (the editor host): `entity_create`,
 `entity_update` (name, parent, active, transform), `entity_delete`, `component_add`,
-`component_remove`, `prefab_spawn`, `behavior_add` (its `class` the behavior's script asset) and
+`component_remove`, `prefab_spawn`, `behavior_add` (its `class` the behavior's name: a script's path within `Code/`, a C# or native
+class's full name, with `language` when two languages have one of that name) and
 `behavior_set` (a behavior's properties by name, typed by its cooked class), with `component_set` for a component's fields.
 Each call is one undo step, the page dirty after and nothing saved; an entity is named by guid,
 name or slash path; each answers the entity as `entity_inspect` shows it, a Behavior component's
-`behaviors` (each its `class` asset and `className`) included. The user watches the level take shape and can undo any step; `file.save`
+`behaviors` (each its `language`, its `class` by name and the cooked `className`) included. The user watches the level take shape and can undo any step; `file.save`
 (action_execute) keeps it. XML suits a whole level written at once, these tools an edit.
 
 Play in editor (PIE) is the editor's too, and it is how gameplay is tested: `simulate_start`
@@ -243,8 +244,8 @@ for the list's last, and `mcpFolders`, the folders outside the project its MCP t
 reached once the user approves it; an export leaves them out), and `settingCategories`, how they group: the Project Settings dialog's tabs in
 order (General, Startup, Audio, UI, Display, Quality), each with the names of its settings.
 `project_settings_set` changes them, by the names `project_info` reports: each asset setting must
-name an asset of its type (the tool's schema names the types; `runBehaviorId` takes a script's or a
-Native Behavior's asset), `""` clears it, `uiFontIds`, `guiStyleSheetIds` and `qualityLevelIds`
+name an asset of its type (the tool's schema names the types), `""` clears it; the run behavior is
+`runBehaviorClass`, a behavior's name the project's code provides, in `runBehaviorLanguage`; `uiFontIds`, `guiStyleSheetIds` and `qualityLevelIds`
 take the whole list, `defaultQualityId` must be one of the levels as the call leaves them, a choice
 takes one of its values by name, and nothing changes when any of it is refused. `plugin_list` reports the plugins the project enables, in order: each
 entry's id, path (a project-local package, empty for the engine's), platforms (empty is every
@@ -451,10 +452,9 @@ editor's completion; write it into the project's folder and again after an engin
 registers, deriving from `RunBehavior`, `SceneBehavior` or `EntityBehavior`. `native_behavior_list`
 lists the ones this host knows: each one's `className` (its qualified name), `name`, `kind`,
 `properties` (the fields it marks `behaviorProperty`, with their types and defaults), `handlers` (its
-`on<Name>` methods), an `error` when it would not cook, and `assets`, the open project's Native
-Behavior assets naming it. `asset_create` with creator `Native Behavior` and the class's `name` makes
-its asset, the class filled from the name; `asset_cook` cooks it to a class an entity, a scene or the
-project names as it names a script's (`script_validate` has nothing to check: the class is compiled
+`on<Name>` methods), and an `error` when it would not cook. `asset_cook` cooks every one, with no
+asset to make; an entity, a scene or the project names one by its `className` with language
+`native`, as it names a script by its path (`script_validate` has nothing to check: the class is compiled
 C++). A plugin built after the editor started is reloaded first (Project > Reload Project Plugins).
 
 **Shaders**: a custom shader is one `.hlsl` with a `properties` block declaring its materials'
@@ -546,7 +546,7 @@ read the file before trusting it, and leave the judgement of how it looks to the
   1280 x 720 for a README) and put it back after (0 / 0 when it was unset); the PNG is scaled to
   the tab when the tab is smaller (the answer's `scale`). Reach a screen by playing to it: a
   menu by a timeline (`Right`, `Return`), a level by a scene override (`project_settings_set`
-  `defaultSceneId` to the level and `runBehaviorId` to `""`, restored after, in a `finally`),
+  `defaultSceneId` to the level and `runBehaviorClass` to `""`, restored after, in a `finally`),
   a late moment by the game's own playtest switch (Snowline's `course.py <course> autopilot`,
   regenerated without it after) or a scripted route, and a results screen by finishing a run.
   Take a few times around the moment (`[23.9, 24.3, 24.7, 25.1]`) and pick one. A run that

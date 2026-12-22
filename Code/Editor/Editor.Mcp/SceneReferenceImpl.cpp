@@ -584,7 +584,7 @@ namespace
         }
         const Guid childId = world.GetEntityId(example.child);
         engine::behavior::AttachedBehavior behaviour;
-        behaviour.behaviorClass.SetId(Guid::Generate(rng));
+        behaviour.SetClass(script::BehaviorClassKey{String(u8"luau"), String(u8"Scripts/Example.luau")});
         for (const script::BehaviorPropertyTypeEntry& entry : script::ScriptPropertyTypeNames())
         {
             const String name = Format(u8"{}Value", entry.name);

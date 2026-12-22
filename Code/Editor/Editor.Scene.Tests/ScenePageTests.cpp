@@ -1686,11 +1686,27 @@ TEST_CASE("script behaviors: a list of behaviours, each its script, Enabled and 
     Array<gui::PropertyInfo> rows;
     source.GetProperties(u8"behaviors.0", rows);
     REQUIRE(rows.Size() == 3u); // no script yet, so only the behaviour's own rows
-    CHECK(rows[0].Kind == gui::PropertyKind::Reference);
-    REQUIRE(rows[0].ReferenceType == &foundation::script::BehaviorClass::StaticType());
-    // The reference type is the registered one, with its real name: the asset picker asks the
-    // builders for it by name, and an unregistered TypeOf would be named "<value>".
-    CHECK(StringView(reinterpret_cast<const utf8char*>(rows[0].ReferenceType->name)) == StringView(u8"BehaviorClass"));
+    // The class is picked from the behaviors the project's code provides, by name; this project has
+    // none, so None alone.
+    CHECK(rows[0].Kind == gui::PropertyKind::Enum);
+    REQUIRE(rows[0].Choices.Size() == 1u);
+    CHECK(rows[0].Choices[0].Name == String(u8"None"));
+    CHECK(source.GetValue(u8"behaviors.0.class", 0).AsInt() == 0);
+    // A behavior the code no longer provides stays a choice, marked missing, so the row shows it;
+    // None clears it.
+    const foundation::script::BehaviorClassKey gone{String(u8"luau"), String(u8"Scripts/Gone.luau")};
+    manager->Edit(page->ScenePtr()->FindEntity(bed.crate))->behaviors[0].SetClass(gone);
+    rows.Clear();
+    source.GetProperties(u8"behaviors.0", rows);
+    REQUIRE(rows[0].Choices.Size() == 2u);
+    CHECK(rows[0].Choices[1].Name == String(u8"Scripts/Gone.luau (missing)"));
+    CHECK(source.GetValue(u8"behaviors.0.class", 0).AsInt() == 1);
+    gui::PropertyWrite cleared;
+    cleared.Value = gui::Variant(i64{0});
+    source.CommitEdit(u8"behaviors.0.class", cleared);
+    CHECK(component()->behaviors[0].classKey.IsEmpty());
+    CHECK(component()->behaviors[0].behaviorClass.id.IsNil());
+    page->Commands().Undo(); // the class edit
 
     gui::PropertyWrite off;
     off.Value = gui::Variant(false);
@@ -1878,7 +1894,9 @@ TEST_CASE("level script: the Level class's properties as rows; an edit an overri
     LevelScriptSource source(edit, &bed.context);
     Array<gui::PropertyInfo> none;
     source.GetProperties(StringView{}, none);
-    CHECK(none.IsEmpty()); // no Level class, so nothing to author
+    REQUIRE(none.Size() == 1u); // no Level class: its picker alone, by the behaviors the project's code provides
+    CHECK(none[0].Name == String(u8"class"));
+    CHECK(none[0].Kind == gui::PropertyKind::Enum);
 
     RefPtr<foundation::script::BehaviorClass> level = MakeRef<foundation::script::BehaviorClass>(DefaultAllocator());
     level->className = String(u8"Level");
@@ -1900,12 +1918,12 @@ TEST_CASE("level script: the Level class's properties as rows; an edit an overri
 
     Array<gui::PropertyInfo> rows;
     source.GetProperties(StringView{}, rows);
-    REQUIRE(rows.Size() == 2u);
-    CHECK(rows[0].DisplayName == String(u8"speed"));
-    CHECK(rows[0].Kind == gui::PropertyKind::Float);
-    CHECK(rows[1].Kind == gui::PropertyKind::Group);
+    REQUIRE(rows.Size() == 3u); // the picker, then the class's properties
+    CHECK(rows[1].DisplayName == String(u8"speed"));
+    CHECK(rows[1].Kind == gui::PropertyKind::Float);
+    CHECK(rows[2].Kind == gui::PropertyKind::Group);
     Array<gui::PropertyInfo> parts;
-    source.GetProperties(rows[1].Name.AsView(), parts);
+    source.GetProperties(rows[2].Name.AsView(), parts);
     CHECK(parts.Size() == 3u);
     CHECK(source.GetValue(u8"p41", 0).AsFloat() == doctest::Approx(2.0));
 

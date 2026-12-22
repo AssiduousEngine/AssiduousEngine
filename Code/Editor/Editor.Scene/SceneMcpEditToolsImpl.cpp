@@ -21,6 +21,8 @@ import foundation.scene;
 import foundation.scene.resource;
 import foundation.resource;
 import foundation.script.resource;
+import pipeline.core; // CodeRecord (the behaviors the project's code provides)
+import editor.project;
 import engine.behavior;
 import editor.core;
 
@@ -184,21 +186,44 @@ namespace editor
         }
 
         /// The cooked class, whose properties are the source of truth for a behaviour's.
-        Result<script::BehaviorClass*, String> CookedClass(EditorContext& context, const Guid& id)
+        Result<script::BehaviorClass*, String> CookedClass(EditorContext& context, const script::BehaviorClassKey& key)
         {
             script::BehaviorClass* scriptClass =
-                context.Resources() != nullptr
-                    ? context.Resources()->Bind<script::BehaviorClass>(id).Get()
+                context.Resources() != nullptr && !key.IsEmpty()
+                    ? context.Resources()->Bind<script::BehaviorClass>(key.Id()).Get()
                     : nullptr;
             if (scriptClass == nullptr || scriptClass->className.IsEmpty())
             {
-                utf8char text[37];
-                id.ToChars(text);
-                return Err(Format(u8"script {} is not a cooked script class (script_create, then "
-                                  u8"asset_cook)",
-                                  StringView(text, 36)));
+                return Err(Format(u8"{} '{}' has no cooked behavior class (asset_cook cooks the "
+                                  u8"project's code; a script with no behavior class is a module of helpers)",
+                                  key.language.AsView(), key.key.AsView()));
             }
             return scriptClass;
+        }
+
+        /// The behavior `class` names (a script's path within Code/, a C# or native class's name),
+        /// among those the project's code provides; `language` says which when two languages share
+        /// the key.
+        Result<script::BehaviorClassKey, String> BehaviorArg(EditorContext& context, const JsonValue& args)
+        {
+            const String key = args.Get(u8"class").AsString();
+            const String language = args.Has(u8"language") ? args.Get(u8"language").AsString() : String{};
+            if (key.IsEmpty())
+                return Err(String(u8"`class` names the behavior: a script's path within Code/, or a C# or native class's name"));
+            EditorProject* project = context.Project();
+            if (project == nullptr)
+                return Err(String(u8"no project is open"));
+            Array<script::BehaviorClassKey> found;
+            for (const pipeline::CodeRecord& record : project->ListCode())
+                if (record.key == key && (language.IsEmpty() || record.language == language))
+                    found.PushBack(script::BehaviorClassKey{record.language, record.key});
+            if (found.Size() == 1)
+                return found[0];
+            if (found.IsEmpty())
+                return Err(Format(u8"the project's code provides no behavior '{}'{} (a script by its path "
+                                  u8"within Code/, as Scripts/Coin.luau; a C# class by its full name)",
+                                  key.AsView(), language.IsEmpty() ? String{} : Format(u8" in {}", language.AsView())));
+            return Err(Format(u8"'{}' is a behavior in {} languages; `language` says which", key.AsView(), found.Size()));
         }
 
         struct PropertyChange
@@ -586,12 +611,12 @@ namespace editor
             {
                 return Err(Move(id.Error()));
             }
-            Result<Guid, String> scriptId = GuidArg(args, u8"class");
-            if (!scriptId.HasValue())
+            Result<script::BehaviorClassKey, String> behaviorKey = BehaviorArg(context, args);
+            if (!behaviorKey.HasValue())
             {
-                return Err(Move(scriptId.Error()));
+                return Err(Move(behaviorKey.Error()));
             }
-            Result<script::BehaviorClass*, String> scriptClass = CookedClass(context, scriptId.Value());
+            Result<script::BehaviorClass*, String> scriptClass = CookedClass(context, behaviorKey.Value());
             if (!scriptClass.HasValue())
             {
                 return Err(Move(scriptClass.Error()));
@@ -615,14 +640,14 @@ namespace editor
                 {
                     edit.AddComponent(id.Value(), scriptType);
                 }
-                const Guid script = scriptId.Value();
+                const script::BehaviorClassKey& key = behaviorKey.Value();
                 const Array<PropertyChange>& values = changes.Value();
                 (void)edit.MutateComponent<engine::behavior::BehaviorComponent>(
                     id.Value(),
                     [&](engine::behavior::BehaviorComponent& component)
                     {
                         engine::behavior::AttachedBehavior behavior;
-                        behavior.behaviorClass.SetId(script);
+                        behavior.SetClass(key);
                         for (const PropertyChange& change : values)
                         {
                             behavior.SetOverride(change.hash, change.value);
@@ -671,7 +696,7 @@ namespace editor
                                   edit.Scene().GetEntityName(handle), index));
             }
             Result<script::BehaviorClass*, String> scriptClass = CookedClass(
-                context, component->behaviors[static_cast<usize>(index)].behaviorClass.id);
+                context, component->behaviors[static_cast<usize>(index)].classKey);
             if (!scriptClass.HasValue())
             {
                 return Err(Move(scriptClass.Error()));
@@ -807,9 +832,11 @@ namespace editor
             SchemaBuilder()
                 .Str(u8"page", kPage)
                 .Str(u8"entity", kEntity, true)
-                .Str(u8"class", u8"the behavior's script asset guid (asset_list: type "
-                                u8"ScriptClassAsset), an EntityBehavior; it must be cooked",
+                .Str(u8"class", u8"the behavior, an EntityBehavior: a script's path within Code/ "
+                                u8"(Scripts/Coin.luau), or a C# or native class's full name; it must be cooked",
                      true)
+                .Str(u8"language", u8"the behavior's language (luau, angelscript, csharp, native), "
+                                   u8"when two languages share the name")
                 .Property(u8"properties", PropertiesSchema())
                 .Build(),
             ToolAnnotations::Creates(),

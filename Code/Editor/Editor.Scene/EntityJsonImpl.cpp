@@ -247,8 +247,8 @@ namespace editor
             return JsonValue::MakeNull();
         }
 
-        /// A Behavior component's behaviours: each one's script (its guid, and its class when the
-        /// class is cooked), whether it runs, and its property overrides by name.
+        /// A Behavior component's behaviours: each one's language and key (and its class's name when
+        /// the class is cooked), whether it runs, and its property overrides by name.
         JsonValue BehaviorsJson(const engine::behavior::BehaviorComponent& component,
                                 foundation::resource::ResourceManager* resources)
         {
@@ -257,7 +257,10 @@ namespace editor
             {
                 JsonValue entry = JsonValue::MakeObject();
                 const Guid id = behavior.behaviorClass.id;
-                entry.Set(u8"class", id.IsNil() ? JsonValue::MakeNull() : GuidJson(id));
+                entry.Set(u8"language", behavior.classKey.IsEmpty() ? JsonValue::MakeNull()
+                                                                    : JsonValue::MakeString(behavior.classKey.language));
+                entry.Set(u8"class", behavior.classKey.IsEmpty() ? JsonValue::MakeNull()
+                                                                 : JsonValue::MakeString(behavior.classKey.key));
                 const foundation::script::BehaviorClass* scriptClass = behavior.behaviorClass.Get();
                 if (scriptClass == nullptr && resources != nullptr && !id.IsNil())
                 {

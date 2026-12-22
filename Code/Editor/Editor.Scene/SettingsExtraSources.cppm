@@ -23,6 +23,7 @@ import engine.behavior;
 import editor.core;
 import :edit;
 import :shown_state;
+import editor.app; // BehaviorClassChoices
 
 using namespace foundation::core;
 
@@ -64,6 +65,7 @@ export namespace editor
 
         SceneEditContext* m_edit;
         EditorContext* m_context;
+        mutable BehaviorClassChoices m_choices; // the class row's, as GetProperties last listed them
         u64 m_signature = 0;
         ShownState m_shown{EditorRootAllocator()}; // the scene script block's values at the last look
     };

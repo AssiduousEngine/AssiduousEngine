@@ -26,6 +26,7 @@ import engine.behavior;
 import foundation.gui;
 import foundation.gui.toolkit;
 import editor.core;
+import editor.app; // BehaviorClassChoices
 import :edit;
 import :shown_state;
 
@@ -107,6 +108,7 @@ export namespace editor
 
         SceneEditContext* m_edit;
         EditorContext* m_context;
+        mutable BehaviorClassChoices m_choices; // the class row's, as GetProperties last listed them
         Array<Guid> m_entities;
         u64 m_signature = 0;
         ShownState m_shown{EditorRootAllocator()}; // the components' values at the last look

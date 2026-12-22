@@ -48,6 +48,7 @@ export import :path_picker_dialog;
 export import :asset_picker_window;
 export import :group_picker_dialog;
 export import :asset_create_dialog;
+export import :behavior_class_choices;
 export import :settings_dialog;
 export import :templates_dialog;
 export import :export_dialog;

@@ -467,8 +467,8 @@ TEST_CASE("scene-mcp-tools: an entity by name or path, and a Script component's 
     const Guid weapon = edit.CreateEntity(u8"Weapon", player);
     engine::behavior::BehaviorComponent& component = scripts->Add(edit.Resolve(weapon));
     engine::behavior::AttachedBehavior behavior;
-    const Guid script = Guid::Generate(rng);
-    behavior.behaviorClass.SetId(script);
+    const foundation::script::BehaviorClassKey script{String(u8"luau"), String(u8"Weapons/Sword.luau")};
+    behavior.SetClass(script);
     foundation::script::BehaviorPropertyValue speed;
     speed.kind = foundation::script::BehaviorPropertyType::Float;
     speed.number = 4.0;
@@ -485,7 +485,8 @@ TEST_CASE("scene-mcp-tools: an entity by name or path, and a Script component's 
     const JsonValue scriptJson = got.payload.Get(u8"entity").Get(u8"components").At(0);
     const JsonValue behaviors = scriptJson.Get(u8"behaviors");
     REQUIRE(behaviors.Count() == 1);
-    CHECK(behaviors.At(0).Get(u8"class").AsString() == GuidText(script).AsView());
+    CHECK(behaviors.At(0).Get(u8"class").AsString() == StringView(u8"Weapons/Sword.luau"));
+    CHECK(behaviors.At(0).Get(u8"language").AsString() == StringView(u8"luau"));
     CHECK(behaviors.At(0).Get(u8"className").IsNull()); // not cooked here
     CHECK(behaviors.At(0).Get(u8"enabled").AsBool());
     const JsonValue properties = behaviors.At(0).Get(u8"properties");

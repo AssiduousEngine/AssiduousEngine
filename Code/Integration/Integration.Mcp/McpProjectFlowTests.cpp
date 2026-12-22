@@ -17,6 +17,7 @@ import foundation.json;
 import foundation.content;
 import foundation.vfs;
 import foundation.mcp;
+import foundation.script.resource; // BehaviorClassId
 import foundation.mcp.reflection;
 import pipeline.core;
 import pipeline.importer;
@@ -401,7 +402,7 @@ namespace
         CHECK(imported.Get(u8"type").AsString() == StringView(u8"ScriptClassAsset"));
         CHECK(imported.Get(u8"name").AsString() == sourceStem);
         CHECK(imported.Get(u8"importer").AsString() == StringView(u8"Script"));
-        const String guid = imported.Get(u8"guid").AsString();
+        CHECK_FALSE(imported.Get(u8"guid").AsString().IsEmpty());
 
         // It is written to the source DB, in the requested group.
         JsonValue list = CallOk(server, u8"asset_list", Obj());
@@ -414,18 +415,20 @@ namespace
         CHECK_FALSE(FileExists(Format(u8"{}/Sources/{}", projectDir, srcFile.AsView()).AsView()));
         CHECK(FileExists(Format(u8"{}/Content/scripts/{}.xasset", projectDir, sourceStem).AsView()));
 
-        // Cook builds it into the cooked DB, with the product guid equal to the source guid.
+        // Cook builds the file under Code/ into the cooked DB, where its path within Code/ puts it,
+        // under the id its language and that path make (the asset is not what names it).
         JsonValue cooked = CallOk(server, u8"asset_cook", Obj());
         CHECK(cooked.Get(u8"planned").AsInt() == 1);
         CHECK(cooked.Get(u8"cooked").AsInt() == 1);
         CHECK(cooked.Get(u8"failed").AsInt() == 0);
-        CHECK(FileExists(Format(u8"{}/Cooked/scripts/{}.rasset", projectDir, sourceStem).AsView()));
-
-        // The cooked product is visible through asset_info on the cooked DB, under the source guid.
+        CHECK(FileExists(Format(u8"{}/Cooked/Code/scripts/{}.rasset", projectDir, srcFile.AsView()).AsView()));
+        const StringView language = ext == StringView(u8"as") ? StringView(u8"angelscript") : StringView(u8"luau");
+        const String classId =
+            Format(u8"{}", foundation::script::BehaviorClassId(language, Format(u8"scripts/{}", srcFile.AsView()).AsView()));
         JsonValue product =
             CallOk(server, u8"asset_info",
-                   With(With(Obj(), u8"guid", guid.AsView()), u8"database", u8"cooked"));
-        CHECK(product.Get(u8"guid").AsString() == guid);
+                   With(With(Obj(), u8"guid", classId.AsView()), u8"database", u8"cooked"));
+        CHECK(product.Get(u8"guid").AsString() == classId);
 
         // A second cook does nothing, since nothing is dirty.
         JsonValue again = CallOk(server, u8"asset_cook", Obj());

@@ -305,6 +305,7 @@ export namespace editor::mcp
                     });
                 // Every type the project's files are read as is registered now.
                 o->project->PlaceAllFiles();
+                (void)o->project->NameBehaviorsByKey(); // after the files are in place: a project made when code was assets
                 s->exportHooks = exportHooks;
                 s->linkedPlugins = plugins.linked;
                 s->plugins = &o->plugins->Host();
@@ -1134,7 +1135,7 @@ export namespace editor::mcp
         RegisterSceneReferenceResources(server, editor::EditorRootAllocator(), builders);
         RegisterProjectResources(server, session);
         RegisterScriptValidateTool(server, session);
-        RegisterNativeBehaviorTools(server, session);
+        RegisterNativeBehaviorTools(server);
         RegisterShaderValidateTool(server, paths.shaderLibrary.AsView());
         RegisterGuiValidateTool(server);
         RegisterMaterialShaderTool(server, session, paths.shaderLibrary.AsView());

@@ -4,10 +4,8 @@
 // Editor::Mcp - :native_behavior_tools partition
 //
 // native_behavior_list: the native behavior classes this host knows (registered by the project's
-// plugins), each as the Native Behavior cook reads it (its kind, properties with their defaults, and
-// handlers, or why it would not cook), with the open project's Native Behavior assets naming it. It
-// is what an agent reads before asset_create's Native Behavior: the asset named like the class
-// names it.
+// plugins), each as the cook reads it (its kind, properties with their defaults, and handlers, or
+// why it would not cook), by the name a scene or the run behavior names it with (language native).
 
 module;
 #include "Core/Prelude.h"
@@ -17,12 +15,10 @@ export module editor.mcp:native_behavior_tools;
 import foundation.core;
 import foundation.json;
 import foundation.mcp;
-import foundation.content;
 import foundation.script;
 import foundation.script.resource;
+import editor.project; // EditorRootAllocator
 import script.pipeline;
-import editor.project;
-import :session;
 
 using namespace foundation::core;
 using foundation::json::JsonValue;
@@ -46,39 +42,11 @@ namespace editor::mcp::detail
         default: return u8"none";
         }
     }
-
-    // A Native Behavior asset and the class it names.
-    struct NativeAsset
-    {
-        String className;
-        Guid id;
-    };
-
-    // Every Native Behavior asset under `group`.
-    inline void CollectNativeAssets(const foundation::content::Group& group, Array<NativeAsset>& out)
-    {
-        for (foundation::content::Instance* instance : group.Instances())
-        {
-            if (instance->TypeName() != StringView(u8"NativeBehaviorAsset"))
-            {
-                continue;
-            }
-            RefPtr<ISerializable> read = instance->ReadObject();
-            if (const auto* asset = Cast<pipeline::NativeBehaviorAsset>(read.Get()))
-            {
-                out.PushBack(NativeAsset{asset->className, instance->Id()});
-            }
-        }
-        for (foundation::content::Group* child : group.Groups())
-        {
-            CollectNativeAssets(*child, out);
-        }
-    }
 }
 
 export namespace editor::mcp
 {
-    inline void RegisterNativeBehaviorTools(foundation::mcp::McpServer& server, ProjectSession& session)
+    inline void RegisterNativeBehaviorTools(foundation::mcp::McpServer& server)
     {
         using foundation::mcp::SchemaBuilder;
         using foundation::mcp::ToolResult;
@@ -86,22 +54,14 @@ export namespace editor::mcp
         server.RegisterTool(
             u8"native_behavior_list",
             u8"LIST the native behavior classes (C++ classes a project's plugin registers, deriving from "
-            u8"RunBehavior, SceneBehavior or EntityBehavior): each one's className (the qualified name a "
-            u8"Native Behavior asset names), name, kind, properties (the fields it marks behaviorProperty: "
-            u8"name, type, default) and handlers (its on<Name> methods), as the cook reads it, or `error` "
-            u8"when it would not cook; and `assets`, the open project's Native Behavior assets naming it. "
-            u8"asset_create with creator 'Native Behavior' and the class's name makes its asset.",
+            u8"RunBehavior, SceneBehavior or EntityBehavior): each one's className (its qualified name, the "
+            u8"key behavior_add and the run behavior name it by, with language native), name, kind, "
+            u8"properties (the fields it marks behaviorProperty: name, type, default) and handlers (its "
+            u8"on<Name> methods), as the cook reads it, or `error` when it would not cook. The cook builds "
+            u8"every one; nothing needs making for it.",
             SchemaBuilder().Build(), foundation::mcp::ToolAnnotations::ReadOnly(),
-            [&session](const JsonValue&) -> ToolResult
+            [](const JsonValue&) -> ToolResult
             {
-                Array<detail::NativeAsset> assets;
-                if (session.project != nullptr)
-                {
-                    if (const foundation::content::Group* root = session.project->SourceDb().RootGroup())
-                    {
-                        detail::CollectNativeAssets(*root, assets);
-                    }
-                }
                 JsonValue classes = JsonValue::MakeArray();
                 for (const TypeInfo* type : GlobalTypeRegistry().All())
                 {
@@ -158,15 +118,6 @@ export namespace editor::mcp
                         handlers.Add(JsonValue::MakeString(handler));
                     }
                     entry.Set(u8"handlers", Move(handlers));
-                    JsonValue named = JsonValue::MakeArray();
-                    for (const detail::NativeAsset& asset : assets)
-                    {
-                        if (asset.className == className)
-                        {
-                            named.Add(JsonValue::MakeString(Format(u8"{}", asset.id)));
-                        }
-                    }
-                    entry.Set(u8"assets", Move(named));
                     classes.Add(Move(entry));
                 }
                 JsonValue result = JsonValue::MakeObject();

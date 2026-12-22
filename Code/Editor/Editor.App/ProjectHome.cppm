@@ -247,9 +247,17 @@ export namespace editor::app
             for (const PropertyInfo& property : Properties(type))
             {
                 const String* label = proj::SettingAttribute(property, foundation::settings::kSettingSummaryAttribute);
-                if (label == nullptr || !proj::IsAssetSetting(property))
-                    continue; // the summary names assets; the window has its own row
+                const bool named = property.type == &TypeOf<String>(); // a behavior by its name
+                if (label == nullptr || (!proj::IsAssetSetting(property) && !named))
+                    continue; // the summary names assets and behaviors; the window has its own row
                 const String* empty = proj::SettingAttribute(property, foundation::settings::kSettingEmptyTextAttribute);
+                if (named)
+                {
+                    const String& name = *static_cast<const String*>(property.address(instance));
+                    const StringView shown = !name.IsEmpty() ? name.AsView() : empty != nullptr ? empty->AsView() : StringView(u8"Not set");
+                    AddRow(*summary, label->AsView(), RefPtr<gui::Node>(Text(shown, u8"home-value")), shown);
+                    continue;
+                }
                 String text;
                 RefPtr<gui::Node> value = AssetValue(*static_cast<const Guid*>(property.address(instance)),
                                                      empty != nullptr ? empty->AsView() : StringView(u8"Not set"), text);

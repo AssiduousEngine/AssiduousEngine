@@ -716,7 +716,7 @@ TEST_CASE("plugins: the NativeSample project reads with its package, its scene's
 TEST_CASE("plugins: an agent lists the game's native behaviors, makes and cooks their assets, and they run with no script")
 {
     engine::RegisterAllScriptFacades(); // as the MCP host does at startup, before any plugin loads
-    pipeline::RegisterPipelineTypes(); // the asset types, the Native Behavior one among them (idempotent)
+    pipeline::RegisterPipelineTypes(); // the asset types (idempotent)
     engine::RegisterAllSceneComponentReflection();
     pipeline::BuilderRegistry builders{DefaultAllocator()};
     pipeline::ImporterRegistry importers{DefaultAllocator()};
@@ -761,31 +761,19 @@ TEST_CASE("plugins: an agent lists the game's native behaviors, makes and cooks 
     CHECK(find(u8"Showcase").Get(u8"kind").AsString() == String(u8"SceneBehavior"));
     CHECK(find(u8"NativeGame").Get(u8"kind").AsString() == String(u8"RunBehavior"));
     CHECK(find(u8"NativeGame").Get(u8"properties").Count() == 0); // frames is its own
-    CHECK(find(u8"Bobber").Get(u8"assets").Count() == 0);
 
-    // An asset per class, named like it; the cook writes each class's declaration.
-    Guid bobberId;
-    Guid gameId;
-    const StringView names[] = {u8"Bobber", u8"NativeGame"};
-    for (StringView name : names)
-    {
-        JsonValue create = JsonValue::MakeObject();
-        create.Set(u8"creator", JsonValue::MakeString(String(u8"Native Behavior")));
-        create.Set(u8"name", JsonValue::MakeString(String(name)));
-        const Called made = Call(server, u8"asset_create", Move(create));
-        REQUIRE_FALSE(made.error);
-        REQUIRE(Guid::TryParse(made.value.Get(u8"guid").AsString().AsView(), name == StringView(u8"Bobber") ? bobberId : gameId));
-    }
-    CHECK(Call(server, u8"native_behavior_list", JsonValue::MakeObject()).value.Get(u8"classes").Count() >= 3);
+    // The cook writes each class's declaration, under the id its name makes: no asset names it.
+    const Guid bobberId = foundation::script::BehaviorClassId(foundation::script::kNativeLanguage, u8"rtti::nativesample::Bobber");
     const Called cooked = Call(server, u8"asset_cook", JsonValue::MakeObject());
     REQUIRE_FALSE(cooked.error);
     CHECK(cooked.value.Get(u8"failed").AsNumber() == doctest::Approx(0.0));
-    CHECK(cooked.value.Get(u8"cooked").AsNumber() >= 2.0); // the two classes' declarations
-    // The project's run behavior takes a native behavior's asset as it takes a script's.
+    CHECK(cooked.value.Get(u8"cooked").AsNumber() >= 3.0); // the three classes' declarations
+    // The project's run behavior is a native class by its name, as a script is by its path.
     JsonValue runBehavior = JsonValue::MakeObject();
-    runBehavior.Set(u8"runBehaviorId", JsonValue::MakeString(Format(u8"{}", gameId)));
+    runBehavior.Set(u8"runBehaviorLanguage", JsonValue::MakeString(String(foundation::script::kNativeLanguage)));
+    runBehavior.Set(u8"runBehaviorClass", JsonValue::MakeString(String(u8"rtti::nativesample::NativeGame")));
     CHECK_FALSE(Call(server, u8"project_settings_set", Move(runBehavior)).error);
-    CHECK(session.project->Settings().runBehaviorId == gameId);
+    CHECK(session.project->Settings().runBehaviorClass == u8"rtti::nativesample::NativeGame");
     const auto classOf = [&session](const Guid& id) -> RefPtr<foundation::script::BehaviorClass>
     {
         RefPtr<ISerializable> read = session.project->CookedDb().ReadObject(id);
@@ -832,7 +820,7 @@ TEST_CASE("plugins: an agent lists the game's native behaviors, makes and cooks 
     // The game's own object counts the run's frames.
     {
         engine::runtime::ApplicationRun gi;
-        RefPtr<foundation::script::BehaviorClass> game = classOf(gameId);
+        RefPtr<foundation::script::BehaviorClass> game = classOf(foundation::script::BehaviorClassId(foundation::script::kNativeLanguage, u8"rtti::nativesample::NativeGame"));
         REQUIRE(gi.StartRunBehavior(*game));
         gi.TickRunBehavior(0.1f, 1.0f);
         gi.TickRunBehavior(0.1f, 1.0f);

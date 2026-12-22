@@ -407,6 +407,26 @@ export namespace editor::mcp::detail
                     change.texts.PushBack(value.At(i).AsString());
                 }
             }
+            else if (const String* languageSetting =
+                         engine::project::SettingAttribute(*field, foundation::settings::kSettingBehaviorLanguageAttribute))
+            {
+                // A behavior by its key: one the project's code provides, in the language given
+                // beside it when one is.
+                change.text = value.AsString();
+                const String language = args.Has(*languageSetting) ? args.Get(*languageSetting).AsString() : String();
+                bool found = change.text.IsEmpty();
+                for (const pipeline::CodeRecord& record : project.ListCode())
+                {
+                    found = found || (record.key == change.text && (language.IsEmpty() || record.language == language));
+                }
+                if (!found)
+                {
+                    return Err(language.IsEmpty()
+                                   ? Format(u8"`{}`: the project's code provides no behavior '{}'", key.AsView(), change.text.AsView())
+                                   : Format(u8"`{}`: the project's code provides no {} behavior '{}'", key.AsView(),
+                                            language.AsView(), change.text.AsView()));
+                }
+            }
             else if (field->type == &TypeOf<String>())
             {
                 change.text = value.AsString();

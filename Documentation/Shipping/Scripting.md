@@ -6,8 +6,8 @@ API surface (every bound type, method, and facade, per backend) comes from the M
 
 ## Backends
 
-Two script languages are supported: **AngelScript** and **Luau**. Each script asset declares
-its language, but a run has ONE gameplay context: the first behavior loaded fixes the language,
+Two script languages are supported: **AngelScript** and **Luau**. A script's file extension
+says its language, but a run has ONE gameplay context: the first behavior loaded fixes the language,
 and a behavior in the other language stays disabled (logged once, category Script). Write a
 game's scripts in one language. The bound engine surface is the same across backends; syntax
 and idioms differ (e.g. Luau uses colon calls for instance methods, dot calls for static
@@ -77,9 +77,8 @@ REFLECT_MEMBERS(Bobber, "rtti::mygame") // in an implementation unit of the modu
 // In the Engine part's Load: context.Types().Register(Bobber::StaticType());
 ```
 
-In the project, File > New > Native Behavior makes the class's asset, named like the class (the
-asset Bobber names the registered Bobber); it is set on an entity, a scene or the project as a
-script's class is. An entity behavior reads its entity with `Self()`, a scene's its scene with
+The project's code provides it once its plugin loads: it is picked for an entity, a scene or the
+project as a script is, by its full name (`rtti::mygame::Bobber`). An entity behavior reads its entity with `Self()`, a scene's its scene with
 `GetScene()`. `Fault(reason)` disables it as a script error disables a script's. Two differences
 from a script: it reloads only with its plugin, while nothing runs (Project > Reload Project
 Plugins), and a crash in it is a crash, though the report names it (`in: Bobber.onUpdate on

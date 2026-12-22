@@ -858,12 +858,10 @@ TEST_CASE("integration.mcp: an agent sets the project's settings")
                                            u8"defaultSceneId", sceneId.AsView()));
     CHECK(wrongType.AsView().StartsWith(
         u8"`defaultInputMapId` takes an asset of type InputMapAsset; 'Level1' is of type"));
-    // The run behavior names what its asset cooks to, so it takes a script's and a native
-    // behavior's asset, and the refusal names both.
-    const String notBehavior = refused(FfStr(JsonValue::MakeObject(), u8"runBehaviorId", sceneId.AsView()));
-    CHECK(notBehavior.AsView().StartsWith(u8"`runBehaviorId` takes an asset of type "));
-    CHECK(notBehavior.AsView().Contains(u8"ScriptClassAsset"));
-    CHECK(notBehavior.AsView().Contains(u8"NativeBehaviorAsset"));
+    // The run behavior is a key the project's code provides, in the language given beside it.
+    const String notBehavior = refused(FfStr(FfStr(JsonValue::MakeObject(), u8"runBehaviorClass", u8"Nowhere.luau"),
+                                             u8"runBehaviorLanguage", u8"luau"));
+    CHECK(notBehavior == u8"`runBehaviorClass`: the project's code provides no luau behavior 'Nowhere.luau'");
     // A misspelled setting is refused by the server against the tool's schema, before the tool runs.
     CHECK(FfRefusedArgument(server, u8"project_settings_set",
                             FfStr(JsonValue::MakeObject(), u8"defaultMap", mapId.AsView()))

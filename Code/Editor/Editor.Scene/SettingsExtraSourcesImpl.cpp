@@ -12,6 +12,7 @@ module editor.scene;
 import foundation.core;
 import foundation.resource;
 import foundation.scene;
+import foundation.script; // BehaviorKind
 import foundation.script.resource;
 import foundation.gui;
 import foundation.gui.toolkit;
@@ -30,6 +31,8 @@ namespace editor
 {
     namespace
     {
+        constexpr StringView kClassRow = u8"class";
+
         u64 Mix(u64 hash, u64 value) { return (hash ^ value) * 1099511628211ull; }
 
         // The settings block of `type`, as the scene serializes it (nothing when the scene has none).
@@ -96,14 +99,22 @@ namespace editor
 
     void LevelScriptSource::GetProperties(StringView parent, Array<gui::PropertyInfo>& out) const
     {
-        const script::BehaviorClass* type = Class();
-        if (type == nullptr)
+        const SceneBehaviorSettings* settings = Settings();
+        if (settings == nullptr)
             return;
+        const script::BehaviorClass* type = Class();
         if (parent.IsEmpty())
         {
-            BehaviorPropertyRows::Describe(*type, out);
+            m_choices.Gather(m_context, script::BehaviorKind::Scene, settings->classKey);
+            gui::PropertyInfo row = m_choices.Row(kClassRow, u8"Behavior");
+            row.Description = String(u8"A SceneBehavior class (onStart, onUpdate, onFixedUpdate, onStop), one per scene");
+            out.PushBack(Move(row));
+            if (type != nullptr)
+                BehaviorPropertyRows::Describe(*type, out);
             return;
         }
+        if (type == nullptr)
+            return;
         String row;
         i32 part = -1;
         BehaviorPropertyRows::ParseRow(parent, row, part);
@@ -117,6 +128,8 @@ namespace editor
         (void)object;
         const script::BehaviorClass* type = Class();
         const SceneBehaviorSettings* settings = Settings();
+        if (settings != nullptr && path == kClassRow)
+            return gui::Variant(m_choices.ValueOf(settings->classKey));
         if (type == nullptr || settings == nullptr)
             return gui::Variant{};
         String row;
@@ -132,6 +145,8 @@ namespace editor
     gui::Variant LevelScriptSource::GetDefault(StringView path, usize object) const
     {
         (void)object;
+        if (path == kClassRow)
+            return gui::Variant(i64{0});
         const script::BehaviorClass* type = Class();
         if (type == nullptr)
             return gui::Variant{};
@@ -144,6 +159,18 @@ namespace editor
 
     void LevelScriptSource::CommitEdit(StringView path, const gui::PropertyWrite& write)
     {
+        if (path == kClassRow)
+        {
+            const script::BehaviorClassKey key = m_choices.KeyAt(write.Value.AsInt());
+            Mutate([&key](SceneBehaviorSettings& settings)
+                   {
+                       if (settings.classKey == key)
+                           return;
+                       settings.SetClass(key);
+                       settings.overrides.Clear(); // another behavior's properties
+                   });
+            return;
+        }
         const script::BehaviorClass* type = Class();
         if (type == nullptr)
             return;
@@ -164,6 +191,15 @@ namespace editor
 
     bool LevelScriptSource::Revert(StringView path)
     {
+        if (path == kClassRow)
+        {
+            Mutate([](SceneBehaviorSettings& settings)
+                   {
+                       settings.SetClass(script::BehaviorClassKey{});
+                       settings.overrides.Clear();
+                   });
+            return true;
+        }
         const script::BehaviorClass* type = Class();
         if (type == nullptr)
             return false;

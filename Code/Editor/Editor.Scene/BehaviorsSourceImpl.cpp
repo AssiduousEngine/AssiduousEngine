@@ -13,6 +13,7 @@ import foundation.core;
 import foundation.resource;
 import foundation.scene;
 import foundation.script.resource;
+import foundation.script;
 import engine.behavior;
 import foundation.gui;
 import foundation.gui.toolkit;
@@ -322,7 +323,7 @@ namespace editor
                 behavior.Name = Format(u8"{}", i);
                 behavior.Kind = gui::PropertyKind::Group;
                 const script::BehaviorClass* type = first != nullptr ? ClassOf(first->behaviors[i]) : nullptr;
-                const bool none = first == nullptr || first->behaviors[i].behaviorClass.id.IsNil();
+                const bool none = first == nullptr || first->behaviors[i].classKey.IsEmpty();
                 behavior.DisplayName = none ? Format(u8"Behavior {}", i + 1)
                                             : type != nullptr ? Format(u8"Behavior {}: {}", i + 1, type->className)
                                                               : Format(u8"Behavior {}: (not cooked)", i + 1);
@@ -340,12 +341,8 @@ namespace editor
                 BehaviorPropertyRows::Parts(*property, out);
             return;
         }
-        gui::PropertyInfo script;
-        script.Name = String(u8"class");
-        script.DisplayName = String(u8"Class");
-        script.Kind = gui::PropertyKind::Reference;
-        script.ReferenceType = &script::BehaviorClass::StaticType(); // its registered type: TypeOf names an unregistered one "<value>"
-        out.PushBack(Move(script));
+        m_choices.Gather(m_context, script::BehaviorKind::Entity, first->behaviors[static_cast<usize>(where.behavior)].classKey);
+        out.PushBack(m_choices.Row(u8"class", u8"Class"));
         gui::PropertyInfo enabled;
         enabled.Name = String(u8"enabled");
         enabled.DisplayName = String(u8"Enabled");
@@ -375,7 +372,7 @@ namespace editor
             return gui::Variant{};
         const engine::behavior::AttachedBehavior& behavior = component->behaviors[static_cast<usize>(where.behavior)];
         if (where.row == StringView(u8"class"))
-            return gui::Variant(GuidText(behavior.behaviorClass.id).AsView());
+            return gui::Variant(m_choices.ValueOf(behavior.classKey));
         if (where.row == StringView(u8"enabled"))
             return gui::Variant(behavior.enabled);
         if (where.row == StringView(u8"interval"))
@@ -398,7 +395,7 @@ namespace editor
         if (where.row == StringView(u8"interval"))
             return gui::Variant(0.0);
         if (where.row == StringView(u8"class"))
-            return gui::Variant{};
+            return gui::Variant(i64{0});
         const script::BehaviorProperty* property = PropertyOf(static_cast<usize>(where.behavior), where.row.AsView());
         return property != nullptr ? BehaviorPropertyRows::ToGrid(property->defaultValue, property->type, where.part) : gui::Variant{};
     }
@@ -422,15 +419,13 @@ namespace editor
         const usize index = static_cast<usize>(where.behavior);
         if (where.row == StringView(u8"class"))
         {
-            Guid id;
-            (void)Guid::TryParse(Trim(write.Value.AsString()), id);
-            Mutate(u8"class", [index, id](engine::behavior::BehaviorComponent& c)
+            const script::BehaviorClassKey key = m_choices.KeyAt(write.Value.AsInt());
+            Mutate(u8"class", [index, &key](engine::behavior::BehaviorComponent& c)
                    {
-                       if (index >= c.behaviors.Size())
+                       if (index >= c.behaviors.Size() || c.behaviors[index].classKey == key)
                            return;
-                       c.behaviors[index].behaviorClass = foundation::resource::Ref<script::BehaviorClass>{};
-                       c.behaviors[index].behaviorClass.SetId(id);
-                       c.behaviors[index].overrides.Clear(); // another script's properties
+                       c.behaviors[index].SetClass(key);
+                       c.behaviors[index].overrides.Clear(); // another behavior's properties
                    });
             return;
         }
