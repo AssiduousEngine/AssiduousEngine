@@ -43,7 +43,7 @@ TEST_CASE("dotnet runtime: a game's behaviour is made, set, called, read and des
     REQUIRE(loaded.IsOk());
 
     const Variant entity[1] = {Variant::From(foundation::script::Entity{})};
-    const Result<u64> mover = runtime.CreateInstance(kOwner, u8"Mover", Span<const Variant>{entity, 1});
+    const Result<u64> mover = runtime.CreateInstance(kOwner, u8"TestGame.Mover", Span<const Variant>{entity, 1});
     INFO(Text(runtime.Failure()));
     REQUIRE(mover.HasValue());
 
@@ -100,7 +100,7 @@ TEST_CASE("dotnet runtime: a game's behaviour is made, set, called, read and des
     CHECK_FALSE(runtime.Invoke(mover.Value(), u8"missing", Span<const Variant>{}).HasValue());
     CHECK(runtime.Failure().Contains(u8"missing"));
 
-    const Result<String> described = runtime.DescribeClass(kOwner, u8"Mover", Span<const Variant>{entity, 1});
+    const Result<String> described = runtime.DescribeClass(kOwner, u8"TestGame.Mover", Span<const Variant>{entity, 1});
     INFO(Text(runtime.Failure()));
     REQUIRE(described.HasValue());
     const StringView lines = described.Value().AsView();
@@ -156,7 +156,7 @@ TEST_CASE("dotnet runtime: a rebuilt game loads beside the old, which unloads wi
     const Variant entity[1] = {Variant::From(foundation::script::Entity{})};
     auto make = [&]()
     {
-        const Result<u64> made = runtime.CreateInstance(kOwner, u8"Mover", Span<const Variant>{entity, 1});
+        const Result<u64> made = runtime.CreateInstance(kOwner, u8"TestGame.Mover", Span<const Variant>{entity, 1});
         REQUIRE(made.HasValue());
         return made.Value();
     };
@@ -203,7 +203,7 @@ TEST_CASE("dotnet runtime: each owner has its own copy of the game, statics and 
     constexpr u64 kRunB = 12;
     auto make = [&](u64 owner)
     {
-        const Result<u64> made = runtime.CreateInstance(owner, u8"Mover", Span<const Variant>{entity, 1});
+        const Result<u64> made = runtime.CreateInstance(owner, u8"TestGame.Mover", Span<const Variant>{entity, 1});
         REQUIRE(made.HasValue());
         return made.Value();
     };
@@ -228,11 +228,11 @@ TEST_CASE("dotnet runtime: each owner has its own copy of the game, statics and 
     CHECK(madeSoFar(b1) == 1);
 
     // An owner not loaded finds nothing of the others'.
-    CHECK_FALSE(runtime.CreateInstance(13, u8"Mover", Span<const Variant>{entity, 1}).HasValue());
+    CHECK_FALSE(runtime.CreateInstance(13, u8"TestGame.Mover", Span<const Variant>{entity, 1}).HasValue());
 
     // Released, a run's copy unloads with its last instance; the other's stays.
     runtime.ReleaseOwner(kRunA);
-    CHECK_FALSE(runtime.CreateInstance(kRunA, u8"Mover", Span<const Variant>{entity, 1}).HasValue());
+    CHECK_FALSE(runtime.CreateInstance(kRunA, u8"TestGame.Mover", Span<const Variant>{entity, 1}).HasValue());
     runtime.Release(a1);
     CHECK(runtime.LoadedAssemblyCount() == base + 2);
     runtime.Release(a2);
@@ -254,7 +254,7 @@ TEST_CASE("dotnet runtime: a method bound once is called by its id, as by name; 
     REQUIRE(image.HasValue());
     REQUIRE(runtime.LoadAssembly(kOwner, Span<const byte>{image.Value().Data(), image.Value().Size()}).IsOk());
     const Variant entity[1] = {Variant::From(foundation::script::Entity{})};
-    const Result<u64> mover = runtime.CreateInstance(kOwner, u8"Mover", Span<const Variant>{entity, 1});
+    const Result<u64> mover = runtime.CreateInstance(kOwner, u8"TestGame.Mover", Span<const Variant>{entity, 1});
     REQUIRE(mover.HasValue());
 
     // onUpdate(float): a delegate over the instance, given an f32 or an f64 alike.
@@ -289,7 +289,7 @@ TEST_CASE("dotnet runtime: a method bound once is called by its id, as by name; 
 
     // The instance let go, its ids go back to be bound again.
     runtime.Release(mover.Value());
-    const Result<u64> next = runtime.CreateInstance(kOwner, u8"Mover", Span<const Variant>{entity, 1});
+    const Result<u64> next = runtime.CreateInstance(kOwner, u8"TestGame.Mover", Span<const Variant>{entity, 1});
     REQUIRE(next.HasValue());
     const Result<i32> again = runtime.Bind(next.Value(), u8"onUpdate", 1);
     REQUIRE(again.HasValue());

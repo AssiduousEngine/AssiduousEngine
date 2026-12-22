@@ -30,9 +30,10 @@ export namespace csharp
     /// engine looks for it: DotNet/ beside the running executable.
     [[nodiscard]] String EngineRuntimeAssemblyPath();
 
-    /// The C# classes `source` declares (`class Name`, after any modifiers), in order, each with the
-    /// behavior kind it names among its bases (`class Mover : EntityBehavior`); None for one that
-    /// names none here (a helper, or a class deriving from a kind through a base of its own, which
+    /// The C# classes `source` declares (`class Name`, after any modifiers), in order, each by its
+    /// full type name (its namespace's and enclosing types' names before its own, joined by dots,
+    /// as the runtime names it) and with the behavior kind it names among its bases
+    /// (`class Mover : EntityBehavior`); None for one that names none here (a helper, or a class deriving from a kind through a base of its own, which
     /// only the built assembly knows).
     [[nodiscard]] Array<DeclaredScriptClass> ListCSharpClasses(StringView source);
 

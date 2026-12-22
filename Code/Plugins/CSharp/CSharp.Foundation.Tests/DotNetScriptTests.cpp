@@ -56,7 +56,7 @@ TEST_CASE("dotnet backend: a behaviour runs through the script interfaces")
     REQUIRE(context->LoadBehaviorModule(Span<const BehaviorModuleClass>{&mover, 1}, u8"behaviors#2").IsOk());
 
     Variant entity[1] = {Variant::From(Entity{})};
-    RefPtr<BehaviorObject> instance = context->CreateInstance(u8"Mover", Span<Variant>{entity, 1});
+    RefPtr<BehaviorObject> instance = context->CreateInstance(u8"TestGame.Mover", Span<Variant>{entity, 1});
     REQUIRE(instance.Get() != nullptr);
 
     Variant speed[1] = {Variant::From<f64>(3.0)};

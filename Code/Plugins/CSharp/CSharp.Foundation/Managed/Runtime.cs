@@ -145,7 +145,7 @@ public static unsafe class Runtime
             owner.Assemblies.Add(added);
             foreach (Type type in assembly.GetTypes())
                 if (type.IsClass && !type.IsAbstract && type.IsPublic)
-                    owner.Classes[type.Name] = (type, added);
+                    owner.Classes[ClassKey(type)] = (type, added);
             s_methods.Clear();
             // An older assembly of this owner none of whose classes is the newest any more is
             // superseded; with no instance left it unloads now, else when its last one goes.
@@ -430,6 +430,10 @@ public static unsafe class Runtime
         }
     }
 
+    // The name a class is known by: its full type name, a nested class's names joined by a dot, so
+    // two classes named alike in different namespaces stay two.
+    static string ClassKey(Type type) => (type.FullName ?? type.Name).Replace('+', '.');
+
     // The class `name` as `ownerId` sees it: its own newest, else the one compiled in.
     static bool FindClass(nint ownerId, string name, out (Type Type, ApplicationAssembly From) found)
     {
@@ -537,7 +541,7 @@ public static unsafe class Runtime
                 if (!type.IsClass || type.IsAbstract || !type.IsPublic)
                     continue;
                 // The kind it derives from, directly or through a base of its own, after its name.
-                lines.Append("class ").Append(type.Name);
+                lines.Append("class ").Append(ClassKey(type));
                 if (BehaviorKindOf(type) is string kind)
                     lines.Append(' ').Append(kind);
                 lines.Append('\n');
@@ -637,7 +641,7 @@ public static unsafe class Runtime
         s_assemblies.Add(compiled);
         foreach (Type type in assembly.GetTypes())
             if (type.IsClass && !type.IsAbstract && type.IsPublic && type.Namespace != "Engine")
-                s_compiledClasses[type.Name] = (type, compiled);
+                s_compiledClasses[ClassKey(type)] = (type, compiled);
     }
 
     /// <summary>1: the runtime is compiled into this program (the engine's stand-in answers 0).</summary>

@@ -609,6 +609,9 @@ TEST_CASE("script scene: the scene measures in C#" * doctest::skip())
         const Array<byte> image = CSharpBench(folders[i]);
         Behaviours in;
         in.language = csharp::kCSharpLanguage;
+        in.emptyClass = u8"Bench.Empty"; // a C# class by its full type name
+        in.moverClass = u8"Bench.Mover";
+        in.fetcherClass = u8"Bench.Fetcher";
         in.image = Span<const byte>{image.Data(), image.Size()};
         in.column = labels[i];
         RunSceneMeasures(in);
@@ -649,7 +652,7 @@ TEST_CASE("script scene: each measure's scene runs its behaviours")
     {
         const Array<byte> image = CSharpBench(BENCH_CSHARP_DEBUG_DIR);
         BenchScene csharp;
-        csharp.AddScripted(MakeClass(csharp::kCSharpLanguage, u8"Mover", u8"", Span<const byte>{image.Data(), image.Size()}), 3);
+        csharp.AddScripted(MakeClass(csharp::kCSharpLanguage, u8"Bench.Mover", u8"", Span<const byte>{image.Data(), image.Size()}), 3);
         csharp.scene.Start();
         csharp.scene.SetSimulationEnabled(true);
         csharp.Frame();
@@ -660,7 +663,7 @@ TEST_CASE("script scene: each measure's scene runs its behaviours")
 
         // A component C# holds as a value: set through its handle, valid while the entity has it.
         BenchScene components;
-        components.AddScripted(MakeClass(csharp::kCSharpLanguage, u8"Pacer", u8"",
+        components.AddScripted(MakeClass(csharp::kCSharpLanguage, u8"Bench.Pacer", u8"",
                                          Span<const byte>{image.Data(), image.Size()}),
                                1);
         components.scene.Start();
@@ -681,7 +684,7 @@ TEST_CASE("script scene: each measure's scene runs its behaviours")
 
         // Text arguments in C#: on the call's stack when short, in native memory when long.
         BenchScene names;
-        names.AddScripted(MakeClass(csharp::kCSharpLanguage, u8"Namer", u8"",
+        names.AddScripted(MakeClass(csharp::kCSharpLanguage, u8"Bench.Namer", u8"",
                                     Span<const byte>{image.Data(), image.Size()}),
                           1);
         names.scene.Start();

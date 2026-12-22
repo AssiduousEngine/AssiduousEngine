@@ -1146,7 +1146,7 @@ TEST_CASE("game-instance: a C# run behavior starts from its assembly")
     RefPtr<foundation::script::BehaviorClass> cookedClass = MakeRef<foundation::script::BehaviorClass>(DefaultAllocator());
     foundation::script::BehaviorClass& cooked = *cookedClass; // a cooked class is a resource, never on the stack
     cooked.language = String(u8"csharp");
-    cooked.className = String(u8"Game");
+    cooked.className = String(u8"TestGame.Game");
     cooked.kind = foundation::script::BehaviorKind::Run;
     cooked.sourceName = String(u8"Game.cs");
     cooked.handlers.PushBack(String(u8"onGoalReached"));

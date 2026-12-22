@@ -40,7 +40,7 @@ TEST_CASE("dotnet compiled in: the runtime and the game run without .NET")
     CHECK(runtime.LoadAssembly(kOwner, Span<const byte>{notAnImage, 2}).IsOk()); // nothing to load
 
     const Variant entity[1] = {Variant::From(Entity{})};
-    const Result<u64> mover = runtime.CreateInstance(kOwner, u8"Mover", Span<const Variant>{entity, 1});
+    const Result<u64> mover = runtime.CreateInstance(kOwner, u8"TestGame.Mover", Span<const Variant>{entity, 1});
     INFO(Text(runtime.Failure()));
     REQUIRE(mover.HasValue());
     const Variant speed[1] = {Variant::From<f64>(4.0)};
@@ -65,7 +65,7 @@ TEST_CASE("dotnet compiled in: the runtime and the game run without .NET")
     }
     CHECK_FALSE(runtime.Invoke(mover.Value(), u8"fail", Span<const Variant>{}).HasValue());
     CHECK(runtime.Failure().Contains(u8"failed on purpose"));
-    const Result<String> described = runtime.DescribeClass(kOwner, u8"Mover", Span<const Variant>{entity, 1});
+    const Result<String> described = runtime.DescribeClass(kOwner, u8"TestGame.Mover", Span<const Variant>{entity, 1});
     REQUIRE(described.HasValue());
     CHECK(described.Value().AsView().Contains(u8"field speed float 2.5\n"));
     runtime.Release(mover.Value());
@@ -86,7 +86,7 @@ TEST_CASE("dotnet compiled in: the backend runs a behaviour with its assembly im
     const BehaviorModuleClass mover{u8"Mover.cs", u8"", {}, Span<const byte>{image, 1}};
     REQUIRE(context->LoadBehaviorModule(Span<const BehaviorModuleClass>{&mover, 1}, u8"behaviors#1").IsOk());
     Variant entity[1] = {Variant::From(Entity{})};
-    RefPtr<BehaviorObject> instance = context->CreateInstance(u8"Mover", Span<Variant>{entity, 1});
+    RefPtr<BehaviorObject> instance = context->CreateInstance(u8"TestGame.Mover", Span<Variant>{entity, 1});
     REQUIRE(instance.Get() != nullptr);
     Variant dt[1] = {Variant::From<f32>(2.0f)};
     CHECK(instance->Invoke(u8"onUpdate", Span<Variant>{dt, 1}).HasValue());

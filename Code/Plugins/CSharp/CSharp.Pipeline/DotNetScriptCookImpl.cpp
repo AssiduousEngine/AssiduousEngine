@@ -408,60 +408,166 @@ namespace csharp
         return PathJoin(csharp::DefaultRuntimeFolder().AsView(), u8"Engine.Runtime.dll");
     }
 
+    namespace
+    {
+        // The kind a class names among its bases: those between the ':' after its name (at `end`)
+        // and its body or a where clause; Engine.EntityBehavior and EntityBehavior alike.
+        BehaviorKind KindAmongBases(StringView view, usize end)
+        {
+            usize cursor = end;
+            while (cursor < view.Size() && view[cursor] != u8':' && view[cursor] != u8'{' && view[cursor] != u8';')
+                ++cursor;
+            if (cursor >= view.Size() || view[cursor] != u8':')
+                return BehaviorKind::None;
+            usize stop = cursor + 1;
+            while (stop < view.Size() && view[stop] != u8'{' && view[stop] != u8';')
+                ++stop;
+            StringView bases = view.SubStr(cursor + 1, stop - cursor - 1);
+            if (const usize where = bases.Find(u8" where "); where != StringView::kNotFound)
+                bases = bases.SubStr(0, where);
+            usize b = 0;
+            while (b < bases.Size())
+            {
+                while (b < bases.Size() && !IsIdentChar(bases[b]))
+                    ++b;
+                usize e = b;
+                while (e < bases.Size() && (IsIdentChar(bases[e]) || bases[e] == u8'.'))
+                    ++e;
+                StringView base = bases.SubStr(b, e - b);
+                for (usize dot = base.Size(); dot > 0; --dot) // Engine.EntityBehavior: the last part
+                    if (base[dot - 1] == u8'.')
+                    {
+                        base = base.SubStr(dot, base.Size() - dot);
+                        break;
+                    }
+                if (const BehaviorKind kind = BehaviorKinds::FromTypeName(base); kind != BehaviorKind::None)
+                    return kind;
+                b = e;
+            }
+            return BehaviorKind::None;
+        }
+
+        // The word at `at` (letters, digits, '_', and '.' when `dotted`), `at` moved past it.
+        StringView WordAt(StringView view, usize& at, bool dotted)
+        {
+            const usize begin = at;
+            while (at < view.Size() && (IsIdentChar(view[at]) || (dotted && view[at] == u8'.')))
+                ++at;
+            return view.SubStr(begin, at - begin);
+        }
+
+        void SkipBlanks(StringView view, usize& at)
+        {
+            while (at < view.Size() && (view[at] == u8' ' || view[at] == u8'\t' || view[at] == u8'\r' || view[at] == u8'\n'))
+                ++at;
+        }
+    }
+
     Array<DeclaredScriptClass> ListCSharpClasses(StringView source)
     {
         const String text = StripScriptComments(source);
         const StringView view = text.AsView();
         Array<DeclaredScriptClass> found;
-        const StringView keyword = u8"class";
-        for (usize at = view.Find(keyword); at != StringView::kNotFound; at = view.Find(keyword, at + keyword.Size()))
+        // What each open brace opened: a namespace or a type (its name), or nothing that names (a
+        // method's body, an initializer).
+        struct Scope
         {
-            // A whole word, followed by a name.
-            if ((at > 0 && IsIdentChar(view[at - 1])) || at + keyword.Size() >= view.Size() || view[at + keyword.Size()] != u8' ')
-                continue;
-            usize begin = at + keyword.Size();
-            while (begin < view.Size() && view[begin] == u8' ')
-                ++begin;
-            usize end = begin;
-            while (end < view.Size() && IsIdentChar(view[end]))
-                ++end;
-            if (end == begin)
-                continue;
-            DeclaredScriptClass entry;
-            entry.name = String(view.SubStr(begin, end - begin));
-            // Its bases, between a ':' and the body or a where clause: one naming a kind
-            // (Engine.EntityBehavior or EntityBehavior) is the class's kind.
-            usize cursor = end;
-            while (cursor < view.Size() && view[cursor] != u8':' && view[cursor] != u8'{' && view[cursor] != u8';')
-                ++cursor;
-            if (cursor < view.Size() && view[cursor] == u8':')
+            String name;
+        };
+        Array<Scope> scopes;
+        String fileNamespace; // `namespace Name;`, for the whole file
+        String pending;       // the namespace or type the next '{' opens
+        auto qualified = [&](StringView name)
+        {
+            String full = fileNamespace;
+            for (const Scope& scope : scopes)
             {
-                usize stop = cursor + 1;
-                while (stop < view.Size() && view[stop] != u8'{' && view[stop] != u8';')
-                    ++stop;
-                StringView bases = view.SubStr(cursor + 1, stop - cursor - 1);
-                if (const usize where = bases.Find(u8" where "); where != StringView::kNotFound)
-                    bases = bases.SubStr(0, where);
-                usize b = 0;
-                while (b < bases.Size() && entry.kind == BehaviorKind::None)
-                {
-                    while (b < bases.Size() && !IsIdentChar(bases[b]))
-                        ++b;
-                    usize e = b;
-                    while (e < bases.Size() && (IsIdentChar(bases[e]) || bases[e] == u8'.'))
-                        ++e;
-                    StringView base = bases.SubStr(b, e - b);
-                    for (usize dot = base.Size(); dot > 0; --dot) // Engine.EntityBehavior: the last part
-                        if (base[dot - 1] == u8'.')
-                        {
-                            base = base.SubStr(dot, base.Size() - dot);
-                            break;
-                        }
-                    entry.kind = BehaviorKinds::FromTypeName(base);
-                    b = e;
-                }
+                if (scope.name.IsEmpty())
+                    continue;
+                if (!full.IsEmpty())
+                    full.PushBack(u8'.');
+                full.Append(scope.name);
             }
-            found.PushBack(Move(entry));
+            if (!full.IsEmpty())
+                full.PushBack(u8'.');
+            full.Append(name);
+            return full;
+        };
+        usize at = 0;
+        while (at < view.Size())
+        {
+            const utf8char c = view[at];
+            if (c == u8'"' || c == u8'\'')
+            {
+                // A literal: its braces and words are no code. A verbatim string (@"...") doubles a
+                // quote rather than escaping it; either way the scan stops at the closing quote.
+                const bool verbatim = c == u8'"' && at > 0 && view[at - 1] == u8'@';
+                ++at;
+                while (at < view.Size() && view[at] != c)
+                    at += (!verbatim && view[at] == u8'\\') ? 2 : 1;
+                ++at;
+                continue;
+            }
+            if (c == u8'{')
+            {
+                scopes.PushBack(Scope{Move(pending)});
+                pending.Clear();
+                ++at;
+                continue;
+            }
+            if (c == u8'}')
+            {
+                if (!scopes.IsEmpty())
+                    scopes.PopBack();
+                ++at;
+                continue;
+            }
+            if (c == u8';')
+            {
+                pending.Clear(); // a declaration that opened nothing
+                ++at;
+                continue;
+            }
+            if (!IsIdentChar(c) || (at > 0 && IsIdentChar(view[at - 1])))
+            {
+                ++at;
+                continue;
+            }
+            const StringView word = WordAt(view, at, false);
+            if (word == StringView(u8"namespace"))
+            {
+                SkipBlanks(view, at);
+                const StringView name = WordAt(view, at, true);
+                SkipBlanks(view, at);
+                if (at < view.Size() && view[at] == u8';')
+                    fileNamespace = String(name);
+                else
+                    pending = String(name);
+                continue;
+            }
+            if (word != StringView(u8"class") && word != StringView(u8"struct") && word != StringView(u8"interface") &&
+                word != StringView(u8"enum") && word != StringView(u8"record"))
+                continue;
+            usize after = at;
+            SkipBlanks(view, after);
+            StringView name = WordAt(view, after, false);
+            if (word == StringView(u8"record") && (name == StringView(u8"class") || name == StringView(u8"struct")))
+            {
+                SkipBlanks(view, after);
+                name = WordAt(view, after, false);
+            }
+            // `where T : class` names no type: nothing follows the word but a comma, a brace or the end.
+            if (name.IsEmpty())
+                continue;
+            at = after;
+            pending = String(name);
+            if (word == StringView(u8"class") || word == StringView(u8"record"))
+            {
+                DeclaredScriptClass entry;
+                entry.name = qualified(name);
+                entry.kind = KindAmongBases(view, at);
+                found.PushBack(Move(entry));
+            }
         }
         return found;
     }

@@ -47,12 +47,33 @@ TEST_CASE("csharp cook: the classes a file declares, with the kind each names am
     REQUIRE(found.Size() == 4u);
     CHECK(found[0].name == u8"Player");
     CHECK(found[0].kind == BehaviorKind::Entity);
-    CHECK(found[1].name == u8"Nested");
+    CHECK(found[1].name == u8"Player.Nested");
     CHECK(found[1].kind == BehaviorKind::None);
     CHECK(found[2].name == u8"Helpers");
     CHECK(found[2].kind == BehaviorKind::None); // a `where T : class` constraint is no base
     CHECK(found[3].name == u8"Game");
     CHECK(found[3].kind == BehaviorKind::Run);
+}
+
+TEST_CASE("csharp cook: a class is listed by its full type name, through its namespaces and enclosing types")
+{
+    const Array<DeclaredScriptClass> scoped = csharp::ListCSharpClasses(u8"namespace Holdout.Enemies\n{\n"
+                                                                      u8"    public class Turret : EntityBehavior\n    {\n"
+                                                                      u8"        void Fire() { string s = \"{ class Fake\"; }\n"
+                                                                      u8"        public class Shot { }\n    }\n}\n"
+                                                                      u8"namespace Other { class Turret { } }\n");
+    REQUIRE(scoped.Size() == 3u);
+    CHECK(scoped[0].name == u8"Holdout.Enemies.Turret");
+    CHECK(scoped[0].kind == BehaviorKind::Entity);
+    CHECK(scoped[1].name == u8"Holdout.Enemies.Turret.Shot");
+    CHECK(scoped[2].name == u8"Other.Turret");
+
+    const Array<DeclaredScriptClass> fileScoped =
+        csharp::ListCSharpClasses(u8"namespace Holdout;\npublic record class Wave(int Count);\npublic class Game : RunBehavior { }\n");
+    REQUIRE(fileScoped.Size() == 2u);
+    CHECK(fileScoped[0].name == u8"Holdout.Wave");
+    CHECK(fileScoped[1].name == u8"Holdout.Game");
+    CHECK(fileScoped[1].kind == BehaviorKind::Run);
 }
 
 TEST_CASE("csharp cook: a build's problems are read at their file, line and column, each once")
