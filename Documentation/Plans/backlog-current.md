@@ -23,8 +23,9 @@
 - **`pie-run-text`**: pie_run types text into a focused field. Owed: lanes.
 - **`performance-pass`** (20 commits): rebased onto master and force-pushed 2026-12-21; owed: lanes.
   `performance-pass-before-rebase-2026-12-21` is its copy from before that rebase.
-- **The Code node** (`Specs/code-node.md`): merged, lanes passed. Owed: the user's look at the
-  panel's Code and Plugins nodes.
+- **`code-as-files`**: code is files, named where it is used by a key (a script's path, a C# or
+  native class's name); the code assets go, and the Code browser is shown like Content, Code
+  first (`Specs/code-as-files.md`, approved 2026-12-21). Spec written; built after the C# engine's.
 - **Owed, not on a branch:** the Sedulous port notes for what landed since the last batch and the
   release note; check the CI runs on master since 412ac0942 (its wasm job failed, fixed by
   32c14fb53); the Net.WebSocket idle-deadline test fails under load on gcc (WebSocketTests.cpp,
