@@ -240,6 +240,44 @@ export namespace foundation::script
         foundation::core::Serialize(ar, "source", included.source);
     }
 
+    // ---- a behavior's key and id ----
+
+    // A behavior is named where it is used by its language and a key that says what it is: a
+    // script's path within Code/ ("Scripts/Coin.as"), a C# class's full type name
+    // ("Holdout.Turret"), a native class's reflected name ("rtti::game::Orb"). Its cooked class is
+    // stored under the id made from the two, so the resources, the content pak and hot reload find
+    // it by that id, while the text says which behavior it is; a renamed file is another behavior.
+
+    /// The space behavior class ids are made in.
+    inline constexpr Guid kBehaviorClassSpace{0xa3aa98c0f2fd48bdull, 0xa62b44603eaef091ull};
+    /// The space project assembly ids are made in.
+    inline constexpr Guid kScriptAssemblySpace{0x041cd81568784f8eull, 0xafa64eee1508eb1aull};
+
+    namespace detail
+    {
+        // A language id has no ':' (it is an identifier), so the first one parts it from the key.
+        [[nodiscard]] inline Guid IdInSpace(const Guid& space, StringView language, StringView key)
+        {
+            String name(language);
+            name.PushBack(utf8char(':'));
+            name.Append(key);
+            return Guid::FromName(space, name.AsView());
+        }
+    }
+
+    /// The id the cooked class of the behavior `key` of `language` is stored under.
+    [[nodiscard]] inline Guid BehaviorClassId(StringView language, StringView key)
+    {
+        return detail::IdInSpace(kBehaviorClassSpace, language, key);
+    }
+
+    /// The id a project assembly of `language` is stored under: one per project folder, `folder`
+    /// its path within Code/ ("Holdout"; empty for a project at the root of Code/).
+    [[nodiscard]] inline Guid ScriptAssemblyId(StringView language, StringView folder)
+    {
+        return detail::IdInSpace(kScriptAssemblySpace, language, folder);
+    }
+
     // ---- the cooked record ----
 
     class BehaviorClassSource : public ISerializable

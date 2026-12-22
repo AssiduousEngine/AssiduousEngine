@@ -339,3 +339,16 @@ TEST_CASE("script.resource: a class built into a project assembly binds the asse
     }
     RemoveDbTree(outDir);
 }
+
+TEST_CASE("script.resource: a behavior's id is made from its language and key, the same everywhere")
+{
+    const Guid coin = BehaviorClassId(u8"angelscript", u8"Scripts/Coin.as");
+    CHECK(!coin.IsNil());
+    CHECK(BehaviorClassId(u8"angelscript", u8"Scripts/Coin.as") == coin);
+    // A renamed file, another language or another kind of key is another behavior.
+    CHECK(BehaviorClassId(u8"angelscript", u8"Scripts/Gem.as") != coin);
+    CHECK(BehaviorClassId(u8"luau", u8"Scripts/Coin.as") != coin);
+    // An assembly's id is made in its own space: a folder named as a class is not that class.
+    CHECK(ScriptAssemblyId(u8"csharp", u8"Holdout") != BehaviorClassId(u8"csharp", u8"Holdout"));
+    CHECK(ScriptAssemblyId(u8"csharp", u8"Holdout") == ScriptAssemblyId(u8"csharp", u8"Holdout"));
+}
