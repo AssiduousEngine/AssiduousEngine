@@ -24,6 +24,8 @@ module;
 #include "Core/Prelude.h"
 #include "Core/Log/Log.h"
 
+#include <cstring>
+
 module pipeline.cook;
 
 import foundation.core;
@@ -184,8 +186,8 @@ namespace pipeline
             }
             visited.PushBack(id);
 
-            content::Instance* instance = m_sourceDb->GetInstance(id);
-            if (instance == nullptr)
+            const SourceRef source = FindSource(id);
+            if (!source)
             {
                 continue;
             }
@@ -200,7 +202,7 @@ namespace pipeline
             }
 
             AssetDependencies deps;
-            PlanInstance(*instance, force && isRoot, plan, levels, &deps);
+            PlanSource(source, force && isRoot, plan, levels, &deps);
             for (const Guid& dep : deps.reads)
             {
                 queue.PushBack(dep);
@@ -230,7 +232,7 @@ namespace pipeline
         {
             for (content::Instance* instance : instances)
             {
-                PlanInstance(*instance, force, plan, levels, nullptr);
+                PlanSource(SourceRef{instance, nullptr}, force, plan, levels, nullptr);
             }
         }
         else
@@ -247,7 +249,7 @@ namespace pipeline
                     continue;
                 }
                 AssetDependencies deps;
-                PlanInstance(*instance, force, plan, levels, &deps);
+                PlanSource(SourceRef{instance, nullptr}, force, plan, levels, &deps);
                 for (const Guid& id : deps.reads)
                     queue.PushBack(id);
                 for (const Guid& id : deps.references)
@@ -265,13 +267,19 @@ namespace pipeline
                 content::Instance* instance = *reached;
                 waiting.Remove(queue[head]);
                 AssetDependencies deps;
-                PlanInstance(*instance, force, plan, levels, &deps);
+                PlanSource(SourceRef{instance, nullptr}, force, plan, levels, &deps);
                 for (const Guid& id : deps.reads)
                     queue.PushBack(id);
                 for (const Guid& id : deps.references)
                     queue.PushBack(id);
             }
             plan.heldBack = waiting.Size();
+        }
+
+        // The project's code: never held back, its records are what the code is now.
+        for (const CodeRecord& record : m_code)
+        {
+            PlanSource(SourceRef{nullptr, &record}, force, plan, levels, nullptr);
         }
 
         // Dependency order: stable sort by level (reads cook before their consumers).
@@ -282,7 +290,7 @@ namespace pipeline
         m_db.ForEach(
             [&](const CookRecord& record)
             {
-                if (m_sourceDb->GetInstance(record.source) == nullptr)
+                if (!FindSource(record.source))
                 {
                     orphans.PushBack(record.source);
                 }
@@ -291,14 +299,13 @@ namespace pipeline
         return plan;
     }
 
-    void CookDriver::PlanInstance(content::Instance& instanceRef, bool force, CookPlan& plan,
-                                  HashMap<Guid, i32>& levels, AssetDependencies* outDeps)
+    void CookDriver::PlanSource(const SourceRef& source, bool force, CookPlan& plan,
+                                HashMap<Guid, i32>& levels, AssetDependencies* outDeps)
     {
-        content::Instance* instance = &instanceRef;
-        IAssetBuilder* builder = m_builders->FindByTypeName(instance->TypeName());
+        IAssetBuilder* builder = m_builders->FindByTypeName(source.TypeName());
         if (builder == nullptr)
         {
-            if (m_builders->IsStaged(instance->TypeName()))
+            if (m_builders->IsStaged(source.TypeName()))
             {
                 ++plan.staged;
             }
@@ -310,10 +317,11 @@ namespace pipeline
         }
 
         CookItem item;
-        item.source = instance->Id();
-        item.path = instance->Path();
+        item.source = source.Id();
+        item.path = source.Path();
         item.builder = builder;
-        const PlannedScan& scan = ScanOf(*instance, *builder);
+        item.code = source.code != nullptr;
+        const PlannedScan& scan = ScanOf(source, *builder);
         if (!scan.readable)
         {
             if (scan.notAsset)
@@ -329,8 +337,8 @@ namespace pipeline
                             u8"'{}' failed to deserialize - stored type '{}'::'{}', guid {} "
                             u8"(unknown type name or a stale data version; delete + re-import "
                             u8"if re-cooking does not recover it)",
-                            item.path, instance->TypeNamespace(), instance->TypeName(),
-                            instance->Id());
+                            item.path, source.instance != nullptr ? source.instance->TypeNamespace() : StringView{},
+                            source.TypeName(), item.source);
             }
             ++plan.unreadable;
             return;
@@ -342,7 +350,7 @@ namespace pipeline
             *outDeps = item.deps;
         }
 
-        item.recipeHash = ComputeRecipe(*instance, *builder, scan, 0);
+        item.recipeHash = ComputeRecipe(source, *builder, scan, 0);
         item.level = ReadDepth(item.source, item.deps, levels, 0);
 
         CookRecord* record = m_db.Find(item.source);
@@ -357,7 +365,7 @@ namespace pipeline
             return;
         }
         // The build needs the object, which the plan does not keep.
-        item.asset = instance->ReadObject();
+        item.asset = source.instance != nullptr ? source.instance->ReadObject() : RefPtr<ISerializable>(source.code->asset);
         if (Cast<Asset>(item.asset.Get()) == nullptr)
         {
             LOG_WARNING(u8"Cook", u8"'{}' did not read for its build", item.path);
@@ -367,14 +375,34 @@ namespace pipeline
         plan.dirty.PushBack(Move(item));
     }
 
-    const CookDriver::PlannedScan& CookDriver::ScanOf(content::Instance& instance, IAssetBuilder& builder)
+    const CookDriver::PlannedScan& CookDriver::ScanOf(const SourceRef& source, IAssetBuilder& builder)
     {
-        if (const UniquePtr<PlannedScan>* known = m_scans.Find(instance.Id()))
+        if (const UniquePtr<PlannedScan>* known = m_scans.Find(source.Id()))
         {
             return **known;
         }
         UniquePtr<PlannedScan> made = MakeUnique<PlannedScan>(*m_allocator);
         PlannedScan& scan = *made;
+        if (source.code != nullptr)
+        {
+            // A code record is in memory: its scan is read every plan, and its own bytes stand where
+            // an envelope's are hashed.
+            AssetBuildContext scanCtx{*m_allocator};
+            scanCtx.sources = m_sources;
+            scanCtx.db = m_sourceDb;
+            builder.ScanDependencies(*source.code->asset, scanCtx, scan.deps);
+            scan.fileName = String(source.code->asset->fileName.View());
+            scan.envelopeHash = HashRecord(*source.code->asset);
+            scan.memo.fileName = scan.fileName;
+            for (const foundation::vfs::SourcePath& file : scan.deps.files)
+            {
+                scan.memo.files.PushBack(String(file.View()));
+            }
+            scan.memo.reads = scan.deps.reads;
+            scan.memo.references = scan.deps.references;
+            return *m_scans.InsertOrAssign(source.code->id, Move(made));
+        }
+        content::Instance& instance = *source.instance;
         const CookRecord* record = m_db.Find(instance.Id());
         const CookScanMemo* previous = record != nullptr ? &record->scan : nullptr;
 
@@ -507,7 +535,7 @@ namespace pipeline
         for (CookItem& item : plan.dirty)
         {
             item.product = EnsureProduct(item);
-            item.sourceInstance = m_sourceDb->GetInstance(item.source);
+            item.sourceInstance = FindSource(item.source).instance;
             // Platform-invariant copy-forward: carry the product from the host DB when its
             // recipe matches, so only genuinely variant bytes (textures) cook per target.
             item.copiedForward = TryCopyForward(item);
@@ -694,16 +722,17 @@ namespace pipeline
         return hash;
     }
 
-    u64 CookDriver::ComputeRecipe(content::Instance& instance, IAssetBuilder& builder,
+    u64 CookDriver::ComputeRecipe(const SourceRef& source, IAssetBuilder& builder,
                                   const PlannedScan& scan, i32 depth)
     {
-        if (const u64* memo = m_recipeMemo.Find(instance.Id()))
+        const Guid id = source.Id();
+        if (const u64* memo = m_recipeMemo.Find(id))
         {
             return *memo;
         }
         if (depth > 64)
         {
-            LOG_WARNING(u8"Cook", u8"read-dependency cycle at '{}'", instance.Path());
+            LOG_WARNING(u8"Cook", u8"read-dependency cycle at '{}'", source.Path());
             return 0;
         }
 
@@ -712,13 +741,13 @@ namespace pipeline
         // 1. The source envelope (import settings, identity, embedded stream directory).
         h = detail::FoldHash(h, 'E', scan.envelopeHash);
         // 1b. What the owner folds in for it (a plugin's version, for its content).
-        if (m_recipeSalt)
+        if (m_recipeSalt && source.instance != nullptr)
         {
-            h = detail::FoldHash(h, 'P', m_recipeSalt(instance));
+            h = detail::FoldHash(h, 'P', m_recipeSalt(*source.instance));
         }
 
         // 2. Source files: the implicit fileName and declared extras, in declaration order.
-        const CookRecord* previous = m_db.Find(instance.Id());
+        const CookRecord* previous = m_db.Find(id);
         Array<CookFileMemo> memos;
         if (!scan.fileName.IsEmpty())
         {
@@ -728,7 +757,7 @@ namespace pipeline
         {
             h = detail::FoldHash(h, 'F', HashSourceFile(file.View(), previous, memos));
         }
-        m_pendingMemos.InsertOrAssign(instance.Id(), Move(memos));
+        m_pendingMemos.InsertOrAssign(id, Move(memos));
 
         // 2b. Declared embedded streams (sidecar files the envelope hash doesn't cover).
         for (const u64 streamHash : scan.streamHashes)
@@ -766,14 +795,14 @@ namespace pipeline
         for (const Guid& read : reads)
         {
             u64 readRecipe = 0;
-            if (content::Instance* dep = m_sourceDb->GetInstance(read))
+            if (const SourceRef dep = FindSource(read))
             {
-                if (IAssetBuilder* depBuilder = m_builders->FindByTypeName(dep->TypeName()))
+                if (IAssetBuilder* depBuilder = m_builders->FindByTypeName(dep.TypeName()))
                 {
-                    const PlannedScan& depScan = ScanOf(*dep, *depBuilder);
+                    const PlannedScan& depScan = ScanOf(dep, *depBuilder);
                     if (depScan.readable)
                     {
-                        readRecipe = ComputeRecipe(*dep, *depBuilder, depScan, depth + 1);
+                        readRecipe = ComputeRecipe(dep, *depBuilder, depScan, depth + 1);
                     }
                 }
             }
@@ -782,7 +811,7 @@ namespace pipeline
             h = detail::FoldHash(h, 'g', read.low);
         }
 
-        m_recipeMemo.InsertOrAssign(instance.Id(), h);
+        m_recipeMemo.InsertOrAssign(id, h);
         return h;
     }
 
@@ -800,17 +829,17 @@ namespace pipeline
         i32 level = 0;
         for (const Guid& read : deps.reads)
         {
-            content::Instance* dep = m_sourceDb->GetInstance(read);
-            if (dep == nullptr)
+            const SourceRef dep = FindSource(read);
+            if (!dep)
             {
                 continue;
             }
-            IAssetBuilder* depBuilder = m_builders->FindByTypeName(dep->TypeName());
+            IAssetBuilder* depBuilder = m_builders->FindByTypeName(dep.TypeName());
             if (depBuilder == nullptr)
             {
                 continue;
             }
-            const PlannedScan& depScan = ScanOf(*dep, *depBuilder);
+            const PlannedScan& depScan = ScanOf(dep, *depBuilder);
             if (!depScan.readable)
             {
                 continue;
@@ -880,25 +909,47 @@ namespace pipeline
             }
             (void)m_cookedDb->DeleteInstance(item.source);
         }
-        content::Instance* source = m_sourceDb->GetInstance(item.source);
-        if (source == nullptr)
+        const SourceRef source = FindSource(item.source);
+        if (!source)
         {
             return nullptr;
         }
-        content::Group* group = MirrorGroup(source->OwningGroup());
+        // A content record's product mirrors its group; a code record's goes where its path says.
+        content::Group* group = nullptr;
+        String name;
+        if (source.instance != nullptr)
+        {
+            group = MirrorGroup(source.instance->OwningGroup());
+            name = String(source.instance->Name());
+        }
+        else
+        {
+            const StringView path = source.code->path.AsView();
+            group = m_cookedDb->RootGroup();
+            usize start = 0;
+            for (usize i = 0; i < path.Size(); ++i)
+            {
+                if (path[i] != utf8char('/'))
+                    continue;
+                if (i > start)
+                    group = group->CreateGroup(path.SubStr(start, i - start));
+                start = i + 1;
+            }
+            name = String(path.SubStr(start, path.Size() - start));
+        }
 
         // Same guard for a name collision: CreateInstanceWithId returns an existing
         // same-named instance regardless of its id, so a stale product from a previous
         // source generation (not yet swept) would silently keep its old guid, breaking
         // the invariant that a product's guid is its source's. Remove it first.
-        if (content::Instance* stale = group->GetInstance(source->Name()))
+        if (content::Instance* stale = group->GetInstance(name.AsView()))
         {
             if (stale->Id() != item.source)
             {
                 (void)m_cookedDb->DeleteInstance(stale->Id());
             }
         }
-        return group->CreateInstanceWithId(item.source, source->Name(), *productType);
+        return group->CreateInstanceWithId(item.source, name.AsView(), *productType);
     }
 
     CookItemOutcome CookDriver::CookItem_(CookItem& item)
@@ -906,7 +957,7 @@ namespace pipeline
         content::Instance* source = item.sourceInstance; // snapshotted (no DB query off-thread)
         Asset* asset = Cast<Asset>(item.asset.Get());
         content::Instance* product = item.product;
-        if (source == nullptr || asset == nullptr || product == nullptr)
+        if ((source == nullptr && !item.code) || asset == nullptr || product == nullptr)
         {
             return CookItemOutcome::Failed;
         }
@@ -948,6 +999,38 @@ namespace pipeline
         // out of memory.
         item.asset = RefPtr<ISerializable>{};
         return built.IsOk() ? CookItemOutcome::Built : skipped ? CookItemOutcome::Skipped : CookItemOutcome::Failed;
+    }
+
+    void CookDriver::SetCode(Array<CodeRecord> code)
+    {
+        m_code = Move(code);
+        m_codeIndex.Clear();
+        for (usize i = 0; i < m_code.Size(); ++i)
+        {
+            m_codeIndex.InsertOrAssign(m_code[i].id, i);
+        }
+    }
+
+    CookDriver::SourceRef CookDriver::FindSource(const Guid& id) const
+    {
+        if (content::Instance* found = m_sourceDb->GetInstance(id))
+        {
+            return SourceRef{found, nullptr};
+        }
+        const usize* at = m_codeIndex.Find(id);
+        return at != nullptr ? SourceRef{nullptr, &m_code[*at]} : SourceRef{};
+    }
+
+    u64 CookDriver::HashRecord(ISerializable& record) const
+    {
+        MemoryStream bytes(*m_allocator);
+        {
+            BinarySerializer writer(bytes, SerializeMode::Write);
+            record.Serialize(writer);
+        }
+        (void)bytes.Seek(0, SeekOrigin::Begin);
+        const char* type = record.GetType()->name;
+        return HashBytes(type, std::strlen(type), detail::HashStream(bytes));
     }
 
     content::Group* CookDriver::MirrorGroup(content::Group& sourceGroup)

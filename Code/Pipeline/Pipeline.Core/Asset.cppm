@@ -135,6 +135,16 @@ export namespace pipeline
         JobSystem* jobs = nullptr;
     };
 
+    // A record of a project's code the cook builds with no envelope of its own (CookDriver::SetCode):
+    // a script, a project assembly, a C# or a native class, made from walking Code/ and from the
+    // classes registered, under the id what names it makes. Its asset is what its builder builds.
+    struct CodeRecord
+    {
+        Guid id;
+        String path; // where its product goes in the cooked database ("Code/Scripts/Coin.as")
+        RefPtr<Asset> asset;
+    };
+
     // What one build consumes beyond the implicit Asset::fileName. The cook driver hashes files
     // and chains `reads`; `references` only order the cook.
     struct AssetDependencies

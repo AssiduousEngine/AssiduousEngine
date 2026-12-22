@@ -187,6 +187,7 @@ export namespace pipeline
         i32 level = 0; // dependency depth (items cook level-by-level, parallel within)
         foundation::content::Instance* product = nullptr; // pre-created serially before workers run
         foundation::content::Instance* sourceInstance = nullptr; // snapshotted in PrepareProducts
+        bool code = false; // a code record (CookDriver::SetCode): it has no source instance
         bool copiedForward = false; // filled in PrepareProducts: invariant product carried from host
     };
 
@@ -278,6 +279,12 @@ export namespace pipeline
         /// the project's or a plugin's settings name), with what they reach in turn.
         void SetHeldBackRoots(Array<Guid> roots) { m_heldBackRoots = Move(roots); }
 
+        /// The project's code, as records to build beside the content's (CodeRecord): each plans,
+        /// cooks and is swept as a content record is, under the id what names it makes, with the
+        /// record's own bytes where a content record's envelope is hashed. A snapshot the caller
+        /// takes (on the thread that owns the registries) before planning. Empty (the default): none.
+        void SetCode(Array<CodeRecord> code);
+
         /// A value folded into each record's recipe (a plugin's version, for its content), so a
         /// change to it cooks the record again. Empty (the default) folds nothing.
         void SetRecipeSalt(Function<u64(const content::Instance&)> salt) { m_recipeSalt = Move(salt); }
@@ -293,11 +300,27 @@ export namespace pipeline
         [[nodiscard]] CookPlan Plan(bool force = false);
 
     private:
-        /// Scan one source instance and append it to the plan when dirty (or forced).
+        // A record the cook builds from: a content instance, or a code record (SetCode).
+        struct SourceRef
+        {
+            content::Instance* instance = nullptr;
+            const CodeRecord* code = nullptr;
+
+            [[nodiscard]] explicit operator bool() const noexcept { return instance != nullptr || code != nullptr; }
+            [[nodiscard]] Guid Id() const { return instance != nullptr ? instance->Id() : code->id; }
+            [[nodiscard]] String Path() const { return instance != nullptr ? instance->Path() : code->path; }
+            [[nodiscard]] StringView TypeName() const
+            {
+                return instance != nullptr ? instance->TypeName()
+                                           : StringView(reinterpret_cast<const utf8char*>(code->asset->GetType()->name));
+            }
+        };
+
+        /// Scan one source and append it to the plan when dirty (or forced).
         /// `outDeps` (optional) receives its dependencies even when clean, since PlanFor walks
         /// the closure through clean items too.
-        void PlanInstance(content::Instance& instanceRef, bool force, CookPlan& plan,
-                          HashMap<Guid, i32>& levels, AssetDependencies* outDeps);
+        void PlanSource(const SourceRef& source, bool force, CookPlan& plan,
+                        HashMap<Guid, i32>& levels, AssetDependencies* outDeps);
 
     public:
         /// Cook the plan. Items run level-by-level; within a level in parallel when a
@@ -320,6 +343,12 @@ export namespace pipeline
 
     private:
         static void CollectInstances(content::Group* group, Array<content::Instance*>& out);
+        // The record `id`: the content database's, else the code's.
+        [[nodiscard]] SourceRef FindSource(const Guid& id) const;
+
+        // A code record's own bytes (its serialized form and type), hashed where an envelope's are.
+        [[nodiscard]] u64 HashRecord(ISerializable& record) const;
+
 
         // Content hash of one source file through the mount, memoized by (size, mtime) against
         // the previous record when the mount supports stat.
@@ -341,11 +370,11 @@ export namespace pipeline
         };
 
         // The asset's scan for this plan, worked out once per plan.
-        [[nodiscard]] const PlannedScan& ScanOf(content::Instance& instance, IAssetBuilder& builder);
+        [[nodiscard]] const PlannedScan& ScanOf(const SourceRef& source, IAssetBuilder& builder);
 
         // The recipe hash: envelope bytes, file contents, builder version and
         // read-dependency recipes, folded in order. Guarded against read-dependency cycles.
-        [[nodiscard]] u64 ComputeRecipe(content::Instance& instance, IAssetBuilder& builder,
+        [[nodiscard]] u64 ComputeRecipe(const SourceRef& source, IAssetBuilder& builder,
                                         const PlannedScan& scan, i32 depth);
 
         // Depth of the read-dependency chain (level 0 cooks first).
@@ -387,6 +416,8 @@ export namespace pipeline
         content::ContentDatabase* m_hostCookedDb = nullptr; // copy-forward source; null = off
         CookDb* m_hostRecords = nullptr;                    // host cook.db; gates the copy by recipe
 
+        Array<CodeRecord> m_code;          // SetCode
+        HashMap<Guid, usize> m_codeIndex;  // a code record's index in m_code, by its id
         CookDb m_db{*m_allocator};
         HashMap<Guid, u64> m_recipeMemo;                   // per-Plan recipe cache
         HashMap<Guid, UniquePtr<PlannedScan>> m_scans;     // per-Plan scans (ScanOf)
@@ -398,15 +429,17 @@ export namespace pipeline
     // `targetCookedDb`, carrying platform-invariant products forward from an already-cooked
     // `hostCookedDb` (gated by `hostRecords`) instead of recooking them. `targetCache` is the target's
     // own cook.db mount. Both Tools.Cook --target and the web export drive this. `force` re-cooks all.
+    // `code` is the project's code records (CookDriver::SetCode).
     [[nodiscard]] inline CookStats CookForTarget(
         IAllocator& allocator, content::ContentDatabase& sourceDb,
         content::ContentDatabase& targetCookedDb,
         content::ContentDatabase& hostCookedDb, CookDb& hostRecords, BuilderRegistry& builders,
         vfs::IFileSystem* sources, vfs::IFileSystem* targetCache, const CookTarget& target,
-        JobSystem* jobs = nullptr, bool force = false)
+        JobSystem* jobs = nullptr, bool force = false, Array<CodeRecord> code = {})
     {
         CookDriver driver(allocator, sourceDb, targetCookedDb, builders, sources, targetCache,
                           jobs);
+        driver.SetCode(Move(code));
         driver.SetTarget(target);
         driver.SetCopyForwardSource(hostCookedDb, hostRecords);
         CookPlan plan = driver.Plan(force);

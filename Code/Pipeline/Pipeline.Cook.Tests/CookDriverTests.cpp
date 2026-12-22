@@ -976,3 +976,58 @@ TEST_CASE("cook driver: a held-back record cooks when reached or once shown, aga
     CookPlan off = driver.Plan();
     CHECK(off.orphans.Size() == 3u);
 }
+
+TEST_CASE("cook driver: a code record plans, cooks, reads a content record and is swept when it goes, as content's do")
+{
+    Fixture fx(u8"scratch_cook_test_code");
+    const Guid widget = fx.AddWidget(u8"Widget", 7);
+    const Guid coin{0x1234, 0x5678};
+    const auto code = [&](const Guid& reads)
+    {
+        RefPtr<ChainAsset> chain = MakeRef<ChainAsset>(DefaultAllocator());
+        chain->readDep = reads; // a code record reading a content record
+        Array<CodeRecord> records;
+        records.PushBack(CodeRecord{coin, String(u8"Code/Pickups/Coin.as"), chain});
+        return records;
+    };
+
+    CookDriver driver = fx.MakeDriver();
+    driver.SetCode(code(widget));
+    CookPlan plan = driver.Plan();
+    REQUIRE(plan.dirty.Size() == 2u);
+    CHECK(plan.dirty[0].source == widget); // what it reads cooks first
+    CHECK(plan.dirty[1].source == coin);
+    CookStats stats = driver.Execute(plan);
+    CHECK(stats.cooked == 2u);
+    CHECK(fx.CookedValue(coin) == 42);
+    content::Instance* product = fx.cookedDb->GetInstance(coin);
+    REQUIRE(product != nullptr);
+    CHECK(product->Path() == u8"Code/Pickups/Coin.as"); // where its path says
+    CHECK(driver.Plan().dirty.IsEmpty());
+
+    // The record itself changes (it reads nothing now): it cooks again.
+    driver.SetCode(code(Guid{}));
+    CHECK(PlanDirty(driver) == 1u);
+    CookPlan changed = driver.Plan();
+    (void)driver.Execute(changed);
+
+    // A content record it reads changes: it cooks again.
+    driver.SetCode(code(widget));
+    CookPlan reread = driver.Plan();
+    (void)driver.Execute(reread);
+    content::Instance* read = fx.sourceDb->GetInstance(widget);
+    CookWidgetAsset edited;
+    edited.quality = 8;
+    REQUIRE(read->WriteObject(edited).IsOk());
+    CHECK(PlanDirty(driver) == 2u);
+    CookPlan again = driver.Plan();
+    (void)driver.Execute(again);
+
+    // Gone from the code: swept as any source that goes.
+    driver.SetCode({});
+    CookPlan sweep = driver.Plan();
+    REQUIRE(sweep.orphans.Size() == 1u);
+    CHECK(sweep.orphans[0] == coin);
+    (void)driver.Execute(sweep);
+    CHECK(fx.cookedDb->GetInstance(coin) == nullptr);
+}
