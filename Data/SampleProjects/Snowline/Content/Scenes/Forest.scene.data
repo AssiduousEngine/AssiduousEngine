@@ -1212,10 +1212,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">ecddca42-3e49-44c8-9eed-ec3f93d15976</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Board.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -1244,10 +1245,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">b5cb16ff-9e97-4a5d-9aa3-79b04f321e85</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gate.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="3">
@@ -1270,10 +1272,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">b5cb16ff-9e97-4a5d-9aa3-79b04f321e85</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gate.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="3">
@@ -1296,10 +1299,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">b5cb16ff-9e97-4a5d-9aa3-79b04f321e85</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gate.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="3">
@@ -1322,10 +1326,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">b5cb16ff-9e97-4a5d-9aa3-79b04f321e85</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gate.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="3">
@@ -1348,10 +1353,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">b5cb16ff-9e97-4a5d-9aa3-79b04f321e85</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gate.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="3">
@@ -1374,10 +1380,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">b5cb16ff-9e97-4a5d-9aa3-79b04f321e85</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gate.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="3">
@@ -1400,10 +1407,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">b5cb16ff-9e97-4a5d-9aa3-79b04f321e85</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gate.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="3">
@@ -1426,10 +1434,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">b5cb16ff-9e97-4a5d-9aa3-79b04f321e85</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gate.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="3">
@@ -1452,10 +1461,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1468,10 +1478,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1484,10 +1495,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1500,10 +1512,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1516,10 +1529,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1532,10 +1546,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1548,10 +1563,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1564,10 +1580,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1580,10 +1597,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1596,10 +1614,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1612,10 +1631,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1628,10 +1648,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1644,10 +1665,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1660,10 +1682,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1676,10 +1699,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1692,10 +1716,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1708,10 +1733,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1724,10 +1750,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1740,10 +1767,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1756,10 +1784,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1772,10 +1801,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1788,10 +1818,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1804,10 +1835,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">d30c971b-5d32-4d70-8428-9c55ac22b0f3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Gem.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1820,10 +1852,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">79730daf-f060-451b-83f4-ba56168c11f8</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Finish.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="4">
@@ -1849,10 +1882,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">dfd0c8b2-b57f-4a14-a8a1-077cee869bf4</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Ghost.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="2">
@@ -1872,10 +1906,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">dfd0c8b2-b57f-4a14-a8a1-077cee869bf4</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Ghost.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="2">
@@ -1895,10 +1930,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">dfd0c8b2-b57f-4a14-a8a1-077cee869bf4</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Ghost.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="2">
@@ -1918,10 +1954,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">ececca62-799b-4dff-8585-8fbacc40d8ab</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/PlayerGhost.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -1934,10 +1971,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">342e34bb-f0fd-485d-b507-5406d52d58f5</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/FollowCamera.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="4">
@@ -2360,10 +2398,11 @@
 			<string name="system">sceneBehavior</string>
 			<array name="dataVersions" count="1">
 				<u64 name="type">7942436008690084579</u64>
-				<u32 name="version">2</u32>
+				<u32 name="version">3</u32>
 			</array>
 			<object name="settings">
-				<string name="class">00000000-0000-0000-0000-000000000000</string>
+				<string name="language"/>
+				<string name="class"/>
 				<bool name="enabled">true</bool>
 				<array name="overrides" count="0"/>
 			</object>

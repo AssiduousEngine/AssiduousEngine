@@ -665,10 +665,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">5e0304a8-e432-4237-b587-b06654aa88f1</string>
+					<string name="language">native</string>
+					<string name="class">rtti::nativesample::Bobber</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="2">
@@ -688,10 +689,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">5e0304a8-e432-4237-b587-b06654aa88f1</string>
+					<string name="language">native</string>
+					<string name="class">rtti::nativesample::Bobber</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="2">
@@ -711,10 +713,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">5e0304a8-e432-4237-b587-b06654aa88f1</string>
+					<string name="language">native</string>
+					<string name="class">rtti::nativesample::Bobber</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="2">
@@ -734,10 +737,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">5e0304a8-e432-4237-b587-b06654aa88f1</string>
+					<string name="language">native</string>
+					<string name="class">rtti::nativesample::Bobber</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="2">
@@ -757,10 +761,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">5e0304a8-e432-4237-b587-b06654aa88f1</string>
+					<string name="language">native</string>
+					<string name="class">rtti::nativesample::Bobber</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="2">
@@ -940,10 +945,11 @@
 			<string name="system">sceneBehavior</string>
 			<array name="dataVersions" count="1">
 				<u64 name="type">7942436008690084579</u64>
-				<u32 name="version">2</u32>
+				<u32 name="version">3</u32>
 			</array>
 			<object name="settings">
-				<string name="class">95f04853-5d1f-407f-8ae0-caaec0583009</string>
+				<string name="language">native</string>
+				<string name="class">rtti::nativesample::Showcase</string>
 				<bool name="enabled">true</bool>
 				<array name="overrides" count="0"/>
 			</object>

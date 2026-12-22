@@ -24929,10 +24929,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="3">
-					<string name="class">ea472307-8238-4546-a998-df6e0df44efc</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Thief.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="2">
@@ -24943,11 +24944,13 @@
 						<u8 name="kind">8</u8>
 						<string name="guid">97e3032a-7b37-4cc3-9d87-a2d398dd7d05</string>
 					</array>
-					<string name="class">0fd58e25-43b6-4fb6-ac5f-ecbeedd4112b</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/LightMeter.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
-					<string name="class">bd7972d1-caf3-4b22-a44c-7436fc63cdd1</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Footsteps.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="4">
@@ -24973,10 +24976,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">cdaae30b-847e-4876-a23e-adf0f97d4d11</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CameraRig.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="1">
@@ -24993,10 +24997,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">627e4c6e-3b37-4801-827e-477f8abfdb65</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Guard.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -25025,10 +25030,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">627e4c6e-3b37-4801-827e-477f8abfdb65</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Guard.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -25057,10 +25063,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">dc864d1e-a0b6-421a-a64a-aacb87c0e679</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Loot.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="3">
@@ -25083,10 +25090,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">dc864d1e-a0b6-421a-a64a-aacb87c0e679</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Loot.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="3">
@@ -25109,10 +25117,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">dc864d1e-a0b6-421a-a64a-aacb87c0e679</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Loot.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="3">
@@ -25135,10 +25144,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">dc864d1e-a0b6-421a-a64a-aacb87c0e679</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Loot.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="3">
@@ -25161,10 +25171,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">dc864d1e-a0b6-421a-a64a-aacb87c0e679</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Loot.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="3">
@@ -25187,10 +25198,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">dc864d1e-a0b6-421a-a64a-aacb87c0e679</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Loot.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="3">
@@ -25213,10 +25225,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">6d717e8c-b167-42c7-83f5-1d5b323d864c</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Exit.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="1">
@@ -25233,10 +25246,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">c2cb3b6e-ec99-48f4-877e-1d66e9ebf6b3</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Checkpoint.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="1">
@@ -25253,10 +25267,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">2abd9956-752c-4220-917c-647b248da004</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Lamp.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="8">
@@ -25294,10 +25309,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">2abd9956-752c-4220-917c-647b248da004</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Lamp.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="7">
@@ -25332,10 +25348,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">2abd9956-752c-4220-917c-647b248da004</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Lamp.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="7">
@@ -25370,10 +25387,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">2abd9956-752c-4220-917c-647b248da004</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Lamp.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="7">
@@ -25408,10 +25426,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">2abd9956-752c-4220-917c-647b248da004</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Lamp.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="7">
@@ -25446,10 +25465,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">2abd9956-752c-4220-917c-647b248da004</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Lamp.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="7">
@@ -25484,10 +25504,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">bdaa4dac-b034-4353-8aa0-d938e9182d19</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Door.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="6">
@@ -25519,10 +25540,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">bdaa4dac-b034-4353-8aa0-d938e9182d19</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Door.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="6">
@@ -25554,10 +25576,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">bdaa4dac-b034-4353-8aa0-d938e9182d19</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Door.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="6">
@@ -25589,10 +25612,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">bdaa4dac-b034-4353-8aa0-d938e9182d19</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Door.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="6">
@@ -25624,10 +25648,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">bdaa4dac-b034-4353-8aa0-d938e9182d19</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Door.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="6">
@@ -25659,10 +25684,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">bdaa4dac-b034-4353-8aa0-d938e9182d19</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Door.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="6">
@@ -25694,10 +25720,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">bdaa4dac-b034-4353-8aa0-d938e9182d19</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Door.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="6">
@@ -25729,10 +25756,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -25761,10 +25789,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -25793,10 +25822,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -25825,10 +25855,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -25857,10 +25888,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -25889,10 +25921,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -25921,10 +25954,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -25953,10 +25987,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -25985,10 +26020,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26017,10 +26053,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26049,10 +26086,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26081,10 +26119,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26113,10 +26152,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26145,10 +26185,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26177,10 +26218,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26209,10 +26251,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26241,10 +26284,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26273,10 +26317,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26305,10 +26350,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26337,10 +26383,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26369,10 +26416,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26401,10 +26449,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26433,10 +26482,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26465,10 +26515,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26497,10 +26548,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26529,10 +26581,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26561,10 +26614,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26593,10 +26647,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26625,10 +26680,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26657,10 +26713,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26689,10 +26746,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26721,10 +26779,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26753,10 +26812,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26785,10 +26845,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26817,10 +26878,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26849,10 +26911,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26881,10 +26944,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26913,10 +26977,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26945,10 +27010,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -26977,10 +27043,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27009,10 +27076,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27041,10 +27109,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27073,10 +27142,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27105,10 +27175,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27137,10 +27208,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27169,10 +27241,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27201,10 +27274,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27233,10 +27307,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27265,10 +27340,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27297,10 +27373,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27329,10 +27406,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27361,10 +27439,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27393,10 +27472,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27425,10 +27505,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27457,10 +27538,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27489,10 +27571,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27521,10 +27604,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27553,10 +27637,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27585,10 +27670,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27617,10 +27703,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27649,10 +27736,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27681,10 +27769,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27713,10 +27802,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27745,10 +27835,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27777,10 +27868,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27809,10 +27901,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27841,10 +27934,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27873,10 +27967,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27905,10 +28000,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27937,10 +28033,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -27969,10 +28066,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -28001,10 +28099,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -28033,10 +28132,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -28065,10 +28165,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -28097,10 +28198,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -28129,10 +28231,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -28161,10 +28264,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -28193,10 +28297,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -28225,10 +28330,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -28257,10 +28363,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -28289,10 +28396,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -28321,10 +28429,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -28353,10 +28462,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -28385,10 +28495,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -28417,10 +28528,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -28449,10 +28561,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -28481,10 +28594,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">123916b8-6a32-4e71-ad47-4da8b269208f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/CutawayWall.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -28559,10 +28673,11 @@
 			<string name="system">sceneBehavior</string>
 			<array name="dataVersions" count="1">
 				<u64 name="type">7942436008690084579</u64>
-				<u32 name="version">2</u32>
+				<u32 name="version">3</u32>
 			</array>
 			<object name="settings">
-				<string name="class">00000000-0000-0000-0000-000000000000</string>
+				<string name="language"/>
+				<string name="class"/>
 				<bool name="enabled">true</bool>
 				<array name="overrides" count="0"/>
 			</object>

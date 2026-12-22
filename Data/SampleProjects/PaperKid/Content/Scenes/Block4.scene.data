@@ -698,10 +698,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">e87eab36-b412-428f-b80f-e02824afc77f</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Bike.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="0"/>
@@ -714,10 +715,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">59e55aac-0dad-439b-8c52-2aa9193bb384</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/FollowCamera.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="1">
@@ -734,10 +736,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">16924efd-1ef2-47c5-bd1d-cb21f1fc4b92</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/MapMarkers.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="2">
@@ -757,10 +760,11 @@
 			<string name="system">sceneBehavior</string>
 			<array name="dataVersions" count="1">
 				<u64 name="type">7942436008690084579</u64>
-				<u32 name="version">2</u32>
+				<u32 name="version">3</u32>
 			</array>
 			<object name="settings">
-				<string name="class">5f1df4cb-479a-4199-bb8e-ba03d9e7424b</string>
+				<string name="language">angelscript</string>
+				<string name="class">Scripts/Level.as</string>
 				<bool name="enabled">true</bool>
 				<array name="overrides" count="7">
 					<u64 name="nameHash">12852231136807574283</u64>

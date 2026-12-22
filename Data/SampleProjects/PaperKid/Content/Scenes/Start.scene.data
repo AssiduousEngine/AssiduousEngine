@@ -379,10 +379,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">1de22817-b7b6-4bd0-b6fb-02d7232513c6</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Stroller.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="4">
@@ -408,10 +409,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">1de22817-b7b6-4bd0-b6fb-02d7232513c6</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Stroller.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="4">
@@ -437,10 +439,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">1de22817-b7b6-4bd0-b6fb-02d7232513c6</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Stroller.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="4">
@@ -466,10 +469,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">1de22817-b7b6-4bd0-b6fb-02d7232513c6</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Stroller.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -498,10 +502,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">1de22817-b7b6-4bd0-b6fb-02d7232513c6</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Stroller.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="5">
@@ -530,10 +535,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">a21ee74d-bfd4-472f-81d1-e7a8a7ad76dc</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Pet.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="11">
@@ -580,10 +586,11 @@
 			<object name="data">
 				<array name="dataVersions" count="1">
 					<u64 name="type">16490444935376574941</u64>
-					<u32 name="version">1</u32>
+					<u32 name="version">2</u32>
 				</array>
 				<array name="behaviors" count="1">
-					<string name="class">a21ee74d-bfd4-472f-81d1-e7a8a7ad76dc</string>
+					<string name="language">angelscript</string>
+					<string name="class">Scripts/Pet.as</string>
 					<bool name="enabled">true</bool>
 					<f32 name="updateInterval">0</f32>
 					<array name="overrides" count="11">
@@ -630,10 +637,11 @@
 			<string name="system">sceneBehavior</string>
 			<array name="dataVersions" count="1">
 				<u64 name="type">7942436008690084579</u64>
-				<u32 name="version">2</u32>
+				<u32 name="version">3</u32>
 			</array>
 			<object name="settings">
-				<string name="class">00000000-0000-0000-0000-000000000000</string>
+				<string name="language"/>
+				<string name="class"/>
 				<bool name="enabled">true</bool>
 				<array name="overrides" count="0"/>
 			</object>
