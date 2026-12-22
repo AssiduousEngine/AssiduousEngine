@@ -384,6 +384,12 @@ export namespace editor
         /// before that manager goes.
         [[nodiscard]] foundation::content::LayeredContentDatabase& ResourceDb() noexcept { return *m_resourceDb; }
 
+        /// The project's code as the cook builds it (CookDriver::SetCode): a record of each script,
+        /// project assembly, C# class and native class, made from walking Code/ now, each under the
+        /// id made from what names it, passing by a language's build output and an outside editor's
+        /// files. Reads the registries: the main thread's, before a plan.
+        [[nodiscard]] Array<pipeline::CodeRecord> ListCode() const;
+
         /// The cooked output database (binary envelopes), which the runtime loads.
         [[nodiscard]] foundation::content::ContentDatabase& CookedDb() noexcept
         {

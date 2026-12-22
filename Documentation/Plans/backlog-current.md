@@ -25,7 +25,12 @@
   `performance-pass-before-rebase-2026-12-21` is its copy from before that rebase.
 - **`code-as-files`**: code is files, named where it is used by a key (a script's path, a C# or
   native class's name); the code assets go, and the Code browser is shown like Content, Code
-  first (`Specs/code-as-files.md`, approved 2026-12-21). Spec written; built after the C# engine's.
+  first (`Specs/code-as-files.md`, approved 2026-12-21). Step 1 built 2026-12-22 (clang lane
+  green): name-made ids, C# full type names, the cook walking Code/ and cooking code records
+  beside content. A code asset that still names a file or native class keeps cooking as that
+  asset until step 4 removes them. Next: references by key and their migration (step 2), the
+  editor's pickers, validation and tools (3), the assets go and the export ships every behavior
+  (4), the panel (5). Owed: gcc, clang-shared, wasm, ASAN.
 - **Owed, not on a branch:** the Sedulous port notes for what landed since the last batch and the
   release note; check the CI runs on master since 412ac0942 (its wasm job failed, fixed by
   32c14fb53); the Net.WebSocket idle-deadline test fails under load on gcc (WebSocketTests.cpp,

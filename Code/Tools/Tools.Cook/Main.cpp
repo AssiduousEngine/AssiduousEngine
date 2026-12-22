@@ -143,6 +143,7 @@ int main(int argc, char** argv)
     // The host cook always runs: it is the editor's DB and the copy-forward source for any target.
     pipeline::CookDriver host(AppRoot(), project->SourceDb(), project->CookedDb(), registry,
                               &sourcesMount, &cacheMount, &jobs);
+    host.SetCode(project->ListCode());
     pipeline::CookPlan hostPlan = host.Plan(rebuild);
     std::printf("cook plan (host): %zu dirty, %zu up to date, %zu orphan(s), %zu staged, %zu without builders, %zu unreadable\n",
                 hostPlan.dirty.Size(), hostPlan.upToDate, hostPlan.orphans.Size(),
@@ -186,7 +187,7 @@ int main(int argc, char** argv)
         const pipeline::CookStats targetStats = pipeline::CookForTarget(
             AppRoot(), project->SourceDb(), targetDb, project->CookedDb(), host.Db(), registry,
             &sourcesMount,
-            &targetCacheMount, pipeline::CookTargetFor(targetId), &jobs, rebuild);
+            &targetCacheMount, pipeline::CookTargetFor(targetId), &jobs, rebuild, project->ListCode());
         std::printf("target '%.*s' cooked %zu, copied-forward %zu, failed %zu\n",
                     static_cast<int>(targetId.Size()),
                     reinterpret_cast<const char*>(targetId.Data()), targetStats.cooked,

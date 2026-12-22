@@ -20,7 +20,8 @@ import pipeline.importer;
 import fonts.pipeline;
 import texture.pipeline;
 import render.pipeline; // a quality level (RenderQualityAsset)
-import script.pipeline; // ScriptClassAsset (the languages an older project used)
+import script.pipeline; // ScriptClassAsset (the languages an older project used), ListCodeRecords
+import :code_tooling;   // what under Code/ is no code (CodeBuildOutputFolders, IsCodeToolingFile)
 
 using namespace foundation::core;
 
@@ -249,6 +250,51 @@ namespace editor
             ++moved;
         }
         return moved;
+    }
+
+    Array<pipeline::CodeRecord> EditorProject::ListCode() const
+    {
+        const Array<String> buildOutput = CodeBuildOutputFolders();
+        const auto passBy = [&buildOutput](StringView pathInCode, bool folder)
+        {
+            if (folder)
+                return IsSkippedCodeFolder(PathFilename(pathInCode), Span<const String>{buildOutput.Data(), buildOutput.Size()});
+            return IsCodeToolingFile(pathInCode);
+        };
+        Array<pipeline::CodeRecord> records = pipeline::ListCodeRecords(*m_allocator, *m_sourcesMount, passBy);
+
+        // What a code asset still names cooks as that asset, not twice (two builds of one C# project
+        // would share its build folders): a script or project file by its path, a C# class by its
+        // file, a native class by its name. The migration to keys removes the assets.
+        Array<foundation::content::Instance*> all(*m_allocator);
+        CollectInstances(*m_sourceDb->RootGroup(), all);
+        HashSet<String> namedFiles;
+        HashSet<String> namedNatives;
+        const StringView nativeType(reinterpret_cast<const utf8char*>(pipeline::NativeBehaviorAsset::StaticType().name));
+        for (foundation::content::Instance* instance : all)
+        {
+            if (instance->TypeName() == nativeType)
+            {
+                RefPtr<ISerializable> object = instance->ReadObject();
+                if (const pipeline::NativeBehaviorAsset* native = Cast<pipeline::NativeBehaviorAsset>(object.Get()))
+                    namedNatives.Insert(native->className);
+                continue;
+            }
+            if (instance->SourceName().StartsWith(pipeline::kCodeGroup))
+                namedFiles.Insert(String(instance->SourceName()));
+        }
+        if (namedFiles.Size() == 0 && namedNatives.Size() == 0)
+            return records;
+        Array<pipeline::CodeRecord> kept(*m_allocator);
+        for (pipeline::CodeRecord& record : records)
+        {
+            const pipeline::NativeBehaviorAsset* native = Cast<pipeline::NativeBehaviorAsset>(record.asset.Get());
+            const bool named = native != nullptr ? namedNatives.Contains(native->className)
+                                                 : namedFiles.Contains(String(record.asset->fileName.View()));
+            if (!named)
+                kept.PushBack(Move(record));
+        }
+        return kept;
     }
 
     u32 EditorProject::AdoptNewCode(Span<const String> changed, const pipeline::ImporterRegistry& importers)

@@ -900,6 +900,7 @@ export namespace editor::mcp
             pipeline::CookDriver driver(editor::EditorRootAllocator(), project.SourceDb(),
                                         project.CookedDb(), *m_builders, &sourcesMount,
                                         &cacheMount, &jobs);
+            driver.SetCode(project.ListCode());
             pipeline::CookPlan plan = driver.Plan(force);
             const pipeline::CookStats stats = driver.Execute(plan);
             CookOutcome outcome;

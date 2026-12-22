@@ -508,6 +508,7 @@ namespace editor
         JobSystem jobs(editor::EditorRootAllocator()); // export tool root
         CookDriver driver(editor::EditorRootAllocator(), project.SourceDb(), project.CookedDb(),
                           builders, &sourcesMount, &cacheMount, &jobs);
+        driver.SetCode(project.ListCode());
         CookPlan plan = driver.PlanFor(planRoots, rebuild);
         outReachable = plan.reachable;
         if (plan.unreadable > 0)
@@ -666,7 +667,7 @@ namespace editor
             const CookStats s = CookForTarget(editor::EditorRootAllocator(), project.SourceDb(),
                                               targetDb, project.CookedDb(),
                                               hostRecords, builders, &sourcesMount, &targetCacheMount,
-                                              CookTargetFor(targetId.AsView()), &jobs, rebuild);
+                                              CookTargetFor(targetId.AsView()), &jobs, rebuild, project.ListCode());
             failed += s.failed;
             LOG_INFO(u8"Export", u8"variant '{}' cooked {}, copied-forward {}, failed {}", v.key,
                      s.cooked, s.copiedForward, s.failed);
@@ -928,6 +929,7 @@ namespace editor
         JobSystem jobs(editor::EditorRootAllocator()); // export tool root
         CookDriver driver(editor::EditorRootAllocator(), project.SourceDb(), project.CookedDb(),
                           builders, &sourcesMount, &cacheMount, &jobs);
+        driver.SetCode(project.ListCode());
         CookPlan plan = driver.Plan(rebuild);
         CookProgress cookProgress;
         cookProgress.onItem = [&onProgress](usize done, usize total, StringView path, pipeline::CookItemOutcome)

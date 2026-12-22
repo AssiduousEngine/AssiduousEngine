@@ -166,6 +166,9 @@ namespace editor
         }
         JoinWorker(); // reap the previous worker's handle
         FollowPluginLinks();
+        // The code as it is now (its files, the plugins' native classes), listed here: the plan is
+        // the worker's, the registries the main thread's.
+        m_driver->SetCode(m_project->ListCode());
         if (SettingsAssets)
         {
             Array<Guid> named;

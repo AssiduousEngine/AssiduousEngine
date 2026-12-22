@@ -15,6 +15,14 @@ import foundation.script.resource; // RegisterScriptResource (the builder's prod
 import foundation.script; // a language backend naming its build output
 import foundation.content;
 import editor.core;
+#ifdef HAS_PLUGIN_ANGELSCRIPT
+import angelscript.foundation; // the AngelScript backend: its files' extension and its cook
+import angelscript.pipeline;
+#endif
+#ifdef HAS_PLUGIN_LUAU
+import luau.foundation; // the Luau backend
+import luau.pipeline;
+#endif
 
 using namespace foundation::core;
 using namespace editor;
@@ -237,3 +245,71 @@ TEST_CASE("cook-service: a script in a language not loaded is skipped, and its b
     project = nullptr;
     (void)RemoveDirectoryRecursive(u8"cook_service_skipped");
 }
+
+#if defined(HAS_PLUGIN_ANGELSCRIPT) && defined(HAS_PLUGIN_LUAU)
+// Code is files: a script under Code/ cooks with no asset of its own, its class stored under the id
+// its language and its path within Code/ make, and its file's removal sweeps the class.
+TEST_CASE("cook-service: each script under Code cooks with no asset of its own, under the id its path makes")
+{
+    angelscript::RegisterAngelScriptBackend();
+    angelscript::RegisterAngelScriptScriptCook();
+    luau::RegisterLuauScriptBackend();
+    luau::RegisterLuauScriptCook();
+    foundation::script::RegisterScriptResource();
+    pipeline::RegisterScriptAssets();
+    (void)RemoveDirectoryRecursive(u8"cook_service_code");
+    REQUIRE(EditorProject::Create(DefaultAllocator(), u8"cook_service_code", u8"Code", {}, {}).IsOk());
+    UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), u8"cook_service_code");
+    REQUIRE(project);
+    const auto write = [&project](StringView path, StringView text)
+    {
+        REQUIRE(CreateDirectories(PathParent(project->SourceFile(path).AsView())));
+        REQUIRE(WriteFile(project->SourceFile(path).AsView(), Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size()))
+                    .IsOk());
+    };
+    write(u8"Code/Pickups/Coin.as", u8"class Coin : EntityBehavior {\n  Coin() {}\n  void onStart() {}\n}\n");
+    write(u8"Code/Game.luau", u8"Game = RunBehavior.class()\nfunction Game.new() return setmetatable({}, Game) end\n"
+                              u8"function Game:onStart() end\n");
+
+    pipeline::BuilderRegistry builders{DefaultAllocator()};
+    builders.Register(UniquePtr<pipeline::IAssetBuilder>(DefaultAllocator().New<pipeline::ScriptClassAssetBuilder>(), DefaultAllocator()));
+    EditorCookService cook;
+    cook.Initialize(*project, builders);
+    REQUIRE(cook.IsReady());
+    cook.RequestCook(false);
+    REQUIRE(PumpUntil(cook, [&cook]() { return cook.Revision() == 1u && cook.IsIdle(); }));
+    CHECK(cook.LastCookSummary().cooked == 2u);
+    CHECK(cook.LastCookSummary().failed == 0u);
+
+    const Guid coin = foundation::script::BehaviorClassId(u8"angelscript", u8"Pickups/Coin.as");
+    const Guid game = foundation::script::BehaviorClassId(u8"luau", u8"Game.luau");
+    const Guid cooked[] = {coin, game};
+    for (const Guid& id : cooked)
+    {
+        RefPtr<ISerializable> record = project->CookedDb().ReadObject(id);
+        const foundation::script::BehaviorClassSource* made = Cast<foundation::script::BehaviorClassSource>(record.Get());
+        REQUIRE(made != nullptr);
+        CHECK(made->className == (id == coin ? StringView(u8"Coin") : StringView(u8"Game")));
+    }
+    // No asset was made for either: the content holds no script.
+    Array<const foundation::content::Group*> groups;
+    groups.PushBack(project->SourceDb().RootGroup());
+    for (usize at = 0; at < groups.Size(); ++at)
+    {
+        for (const foundation::content::Instance* instance : groups[at]->Instances())
+            CHECK(instance->TypeName() != StringView(u8"ScriptClassAsset"));
+        for (const foundation::content::Group* child : groups[at]->Groups())
+            groups.PushBack(child);
+    }
+
+    // The file goes: its class is swept with it.
+    REQUIRE(project->SourcesMount().AsWritable()->Delete(u8"Code/Pickups/Coin.as").IsOk());
+    cook.RequestCook(false);
+    REQUIRE(PumpUntil(cook, [&cook]() { return cook.Revision() == 2u && cook.IsIdle(); }));
+    CHECK(project->CookedDb().GetInstance(coin) == nullptr);
+    CHECK(project->CookedDb().GetInstance(game) != nullptr);
+    cook.Shutdown();
+    project = nullptr;
+    (void)RemoveDirectoryRecursive(u8"cook_service_code");
+}
+#endif // HAS_PLUGIN_ANGELSCRIPT && HAS_PLUGIN_LUAU
