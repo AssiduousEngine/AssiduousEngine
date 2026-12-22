@@ -203,15 +203,24 @@ TEST_CASE("csharp cook: a project builds whole, one file's class using another's
         // Its source names no kind (its base is Actor); the built assembly knows it is an entity's.
         BehaviorClassSource cooked;
         CookScriptErrorSink classSink;
-        REQUIRE(classes->CookFromAssembly(player.text.AsView(), player.path.AsView(), built, classSink, cooked));
+        REQUIRE(classes->CookFromAssembly(player.text.AsView(), player.path.AsView(), StringView{}, built, classSink, cooked));
         CHECK(cooked.language == u8"csharp");
         CHECK(cooked.className == u8"Player");
         CHECK(cooked.kind == BehaviorKind::Entity);
         CHECK(cooked.properties.Size() == 2u);
 
+        // A class named by the record that cooks it: that one, whatever else its file declares.
+        BehaviorClassSource named;
+        REQUIRE(classes->CookFromAssembly(player.text.AsView(), player.path.AsView(), u8"Player", built, classSink, named));
+        CHECK(named.className == u8"Player");
+        CHECK(named.kind == BehaviorKind::Entity);
+        BehaviorClassSource notBehavior;
+        REQUIRE(classes->CookFromAssembly(player.text.AsView(), player.path.AsView(), u8"Speeds", built, classSink, notBehavior));
+        CHECK(notBehavior.className.IsEmpty());
+
         // The helper's file: a class no instance is made of, cooked as a helper with no class.
         BehaviorClassSource helper;
-        REQUIRE(classes->CookFromAssembly(helpers.text.AsView(), helpers.path.AsView(), built, classSink, helper));
+        REQUIRE(classes->CookFromAssembly(helpers.text.AsView(), helpers.path.AsView(), StringView{}, built, classSink, helper));
         CHECK(helper.className.IsEmpty());
         CHECK(helper.handlers.IsEmpty());
     }

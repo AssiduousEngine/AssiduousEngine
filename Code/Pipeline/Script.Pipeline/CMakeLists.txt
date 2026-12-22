@@ -12,5 +12,6 @@ target_sources(Script.Pipeline
         ScriptCreatorsImpl.cpp # File > New, asset_create
     PRIVATE
         ScriptAssetImpl.cpp
+        CodeRecordsImpl.cpp # ListCodeRecords
     PUBLIC FILE_SET script_editor_modules TYPE CXX_MODULES FILES ScriptAsset.cppm)
 

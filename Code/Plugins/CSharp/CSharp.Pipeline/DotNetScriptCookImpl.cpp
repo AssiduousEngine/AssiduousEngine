@@ -366,9 +366,27 @@ namespace csharp
             [[nodiscard]] u32 CheckManagerBuildCount() const override { return 0; }
             [[nodiscard]] bool BuildsInAssembly() const override { return true; }
 
-            [[nodiscard]] bool CookFromAssembly(StringView source, StringView assetName, const ScriptAssemblySource& assembly,
-                                                CookScriptErrorSink& sink, BehaviorClassSource& out) override
+            [[nodiscard]] Array<DeclaredScriptClass> ListClasses(StringView source) const override { return ListCSharpClasses(source); }
+
+            [[nodiscard]] bool CookFromAssembly(StringView source, StringView assetName, StringView named,
+                                                const ScriptAssemblySource& assembly, CookScriptErrorSink& sink,
+                                                BehaviorClassSource& out) override
             {
+                if (!named.IsEmpty())
+                {
+                    // One class among those its file declares, named by the code record that cooks it.
+                    out.language = String(kLanguage);
+                    out.sourceName = String(assetName);
+                    out.source = String(source);
+                    const ScriptAssemblyClass* described = assembly.FindClass(named);
+                    if (described == nullptr || described->kind == BehaviorKind::None)
+                        return true; // a helper the behaviors use: no class to make
+                    out.className = String(named);
+                    out.kind = described->kind;
+                    out.handlers = described->handlers;
+                    out.properties = described->properties;
+                    return true;
+                }
                 // The kind each class derives from as the built assembly knows it, through a base of
                 // the project's own too; the source's own bases where the assembly does not describe it.
                 Array<DeclaredScriptClass> declared = ListCSharpClasses(source);

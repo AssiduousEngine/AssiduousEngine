@@ -50,6 +50,12 @@ export namespace pipeline{
         RTTI_OBJECT(ScriptClassAsset, pipeline::Asset)
     public:
         String language; // backend id ("angelscript"), defaulted from the file extension
+        // For a language whose classes build together into their project's assembly (C#), a file
+        // may hold several behaviors: the one this record cooks, by its full type name, and the
+        // assembly it is built into. Empty and nil for a script that plays the one class deriving
+        // from a kind.
+        String className;
+        Guid assembly;
 
         [[nodiscard]] bool IsCode() const override { return true; }
 
@@ -57,12 +63,17 @@ export namespace pipeline{
         {
             pipeline::Asset::Serialize(ar); // fileName
             foundation::core::Serialize(ar, "language", language);
-            // Version 1 recorded the class it played; the class is now the one deriving from a
-            // kind, so an asset of that version has the name read past.
+            // Version 1 recorded the class it played as its short name, which version 2 dropped (the
+            // class is the one deriving from a kind): read past it.
             if (ar.Mode() == SerializeMode::Read && ar.Version() == 1)
             {
-                String className;
+                String shortName;
+                foundation::core::Serialize(ar, "className", shortName);
+            }
+            if (ar.Mode() != SerializeMode::Read || ar.Version() >= 3)
+            {
                 foundation::core::Serialize(ar, "className", className);
+                foundation::core::Serialize(ar, "assembly", assembly);
             }
         }
     };
@@ -757,18 +768,30 @@ export namespace pipeline{
         /// project's build described, and not with Cook.
         [[nodiscard]] virtual bool BuildsInAssembly() const { return false; }
 
-        /// Cooks the class `source` plays (chosen as Cook chooses it) from `assembly`, its
-        /// project's built assembly: its handlers and properties into `out`. Errors to `sink`.
-        [[nodiscard]] virtual bool CookFromAssembly(StringView source, StringView assetName,
+        /// Cooks the class `className` of `source` (empty: the one it plays, chosen as Cook chooses
+        /// it) from `assembly`, its project's built assembly: its handlers and properties into
+        /// `out`. A class the assembly does not describe cooks as a helper, with no class. Errors
+        /// to `sink`.
+        [[nodiscard]] virtual bool CookFromAssembly(StringView source, StringView assetName, StringView className,
                                                     const ScriptAssemblySource& assembly, CookScriptErrorSink& sink,
                                                     BehaviorClassSource& out)
         {
             (void)source;
             (void)assetName;
+            (void)className;
             (void)assembly;
             (void)sink;
             (void)out;
             return false;
+        }
+
+        /// The classes `source` declares, each by the name its language's host knows it by (C#:
+        /// the full type name), for a language whose classes build together (BuildsInAssembly),
+        /// where each class is a behavior of its own whichever file holds it. Empty by default.
+        [[nodiscard]] virtual Array<DeclaredScriptClass> ListClasses(StringView source) const
+        {
+            (void)source;
+            return {};
         }
     };
 
@@ -887,6 +910,18 @@ export namespace pipeline{
     /// `extension`, through `sources`, sorted; build output folders (bin, obj) are passed over.
     /// Defined in ScriptAssetImpl.cpp.
     [[nodiscard]] Array<String> ListSourcesUnder(foundation::vfs::IFileSystem& sources, StringView folder, StringView extension);
+
+    /// The records the cook builds a project's code from (CookDriver::SetCode), made from walking
+    /// Code/ through `sources` and from the native classes registered: a script file of a
+    /// registered language, named by its path within Code/; a language's project file (a .csproj),
+    /// one assembly per folder; each class a C# file declares, by its full type name, naming its
+    /// assembly; each native behavior class, by its reflected name. Each record's id is made from
+    /// its language and that key (BehaviorClassId, ScriptAssemblyId), so it is the same on every
+    /// machine and nothing stores it. `passBy` says whether a path within Code/ (a folder's, or a
+    /// file's) is no code of the project's (a build's output, an outside editor's files). Reads
+    /// the registries: call it on the thread that owns them. Defined in CodeRecordsImpl.cpp.
+    [[nodiscard]] Array<CodeRecord> ListCodeRecords(IAllocator& allocator, foundation::vfs::IFileSystem& sources,
+                                                    const Function<bool(StringView pathInCode, bool folder)>& passBy);
 
     /// The cook registry (shaped like ScriptBackendRegistry): a language library registers its
     /// cook here, keyed by languageId; the builder resolves through it, never by type.
@@ -1043,6 +1078,12 @@ export namespace pipeline{
             // whose change recooks the class) and refers to it at run time.
             if (cook->BuildsInAssembly())
             {
+                if (!scriptAsset.assembly.IsNil())
+                {
+                    out.reads.PushBack(scriptAsset.assembly);
+                    out.references.PushBack(scriptAsset.assembly);
+                    return;
+                }
                 // A scan's context carries the source database as `db` (a build's as `sourceDb`).
                 content::IContentDatabase* sourceDb = ctx.sourceDb != nullptr ? ctx.sourceDb : ctx.db;
                 if (sourceDb != nullptr)
@@ -1165,23 +1206,28 @@ export namespace pipeline{
                                                     pipeline::AssetBuildContext& ctx, CookScriptErrorSink& sink, BehaviorClassSource& cooked)
         {
             const StringView file = scriptAsset.fileName.View();
-            content::Instance* project =
-                ctx.sourceDb != nullptr ? FindScriptAssemblyFor(*ctx.sourceDb, LanguageOf(scriptAsset), file) : nullptr;
-            if (project == nullptr)
+            Guid projectId = scriptAsset.assembly;
+            if (projectId.IsNil())
             {
-                LOG_ERROR(u8"Script", u8"'{}': no {} project holds it (a project file in its folder or one above) - cook failed", file,
-                          LanguageOf(scriptAsset));
-                return Status{ErrorCode::NotFound};
+                content::Instance* project =
+                    ctx.sourceDb != nullptr ? FindScriptAssemblyFor(*ctx.sourceDb, LanguageOf(scriptAsset), file) : nullptr;
+                if (project == nullptr)
+                {
+                    LOG_ERROR(u8"Script", u8"'{}': no {} project holds it (a project file in its folder or one above) - cook failed",
+                              file, LanguageOf(scriptAsset));
+                    return Status{ErrorCode::NotFound};
+                }
+                projectId = project->Id();
             }
-            content::Instance* built = ctx.db != nullptr ? ctx.db->GetInstance(project->Id()) : nullptr;
+            content::Instance* built = ctx.db != nullptr ? ctx.db->GetInstance(projectId) : nullptr;
             RefPtr<ISerializable> record = built != nullptr ? built->ReadObject() : RefPtr<ISerializable>{};
             const ScriptAssemblySource* assembly = Cast<ScriptAssemblySource>(record.Get());
             if (assembly == nullptr)
             {
-                LOG_ERROR(u8"Script", u8"'{}': its project '{}' has not built - cook failed", file, project->Path());
+                LOG_ERROR(u8"Script", u8"'{}': its project has not built - cook failed", file);
                 return Status{ErrorCode::NotFound};
             }
-            if (!cook.CookFromAssembly(source, file, *assembly, sink, cooked))
+            if (!cook.CookFromAssembly(source, file, scriptAsset.className.AsView(), *assembly, sink, cooked))
             {
                 for (const CookScriptErrorSink::Entry& e : sink.errors)
                 {
@@ -1189,7 +1235,7 @@ export namespace pipeline{
                 }
                 return Status{ErrorCode::InvalidArgument};
             }
-            cooked.assembly = project->Id();
+            cooked.assembly = projectId;
             return Status{};
         }
 

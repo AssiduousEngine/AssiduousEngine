@@ -447,8 +447,8 @@ TEST_CASE("script.pipeline: an imported script plays its class deriving from a k
 
 // A script asset stored before it recorded a class (data version 0, as the sample projects keep
 // them) or while it did (version 1) still reads; version 1's class name is read past, since the class
-// is the one deriving from a kind. Written again, it is version 2, without the name.
-TEST_CASE("script.pipeline: a version 0 or 1 script asset reads, and is written without a class name")
+// is the one deriving from a kind. Written again, it is version 3, the old name not carried over.
+TEST_CASE("script.pipeline: a version 0 or 1 script asset reads, and is written without its old class name")
 {
     const String root = String(u8"scratch_scriptpipe_versions");
     RegisterScriptAssets();
@@ -484,6 +484,7 @@ TEST_CASE("script.pipeline: a version 0 or 1 script asset reads, and is written 
             REQUIRE(asset != nullptr);
             CHECK(asset->fileName.View() == StringView(u8"Paper.as"));
             CHECK(asset->language == u8"angelscript");
+            CHECK(asset->className.IsEmpty());
             ScriptClassAsset updated;
             updated.fileName = asset->fileName;
             updated.language = asset->language;
@@ -492,8 +493,8 @@ TEST_CASE("script.pipeline: a version 0 or 1 script asset reads, and is written 
         Result<Array<byte>> written = ReadFile(file.AsView());
         REQUIRE(written.HasValue());
         const StringView saved(reinterpret_cast<const utf8char*>(written.Value().Data()), written.Value().Size());
-        CHECK_FALSE(saved.Contains(u8"name=\"className\""));
-        CHECK(saved.Contains(u8"<u32 name=\"version\">2</u32>"));
+        CHECK_FALSE(saved.Contains(u8">Paper<"));
+        CHECK(saved.Contains(u8"<u32 name=\"version\">3</u32>"));
     }
     CookBed::RemoveTree(root.AsView());
 }

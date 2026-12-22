@@ -576,9 +576,9 @@ namespace pipeline{
 
     REFLECT_MEMBERS(ScriptClassAsset, "rtti::pipeline::script")
     {
-        // v1 added "className", v2 removed it (the class is the one deriving from a kind); v0 and v1
-        // payloads still read (the legacy reader).
-        builder.DataVersion(2)
+        // v1 added "className", v2 removed it (the class is the one deriving from a kind), v3 has it
+        // again as a C# class's full type name, with its assembly; v0 to v2 payloads still read.
+        builder.DataVersion(3)
             .ReadsDataVersionsFrom(0)
             .Attribute("displayName", String(u8"Script"))
             .Attribute("category", String(u8"Scripting"))

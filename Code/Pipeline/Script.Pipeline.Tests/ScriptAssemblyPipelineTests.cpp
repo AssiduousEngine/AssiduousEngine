@@ -90,10 +90,27 @@ namespace
         [[nodiscard]] Array<ScriptApiType> DescribeApi() override { return {}; }
         [[nodiscard]] u32 CheckManagerBuildCount() const override { return 0; }
         [[nodiscard]] bool BuildsInAssembly() const override { return true; }
-        [[nodiscard]] bool CookFromAssembly(StringView source, StringView assetName, const ScriptAssemblySource& assembly,
-                                            CookScriptErrorSink& sink, BehaviorClassSource& out) override
+        // Each "class X" line declares X.
+        [[nodiscard]] Array<DeclaredScriptClass> ListClasses(StringView source) const override
         {
-            const StringView name = source.SubStr(6, source.Size() - 6);
+            Array<DeclaredScriptClass> found;
+            for (usize at = source.Find(StringView(u8"class ")); at != StringView::kNotFound;
+                 at = source.Find(StringView(u8"class "), at + 6))
+            {
+                usize end = at + 6;
+                while (end < source.Size() && source[end] != u8'\n')
+                    ++end;
+                DeclaredScriptClass entry;
+                entry.name = String(source.SubStr(at + 6, end - at - 6));
+                found.PushBack(Move(entry));
+            }
+            return found;
+        }
+        [[nodiscard]] bool CookFromAssembly(StringView source, StringView assetName, StringView named,
+                                            const ScriptAssemblySource& assembly, CookScriptErrorSink& sink,
+                                            BehaviorClassSource& out) override
+        {
+            const StringView name = named.IsEmpty() ? source.SubStr(6, source.Size() - 6) : named;
             const ScriptAssemblyClass* c = assembly.FindClass(name);
             if (c == nullptr)
             {
@@ -149,6 +166,7 @@ namespace
 
         void Write(StringView path, StringView text)
         {
+            REQUIRE(CreateDirectories(PathParent(PathJoin(PathJoin(root.AsView(), u8"src").AsView(), path).AsView())));
             REQUIRE(WriteFile(PathJoin(PathJoin(root.AsView(), u8"src").AsView(), path).AsView(),
                               Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size()))
                         .IsOk());
@@ -379,4 +397,65 @@ TEST_CASE("script assembly: a native behaviour asset naming no class cooks to th
     const auto* cooked = Cast<BehaviorClassSource>(object.Get());
     REQUIRE(cooked != nullptr);
     CHECK(cooked->className.IsEmpty());
+}
+
+TEST_CASE("script assembly: the code's records are each script, project and class, by what names it")
+{
+    Bed bed;
+    // A language that builds per project, and one whose files stand alone (no cook loaded for it).
+    ScriptBackendDesc standIn;
+    standIn.languageId = String(kLanguage);
+    standIn.fileExtensions.PushBack(String(u8"si"));
+    ScriptBackendRegistry::Get().Register(Move(standIn));
+    ScriptBackendDesc plain;
+    plain.languageId = String(u8"plain");
+    plain.fileExtensions.PushBack(String(u8"pl"));
+    ScriptBackendRegistry::Get().Register(Move(plain));
+
+    bed.Write(u8"Code/Game/Game.siproj", u8"project");
+    bed.Write(u8"Code/Game/Enemies/Turret.si", u8"class Game.Turret\nclass Game.Shot");
+    bed.Write(u8"Code/Game/bin/Built.si", u8"class Game.Built");
+    bed.Write(u8"Code/Scripts/Coin.pl", u8"coin");
+    bed.Write(u8"Code/notes.txt", u8"no language");
+    const auto passBy = [](StringView path, bool folder) { return folder && PathFilename(path) == StringView(u8"bin"); };
+    const auto find = [](const Array<CodeRecord>& records, const Guid& id) -> const CodeRecord*
+    {
+        for (const CodeRecord& record : records)
+            if (record.id == id)
+                return &record;
+        return nullptr;
+    };
+
+    const Array<CodeRecord> records = ListCodeRecords(DefaultAllocator(), *bed.sources, passBy);
+    CHECK(records.Size() == 4u);
+    const Guid assembly = ScriptAssemblyId(kLanguage, u8"Game");
+    const CodeRecord* project = find(records, assembly);
+    REQUIRE(project != nullptr);
+    CHECK(project->path == u8"Code/Game/Game.siproj");
+    // Each class of a project's language is a record of its own, by its full name, naming its assembly.
+    const CodeRecord* turret = find(records, BehaviorClassId(kLanguage, u8"Game.Turret"));
+    REQUIRE(turret != nullptr);
+    CHECK(turret->path == u8"Code/Game/Enemies/Game.Turret");
+    const ScriptClassAsset* turretClass = Cast<ScriptClassAsset>(turret->asset.Get());
+    REQUIRE(turretClass != nullptr);
+    CHECK(turretClass->fileName.View() == u8"Code/Game/Enemies/Turret.si");
+    CHECK(turretClass->className == u8"Game.Turret");
+    CHECK(turretClass->assembly == assembly);
+    CHECK(find(records, BehaviorClassId(kLanguage, u8"Game.Shot")) != nullptr);
+    CHECK(find(records, BehaviorClassId(kLanguage, u8"Game.Built")) == nullptr); // passed by
+    // A file standing alone is a record named by its path within Code/.
+    const CodeRecord* coin = find(records, BehaviorClassId(u8"plain", u8"Scripts/Coin.pl"));
+    REQUIRE(coin != nullptr);
+    CHECK(coin->path == u8"Code/Scripts/Coin.pl");
+
+    // A class moved to another file keeps its id (its key is its name) and goes where it is now.
+    bed.Write(u8"Code/Game/Enemies/Turret.si", u8"class Game.Shot");
+    bed.Write(u8"Code/Game/Turret.si", u8"class Game.Turret");
+    const Array<CodeRecord> moved = ListCodeRecords(DefaultAllocator(), *bed.sources, passBy);
+    const CodeRecord* movedTurret = find(moved, BehaviorClassId(kLanguage, u8"Game.Turret"));
+    REQUIRE(movedTurret != nullptr);
+    CHECK(movedTurret->path == u8"Code/Game/Game.Turret");
+
+    (void)ScriptBackendRegistry::Get().Unregister(kLanguage);
+    (void)ScriptBackendRegistry::Get().Unregister(u8"plain");
 }
