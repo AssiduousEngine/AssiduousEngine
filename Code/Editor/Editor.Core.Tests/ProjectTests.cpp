@@ -28,6 +28,7 @@ import angelscript.foundation; // a code language's backend for the adoption tes
 #ifdef HAS_PLUGIN_LUAU
 import luau.foundation; // a language whose declarations file has a script's extension
 #endif
+import foundation.scene.resource; // SceneDocument: a scene naming behaviors
 import editor.core;
 
 using namespace foundation::core;
@@ -361,25 +362,26 @@ TEST_CASE("editor-project: the open's source scan reads headers alone and report
     RemoveProjectTree(dir);
 }
 
-TEST_CASE("project: manifest round-trips the startup-script asset guid under a versioned payload")
+TEST_CASE("project: manifest round-trips the run behavior's language and key under a versioned payload")
 {
     const StringView dir = u8"scratch_project_v2_test";
     (void)FileDelete(PathJoin(dir, u8"Project.xml"));
     (void)RemoveDirectory(dir);
 
-    const Guid scriptId = Guid{0x1122334455667788ull, 0x99AABBCCDDEEFF00ull};
     REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P").IsOk());
     {
         UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
         REQUIRE(static_cast<bool>(project));
-        CHECK(project->Settings().runBehaviorId.IsNil());
-        project->Settings().runBehaviorId = scriptId;
+        CHECK(project->Settings().runBehaviorClass.IsEmpty());
+        project->Settings().runBehaviorLanguage = String(u8"csharp");
+        project->Settings().runBehaviorClass = String(u8"Holdout.Game");
         REQUIRE(project->SaveSettings().IsOk());
     }
     {
         UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
         REQUIRE(static_cast<bool>(project));
-        CHECK(project->Settings().runBehaviorId == scriptId);
+        CHECK(project->Settings().runBehaviorLanguage == u8"csharp");
+        CHECK(project->Settings().runBehaviorClass == u8"Holdout.Game");
     }
 
     (void)FileDelete(PathJoin(dir, u8"Project.xml"));
@@ -552,7 +554,7 @@ TEST_CASE("project: a version 9 manifest opens without the old UI's two settings
 TEST_CASE("editor-project: the settings describe themselves, and the path mirrors follow the guids")
 {
     const TypeInfo& type = engine::project::ProjectSettings::StaticType();
-    CHECK(type.dataVersion == 21u); // 14 to 16 enable particles, terrain and navigation, which left the engine; 17 to 19 a language its scripts use; 20 physics; 21 audio
+    CHECK(type.dataVersion == 22u); // 14 to 16 enable particles, terrain and navigation, which left the engine; 17 to 19 a language its scripts use; 20 physics; 21 audio; 22 the run behavior by key
     CHECK(type.minReadDataVersion == 9u); // a version 9 manifest still reads
     u32 assets = 0;
     u32 lists = 0;
@@ -571,7 +573,7 @@ TEST_CASE("editor-project: the settings describe themselves, and the path mirror
             CHECK(engine::project::SettingAttribute(property, foundation::settings::kSettingEmptyTextAttribute) != nullptr);
         }
     }
-    CHECK(assets == 6u); // scene, script, input map, UI font, GUI loading screen, default quality (the bus layout is the audio plugin's)
+    CHECK(assets == 5u); // scene, input map, UI font, GUI loading screen, default quality (the bus layout is the audio plugin's; the run behavior is a key)
     CHECK(lists == 3u); // uiFontIds, guiStyleSheetIds, qualityLevelIds
     const PropertyInfo* scene = FindProperty(type, "defaultSceneId");
     REQUIRE(scene != nullptr);
@@ -583,7 +585,6 @@ TEST_CASE("editor-project: the settings describe themselves, and the path mirror
     settings.defaultSceneId = Guid::Generate(rng);
     settings.RefreshPathMirrors([](const Guid&) { return String(u8"Scenes/Arena"); });
     CHECK(settings.defaultScene == u8"Scenes/Arena");
-    CHECK(settings.runBehavior.IsEmpty()); // no script: no mirror
 }
 
 // The other UI fonts are a list appended to the manifest. A manifest without it (no uiFontIds
@@ -1204,7 +1205,8 @@ TEST_CASE("project: a version 10 manifest's native module becomes the entry of t
         const StringView savedText(reinterpret_cast<const utf8char*>(saved.Value().Data()), saved.Value().Size());
         CHECK_FALSE(savedText.Contains(u8"\"nativeModule\""));
         CHECK(savedText.Contains(Format(u8"<u32 name=\"version\">{}</u32>", ProjectSettings::StaticType().dataVersion).AsView())); // written at the current one
-    CHECK(savedText.Contains(u8"name=\"runBehaviorId\"")); // the old key reads, the new one is written
+    CHECK(savedText.Contains(u8"name=\"runBehaviorClass\"")); // the old keys read, the new one is written
+    CHECK_FALSE(savedText.Contains(u8"name=\"runBehaviorId\""));
     CHECK_FALSE(savedText.Contains(u8"startupScript"));
         project.Reset();
         UniquePtr<EditorProject> again = EditorProject::Open(DefaultAllocator(), dir);
@@ -1650,52 +1652,11 @@ TEST_CASE("editor-project: a companion file moves with its owner, never on its o
 }
 
 #ifdef HAS_PLUGIN_ANGELSCRIPT
-// A script made in an outside editor under Code/ becomes an asset where it lies: in the group its
-// folder names (made), its file not copied; a second report adopts nothing more; a file no code
-// importer takes, and one removed, are left alone.
-TEST_CASE("editor-project: new code under Code becomes an asset where it lies")
-{
-    angelscript::RegisterAngelScriptBackend();
-    pipeline::RegisterScriptAssets();
-    const StringView dir = u8"scratch_editor_adopt_code";
-    (void)RemoveDirectoryRecursive(dir);
-    REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P").IsOk());
-    UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
-    REQUIRE(static_cast<bool>(project));
-    pipeline::ImporterRegistry importers(DefaultAllocator());
-    (void)importers.Register(MakeUnique<pipeline::ScriptFileImporter>(DefaultAllocator()));
-    const auto write = [&project](StringView path, StringView text)
-    {
-        const String full = project->SourceFile(path);
-        REQUIRE(CreateDirectories(PathParent(full.AsView())));
-        REQUIRE(WriteFile(full.AsView(), Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size())).IsOk());
-    };
-    write(u8"Code/Enemies/Boss.as", u8"class Boss { void onStart() {} }");
-    write(u8"Code/Notes.txt", u8"not code");
-    const String changed[] = {String(u8"Code/Enemies/Boss.as"), String(u8"Code/Notes.txt"), String(u8"Code/Gone.as"),
-                              String(u8"Models/Crate.png")};
-    CHECK(project->AdoptNewCode(Span<const String>{changed, 4}, importers) == 1u);
-    foundation::content::Group* enemies = project->SourceDb().RootGroup()->GetGroup(u8"Enemies");
-    REQUIRE(enemies != nullptr);
-    foundation::content::Instance* boss = enemies->GetInstance(u8"Boss");
-    REQUIRE(boss != nullptr);
-    RefPtr<ISerializable> object = boss->ReadObject();
-    REQUIRE(Cast<pipeline::ScriptClassAsset>(object.Get()) != nullptr);
-    CHECK(Cast<pipeline::ScriptClassAsset>(object.Get())->fileName.View() == StringView(u8"Code/Enemies/Boss.as"));
-    CHECK_FALSE(FileExists(project->SourceFile(u8"Code/Enemies/Boss.2.as").AsView())); // no copy beside it
-    // Reported again: it is an asset's now.
-    CHECK(project->AdoptNewCode(Span<const String>{changed, 4}, importers) == 0u);
-    project.Reset();
-    (void)RemoveDirectoryRecursive(dir);
-}
-#endif
-
-#ifdef HAS_PLUGIN_ANGELSCRIPT
 // What a language's own tools write under Code/ (the folders its backend names, as C# names bin/
 // and obj/, where a build from an outside editor puts generated sources) and a hidden folder
-// (.vscode/) are not the project's code: a script there is not adopted, at any depth, while the
-// script beside them is. They used to become assets in groups named obj and Debug.
-TEST_CASE("editor-project: a language's build output and hidden folders under Code are not adopted")
+// (.vscode/) are not the project's code: a script there is no code record, at any depth, while the
+// script beside them is.
+TEST_CASE("editor-project: a language's build output and hidden folders under Code are no code")
 {
     angelscript::RegisterAngelScriptBackend();
     pipeline::RegisterScriptAssets();
@@ -1703,26 +1664,26 @@ TEST_CASE("editor-project: a language's build output and hidden folders under Co
     builds.languageId = String(u8"build-output-test");
     builds.buildOutputFolders.PushBack(String(u8"obj"));
     foundation::script::ScriptBackendRegistry::Get().Register(Move(builds));
-    const StringView dir = u8"scratch_editor_adopt_build_output";
+    const StringView dir = u8"scratch_editor_code_build_output";
     (void)RemoveDirectoryRecursive(dir);
     REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P").IsOk());
     UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
     REQUIRE(static_cast<bool>(project));
-    pipeline::ImporterRegistry importers(DefaultAllocator());
-    (void)importers.Register(MakeUnique<pipeline::ScriptFileImporter>(DefaultAllocator()));
-    const String changed[] = {String(u8"Code/Enemies/Boss.as"), String(u8"Code/obj/Debug/Generated.as"),
-                              String(u8"Code/Tools/obj/Generated.as"), String(u8"Code/.vscode/Tool.as")};
-    for (const String& path : changed)
+    const String files[] = {String(u8"Code/Enemies/Boss.as"), String(u8"Code/obj/Debug/Generated.as"),
+                            String(u8"Code/Tools/obj/Generated.as"), String(u8"Code/.vscode/Tool.as")};
+    for (const String& path : files)
     {
         const String full = project->SourceFile(path.AsView());
         REQUIRE(CreateDirectories(PathParent(full.AsView())));
         const StringView text = u8"class Boss { void onStart() {} }";
         REQUIRE(WriteFile(full.AsView(), Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size())).IsOk());
     }
-    CHECK(project->AdoptNewCode(Span<const String>{changed, 4}, importers) == 1u);
-    CHECK(project->SourceDb().RootGroup()->GetGroup(u8"obj") == nullptr);
-    CHECK(project->SourceDb().RootGroup()->GetGroup(u8"Tools") == nullptr);
-    CHECK(project->SourceDb().RootGroup()->GetGroup(u8".vscode") == nullptr);
+    Array<String> keys;
+    for (const pipeline::CodeRecord& record : project->ListCode())
+        if (record.language == u8"angelscript")
+            keys.PushBack(record.key);
+    REQUIRE(keys.Size() == 1u);
+    CHECK(keys[0] == u8"Enemies/Boss.as");
     CHECK(foundation::script::ScriptBackendRegistry::Get().Unregister(u8"build-output-test"));
     project.Reset();
     (void)RemoveDirectoryRecursive(dir);
@@ -1731,21 +1692,18 @@ TEST_CASE("editor-project: a language's build output and hidden folders under Co
 
 #ifdef HAS_PLUGIN_LUAU
 // The editor writes an outside editor's files into Code/ as a project opens: each language's
-// declarations (Luau's engine.d.luau, whose extension the script importer takes) and the VS Code
-// ones. They are not the project's code: the scan that adopts new code passes them by, and the
-// script beside them is adopted as before. The declarations used to become an asset that failed
-// its cook.
-TEST_CASE("editor-project: the files written for an outside editor are not adopted as code")
+// declarations (Luau's engine.d.luau, of the language's extension) and the VS Code ones. They are
+// not the project's code: the code passes them by, and the script beside them is code as before.
+// The declarations used to become an asset that failed its cook.
+TEST_CASE("editor-project: the files written for an outside editor are no code")
 {
     luau::RegisterLuauScriptBackend();
     pipeline::RegisterScriptAssets();
-    const StringView dir = u8"scratch_editor_adopt_tooling";
+    const StringView dir = u8"scratch_editor_code_tooling";
     (void)RemoveDirectoryRecursive(dir);
     REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P").IsOk());
     UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
     REQUIRE(static_cast<bool>(project));
-    pipeline::ImporterRegistry importers(DefaultAllocator());
-    (void)importers.Register(MakeUnique<pipeline::ScriptFileImporter>(DefaultAllocator()));
     const auto write = [&project](StringView path, StringView text)
     {
         const String full = project->SourceFile(path);
@@ -1757,10 +1715,12 @@ TEST_CASE("editor-project: the files written for an outside editor are not adopt
     CHECK_FALSE(IsCodeToolingFile(u8"Wolf.luau"));
     write(u8"Code/engine.d.luau", u8"declare class Entity end\n");
     write(u8"Code/Wolf.luau", u8"Wolf = EntityBehavior.class()\nfunction Wolf.new(entity) return setmetatable({}, Wolf) end\n");
-    const String changed[] = {String(u8"Code/engine.d.luau"), String(u8"Code/Wolf.luau")};
-    CHECK(project->AdoptNewCode(Span<const String>{changed, 2}, importers) == 1u);
-    CHECK(project->SourceDb().RootGroup()->GetInstance(u8"Wolf") != nullptr);
-    CHECK(project->SourceDb().RootGroup()->GetInstance(u8"engine.d") == nullptr);
+    Array<String> keys;
+    for (const pipeline::CodeRecord& record : project->ListCode())
+        if (record.language == u8"luau")
+            keys.PushBack(record.key);
+    REQUIRE(keys.Size() == 1u);
+    CHECK(keys[0] == u8"Wolf.luau");
     project.Reset();
     (void)RemoveDirectoryRecursive(dir);
 }
@@ -1819,6 +1779,23 @@ TEST_CASE("project: an older project enables the language plugins its scripts us
         String text(read.SubStr(0, at));
         text.Append(Format(u8"<u32 name=\"version\">{}</u32>", version).AsView());
         text.Append(read.SubStr(at + current.Size(), read.Size() - at - current.Size()));
+        if (version < 22)
+        {
+            // Before 22 the run behavior was a path mirror and its asset's id, where it is a key now.
+            const auto replace = [&text](StringView from, StringView to)
+            {
+                const usize found = text.AsView().Find(from);
+                REQUIRE(found != StringView::kNotFound);
+                String changed(text.AsView().SubStr(0, found));
+                changed.Append(to);
+                changed.Append(text.AsView().SubStr(found + from.Size(), text.Size() - found - from.Size()));
+                text = Move(changed);
+            };
+            replace(u8"<string name=\"runBehaviorLanguage\"/>", u8"<string name=\"runBehavior\"/>");
+            replace(u8"<string name=\"runBehaviorClass\"/>", u8"");
+            replace(u8"<string name=\"defaultUiFontId\">",
+                    u8"<string name=\"runBehaviorId\">00000000-0000-0000-0000-000000000000</string><string name=\"defaultUiFontId\">");
+        }
         REQUIRE(WriteFile(manifest.AsView(), Span<const byte>(reinterpret_cast<const byte*>(text.CStr()), text.Size())).IsOk());
         UniquePtr<EditorProject> reopened = EditorProject::Open(DefaultAllocator(), dir);
         REQUIRE(reopened);
@@ -2095,3 +2072,115 @@ TEST_CASE("editor-project: a source name under a plugin's group resolves into it
     project.Reset();
     (void)RemoveDirectoryRecursive(dir);
 }
+
+#ifdef HAS_PLUGIN_LUAU
+// A project made when its code was assets names its behaviors by key as it opens: a scene's entity
+// behavior and its scene behavior, and the run behavior, each named its code asset's id, name the
+// script's path within Code/ with its language; the asset goes and its file stays. A behavior that
+// names an id no asset has is left as it was, and said. Run again, there is nothing to do.
+TEST_CASE("editor-project: a project made when code was assets names its behaviors by key")
+{
+    luau::RegisterLuauScriptBackend();
+    pipeline::RegisterScriptAssets();
+    foundation::scene::RegisterSceneResourceTypes();
+    const StringView dir = u8"scratch_editor_behavior_keys";
+    (void)RemoveDirectoryRecursive(dir);
+    REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P").IsOk());
+    UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
+    REQUIRE(static_cast<bool>(project));
+    const String coinFile = project->SourceFile(u8"Code/Scripts/Coin.luau");
+    REQUIRE(CreateDirectories(PathParent(coinFile.AsView())));
+    const StringView coinText = u8"Coin = EntityBehavior.class()\n";
+    REQUIRE(WriteFile(coinFile.AsView(), Span<const byte>(reinterpret_cast<const byte*>(coinText.Data()), coinText.Size())).IsOk());
+
+    foundation::content::Group* root = project->SourceDb().RootGroup();
+    foundation::content::Instance* coin = root->CreateGroup(u8"Scripts")->CreateInstance(u8"Coin", pipeline::ScriptClassAsset::StaticType());
+    REQUIRE(coin != nullptr);
+    pipeline::ScriptClassAsset asset;
+    asset.fileName = foundation::vfs::SourcePath(u8"Code/Scripts/Coin.luau");
+    asset.language = String(u8"luau");
+    REQUIRE(coin->WriteObject(asset).IsOk());
+    const Guid coinId = coin->Id();
+    const String coinText36 = Format(u8"{}", coinId);
+
+    foundation::content::Instance* scene = root->CreateInstance(u8"Level", foundation::scene::SceneDocument::StaticType());
+    REQUIRE(scene != nullptr);
+    foundation::scene::SceneDocument document;
+    document.name = String(u8"Level");
+    REQUIRE(scene->WriteObject(document).IsOk());
+    const auto component = [](StringView id)
+    {
+        return Format(u8"\t\t<object>\n"
+                      u8"\t\t\t<string name=\"type\">behavior</string>\n"
+                      u8"\t\t\t<object name=\"data\">\n"
+                      u8"\t\t\t\t<array name=\"dataVersions\" count=\"1\">\n"
+                      u8"\t\t\t\t\t<u64 name=\"type\">1</u64>\n"
+                      u8"\t\t\t\t\t<u32 name=\"version\">1</u32>\n"
+                      u8"\t\t\t\t</array>\n"
+                      u8"\t\t\t\t<array name=\"behaviors\" count=\"1\">\n"
+                      u8"\t\t\t\t\t<string name=\"class\">{}</string>\n"
+                      u8"\t\t\t\t\t<bool name=\"enabled\">true</bool>\n"
+                      u8"\t\t\t\t</array>\n"
+                      u8"\t\t\t</object>\n"
+                      u8"\t\t</object>\n",
+                      id);
+    };
+    const String text = Format(u8"<root>\n"
+                               u8"\t<array name=\"components\" count=\"2\">\n"
+                               u8"{}{}"
+                               u8"\t</array>\n"
+                               u8"\t<array name=\"systemSettings\" count=\"1\">\n"
+                               u8"\t\t<object>\n"
+                               u8"\t\t\t<string name=\"system\">sceneBehavior</string>\n"
+                               u8"\t\t\t<array name=\"dataVersions\" count=\"1\">\n"
+                               u8"\t\t\t\t<u64 name=\"type\">2</u64>\n"
+                               u8"\t\t\t\t<u32 name=\"version\">2</u32>\n"
+                               u8"\t\t\t</array>\n"
+                               u8"\t\t\t<object name=\"settings\">\n"
+                               u8"\t\t\t\t<string name=\"class\">{}</string>\n"
+                               u8"\t\t\t\t<bool name=\"enabled\">true</bool>\n"
+                               u8"\t\t\t</object>\n"
+                               u8"\t\t</object>\n"
+                               u8"\t</array>\n"
+                               u8"</root>",
+                               component(coinText36.AsView()), component(u8"00000000-0000-0000-0000-00000000beef"), coinText36);
+    REQUIRE(scene->WriteData(u8"scene", Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size()),
+                             foundation::content::StreamEncoding::Text)
+                .IsOk());
+    project->Settings().runBehaviorIdBeforeKeys = coinId;
+
+    const EditorProject::BehaviorNaming naming = project->NameBehaviorsByKey();
+    CHECK(naming.sourcesRewritten == 1u);
+    CHECK(naming.assetsRemoved == 1u);
+    CHECK(naming.runBehaviorNamed);
+    REQUIRE(naming.unnamed.Size() == 1u);
+    CHECK(naming.unnamed[0].AsView().StartsWith(u8"00000000-0000-0000-0000-00000000beef"));
+
+    UniquePtr<IStream> stream = scene->ReadData(u8"scene");
+    REQUIRE(stream);
+    Array<byte> bytes;
+    bytes.Resize(static_cast<usize>(stream->Size()));
+    REQUIRE(stream->Read(bytes.Data(), bytes.Size()) == bytes.Size());
+    const StringView rewritten(reinterpret_cast<const utf8char*>(bytes.Data()), bytes.Size());
+    // The entity's behavior and the scene's name the script by its path, with its language before.
+    CHECK(rewritten.Contains(u8"<string name=\"language\">luau</string>"));
+    CHECK(rewritten.Contains(u8"<string name=\"class\">Scripts/Coin.luau</string>"));
+    CHECK(rewritten.Contains(u8"<u32 name=\"version\">3</u32>")); // the scene behavior's
+    CHECK(rewritten.Contains(u8"<u32 name=\"version\">2</u32>")); // the named entity's
+    // The record naming an id no asset has is as it was.
+    CHECK(rewritten.Contains(u8"<string name=\"class\">00000000-0000-0000-0000-00000000beef</string>"));
+    CHECK(rewritten.Contains(u8"<u32 name=\"version\">1</u32>"));
+    CHECK_FALSE(rewritten.Contains(coinText36.AsView()));
+
+    CHECK(project->Settings().runBehaviorLanguage == u8"luau");
+    CHECK(project->Settings().runBehaviorClass == u8"Scripts/Coin.luau");
+    CHECK(project->SourceDb().GetInstance(coinId) == nullptr); // the asset went
+    CHECK(FileExists(coinFile.AsView()));                     // its file is the code
+
+    const EditorProject::BehaviorNaming again = project->NameBehaviorsByKey();
+    CHECK(again.sourcesRewritten == 0u);
+    CHECK(again.assetsRemoved == 0u);
+    project.Reset();
+    (void)RemoveDirectoryRecursive(dir);
+}
+#endif

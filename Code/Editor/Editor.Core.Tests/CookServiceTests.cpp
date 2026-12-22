@@ -209,9 +209,9 @@ TEST_CASE("cook-service: a language's build output and hidden folders under Code
     (void)RemoveDirectoryRecursive(u8"cook_service_code_skip");
 }
 
-// A script whose language's plugin is not loaded is skipped, not failed: the summary counts it
-// apart, and the Assets panel's badge says Skipped.
-TEST_CASE("cook-service: a script in a language not loaded is skipped, and its badge says so")
+// Code cooks from the files under Code/: a code asset an older project kept is passed by, neither
+// cooked, failed nor skipped, until the project names its behaviors by key and removes it.
+TEST_CASE("cook-service: a code asset an older project kept is passed by")
 {
     foundation::script::RegisterScriptResource();
     pipeline::RegisterScriptAssets();
@@ -238,9 +238,10 @@ TEST_CASE("cook-service: a script in a language not loaded is skipped, and its b
     cook.RequestCook(false);
     REQUIRE(PumpUntil(cook, [&cook]() { return cook.Revision() == 1u && cook.IsIdle(); }));
     const CookSummary& summary = cook.LastCookSummary();
-    CHECK(summary.skipped == 1u);
+    CHECK(summary.cooked == 0u);
+    CHECK(summary.skipped == 0u);
     CHECK(summary.failed == 0u);
-    CHECK(cook.BadgeFor(*instance) == CookBadge::Skipped);
+    CHECK(project->CookedDb().GetInstance(instance->Id()) == nullptr);
     cook.Shutdown();
     project = nullptr;
     (void)RemoveDirectoryRecursive(u8"cook_service_skipped");

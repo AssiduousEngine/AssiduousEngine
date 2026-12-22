@@ -366,6 +366,7 @@ int main(int argc, char** argv)
                                 [&exportHooks](foundation::runtime::PluginHost& host) { (void)exportHooks.Attach(host); });
     // Every type the project's files are read as is registered now.
     project->PlaceAllFiles();
+    (void)project->NameBehaviorsByKey(); // after the files are in place: a project made when code was assets
 
     // Component reflection (with its data-version gates) for every domain, through the scene
     // composition root, before any scene stream deserializes. One shared list keeps this host

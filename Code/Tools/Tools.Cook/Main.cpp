@@ -122,6 +122,7 @@ int main(int argc, char** argv)
                                 foundation::runtime::LinkedPluginList(), pipeline::PipelineRegistries{&registry});
     // Every type the project's files are read as is registered now.
     project->PlaceAllFiles();
+    (void)project->NameBehaviorsByKey(); // after the files are in place: a project made when code was assets
 
     vfs::NativeFileSystem sourcesMount(project->SourcesRoot().AsView(), AppRoot());
     project->LinkSourceFolders(sourcesMount);

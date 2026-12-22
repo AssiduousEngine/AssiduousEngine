@@ -120,10 +120,6 @@ export namespace editor
         /// Wires the service to the open project. `builders` must outlive the service (the executable
         /// assembles the registry before the project opens).
         void Initialize(EditorProject& project, BuilderRegistry& builders);
-        /// The importers new code found under Code/ is imported with (EditorProject::AdoptNewCode,
-        /// at each watch poll); null (the default) adopts nothing.
-        void SetImporters(const pipeline::ImporterRegistry* importers) noexcept { m_importers = importers; }
-
         void Shutdown();
 
         [[nodiscard]] bool IsReady() const noexcept { return m_driver.Get() != nullptr; }
@@ -194,7 +190,6 @@ export namespace editor
         [[nodiscard]] CookBadge BadgeFor(foundation::content::Instance& instance);
 
     private:
-        const pipeline::ImporterRegistry* m_importers = nullptr; // SetImporters
         void Post(String message);
 
         void JoinWorker();

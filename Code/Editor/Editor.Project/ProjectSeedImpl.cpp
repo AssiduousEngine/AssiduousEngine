@@ -22,6 +22,9 @@ import texture.pipeline;
 import render.pipeline; // a quality level (RenderQualityAsset)
 import script.pipeline; // ScriptClassAsset (the languages an older project used), ListCodeRecords
 import :code_tooling;   // what under Code/ is no code (CodeBuildOutputFolders, IsCodeToolingFile)
+import foundation.xml;  // the scenes' and prefabs' text, rewritten in place (NameBehaviorsByKey)
+import foundation.script; // kNativeLanguage
+import foundation.script.resource; // BehaviorClassKey
 
 using namespace foundation::core;
 
@@ -261,111 +264,7 @@ namespace editor
                 return IsSkippedCodeFolder(PathFilename(pathInCode), Span<const String>{buildOutput.Data(), buildOutput.Size()});
             return IsCodeToolingFile(pathInCode);
         };
-        Array<pipeline::CodeRecord> records = pipeline::ListCodeRecords(*m_allocator, *m_sourcesMount, passBy);
-
-        // What a code asset still names cooks as that asset, not twice (two builds of one C# project
-        // would share its build folders): a script or project file by its path, a C# class by its
-        // file, a native class by its name. The migration to keys removes the assets.
-        Array<foundation::content::Instance*> all(*m_allocator);
-        CollectInstances(*m_sourceDb->RootGroup(), all);
-        HashSet<String> namedFiles;
-        HashSet<String> namedNatives;
-        const StringView nativeType(reinterpret_cast<const utf8char*>(pipeline::NativeBehaviorAsset::StaticType().name));
-        for (foundation::content::Instance* instance : all)
-        {
-            if (instance->TypeName() == nativeType)
-            {
-                RefPtr<ISerializable> object = instance->ReadObject();
-                if (const pipeline::NativeBehaviorAsset* native = Cast<pipeline::NativeBehaviorAsset>(object.Get()))
-                    namedNatives.Insert(native->className);
-                continue;
-            }
-            if (instance->SourceName().StartsWith(pipeline::kCodeGroup))
-                namedFiles.Insert(String(instance->SourceName()));
-        }
-        if (namedFiles.Size() == 0 && namedNatives.Size() == 0)
-            return records;
-        Array<pipeline::CodeRecord> kept(*m_allocator);
-        for (pipeline::CodeRecord& record : records)
-        {
-            const pipeline::NativeBehaviorAsset* native = Cast<pipeline::NativeBehaviorAsset>(record.asset.Get());
-            const bool named = native != nullptr ? namedNatives.Contains(native->className)
-                                                 : namedFiles.Contains(String(record.asset->fileName.View()));
-            if (!named)
-                kept.PushBack(Move(record));
-        }
-        return kept;
-    }
-
-    u32 EditorProject::AdoptNewCode(Span<const String> changed, const pipeline::ImporterRegistry& importers)
-    {
-        const StringView code = pipeline::kCodeGroup;
-        u32 adopted = 0;
-        Array<foundation::content::Instance*> all(*m_allocator); // read once, when a candidate needs it
-        bool collected = false;
-        const Array<String> buildOutput = CodeBuildOutputFolders();
-        for (const String& path : changed)
-        {
-            StringView rest;
-            if (!foundation::vfs::AfterFolder(path.AsView(), code, rest) || rest.IsEmpty())
-                continue;
-            // The editor writes an outside editor's files here (the declarations, engine.d.luau
-            // among them, whose extension a script importer takes): they are not the project's code.
-            if (IsCodeToolingFile(rest))
-                continue;
-            // A language's build output, or a hidden folder (CodeBuildOutputFolders): the walk passes
-            // them by, but a folder only newly passed by reports its files once, as removed.
-            if (InSkippedCodeFolder(rest, Span<const String>{buildOutput.Data(), buildOutput.Size()}))
-                continue;
-            const String onDisk = SourceFile(path.AsView());
-            if (!FileExists(onDisk.AsView()))
-                continue; // removed: its asset, if any, finds its file missing
-            pipeline::IFileImporter* importer = importers.FindFor(pipeline::FileExtensionLower(path.AsView()).AsView());
-            if (importer == nullptr || !importer->ImportsCode())
-                continue;
-            // One an asset names already is not new (its edit is a cook's business).
-            if (!collected)
-            {
-                CollectInstances(*SourceDb().RootGroup(), all);
-                collected = true;
-            }
-            bool named = false;
-            for (const foundation::content::Instance* instance : all)
-                named = named || instance->SourceName() == path.AsView();
-            if (named)
-                continue;
-            // Its group: the folders between Code/ and the file, made where missing.
-            foundation::content::Group* group = SourceDb().RootGroup();
-            const StringView folders = PathParent(rest);
-            usize start = 0;
-            for (usize i = 0; i <= folders.Size() && group != nullptr; ++i)
-            {
-                if (i < folders.Size() && folders[i] != utf8char('/'))
-                    continue;
-                if (i > start)
-                {
-                    const StringView name = folders.SubStr(start, i - start);
-                    foundation::content::Group* child = group->GetGroup(name);
-                    group = child != nullptr ? child : group->CreateGroup(name);
-                }
-                start = i + 1;
-            }
-            if (group == nullptr)
-                continue;
-            pipeline::ImportContext context{*m_allocator, SourcesMount()};
-            context.ledgerPath = pipeline::ImportLedgerPath(CacheRoot().AsView());
-            // Its copy is itself (the import's target in its group's folder is where it lies), so
-            // nothing is written but its asset.
-            Result<foundation::content::Instance*> made = importer->Import(onDisk.AsView(), context, *group, nullptr, nullptr, nullptr);
-            if (!made.HasValue())
-            {
-                LOG_WARNING(u8"Project", u8"{} is not imported: {} has an asset of its name already", path, group->Path());
-                continue;
-            }
-            LOG_INFO(u8"Project", u8"imported new code {} into '{}'", path, group->Path());
-            ++adopted;
-        }
-        return adopted;
+        return pipeline::ListCodeRecords(*m_allocator, *m_sourcesMount, passBy);
     }
 
     void EditorProject::EnableLanguagesInUse(EditorProject& project)
@@ -457,6 +356,279 @@ namespace editor
         const u32 moved = project.PlaceInGroupFolders(Span<foundation::content::Instance* const>{instances.Data(), instances.Size()});
         if (moved > 0)
             LOG_INFO(u8"Project", u8"moved {} file(s) into their groups' folders", moved);
+    }
+
+    namespace
+    {
+        namespace xml = foundation::xml;
+        using foundation::script::BehaviorClassKey;
+
+        // The child element <tag name="name"> of `parent`, null when it has none.
+        xml::XmlElement* Child(const xml::XmlElement& parent, StringView tag, StringView name)
+        {
+            for (xml::XmlElement* child = parent.FirstChildElement(); child != nullptr; child = child->NextSiblingElement())
+                if (child->TagName() == tag && child->GetAttribute(u8"name") == name)
+                    return child;
+            return nullptr;
+        }
+
+        String TextOf(const xml::XmlElement& element)
+        {
+            String text;
+            element.GetTextContent(text);
+            return text;
+        }
+
+        // The version a payload's data versions record (one entry), null when it records none.
+        xml::XmlElement* VersionOf(const xml::XmlElement& holder)
+        {
+            xml::XmlElement* versions = Child(holder, u8"array", u8"dataVersions");
+            return versions != nullptr ? Child(*versions, u8"u32", u8"version") : nullptr;
+        }
+
+        // Names each behavior a scene's or a prefab's text holds by its key, in the shape it is
+        // serialized in: a component record (an entity's, or a prefab instance's override) of type
+        // `behavior`, whose behaviors' `class` was an asset's id at version 1, and the
+        // `sceneBehavior` settings, whose `class` was one before version 3. Each id becomes its key
+        // with its language before it. A record naming an id no key is known for stays as it is.
+        struct BehaviorRenamer
+        {
+            const HashMap<Guid, BehaviorClassKey>& keys;
+            Array<String>& unknown;
+            xml::XmlDocument& document;
+
+            // Whether every `class` under `holder` names a key (or none).
+            [[nodiscard]] bool Known(const xml::XmlElement& holder) const
+            {
+                for (xml::XmlElement* child = holder.FirstChildElement(); child != nullptr; child = child->NextSiblingElement())
+                {
+                    if (child->TagName() != StringView(u8"string") || child->GetAttribute(u8"name") != StringView(u8"class"))
+                        continue;
+                    Guid id;
+                    const String text = TextOf(*child);
+                    if (!Guid::TryParse(text.AsView(), id) || (!id.IsNil() && keys.Find(id) == nullptr))
+                    {
+                        unknown.PushBack(text);
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            void Rename(xml::XmlElement& holder)
+            {
+                for (xml::XmlElement* child = holder.FirstChildElement(); child != nullptr; child = child->NextSiblingElement())
+                {
+                    if (child->TagName() != StringView(u8"string") || child->GetAttribute(u8"name") != StringView(u8"class"))
+                        continue;
+                    Guid id;
+                    (void)Guid::TryParse(TextOf(*child).AsView(), id);
+                    const BehaviorClassKey* key = id.IsNil() ? nullptr : keys.Find(id);
+                    xml::XmlElement* language = document.CreateElement(u8"string");
+                    language->SetAttribute(u8"name", u8"language");
+                    language->SetTextContent(key != nullptr ? key->language.AsView() : StringView{});
+                    holder.InsertBefore(language, child);
+                    child->SetTextContent(key != nullptr ? key->key.AsView() : StringView{});
+                }
+            }
+
+            // Whether it changed anything at `element` or under it.
+            bool Visit(xml::XmlElement& element)
+            {
+                bool changed = false;
+                const xml::XmlElement* type = Child(element, u8"string", u8"type");
+                xml::XmlElement* data = Child(element, u8"object", u8"data");
+                if (type != nullptr && data != nullptr && TextOf(*type) == StringView(u8"behavior"))
+                {
+                    xml::XmlElement* version = VersionOf(*data);
+                    xml::XmlElement* list = Child(*data, u8"array", u8"behaviors");
+                    if (version != nullptr && TextOf(*version) == StringView(u8"1") && (list == nullptr || Known(*list)))
+                    {
+                        if (list != nullptr)
+                            Rename(*list);
+                        version->SetTextContent(u8"2");
+                        changed = true;
+                    }
+                }
+                const xml::XmlElement* system = Child(element, u8"string", u8"system");
+                xml::XmlElement* settings = Child(element, u8"object", u8"settings");
+                if (system != nullptr && settings != nullptr && TextOf(*system) == StringView(u8"sceneBehavior"))
+                {
+                    xml::XmlElement* version = VersionOf(element);
+                    if (version != nullptr && TextOf(*version) == StringView(u8"2") && Known(*settings))
+                    {
+                        Rename(*settings);
+                        version->SetTextContent(u8"3");
+                        changed = true;
+                    }
+                }
+                for (xml::XmlElement* child = element.FirstChildElement(); child != nullptr; child = child->NextSiblingElement())
+                    changed = Visit(*child) || changed;
+                return changed;
+            }
+        };
+    }
+
+    EditorProject::BehaviorNaming EditorProject::NameBehaviorsByKey()
+    {
+        BehaviorNaming naming;
+        Array<foundation::content::Instance*> all(*m_allocator);
+        CollectInstances(*m_sourceDb->RootGroup(), all);
+
+        // What each code asset names, from what it records.
+        const auto typeName = [](const TypeInfo& type) { return StringView(reinterpret_cast<const utf8char*>(type.name)); };
+        const StringView scriptType = typeName(pipeline::ScriptClassAsset::StaticType());
+        const StringView nativeType = typeName(pipeline::NativeBehaviorAsset::StaticType());
+        const StringView assemblyType = typeName(pipeline::ScriptAssemblyAsset::StaticType());
+        HashMap<Guid, BehaviorClassKey> keys;
+        Array<foundation::content::Instance*> named(*m_allocator);
+        Array<foundation::content::Instance*> assemblies(*m_allocator);
+        HashSet<String> languagesUnnamed; // a language some class asset of which no key names
+        pipeline::AssetBuildContext reading{*m_allocator};
+        reading.sources = m_sourcesMount.Get();
+        for (foundation::content::Instance* instance : all)
+        {
+            const StringView type = instance->TypeName();
+            if (type == assemblyType)
+            {
+                assemblies.PushBack(instance);
+                continue;
+            }
+            if (type != scriptType && type != nativeType)
+                continue;
+            RefPtr<ISerializable> object = instance->ReadObject();
+            if (const pipeline::NativeBehaviorAsset* native = Cast<pipeline::NativeBehaviorAsset>(object.Get()))
+            {
+                keys.InsertOrAssign(instance->Id(), BehaviorClassKey{String(foundation::script::kNativeLanguage), native->className});
+                named.PushBack(instance);
+                continue;
+            }
+            const pipeline::ScriptClassAsset* script = Cast<pipeline::ScriptClassAsset>(object.Get());
+            if (script == nullptr)
+                continue;
+            const String language = script->language.IsEmpty() ? String(u8"angelscript") : script->language; // as an asset without one played
+            const StringView file = script->fileName.View();
+            const String codePrefix = Format(u8"{}/", pipeline::kCodeGroup);
+            String key;
+            const pipeline::IScriptLanguageCook* cook = pipeline::ScriptLanguageCookRegistry::Get().FindByLanguage(language.AsView());
+            if (cook != nullptr && cook->BuildsInAssembly())
+            {
+                // A class built into an assembly is named by its full type name: the one its record
+                // gives, else the one class its file declares deriving from a kind.
+                key = script->className;
+                String text;
+                if (key.IsEmpty() && pipeline::DefaultAssetBuilder::ReadSourceText(reading, file, text).IsOk())
+                {
+                    usize behaviors = 0;
+                    for (const pipeline::DeclaredScriptClass& declared : cook->ListClasses(text.AsView()))
+                    {
+                        if (declared.kind == foundation::script::BehaviorKind::None)
+                            continue;
+                        key = declared.name;
+                        ++behaviors;
+                    }
+                    if (behaviors == 0)
+                    {
+                        // A file of helpers declares no behavior, so nothing names its asset: it goes.
+                        named.PushBack(instance);
+                        continue;
+                    }
+                    if (behaviors != 1)
+                        key = String{};
+                }
+            }
+            else if (file.StartsWith(codePrefix.AsView()))
+            {
+                key = String(file.SubStr(codePrefix.Size(), file.Size() - codePrefix.Size()));
+            }
+            if (key.IsEmpty())
+            {
+                naming.unnamed.PushBack(Format(u8"{} ({})", instance->Path(), file));
+                languagesUnnamed.Insert(language);
+                continue;
+            }
+            keys.InsertOrAssign(instance->Id(), BehaviorClassKey{language, Move(key)});
+            named.PushBack(instance);
+        }
+        if (named.IsEmpty() && assemblies.IsEmpty() && m_settings.runBehaviorIdBeforeKeys.IsNil())
+            return naming;
+
+        // The scenes' and prefabs' text, rewritten where it names a behavior by its asset.
+        Array<String> unknown(*m_allocator);
+        for (foundation::content::Instance* instance : all)
+        {
+            if (instance->TypeName() != StringView(u8"SceneDocument") && instance->TypeName() != StringView(u8"PrefabDocument"))
+                continue;
+            UniquePtr<IStream> stream = instance->ReadData(u8"scene");
+            if (!stream)
+                continue;
+            Array<byte> bytes(*m_allocator);
+            bytes.Resize(static_cast<usize>(stream->Size()));
+            if (stream->Read(bytes.Data(), bytes.Size()) != bytes.Size())
+                continue;
+            xml::XmlDocument document(*m_allocator);
+            if (document.Parse(StringView(reinterpret_cast<const utf8char*>(bytes.Data()), bytes.Size())) != xml::XmlResult::Ok ||
+                document.RootElement() == nullptr)
+                continue; // a binary stream, or one that does not read: the scene's load says why
+            BehaviorRenamer renamer{keys, unknown, document};
+            if (!renamer.Visit(*document.RootElement()))
+                continue;
+            xml::XmlWriteSettings write = xml::XmlWriteSettings::Default();
+            write.OmitDeclaration = true; // as the scene serializer writes it
+            String text;
+            document.WriteTo(text, write);
+            if (!instance->WriteData(u8"scene", Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size()),
+                                     foundation::content::StreamEncoding::Text)
+                     .IsOk())
+            {
+                LOG_ERROR(u8"Project", u8"'{}' names its behaviors by their assets still: it did not write", instance->Path());
+                continue;
+            }
+            ++naming.sourcesRewritten;
+        }
+        for (const String& id : unknown)
+            naming.unnamed.PushBack(Format(u8"{} (named by a scene or prefab; no asset has it)", id));
+
+        // The run behavior.
+        if (!m_settings.runBehaviorIdBeforeKeys.IsNil())
+        {
+            if (const BehaviorClassKey* key = keys.Find(m_settings.runBehaviorIdBeforeKeys))
+            {
+                m_settings.runBehaviorLanguage = key->language;
+                m_settings.runBehaviorClass = key->key;
+                naming.runBehaviorNamed = true;
+            }
+            else
+            {
+                naming.unnamed.PushBack(String(u8"the run behavior (its asset is gone): pick it again in the project settings"));
+            }
+            m_settings.runBehaviorIdBeforeKeys = Guid{};
+            if (!SaveSettings().IsOk())
+                LOG_ERROR(u8"Project", u8"the run behavior is named by its key now, but the manifest did not save");
+        }
+
+        // The assets whose behaviors are named by key go, their files staying: they are the code.
+        // A project's assembly asset goes with its language's classes, unless one of them stays.
+        for (foundation::content::Instance* instance : assemblies)
+        {
+            RefPtr<ISerializable> object = instance->ReadObject();
+            const pipeline::ScriptAssemblyAsset* assembly = Cast<pipeline::ScriptAssemblyAsset>(object.Get());
+            if (assembly == nullptr || !languagesUnnamed.Contains(assembly->language))
+                named.PushBack(instance);
+        }
+        for (foundation::content::Instance* instance : named)
+        {
+            const String path = instance->Path();
+            if (m_sourceDb->DeleteInstance(instance->Id()).IsOk())
+                ++naming.assetsRemoved;
+            else
+                LOG_ERROR(u8"Project", u8"the code asset '{}' did not go", path);
+        }
+        LOG_INFO(u8"Project", u8"behaviors are named by their keys now: {} scene(s) and prefab(s) rewritten, {} code asset(s) removed",
+                 naming.sourcesRewritten, naming.assetsRemoved);
+        for (const String& left : naming.unnamed)
+            LOG_WARNING(u8"Project", u8"not named by a key: {}", left);
+        return naming;
     }
 
     void EditorProject::UpgradeToQualityLevels(EditorProject& project, u32 msaa)

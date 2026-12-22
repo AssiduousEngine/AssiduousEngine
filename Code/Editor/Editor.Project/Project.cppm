@@ -226,6 +226,7 @@ export namespace editor
             EditorProject* project = allocator.New<EditorProject>(allocator, directory, settings, static_cast<Function<void(usize)>&&>(onScanned));
             // The project's copy was serialized, so it read no version: the version comes from here.
             project->m_settings.readDataVersion = settings.readDataVersion;
+            project->m_settings.runBehaviorIdBeforeKeys = settings.runBehaviorIdBeforeKeys; // never written: not in the copy
             if (msaaBeforeLevels != 0 && project->m_settings.qualityLevelIds.IsEmpty())
             {
                 UpgradeToQualityLevels(*project, msaaBeforeLevels);
@@ -255,6 +256,26 @@ export namespace editor
         /// does not read, and its file would stay where it is.
         void PlaceAllFiles();
 
+        /// What NameBehaviorsByKey did.
+        struct BehaviorNaming
+        {
+            u32 sourcesRewritten = 0; // scenes and prefabs
+            u32 assetsRemoved = 0;    // code assets whose behaviors are named by key now
+            bool runBehaviorNamed = false;
+            Array<String> unnamed;    // a code asset whose behavior no key names, or an id no asset has
+        };
+
+        /// A project made when its code was assets names each behavior by its language and key
+        /// instead of its asset's id: every scene's and prefab's behaviors and scene behavior, and
+        /// the run behavior. A code asset records what it named (its file, its C# class, its native
+        /// class), which gives the key. The code assets whose behaviors it named are removed; their
+        /// files stay, being the code. A payload naming an id no asset gives a key for is left as it
+        /// is, and said. Nothing to do once no code asset is left.
+        ///
+        /// A host runs it once after opening, after PlaceAllFiles (code assets read as their types,
+        /// and their files are under Code/).
+        BehaviorNaming NameBehaviorsByKey();
+
         /// A project written before a script language became a plugin keeps the languages its
         /// scripts are written in: each one its script assets use (a script with no language is
         /// AngelScript) is enabled, and no other. The manifest keeps it from the next save.
@@ -269,13 +290,6 @@ export namespace editor
         /// open. Returns how many files moved.
         u32 PlaceInGroupFolders(Span<foundation::content::Instance* const> assets);
 
-        /// Imports where it lies each file among `changed` (source paths a watch reported) that is
-        /// new code under Code/: one no asset names yet, whose importer imports code
-        /// (pipeline::IFileImporter::ImportsCode). It joins the group its folder names, made if
-        /// missing (Code/Enemies/Boss.cs: Enemies), so a script made in an outside editor becomes
-        /// an asset by itself. A name its group already holds is left for the user, and reported.
-        /// Returns how many it imported.
-        u32 AdoptNewCode(Span<const String> changed, const pipeline::ImporterRegistry& importers);
 
         [[nodiscard]] StringView Name() const noexcept { return m_settings.name.AsView(); }
         [[nodiscard]] StringView Directory() const noexcept { return m_directory.AsView(); }

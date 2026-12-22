@@ -66,7 +66,6 @@ export namespace editor
     enum class ExportRootReason
     {
         DefaultScene,  // ProjectSettings::defaultSceneId
-        StartupScript, // the startup script's own imported asset (the script file ships regardless)
         Flag,          // an instance flagged "Always Export" (ExportRoots::instances)
         Group, // an instance under a group flagged "Always export contents" (ExportRoots::groups)
         ManifestDefault, // an asset the manifest's settings or a loaded plugin's settings name

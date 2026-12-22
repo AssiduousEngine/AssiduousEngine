@@ -112,9 +112,10 @@ namespace
 #endif
     }
 
-    // Authors a project with a startup script asset in sample.language, exports it, and consumes the
-    // dist the way Player does (manifest guid -> Bind<BehaviorClass> from the pak). The export,
-    // cook, pak and bind path is backend-generic, so both languages take it identically.
+    // Authors a project with a run behavior script under Code/ in sample.language, named by its key,
+    // exports it, and consumes the dist the way Player does (the manifest's key -> its id ->
+    // Bind<BehaviorClass> from the pak). The export, cook, pak and bind path is backend-generic, so
+    // both languages take it identically.
     void DriveStartupScriptExport(StringView projectDir, StringView distDir, ScriptSample sample)
     {
         namespace script = foundation::script;
@@ -122,37 +123,24 @@ namespace
         NukeTree(projectDir);
         NukeTree(distDir);
 
-        Guid scriptId;
         {
             REQUIRE(editor::EditorProject::Create(DefaultAllocator(), projectDir, u8"S").IsOk());
             UniquePtr<editor::EditorProject> project = editor::EditorProject::Open(DefaultAllocator(), projectDir);
             REQUIRE(static_cast<bool>(project));
 
-            // The game script source in Sources/ (what New-Asset writes).
-            String srcPath(project->SourcesRoot());
-            srcPath.Append(u8"/");
-            srcPath.Append(sample.file);
-            REQUIRE(WriteFile(srcPath.AsView(),
+            // The game script under Code/: code, named by its path within it.
+            const String file = project->SourceFile(PathJoin(pipeline::kCodeGroup, sample.file).AsView());
+            REQUIRE(CreateDirectories(PathParent(file.AsView())));
+            REQUIRE(WriteFile(file.AsView(),
                               Span<const byte>(reinterpret_cast<const byte*>(sample.source.Data()),
                                                sample.source.Size()))
                         .IsOk());
-
-            // The ScriptClassAsset instance recording file and language (the picker's target).
-            foundation::content::Instance* scriptAsset =
-                project->SourceDb().RootGroup()->CreateInstance(
-                    u8"NetGame", pipeline::ScriptClassAsset::StaticType());
-            REQUIRE(scriptAsset != nullptr);
-            pipeline::ScriptClassAsset asset;
-            asset.fileName = foundation::vfs::SourcePath(sample.file);
-            asset.language = String(sample.language);
-            REQUIRE(scriptAsset->WriteObject(asset).IsOk());
-            scriptId = scriptAsset->Id();
-
-            project->Settings().runBehaviorId = scriptId;
+            project->Settings().runBehaviorLanguage = String(sample.language);
+            project->Settings().runBehaviorClass = String(sample.file);
             REQUIRE(project->SaveSettings().IsOk());
         }
 
-        // Export with the script builder (it cooks the reachable closure: here the startup script).
+        // Export with the script builder (it cooks the project's code, the run behavior among it).
         pipeline::BuilderRegistry registry{DefaultAllocator()};
         registry.Register(UniquePtr<pipeline::IAssetBuilder>(
             DefaultAllocator().New<pipeline::ScriptClassAssetBuilder>(), DefaultAllocator()));
@@ -164,11 +152,12 @@ namespace
             CHECK(stats.cooked >= 1u); // the script cooked
         }
 
-        // Consume the dist as the player does: manifest guid -> Bind<BehaviorClass> from the pak.
+        // Consume the dist as the player does: the manifest's key -> its id -> Bind<BehaviorClass>.
         foundation::vfs::NativeFileSystem distRoot(distDir, foundation::core::DefaultAllocator());
         engine::project::ProjectSettings manifest;
         REQUIRE(project::LoadProjectSettings(distRoot, manifest, project::kDistManifestFile).IsOk());
-        CHECK(manifest.runBehaviorId == scriptId);
+        CHECK(manifest.runBehaviorLanguage == sample.language);
+        CHECK(manifest.runBehaviorClass == sample.file);
 
         foundation::vfs::PakFileSystem pak(PathJoin(distDir, project::kDistContentPak).AsView());
         REQUIRE(pak.IsValid());
@@ -179,7 +168,8 @@ namespace
         resources.AddFactory(&scriptFactory);
 
         foundation::resource::Proxy<script::BehaviorClass> proxy =
-            resources.Bind<script::BehaviorClass>(manifest.runBehaviorId);
+            resources.Bind<script::BehaviorClass>(script::BehaviorClassId(manifest.runBehaviorLanguage.AsView(),
+                                                                          manifest.runBehaviorClass.AsView()));
         REQUIRE(static_cast<bool>(proxy));
         CHECK(proxy->className == u8"Game"); // the cook harvested the class
         CHECK(proxy->source.Size() > 0u);    // the source is in the pak
@@ -191,7 +181,7 @@ namespace
 #endif // HAS_PLUGIN_ANGELSCRIPT || HAS_PLUGIN_LUAU
 
 #ifdef HAS_PLUGIN_ANGELSCRIPT
-TEST_CASE("export: an AngelScript startup script asset cooks into the dist pak and binds like the "
+TEST_CASE("export: an AngelScript run behavior under Code cooks into the dist pak and binds like the "
           "player")
 {
     DriveStartupScriptExport(
@@ -203,7 +193,7 @@ TEST_CASE("export: an AngelScript startup script asset cooks into the dist pak a
 #endif // HAS_PLUGIN_ANGELSCRIPT
 
 #ifdef HAS_PLUGIN_LUAU
-TEST_CASE("export: a Luau startup script asset cooks into the dist pak and binds like the player")
+TEST_CASE("export: a Luau run behavior under Code cooks into the dist pak and binds like the player")
 {
     DriveStartupScriptExport(
         u8"scratch_export_script_luau_project", u8"scratch_export_script_luau_dist",
@@ -228,7 +218,6 @@ TEST_CASE("export: project -> dist pak -> player-style load-back (versioned form
 
     Guid meshId;
     Guid sceneId;
-    const Guid scriptId = Guid{0xABCD1234ull, 0x5678EF90ull}; // stand-in startup-script asset id
     // --- author the project ---
     {
         REQUIRE(editor::EditorProject::Create(DefaultAllocator(), projectDir, u8"E2E", {}, {}).IsOk());
@@ -264,12 +253,13 @@ TEST_CASE("export: project -> dist pak -> player-style load-back (versioned form
             REQUIRE(scene::SaveScene(scene, *sceneInstance).IsOk());
         }
 
-        // The startup script is a BehaviorClass asset named by guid (the player binds it from the
-        // content DB). This test only checks that the manifest carries the guid; the full export and
-        // bind of a script asset is DriveStartupScriptExport above.
+        // The run behavior by its key (the player binds its class under the id the key makes). This
+        // test only checks that the manifest carries the key; the full export and bind of a run
+        // behavior is DriveStartupScriptExport above.
         project->Settings().defaultSceneId = sceneId;
         project->Settings().defaultScene = String(u8"Scenes/Main");
-        project->Settings().runBehaviorId = scriptId;
+        project->Settings().runBehaviorLanguage = String(u8"luau");
+        project->Settings().runBehaviorClass = String(u8"Game.luau");
         project->Settings().guiLoadingDocumentId = sceneId; // any guid: the dist must carry it
         project->Settings().qualityLevelIds.PushBack(sceneId); // any guid: the manifest copies the list
         project->Settings().uiFontIds.PushBack(sceneId); // any guid: the dist must carry the list
@@ -313,8 +303,8 @@ TEST_CASE("export: project -> dist pak -> player-style load-back (versioned form
     REQUIRE(project::LoadProjectSettings(distRoot, manifest, project::kDistManifestFile).IsOk());
     CHECK(manifest.defaultScene == u8"Scenes/Main");
     CHECK(manifest.defaultSceneId == sceneId); // dist manifest carries the guid too
-    CHECK(manifest.runBehaviorId ==
-          scriptId); // the startup script is carried as a guid (bound from the DB)
+    CHECK(manifest.runBehaviorClass == u8"Game.luau"); // the run behavior is carried by its key
+    CHECK(manifest.runBehaviorLanguage == u8"luau");
     // The player reads the loading screen and the MSAA from the dist manifest too.
     CHECK(manifest.guiLoadingDocumentId == sceneId);
     REQUIRE(manifest.qualityLevelIds.Size() == 1u); // the quality levels
@@ -3228,21 +3218,14 @@ TEST_CASE("export: desktop Content.pak is byte-identical with a sibling target D
     {
         UniquePtr<editor::EditorProject> project = editor::EditorProject::Open(DefaultAllocator(), projectDir.AsView());
         REQUIRE(static_cast<bool>(project));
-        String srcPath(project->SourcesRoot());
-        srcPath.Append(u8"/");
-        srcPath.Append(sample.file);
-        REQUIRE(WriteFile(srcPath.AsView(),
+        const String file = project->SourceFile(PathJoin(pipeline::kCodeGroup, sample.file).AsView());
+        REQUIRE(CreateDirectories(PathParent(file.AsView())));
+        REQUIRE(WriteFile(file.AsView(),
                           Span<const byte>(reinterpret_cast<const byte*>(sample.source.Data()),
                                            sample.source.Size()))
                     .IsOk());
-        foundation::content::Instance* s = project->SourceDb().RootGroup()->CreateInstance(
-            u8"Game", pipeline::ScriptClassAsset::StaticType());
-        REQUIRE(s != nullptr);
-        pipeline::ScriptClassAsset asset;
-        asset.fileName = foundation::vfs::SourcePath(sample.file);
-        asset.language = String(sample.language);
-        REQUIRE(s->WriteObject(asset).IsOk());
-        project->Settings().runBehaviorId = s->Id();
+        project->Settings().runBehaviorLanguage = String(sample.language);
+        project->Settings().runBehaviorClass = String(sample.file);
         REQUIRE(project->SaveSettings().IsOk());
     }
 
@@ -3876,20 +3859,12 @@ namespace
         }
     };
 
-    // A script asset in the project's root group, its source in Sources.
-    void AddScript(editor::EditorProject& project, StringView name, StringView fileName, StringView language,
-                   StringView source)
+    // A script under the project's Code/: code, as the cook and the export's checks find it.
+    void AddScript(editor::EditorProject& project, StringView fileName, StringView source)
     {
-        REQUIRE(WriteFile(PathJoin(project.SourcesRoot().AsView(), fileName).AsView(),
-                          Span<const byte>(reinterpret_cast<const byte*>(source.Data()), source.Size()))
-                    .IsOk());
-        pipeline::ScriptClassAsset asset;
-        asset.fileName = foundation::vfs::SourcePath(fileName);
-        asset.language = String(language);
-        foundation::content::Instance* instance =
-            project.SourceDb().RootGroup()->CreateInstance(name, pipeline::ScriptClassAsset::StaticType());
-        REQUIRE(instance != nullptr);
-        REQUIRE(instance->WriteObject(asset).IsOk());
+        const String file = project.SourceFile(PathJoin(pipeline::kCodeGroup, fileName).AsView());
+        REQUIRE(CreateDirectories(PathParent(file.AsView())));
+        REQUIRE(WriteFile(file.AsView(), Span<const byte>(reinterpret_cast<const byte*>(source.Data()), source.Size())).IsOk());
     }
 }
 
@@ -3916,7 +3891,7 @@ TEST_CASE("export: a script using a plugin's type is refused on a platform the p
     entry.id = String(kBeaconPlugin);
     entry.platforms.PushBack(String(u8"Win64"));
     project->Settings().plugins.PushBack(Move(entry));
-    AddScript(*project, u8"Lamp", u8"Lamp.as", u8"angelscript",
+    AddScript(*project, u8"Lamp.as",
               u8"double shine()\n{\n    Beacon b(2.0f);\n    return b.level;\n}\n");
 
     // The project's plugins as a Win64 host loads them: the beacon plugin is there.
@@ -3931,7 +3906,7 @@ TEST_CASE("export: a script using a plugin's type is refused on a platform the p
 
     CHECK(editor::detail::CheckScriptsOn(*project, &host, u8"Win64").IsEmpty());
     const String linux = editor::detail::CheckScriptsOn(*project, &host, u8"Linux64");
-    CHECK(linux.AsView().Contains(u8"script 'Lamp' cannot run on Linux64, where plugin(s) 'beaconplugin' are not enabled"));
+    CHECK(linux.AsView().Contains(u8"script 'Code/Lamp.as' cannot run on Linux64, where plugin(s) 'beaconplugin' are not enabled"));
     CHECK(linux.AsView().Contains(u8"line 3"));
     CHECK(editor::detail::CheckScriptsOn(*project, nullptr, u8"Linux64").IsEmpty()); // no host: nothing to check
 

@@ -330,8 +330,6 @@ namespace editor
         {
         case ExportRootReason::DefaultScene:
             return u8"default-scene";
-        case ExportRootReason::StartupScript:
-            return u8"startup-script";
         case ExportRootReason::Flag:
             return u8"always-export";
         case ExportRootReason::Group:
@@ -370,9 +368,8 @@ namespace editor
 
         add(settings.defaultSceneId, ExportRootReason::DefaultScene);
 
-        // The startup game script is a cooked BehaviorClass asset, identified by guid. Seed it as a
-        // reachability root so it, and the assets it loads through the normal AssetRef contract, ship.
-        add(settings.runBehaviorId, ExportRootReason::StartupScript);
+        // The run behavior ships with the rest of the code (ExportContent); what it loads by asset
+        // reference is reached from the scenes and the settings below, as for any behavior.
 
         // Every other asset the player binds at startup must ship, or the binding fails silently
         // in a pruned dist: each reflected asset setting, lists included (the other UI fonts). The
@@ -704,6 +701,12 @@ namespace editor
         } stagingCleanup{stagingDir.AsView()};
         foundation::vfs::NativeFileSystem stagingMount(stagingDir.AsView(), editor::EditorRootAllocator());
         Array<String> droppedScenes; // for the pruning report
+        // The code ships whole: every product cooked from the project's code, whatever names it, as
+        // every class of an assembly is in it. Nothing in the content names these products' sources.
+        HashMap<Guid, u8> code;
+        for (const pipeline::CodeRecord& record : project.ListCode())
+            code.InsertOrAssign(record.id, u8(1));
+        const auto shipped = [&project, &code](const Guid& id) { return code.Find(id) != nullptr || project.SourceDb().GetInstance(id) != nullptr; };
         // Cooked products whose files are not packed: a shader replaced by a staged, stripped copy, and
         // a product whose source is gone (a plugin turned off, before a cook swept it), which does not
         // ship though a reference to it is kept as written.
@@ -739,7 +742,7 @@ namespace editor
             detail::CollectAllInstances(*project.CookedDb().RootGroup(), products);
             for (foundation::content::Instance* product : products)
             {
-                if (project.SourceDb().GetInstance(product->Id()) == nullptr)
+                if (!shipped(product->Id()))
                 {
                     leftOut.InsertOrAssign(product->Path(), u8(1));
                     continue;
@@ -776,7 +779,8 @@ namespace editor
             detail::CollectAllInstances(*project.CookedDb().RootGroup(), cooked);
             for (foundation::content::Instance* product : cooked)
             {
-                if (reachable->Find(product->Id()) != nullptr && project.SourceDb().GetInstance(product->Id()) != nullptr)
+                if (code.Find(product->Id()) != nullptr ||
+                    (reachable->Find(product->Id()) != nullptr && project.SourceDb().GetInstance(product->Id()) != nullptr))
                 {
                     reachablePaths->InsertOrAssign(product->Path(), u8(1));
                     ++keptProducts;
@@ -1247,17 +1251,9 @@ namespace editor
         {
             return {};
         }
-        Array<foundation::content::Instance*> instances;
-        CollectAllInstances(*project.SourceDb().RootGroup(), instances);
-        const StringView scriptType(reinterpret_cast<const utf8char*>(pipeline::ScriptClassAsset::StaticType().name));
-        for (foundation::content::Instance* instance : instances)
+        for (const pipeline::CodeRecord& record : project.ListCode())
         {
-            if (instance->TypeName() != scriptType)
-            {
-                continue;
-            }
-            const RefPtr<ISerializable> object = instance->ReadObject();
-            const auto* script = Cast<pipeline::ScriptClassAsset>(object.Get());
+            const auto* script = Cast<pipeline::ScriptClassAsset>(record.asset.Get());
             if (script == nullptr)
             {
                 continue;
@@ -1279,7 +1275,7 @@ namespace editor
             {
                 continue;
             }
-            String why = Format(u8"script '{}' cannot run on {}, where plugin(s) {} are not enabled", instance->Path(),
+            String why = Format(u8"script '{}' cannot run on {}, where plugin(s) {} are not enabled", record.path,
                                 platform, absent);
             if (!sink.errors.IsEmpty())
             {
@@ -1403,36 +1399,24 @@ namespace editor
         }
         // A script runs only where its language's plugin is enabled: one in a language the project
         // does not enable on this platform could not run in the game the export makes.
+        for (const pipeline::CodeRecord& record : project.ListCode())
         {
-            Array<foundation::content::Instance*> instances;
-            CollectAllInstances(*project.SourceDb().RootGroup(), instances);
-            const StringView scriptType(reinterpret_cast<const utf8char*>(pipeline::ScriptClassAsset::StaticType().name));
-            for (foundation::content::Instance* instance : instances)
+            const StringView language = record.language.AsView();
+            bool isPlugin = false;
+            for (const ProjectSettings::LanguageBecamePlugin& official : ProjectSettings::kLanguagesBecamePlugins)
             {
-                if (instance->TypeName() != scriptType)
-                {
-                    continue;
-                }
-                const RefPtr<ISerializable> object = instance->ReadObject();
-                const auto* script = Cast<pipeline::ScriptClassAsset>(object.Get());
-                const StringView language =
-                    script == nullptr || script->language.IsEmpty() ? StringView(u8"angelscript") : script->language.AsView();
-                bool isPlugin = false;
-                for (const ProjectSettings::LanguageBecamePlugin& official : ProjectSettings::kLanguagesBecamePlugins)
-                {
-                    isPlugin = isPlugin || official.id == language;
-                }
-                bool enabledHere = false;
-                for (const String& id : choice.enabled)
-                {
-                    enabledHere = enabledHere || id == language;
-                }
-                if (isPlugin && !enabledHere)
-                {
-                    choice.refusal = Format(u8"script '{}' is written in {}, and the project does not enable plugin '{}' on {}",
-                                            instance->Name(), language, language, platform);
-                    return choice;
-                }
+                isPlugin = isPlugin || official.id == language;
+            }
+            bool enabledHere = false;
+            for (const String& id : choice.enabled)
+            {
+                enabledHere = enabledHere || id == language;
+            }
+            if (isPlugin && !enabledHere)
+            {
+                choice.refusal = Format(u8"script '{}' is written in {}, and the project does not enable plugin '{}' on {}",
+                                        record.path, language, language, platform);
+                return choice;
             }
         }
         // What the loaded plugins' player hooks say for the plugins enabled here (a language compiled

@@ -173,6 +173,7 @@ export namespace editor::app
             LoadPlugins(project, context);
             // Every type the project's files are read as is registered now.
             project.PlaceAllFiles();
+            (void)project.NameBehaviorsByKey(); // after the files are in place: a project made when code was assets
             ConfigureThumbnails(directory);
             {
                 // What the open-time header scans read: how many envelopes, in files of how many bytes.
@@ -575,7 +576,6 @@ export namespace editor::app
             editor::EditorCookService* cook = m_services.cook;
             pipeline::BuilderRegistry* builders = m_services.builders;
             cook->Initialize(*m_project, *builders);
-            cook->SetImporters(&context.Importers()); // new code under Code/ is imported as it appears
             cook->SetTasks(&context.Tasks(), context.WatchLane()); // the watchers' sweeps off the frame
             context.OnCookRequested = [cook](bool rebuild) { cook->RequestCook(rebuild); };
             // Cook-gated starts (play waits for the cook) wait for anything in flight or a request still waiting.
