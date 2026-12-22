@@ -67,5 +67,5 @@ export namespace pipeline
     inline constexpr usize kBuilderCount = 23 + kGuiAssetKinds; // 23: particles, terrain, navigation, physics and audio became plugins
     inline constexpr usize kImporterCount = 10; // the splatmap and mask importers are terrain's, the sound file importer audio's
     /// The creators every build has; the scripts add three per language with a cook on top.
-    inline constexpr usize kCreatorCount = 24 + kGuiAssetKinds; // 24: particles, terrain, navigation, physics and audio became plugins
+    inline constexpr usize kCreatorCount = 23 + kGuiAssetKinds; // 23: particles, terrain, navigation, physics and audio became plugins; a native behavior needs none
 }

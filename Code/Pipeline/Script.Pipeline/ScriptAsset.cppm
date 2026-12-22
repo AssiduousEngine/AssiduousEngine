@@ -1040,6 +1040,7 @@ export namespace pipeline{
     class ScriptClassAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool BuildsCode() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
             return &ScriptClassAsset::StaticType();
@@ -1253,6 +1254,7 @@ export namespace pipeline{
     class ScriptAssemblyAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool BuildsCode() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override { return &ScriptAssemblyAsset::StaticType(); }
         [[nodiscard]] const TypeInfo* ProductType() const override { return &ScriptAssemblySource::StaticType(); }
         [[nodiscard]] u32 Version() const override { return 1 + ScriptAssemblyCookRegistry::Get().CombinedCookVersion(); }
@@ -1395,6 +1397,7 @@ export namespace pipeline{
     class NativeBehaviorAssetBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
+        [[nodiscard]] bool BuildsCode() const override { return true; }
         [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override { return &NativeBehaviorAsset::StaticType(); }
         [[nodiscard]] const TypeInfo* ProductType() const override { return &BehaviorClassSource::StaticType(); }
@@ -1772,14 +1775,4 @@ export namespace pipeline{
     /// languages itself (a test, a sample). Answers how many it registered. Register the cooks first.
     usize RegisterScriptCreators(AssetCreatorRegistry& registry);
 
-    /// The Native Behavior creator's label, as File > New and asset_create name it.
-    inline constexpr StringView kNativeBehaviorCreator = u8"Native Behavior";
-
-    /// The registered native class whose own name is `name` ("Spinner" names rtti::game::Spinner),
-    /// or null when none is, or several are.
-    [[nodiscard]] const TypeInfo* NativeBehaviorClassNamed(StringView name);
-
-    /// File > New's Native Behavior: an asset naming the registered native class of the asset's
-    /// own name, when there is one (the class is the asset's field to set otherwise).
-    void RegisterNativeBehaviorCreator(AssetCreatorRegistry& registry);
 }

@@ -115,6 +115,9 @@ namespace
         static inline bool readsOnlyTheAsset = false;
         static inline u32 scans = 0; // how many times ScanDependencies ran
         static inline bool declaresStream = false; // a "sidecar" stream beside the envelope
+        static inline bool buildsCode = false;     // cooks only from code records
+
+        [[nodiscard]] bool BuildsCode() const override { return buildsCode; }
 
         [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return readsOnlyTheAsset; }
         [[nodiscard]] const TypeInfo* AssetType() const override
@@ -251,6 +254,7 @@ namespace
             ChainBuilder::readsOnlyTheAsset = false;
             ChainBuilder::scans = 0;
             ChainBuilder::declaresStream = false;
+            ChainBuilder::buildsCode = false;
         }
 
         ~Fixture() { RemoveTree(); }
@@ -987,7 +991,7 @@ TEST_CASE("cook driver: a code record plans, cooks, reads a content record and i
         RefPtr<ChainAsset> chain = MakeRef<ChainAsset>(DefaultAllocator());
         chain->readDep = reads; // a code record reading a content record
         Array<CodeRecord> records;
-        records.PushBack(CodeRecord{coin, String(u8"Code/Pickups/Coin.as"), chain});
+        records.PushBack(CodeRecord{coin, String(u8"Code/Pickups/Coin.as"), chain, String(u8"angelscript"), String(u8"Pickups/Coin.as")});
         return records;
     };
 
@@ -1030,4 +1034,28 @@ TEST_CASE("cook driver: a code record plans, cooks, reads a content record and i
     CHECK(sweep.orphans[0] == coin);
     (void)driver.Execute(sweep);
     CHECK(fx.cookedDb->GetInstance(coin) == nullptr);
+}
+
+// Code cooks from code records alone: a content record of a type whose builder builds code (a code
+// asset an older project kept) is not planned, while the same asset given as a code record cooks.
+TEST_CASE("cook driver: a content record whose builder builds code is passed by; its code record cooks")
+{
+    Fixture fx(u8"scratch_cook_test_builds_code");
+    ChainBuilder::buildsCode = true;
+    const Guid old = fx.AddChain(u8"OldCode", Guid{});
+    const Guid coin{0x4321, 0x8765};
+    CookDriver driver = fx.MakeDriver();
+    CookPlan plan = driver.Plan();
+    CHECK(plan.dirty.IsEmpty());
+
+    Array<CodeRecord> records;
+    records.PushBack(CodeRecord{coin, String(u8"Code/Coin.as"), MakeRef<ChainAsset>(DefaultAllocator()), String(u8"angelscript"),
+                                String(u8"Coin.as")});
+    driver.SetCode(Move(records));
+    CookPlan withCode = driver.Plan();
+    REQUIRE(withCode.dirty.Size() == 1u);
+    CHECK(withCode.dirty[0].source == coin);
+    (void)driver.Execute(withCode);
+    CHECK(fx.CookedValue(coin) == 42);
+    CHECK(fx.CookedValue(old) == -1);
 }

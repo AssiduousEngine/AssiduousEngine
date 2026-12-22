@@ -315,6 +315,10 @@ namespace pipeline
             }
             return;
         }
+        if (source.instance != nullptr && builder->BuildsCode())
+        {
+            return; // code cooks from the code records, by key; a code asset is a record of the past
+        }
 
         CookItem item;
         item.source = source.Id();

@@ -143,6 +143,10 @@ export namespace pipeline
         Guid id;
         String path; // where its product goes in the cooked database ("Code/Scripts/Coin.as")
         RefPtr<Asset> asset;
+        // What names it where it is used: its language and key (a script's path within Code/, a C#
+        // or native class's name). A project assembly is named by no one: its key is empty.
+        String language;
+        String key;
     };
 
     // What one build consumes beyond the implicit Asset::fileName. The cook driver hashes files
@@ -199,6 +203,11 @@ export namespace pipeline
         // recook otherwise reads every asset in it. False, the default, scans every time: a
         // builder whose scan looks anything up says nothing here.
         [[nodiscard]] virtual bool ScanReadsOnlyTheAsset() const { return false; }
+
+        // Whether what it builds is code: the cook builds it from the project's code records alone
+        // (CookDriver::SetCode), each named by its key, and a content record of its asset type (a
+        // project made when code was assets) cooks nothing.
+        [[nodiscard]] virtual bool BuildsCode() const { return false; }
 
         // What in `asset` is likely a mistake though it cooks (a sound cue with no clip), one line
         // each, for project_health to report as warnings. Never fails a cook. Default: none.

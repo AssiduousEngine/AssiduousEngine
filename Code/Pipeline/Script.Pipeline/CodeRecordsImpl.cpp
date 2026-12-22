@@ -77,7 +77,7 @@ namespace pipeline
             RefPtr<ScriptAssemblyAsset> asset = MakeRef<ScriptAssemblyAsset>(allocator);
             asset->fileName = foundation::vfs::SourcePath(PathJoin(kCodeGroup, file.AsView()).AsView());
             asset->language = project.language;
-            records.PushBack(CodeRecord{project.id, ProductPath(file.AsView(), PathFilename(file.AsView())), asset});
+            records.PushBack(CodeRecord{project.id, ProductPath(file.AsView(), PathFilename(file.AsView())), asset, project.language, String{}});
             projects.PushBack(Move(project));
         }
 
@@ -122,7 +122,7 @@ namespace pipeline
                         asset->language = String(language);
                         asset->className = declared.name;
                         asset->assembly = holder->id;
-                        records.PushBack(CodeRecord{id, ProductPath(file.AsView(), declared.name.AsView()), asset});
+                        records.PushBack(CodeRecord{id, ProductPath(file.AsView(), declared.name.AsView()), asset, String(language), declared.name});
                     }
                     continue;
                 }
@@ -132,7 +132,7 @@ namespace pipeline
             asset->fileName = foundation::vfs::SourcePath(sourcePath.AsView());
             asset->language = String(language);
             records.PushBack(CodeRecord{BehaviorClassId(language, file.AsView()), ProductPath(file.AsView(), PathFilename(file.AsView())),
-                                        asset});
+                                        asset, String(language), file});
         }
 
         // The native classes the loaded plugins register; the engine's own bases are none.
@@ -146,7 +146,7 @@ namespace pipeline
             asset->className = Format(u8"{}::{}", StringView(reinterpret_cast<const utf8char*>(type->namespaceName)),
                                       StringView(reinterpret_cast<const utf8char*>(type->name)));
             const Guid id = BehaviorClassId(kNativeLanguage, asset->className.AsView());
-            records.PushBack(CodeRecord{id, PathJoin(u8"Native", asset->className.AsView()), asset});
+            records.PushBack(CodeRecord{id, PathJoin(u8"Native", asset->className.AsView()), asset, String(kNativeLanguage), asset->className});
         }
         return records;
     }

@@ -432,10 +432,13 @@ TEST_CASE("script assembly: the code's records are each script, project and clas
     const CodeRecord* project = find(records, assembly);
     REQUIRE(project != nullptr);
     CHECK(project->path == u8"Code/Game/Game.siproj");
+    CHECK(project->key.IsEmpty()); // nothing names an assembly where it is used
     // Each class of a project's language is a record of its own, by its full name, naming its assembly.
     const CodeRecord* turret = find(records, BehaviorClassId(kLanguage, u8"Game.Turret"));
     REQUIRE(turret != nullptr);
     CHECK(turret->path == u8"Code/Game/Enemies/Game.Turret");
+    CHECK(turret->language == kLanguage);
+    CHECK(turret->key == u8"Game.Turret");
     const ScriptClassAsset* turretClass = Cast<ScriptClassAsset>(turret->asset.Get());
     REQUIRE(turretClass != nullptr);
     CHECK(turretClass->fileName.View() == u8"Code/Game/Enemies/Turret.si");
@@ -447,6 +450,8 @@ TEST_CASE("script assembly: the code's records are each script, project and clas
     const CodeRecord* coin = find(records, BehaviorClassId(u8"plain", u8"Scripts/Coin.pl"));
     REQUIRE(coin != nullptr);
     CHECK(coin->path == u8"Code/Scripts/Coin.pl");
+    CHECK(coin->language == u8"plain");
+    CHECK(coin->key == u8"Scripts/Coin.pl");
 
     // A class moved to another file keeps its id (its key is its name) and goes where it is now.
     bed.Write(u8"Code/Game/Enemies/Turret.si", u8"class Game.Shot");
