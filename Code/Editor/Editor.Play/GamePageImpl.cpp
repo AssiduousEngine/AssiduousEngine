@@ -1093,17 +1093,19 @@ namespace editor
 
     void GameEditorPage::StartGameScriptFromProject()
     {
-        // The startup script is a cooked BehaviorClass asset, identified by its guid and bound from
-        // the content DB like every other asset, never from a raw source path.
-        const Guid scriptId = m_context->Project()->Settings().runBehaviorId;
-        if (scriptId.IsNil() || m_context->Resources() == nullptr)
+        // The run behavior's cooked class, under the id its language and key make.
+        const engine::project::ProjectSettings& settings = m_context->Project()->Settings();
+        const foundation::script::BehaviorClassKey key{settings.runBehaviorLanguage, settings.runBehaviorClass};
+        if (key.IsEmpty() || m_context->Resources() == nullptr)
         {
             return;
         }
-        auto proxy = m_context->Resources()->Bind<foundation::script::BehaviorClass>(scriptId);
+        auto proxy = m_context->Resources()->Bind<foundation::script::BehaviorClass>(key.Id());
         if (!proxy)
         {
-            m_context->Notify(NoticeKind::Warning, u8"Game: the run behavior asset was not found.");
+            m_context->Notify(NoticeKind::Warning,
+                              Format(u8"Game: the run behavior '{}' is not cooked (it is not in the project's code, or the cook failed).",
+                                     key.key).AsView());
             return;
         }
         if (m_run == nullptr ||

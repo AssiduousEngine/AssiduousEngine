@@ -43,8 +43,10 @@ namespace engine::project
         // it; 9 to 19 had physics, with Jolt, in the engine, which a project read from them enables
         // as the physics and physics_jolt plugins; 9 to 20 had audio, with miniaudio, and the bus
         // layout in these settings, which a project read from them enables as the audio and
-        // audio_miniaudio plugins, the layout moving into audio's settings.
-        builder.DataVersion(21).ReadsDataVersionsFrom(9);
+        // audio_miniaudio plugins, the layout moving into audio's settings; 9 to 21 named the run
+        // behavior by its asset's id (runBehaviorId) with its path beside it, which the editor names
+        // by its key.
+        builder.DataVersion(22).ReadsDataVersionsFrom(9);
         // The enums the display settings take (their enumerators name the dialog's and the MCP
         // tools' choices): FitMode is the core's.
         RegisterCoreTypes();
@@ -66,10 +68,18 @@ namespace engine::project
         asset(u8"Default scene", u8"SceneDocument", u8"(none)", u8"Startup");
         builder.PropAttribute(foundation::settings::kSettingSummaryAttribute, String(u8"Default scene"));
         // The run behavior the player (and the Game tab) starts: a class deriving from RunBehavior,
-        // named by what its asset cooks to, so a script's and a native behavior's asset both name one.
-        builder.Property<&ProjectSettings::runBehaviorId>("runBehaviorId");
-        asset(u8"Run behavior", u8"BehaviorClass", u8"(none)", u8"Startup");
-        builder.PropAttribute(foundation::settings::kSettingSummaryAttribute, String(u8"Run behavior"));
+        // by its key (a script's path within Code/, a C# or native class's name) and its language.
+        builder.Property<&ProjectSettings::runBehaviorClass>("runBehaviorClass")
+            .PropAttribute(foundation::settings::kSettingLabelAttribute, String(u8"Run behavior"))
+            .PropAttribute(foundation::settings::kSettingCategoryAttribute, String(u8"Startup"))
+            .PropAttribute(foundation::settings::kSettingEmptyTextAttribute, String(u8"(none)"))
+            .PropAttribute(foundation::settings::kSettingBehaviorKindAttribute, String(u8"RunBehavior"))
+            .PropAttribute(foundation::settings::kSettingBehaviorLanguageAttribute, String(u8"runBehaviorLanguage"))
+            .PropAttribute(foundation::settings::kSettingSummaryAttribute, String(u8"Run behavior"));
+        // The run behavior's language, which its picker sets with it (the dialog shows no row of its own).
+        builder.Property<&ProjectSettings::runBehaviorLanguage>("runBehaviorLanguage")
+            .PropAttribute(foundation::settings::kSettingLabelAttribute, String(u8"Run behavior language"))
+            .PropAttribute(foundation::settings::kSettingCategoryAttribute, String(u8"Startup"));
         // The cooked map the player (and the Game tab) binds at startup.
         builder.Property<&ProjectSettings::defaultInputMapId>("defaultInputMapId");
         asset(u8"Default input map", u8"InputMapAsset", u8"(none)", u8"Startup");

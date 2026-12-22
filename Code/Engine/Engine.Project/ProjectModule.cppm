@@ -167,10 +167,14 @@ export namespace engine::project
         Guid defaultSceneId;  // authoritative startup-scene reference (survives rename and move)
         String defaultScene;  // its source-DB path: the human-readable mirror, and the
                               // fallback when the guid does not resolve
-        Guid runBehaviorId; // the run behavior (a script's or a native behavior's asset whose
-                            // class derives from RunBehavior), bound from the content DB by the
-                            // player and play in editor. Nil: none.
-        String runBehavior; // its source-DB path: the human-readable mirror
+        // The run behavior (a class deriving from RunBehavior) the player and play in editor start,
+        // by its language and key: a script's path within Code/, a C# or native class's name. Its
+        // cooked class is the one under the id the two make. An empty key: none.
+        String runBehaviorLanguage;
+        String runBehaviorClass;
+        // What a manifest before version 22 named the run behavior by: its asset's id, for the
+        // editor to name by its key (never written).
+        Guid runBehaviorIdBeforeKeys;
         Guid defaultInputMapId; // the input map the player binds at startup (nil: none)
         Guid defaultUiFontId; // the cooked FontResource the game UI defaults to (nil: the dev
                               // TTF fallback path)
@@ -361,12 +365,11 @@ export namespace engine::project
             return qualityLevelIds.IsEmpty() ? Guid{} : qualityLevelIds[qualityLevelIds.Size() - 1];
         }
 
-        /// Re-derives the human-readable path mirrors (defaultScene, runBehavior) from their
-        /// guids after a change: `pathOf` answers an asset's source-DB path, empty when unknown.
+        /// Re-derives the human-readable path mirror (defaultScene) from its guid after a change:
+        /// `pathOf` answers an asset's source-DB path, empty when unknown.
         void RefreshPathMirrors(const Function<String(const Guid&)>& pathOf)
         {
             defaultScene = defaultSceneId.IsNil() ? String() : pathOf(defaultSceneId);
-            runBehavior = runBehaviorId.IsNil() ? String() : pathOf(runBehaviorId);
         }
 
         // The current data version's layout (REFLECT_MEMBERS' DataVersion, 13). Versions 9 to 12
@@ -387,6 +390,9 @@ export namespace engine::project
             const bool v9 = reading && ar.Version() == 9;
             const bool hasNativeModule = reading && (ar.Version() == 9 || ar.Version() == 10);
             const bool startupScriptKeys = reading && ar.Version() >= 9 && ar.Version() <= 12;
+            // Before 22 the run behavior was its asset's id and a path mirror; it is a key since.
+            const bool runBehaviorAsset = reading && ar.Version() >= 9 && ar.Version() < 22;
+            String runBehaviorPath; // read past
             Guid dropped;
             String nativeModule;
             foundation::core::Serialize(ar, "name", name);
@@ -394,7 +400,15 @@ export namespace engine::project
             ar.Key("defaultSceneId");
             ar.GuidValue(defaultSceneId);
             foundation::core::Serialize(ar, "defaultScene", defaultScene);
-            foundation::core::Serialize(ar, startupScriptKeys ? "startupScript" : "runBehavior", runBehavior);
+            if (runBehaviorAsset)
+            {
+                foundation::core::Serialize(ar, startupScriptKeys ? "startupScript" : "runBehavior", runBehaviorPath);
+            }
+            else
+            {
+                foundation::core::Serialize(ar, "runBehaviorLanguage", runBehaviorLanguage);
+                foundation::core::Serialize(ar, "runBehaviorClass", runBehaviorClass);
+            }
             if (hasNativeModule)
             {
                 foundation::core::Serialize(ar, "nativeModule", nativeModule);
@@ -412,8 +426,11 @@ export namespace engine::project
                 ar.Key("defaultUiThemeId");
                 ar.GuidValue(dropped);
             }
-            ar.Key(startupScriptKeys ? "startupScriptId" : "runBehaviorId");
-            ar.GuidValue(runBehaviorId);
+            if (runBehaviorAsset)
+            {
+                ar.Key(startupScriptKeys ? "startupScriptId" : "runBehaviorId");
+                ar.GuidValue(runBehaviorIdBeforeKeys);
+            }
             ar.Key("defaultUiFontId");
             ar.GuidValue(defaultUiFontId);
             if (v9)

@@ -542,16 +542,16 @@ namespace engine::player
         // (facades, services, launch/update/exit) lives in DefaultApplication.
         void LoadAndStartRunBehavior()
         {
-            // The startup game script is a cooked BehaviorClass asset, bound from the content DB by guid.
-            const Guid scriptId = m_settings.runBehaviorId;
-            if (scriptId.IsNil() || Resources() == nullptr)
+            // The run behavior's cooked class, under the id its language and key make.
+            const foundation::script::BehaviorClassKey key{m_settings.runBehaviorLanguage, m_settings.runBehaviorClass};
+            if (key.IsEmpty() || Resources() == nullptr)
             {
                 return;
             }
-            auto proxy = Resources()->Bind<foundation::script::BehaviorClass>(scriptId);
+            auto proxy = Resources()->Bind<foundation::script::BehaviorClass>(key.Id());
             if (!proxy)
             {
-                LOG_ERROR(u8"Player", u8"the run behavior asset was not found");
+                LOG_ERROR(u8"Player", u8"the run behavior {} '{}' was not found among the cooked code", key.language, key.key);
                 return;
             }
             (void)StartRunBehavior(*proxy); // with its handlers: the game's on<Event> inbox

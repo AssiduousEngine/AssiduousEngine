@@ -39,6 +39,11 @@ export namespace foundation::settings
     // A setting the project's page sums the project up with carries `summary`, the short label it
     // shows there ("Input map" for the default input map).
     inline constexpr const char* kSettingSummaryAttribute = "summary";
+    // A setting naming a behavior holds its key (a String) and carries `behaviorKind`, the kind of
+    // behavior it takes by its base type ("RunBehavior"), and `behaviorLanguage`, the name of the String
+    // setting beside it that holds the behavior's language. The dialog picks both as one.
+    inline constexpr const char* kSettingBehaviorKindAttribute = "behaviorKind";
+    inline constexpr const char* kSettingBehaviorLanguageAttribute = "behaviorLanguage";
 
     // A store of typed settings sections. One instance holds one persisted file's worth (layering
     // across user and project files composes several Settings). Not copyable (owns live sections).
