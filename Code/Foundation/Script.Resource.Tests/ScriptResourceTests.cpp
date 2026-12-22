@@ -352,3 +352,13 @@ TEST_CASE("script.resource: a behavior's id is made from its language and key, t
     CHECK(ScriptAssemblyId(u8"csharp", u8"Holdout") != BehaviorClassId(u8"csharp", u8"Holdout"));
     CHECK(ScriptAssemblyId(u8"csharp", u8"Holdout") == ScriptAssemblyId(u8"csharp", u8"Holdout"));
 }
+
+TEST_CASE("script.resource: a behavior key names its class's id, and an empty one names none")
+{
+    const BehaviorClassKey coin{String(u8"angelscript"), String(u8"Scripts/Coin.as")};
+    CHECK_FALSE(coin.IsEmpty());
+    CHECK(coin.Id() == BehaviorClassId(u8"angelscript", u8"Scripts/Coin.as"));
+    CHECK(BehaviorClassKey{}.IsEmpty());
+    CHECK(BehaviorClassKey{}.Id().IsNil());
+    CHECK(coin == BehaviorClassKey{String(u8"angelscript"), String(u8"Scripts/Coin.as")});
+}

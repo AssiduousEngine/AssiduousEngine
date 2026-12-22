@@ -278,6 +278,19 @@ export namespace foundation::script
         return detail::IdInSpace(kScriptAssemblySpace, language, folder);
     }
 
+    /// What a scene, a prefab, a scene's behavior or the run behavior stores to name a behavior: its
+    /// language and its key. Empty names none.
+    struct BehaviorClassKey
+    {
+        String language;
+        String key;
+
+        [[nodiscard]] bool IsEmpty() const noexcept { return key.IsEmpty(); }
+        /// The id its cooked class is stored under; nil when empty.
+        [[nodiscard]] Guid Id() const { return IsEmpty() ? Guid{} : BehaviorClassId(language.AsView(), key.AsView()); }
+        [[nodiscard]] bool operator==(const BehaviorClassKey&) const = default;
+    };
+
     // ---- the cooked record ----
 
     class BehaviorClassSource : public ISerializable
