@@ -14,6 +14,7 @@ target_link_libraries(Engine.Behavior.Tests PRIVATE
     Plugins::Particles.Engine
     Foundation::Net Foundation::Net.Replication
     Foundation::Spline Engine::Spline
+    Foundation::Xml Foundation::Xml.Serialization # a payload stored at an older version
     Foundation::Script $<TARGET_NAME_IF_EXISTS:Plugins::AngelScript.Foundation> $<TARGET_NAME_IF_EXISTS:Plugins::Luau.Foundation> doctest::doctest)
 target_compile_definitions(Engine.Behavior.Tests PRIVATE DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS)
 target_compile_options(Engine.Behavior.Tests PRIVATE

@@ -48,6 +48,8 @@ import particles.engine;   // *.of + SceneParticles (particle surface)
 import foundation.net.replication;    // NetworkComponent + manager + .of (net surface)
 import foundation.net;                // BitWriter / BitReader (a delta carried by hand)
 import foundation.spline;             // SplinePoint (the path follow surface)
+import foundation.xml;                // a payload stored at an older version, as text
+import foundation.xml.serialization;
 import engine.spline;      // PathFollowComponent.of (path follow surface)
 
 using namespace foundation::core;
@@ -1026,7 +1028,7 @@ TEST_CASE("script.scene: component wire round-trips through SerializeScene (scri
     BehaviorComponent& c = manager->Add(e);
     {
         AttachedBehavior first;
-        first.behaviorClass.SetId(Guid{0x11, 0x22});
+        first.SetClass(BehaviorClassKey{String(u8"luau"), String(u8"Scripts/First.luau")});
         first.enabled = false;
         BehaviorPropertyValue speed;
         speed.kind = BehaviorPropertyType::Float;
@@ -1043,7 +1045,7 @@ TEST_CASE("script.scene: component wire round-trips through SerializeScene (scri
         c.behaviors.PushBack(Move(first));
 
         AttachedBehavior second;
-        second.behaviorClass.SetId(Guid{0x33, 0x44});
+        second.SetClass(BehaviorClassKey{String(u8"csharp"), String(u8"Game.Second")});
         BehaviorPropertyValue target;
         target.kind = BehaviorPropertyType::Entity;
         target.guid = Guid{0x55, 0x66};
@@ -1078,7 +1080,8 @@ TEST_CASE("script.scene: component wire round-trips through SerializeScene (scri
     REQUIRE(lc->behaviors.Size() == 2u);
 
     const AttachedBehavior& b0 = lc->behaviors[0];
-    CHECK(b0.behaviorClass.id == (Guid{0x11, 0x22}));
+    CHECK(b0.classKey == BehaviorClassKey{String(u8"luau"), String(u8"Scripts/First.luau")});
+    CHECK(b0.behaviorClass.id == BehaviorClassId(u8"luau", u8"Scripts/First.luau")); // read back, its class under the key's id
     CHECK_FALSE(b0.enabled);
     REQUIRE(b0.overrides.Size() == 3u);
     const BehaviorPropertyOverride* speed = b0.FindOverride(BehaviorPropertyNameHash(u8"speed"));
@@ -1093,7 +1096,7 @@ TEST_CASE("script.scene: component wire round-trips through SerializeScene (scri
     CHECK(tint->value.color.b == doctest::Approx(0.3f));
 
     const AttachedBehavior& b1 = lc->behaviors[1];
-    CHECK(b1.behaviorClass.id == (Guid{0x33, 0x44}));
+    CHECK(b1.classKey == BehaviorClassKey{String(u8"csharp"), String(u8"Game.Second")});
     CHECK(b1.enabled);
     const BehaviorPropertyOverride* target = b1.FindOverride(BehaviorPropertyNameHash(u8"target"));
     REQUIRE(target != nullptr);
@@ -1120,7 +1123,7 @@ TEST_CASE("script.scene: a prefab-instance override on a behavior property round
     {
         BehaviorComponent& c = authorScripts->Add(root);
         AttachedBehavior behavior;
-        behavior.behaviorClass.SetId(Guid{0xAA, 0x01});
+        behavior.SetClass(BehaviorClassKey{String(u8"luau"), String(u8"Scripts/Prefabbed.luau")});
         c.behaviors.PushBack(Move(behavior));
     }
     MemoryStream payload;
@@ -1193,7 +1196,7 @@ TEST_CASE("script.scene: a prefab-instance override on a behavior property round
     REQUIRE(over != nullptr);
     CHECK(over->value.number == doctest::Approx(9.0));
     CHECK(c2->behaviors[0].overrides.IsEmpty());
-    CHECK(c1->behaviors[0].behaviorClass.id == (Guid{0xAA, 0x01}));
+    CHECK(c1->behaviors[0].classKey.key == u8"Scripts/Prefabbed.luau");
 }
 
 TEST_CASE("script.scene: run-host teardown after stop releases the context; a language "
@@ -1577,7 +1580,7 @@ TEST_CASE("script.scene: updateInterval survives the SerializeScene wire")
     const scene::EntityHandle e = scene.CreateEntity(u8"scripted");
     BehaviorComponent& c = manager->Add(e);
     AttachedBehavior behavior;
-    behavior.behaviorClass.SetId(Guid{0x77, 0x88});
+    behavior.SetClass(BehaviorClassKey{String(u8"luau"), String(u8"Scripts/Paced.luau")});
     behavior.updateInterval = 0.25f;
     c.behaviors.PushBack(Move(behavior));
     const Guid entityId = scene.GetEntityId(e);
@@ -3288,7 +3291,7 @@ TEST_CASE("script.scene: SceneBehaviorSettings overrides round-trip through a v2
     // The machinery the editor's settings-block command and the scene-file path use:
     // BeginVersionedPayload(TypeOf<SceneBehaviorSettings>) writes the v2 chain, the Serialize body's
     // `ar.Version() >= 2` gate lets the overrides through, and the read reconstructs them.
-    RegisterBehaviorComponentReflection(); // patches DataVersion(2) onto the TypeInfo
+    RegisterBehaviorComponentReflection(); // patches DataVersion(3) onto the TypeInfo
 
     SceneBehaviorSettings out;
     out.enabled = true;
@@ -3444,10 +3447,10 @@ TEST_CASE("script.scene: an AngelScript Level runs the tier (2nd backend)")
     CHECK(bed.scene.GetEntityName(flag) == StringView(u8"started"));
 }
 
-TEST_CASE("script.scene: SceneBehaviorSettings round-trips its Level ref + enabled flag")
+TEST_CASE("script.scene: SceneBehaviorSettings round-trips its behavior's key + enabled flag")
 {
     SceneBehaviorSettings out;
-    out.behaviorClass.SetId(Guid{0xABCD, 0x1234});
+    out.SetClass(BehaviorClassKey{String(u8"angelscript"), String(u8"Levels/Arena.as")});
     out.enabled = false;
 
     MemoryStream buffer;
@@ -3464,7 +3467,8 @@ TEST_CASE("script.scene: SceneBehaviorSettings round-trips its Level ref + enabl
         SerializeSceneScriptSettings(reader, in);
     }
 
-    CHECK(in.behaviorClass.id == (Guid{0xABCD, 0x1234}));
+    CHECK(in.classKey == BehaviorClassKey{String(u8"angelscript"), String(u8"Levels/Arena.as")});
+    CHECK(in.behaviorClass.id == BehaviorClassId(u8"angelscript", u8"Levels/Arena.as"));
     CHECK_FALSE(in.enabled);
 }
 
@@ -5720,15 +5724,15 @@ TEST_CASE("script.scene: ScenePrefabs spawns by asset id at a position, turned, 
 }
 
 // scene.behaviors: the scene's script time, send to another entity's behaviours, emit on
-// the scene's bus, and a behaviour added by class id (queued after the tick and present on the
-// entity next frame; a nil id is refused).
+// the scene's bus, and a behaviour added by its language and key (queued after the tick and present
+// on the entity next frame; an empty key is refused).
 namespace
 {
     void CheckSceneScriptsScript(StringView language, StringView bossSource, StringView receiverSource)
     {
         engine::behavior::RegisterBehaviorSceneFacade();
         ScriptedScene bed;
-        const Guid added{0xAB12, 0xCD34};
+        const foundation::script::BehaviorClassKey added{String(u8"luau"), String(u8"Scripts/Added.luau")};
         RefPtr<BehaviorClass> boss = MakeClassLang(language, u8"Boss", bossSource, {u8"onStart", u8"onUpdate"});
         RefPtr<BehaviorClass> receiver =
             MakeClassLang(language, u8"Receiver", receiverSource, {u8"onPing", u8"onHello"});
@@ -5744,7 +5748,7 @@ namespace
         BehaviorComponent* bossComp = bed.components->Edit(bossEntity);
         REQUIRE(bossComp != nullptr);
         CHECK_FALSE(bossComp->behaviors[0].faulted);
-        CHECK(bed.scene.GetEntityName(asked) == StringView(u8"asked"));   // added, nil refused
+        CHECK(bed.scene.GetEntityName(asked) == StringView(u8"asked"));   // added, an empty key refused
         CHECK(bed.scene.GetEntityName(target) == StringView(u8"pinged")); // send(target, "Ping", 3)
         CHECK(bed.scene.GetEntityName(heard) == StringView(u8"heard"));   // emit("Hello", 5)
         CHECK(bed.scene.GetEntityName(bossEntity) == StringView(u8"timed")); // 0.5 s frames
@@ -5752,12 +5756,13 @@ namespace
         BehaviorComponent* targetComp = bed.components->Edit(target);
         REQUIRE(targetComp != nullptr);
         REQUIRE(targetComp->behaviors.Size() == 2u);
-        CHECK(targetComp->behaviors[1].behaviorClass.id == added);
+        CHECK(targetComp->behaviors[1].classKey == added);
+        CHECK(targetComp->behaviors[1].behaviorClass.id == added.Id()); // its class, under the key's id
     }
 }
 
 TEST_CASE("script.scene: SceneBehaviors gives the scene's script time, sends, emits and adds a "
-          "behaviour by class id (AngelScript)")
+          "behaviour by its key (AngelScript)")
 {
     CheckSceneScriptsScript(
         u8"angelscript",
@@ -5768,8 +5773,8 @@ TEST_CASE("script.scene: SceneBehaviors gives the scene's script time, sends, em
         u8"    void onStart() {\n"
         u8"        SceneBehaviors scripts = self.scene.behaviors;\n"
         u8"        Entity target = self.scene.find(\"target\");\n"
-        u8"        bool added = scripts.addBehavior(target, Guid(0xAB12, 0xCD34));\n"
-        u8"        bool refused = !scripts.addBehavior(target, Guid(\"not-a-guid\"));\n"
+        u8"        bool added = scripts.addBehavior(target, \"luau\", \"Scripts/Added.luau\");\n"
+        u8"        bool refused = !scripts.addBehavior(target, \"luau\", \"\");\n"
         u8"        scripts.send(target, \"Ping\", 3);\n"
         u8"        scripts.emit(\"Hello\", 5);\n"
         u8"        if (added && refused) { self.scene.find(\"flagA\").setName(\"asked\"); }\n"
@@ -5791,7 +5796,7 @@ TEST_CASE("script.scene: SceneBehaviors gives the scene's script time, sends, em
 }
 
 TEST_CASE("script.scene: SceneBehaviors gives the scene's script time, sends, emits and adds a "
-          "behaviour by class id (Luau)")
+          "behaviour by its key (Luau)")
 {
     CheckSceneScriptsScript(
         u8"luau",
@@ -5802,8 +5807,8 @@ TEST_CASE("script.scene: SceneBehaviors gives the scene's script time, sends, em
         u8"    local me = self.entity\n"
         u8"    local scripts = me.scene.behaviors\n"
         u8"    local target = me.scene:find(\"target\")\n"
-        u8"    local added = scripts:addBehavior(target, Guid.new(\"00000000-0000-ab12-0000-00000000cd34\"))\n"
-        u8"    local refused = not scripts:addBehavior(target, Guid.new(\"not-a-guid\"))\n"
+        u8"    local added = scripts:addBehavior(target, \"luau\", \"Scripts/Added.luau\")\n"
+        u8"    local refused = not scripts:addBehavior(target, \"luau\", \"\")\n"
         u8"    scripts:send(target, \"Ping\", 3)\n"
         u8"    scripts:emit(\"Hello\", 5)\n"
         u8"    if added and refused then me.scene:find(\"flagA\"):setName(\"asked\") end\n"
@@ -6584,4 +6589,57 @@ TEST_CASE("script.scene: behaviors in a language with no backend say once which 
         }
     }
     CHECK(missing == 1u);
+}
+
+// A scene saved when a behavior was its asset's id (the component at version 1, the scene's behavior
+// at version 2) still reads: the id is its class's, with no key, for the editor to name by its key.
+TEST_CASE("script.scene: a behavior stored by its asset's id reads into its class, with no key")
+{
+    RegisterBehaviorComponentReflection();
+    const Guid asset{0x1234, 0x5678};
+    const auto read = [](StringView text, const TypeInfo& type, const Function<void(ISerializer&)>& body)
+    {
+        foundation::xml::XmlDocument document(DefaultAllocator());
+        REQUIRE(document.Parse(text) == foundation::xml::XmlResult::Ok);
+        foundation::xml::XmlSerializer reader(document);
+        BeginVersionedPayload(reader, type);
+        body(reader);
+        EndVersionedPayload(reader);
+        CHECK(reader.IsOk());
+    };
+
+    const String component = Format(u8"<root>\n"
+                                    u8"\t<array name=\"dataVersions\" count=\"1\">\n"
+                                    u8"\t\t<u64 name=\"type\">{}</u64>\n"
+                                    u8"\t\t<u32 name=\"version\">1</u32>\n"
+                                    u8"\t</array>\n"
+                                    u8"\t<array name=\"behaviors\" count=\"1\">\n"
+                                    u8"\t\t<string name=\"class\">00000000-0000-1234-0000-000000005678</string>\n"
+                                    u8"\t\t<bool name=\"enabled\">true</bool>\n"
+                                    u8"\t\t<f32 name=\"updateInterval\">0</f32>\n"
+                                    u8"\t\t<array name=\"overrides\" count=\"0\"/>\n"
+                                    u8"\t</array>\n"
+                                    u8"</root>\n",
+                                    TypeOf<BehaviorComponent>().id);
+    BehaviorComponent behaviors;
+    read(component.AsView(), TypeOf<BehaviorComponent>(), [&](ISerializer& ar) { Serialize(ar, behaviors); });
+    REQUIRE(behaviors.behaviors.Size() == 1u);
+    CHECK(behaviors.behaviors[0].behaviorClass.id == asset);
+    CHECK(behaviors.behaviors[0].classKey.IsEmpty());
+
+    const String settings = Format(u8"<root>\n"
+                                   u8"\t<array name=\"dataVersions\" count=\"1\">\n"
+                                   u8"\t\t<u64 name=\"type\">{}</u64>\n"
+                                   u8"\t\t<u32 name=\"version\">2</u32>\n"
+                                   u8"\t</array>\n"
+                                   u8"\t<string name=\"class\">00000000-0000-1234-0000-000000005678</string>\n"
+                                   u8"\t<bool name=\"enabled\">false</bool>\n"
+                                   u8"\t<array name=\"overrides\" count=\"0\"/>\n"
+                                   u8"</root>\n",
+                                   TypeOf<SceneBehaviorSettings>().id);
+    SceneBehaviorSettings level;
+    read(settings.AsView(), TypeOf<SceneBehaviorSettings>(), [&](ISerializer& ar) { SerializeSceneScriptSettings(ar, level); });
+    CHECK(level.behaviorClass.id == asset);
+    CHECK(level.classKey.IsEmpty());
+    CHECK_FALSE(level.enabled);
 }

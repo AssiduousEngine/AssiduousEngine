@@ -55,7 +55,8 @@ namespace engine::behavior
             .Attribute("description",
                        String(u8"Runs behaviors on the entity, in order, each with its own "
                               u8"property values."))
-            .DataVersion(1);
+            .DataVersion(2) // v2: a behavior named by its language and key; v1 named its asset's id
+            .ReadsDataVersionsFrom(1);
     }
 
     // The scene's behavior block (one per scene). Reflected so the scene-settings inspector renders
@@ -64,12 +65,10 @@ namespace engine::behavior
     {
         builder.Attribute("displayName", String(u8"Scene Behavior"))
             .Attribute("category", String(u8"Scripting"))
-            .DataVersion(2) // v2: hash-keyed Level property overrides
-            .Property<&SceneBehaviorSettings::behaviorClass>("class")
-            .PropAttribute("displayName", String(u8"Behavior"))
-            .PropAttribute("description",
-                           String(u8"A SceneBehavior class (onStart, onUpdate, onFixedUpdate, onStop), "
-                                  u8"one per scene"))
+            // v2: hash-keyed Level property overrides; v3: the behavior named by its language and key,
+            // which the scene-settings inspector picks through its own row (LevelScriptSource)
+            .DataVersion(3)
+            .ReadsDataVersionsFrom(2)
             .Property<&SceneBehaviorSettings::enabled>("enabled")
             .PropAttribute("displayName", String(u8"Enabled"));
     }
@@ -285,7 +284,7 @@ namespace engine::behavior
             "emit", {"name"});
         builder.Method<static_cast<void (SceneBehaviorsFacade::*)(String, Variant) const>(&SceneBehaviorsFacade::emit)>(
             "emit", {"name", "payload"});
-        builder.Method<&SceneBehaviorsFacade::addBehavior>("addBehavior", {"entity", "behaviorClass"});
+        builder.Method<&SceneBehaviorsFacade::addBehavior>("addBehavior", {"entity", "language", "key"});
         builder.Constructor(); // some backends only materialize constructible foreign classes
     }
 

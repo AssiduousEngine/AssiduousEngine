@@ -74,7 +74,7 @@ TEST_CASE("engine.composition: the scan reaches the assets a script's properties
     RemoveTree();
     foundation::vfs::NativeFileSystem mount(kRoot, DefaultAllocator());
     content::ContentDatabase db(DefaultAllocator(), mount, BinarySerializerFactory(), u8".rasset");
-    const Guid dropper(StringView(u8"7a1c0de4-2f3a-4c6e-9d10-7a8b9c0d1e01"));
+    const foundation::script::BehaviorClassKey dropper{String(u8"luau"), String(u8"Scripts/Dropper.luau")};
     const Guid pickup(StringView(u8"7a1c0de4-2f3a-4c6e-9d10-7a8b9c0d1e02"));
     const Guid theme(StringView(u8"7a1c0de4-2f3a-4c6e-9d10-7a8b9c0d1e03"));
     const Guid unused(StringView(u8"7a1c0de4-2f3a-4c6e-9d10-7a8b9c0d1e04"));
@@ -86,7 +86,7 @@ TEST_CASE("engine.composition: the scan reaches the assets a script's properties
         const scene::EntityHandle spawner = author.CreateEntity(u8"Spawner");
         engine::behavior::BehaviorComponent& scripts = author.GetSystem<engine::behavior::BehaviorComponentManager>()->Add(spawner);
         engine::behavior::AttachedBehavior behavior;
-        behavior.behaviorClass.SetId(dropper);
+        behavior.SetClass(dropper);
         foundation::script::BehaviorPropertyValue drop;
         drop.kind = foundation::script::BehaviorPropertyType::Asset;
         drop.guid = pickup;
@@ -118,7 +118,7 @@ TEST_CASE("engine.composition: the scan reaches the assets a script's properties
         }
         return false;
     };
-    CHECK(has(dropper)); // the script it binds
+    CHECK(has(dropper.Id())); // the class it binds, by the id its key makes (an export ships every code product)
     CHECK(has(pickup));  // the prefab a behaviour's override names
     CHECK(has(theme));   // the asset the Level's override names
     CHECK_FALSE(has(unused)); // an entity override names no asset
@@ -136,7 +136,7 @@ TEST_CASE("engine.composition: the scan reaches the assets a placed prefab's ove
     RemoveTree();
     foundation::vfs::NativeFileSystem mount(kRoot, DefaultAllocator());
     content::ContentDatabase db(DefaultAllocator(), mount, BinarySerializerFactory(), u8".rasset");
-    const Guid dropper(StringView(u8"8b1c0de4-2f3a-4c6e-9d10-7a8b9c0d1e01"));
+    const foundation::script::BehaviorClassKey dropper{String(u8"luau"), String(u8"Scripts/Dropper.luau")};
     const Guid inPrefab(StringView(u8"8b1c0de4-2f3a-4c6e-9d10-7a8b9c0d1e02"));
     const Guid onPlacement(StringView(u8"8b1c0de4-2f3a-4c6e-9d10-7a8b9c0d1e03"));
     const u64 drop = foundation::script::BehaviorPropertyNameHash(u8"drop");
@@ -156,7 +156,7 @@ TEST_CASE("engine.composition: the scan reaches the assets a placed prefab's ove
         engine::AddAllSceneManagers(author);
         const scene::EntityHandle body = author.CreateEntity(u8"Body");
         engine::behavior::AttachedBehavior behavior;
-        behavior.behaviorClass.SetId(dropper);
+        behavior.SetClass(dropper);
         behavior.SetOverride(drop, asset(inPrefab));
         author.GetSystem<engine::behavior::BehaviorComponentManager>()->Add(body).behaviors.PushBack(Move(behavior));
         MemoryStream payload;
@@ -200,6 +200,6 @@ TEST_CASE("engine.composition: the scan reaches the assets a placed prefab's ove
         return false;
     };
     CHECK(has(onPlacement)); // the asset the placement's override names
-    CHECK(has(dropper));     // the script the placement binds
+    CHECK(has(dropper.Id())); // the class the placement binds, by the id its key makes
     RemoveTree();
 }

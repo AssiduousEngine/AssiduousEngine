@@ -76,6 +76,8 @@ export namespace engine::behavior
     struct AttachedBehavior
     {
         // Authored:
+        foundation::script::BehaviorClassKey classKey; // the behavior, by its language and key
+        // Its cooked class, under the id its key makes (a stored version 1 named the id alone).
         foundation::resource::Ref<BehaviorClass> behaviorClass;
         bool enabled = true;
         f32 updateInterval = 0.0f; // seconds between onUpdate calls; <=0 means every tick.
@@ -93,6 +95,17 @@ export namespace engine::behavior
                                       // (runtime only)
         bool faulted = false;         // a fault disables the one behavior (cleared by reload)
         f32 updateAccumulator = 0.0f; // time banked toward the next throttled onUpdate
+
+        /// Names the behavior `key`: its class is the one under the id the key makes (unbound).
+        void SetClass(foundation::script::BehaviorClassKey key)
+        {
+            // The same key keeps the class it has bound (a re-read, an undo), which a reset would drop.
+            if (key == classKey && behaviorClass.id == key.Id())
+                return;
+            behaviorClass = foundation::resource::Ref<BehaviorClass>{};
+            behaviorClass.SetId(key.Id());
+            classKey = Move(key);
+        }
 
         [[nodiscard]] const BehaviorPropertyOverride* FindOverride(u64 nameHash) const
         {
@@ -130,9 +143,23 @@ export namespace engine::behavior
         }
     };
 
+    // Version 2 names the behavior by its language and key; version 1 named its class asset's id,
+    // which reads into the class alone, for the editor to name by its key.
     inline void Serialize(ISerializer& ar, AttachedBehavior& b)
     {
-        foundation::core::Serialize(ar, "class", b.behaviorClass);
+        if (ar.Mode() == SerializeMode::Read && ar.Version() == 1)
+        {
+            foundation::core::Serialize(ar, "class", b.behaviorClass);
+        }
+        else
+        {
+            foundation::core::Serialize(ar, "language", b.classKey.language);
+            foundation::core::Serialize(ar, "class", b.classKey.key);
+            if (ar.Mode() == SerializeMode::Read)
+            {
+                b.SetClass(Move(b.classKey));
+            }
+        }
         foundation::core::Serialize(ar, "enabled", b.enabled);
         foundation::core::Serialize(ar, "updateInterval", b.updateInterval);
         foundation::core::Serialize(ar, "overrides", b.overrides); // count-prefixed array scope

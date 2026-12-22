@@ -939,13 +939,13 @@ export namespace engine::behavior
         /// entity has none. Deferred because a behaviour asking for
         /// it is running inside the very array it would grow. False for a stale entity or a nil
         /// id; an id naming no class leaves a behaviour that never starts, as an authored one.
-        bool QueueBehavior(scene::EntityHandle entity, const Guid& scriptClass)
+        bool QueueBehavior(scene::EntityHandle entity, foundation::script::BehaviorClassKey key)
         {
-            if (m_scene == nullptr || !m_scene->IsValid(entity) || scriptClass.IsNil())
+            if (m_scene == nullptr || !m_scene->IsValid(entity) || key.IsEmpty())
             {
                 return false;
             }
-            m_pendingBehaviors.PushBack(PendingBehavior{entity, scriptClass});
+            m_pendingBehaviors.PushBack(PendingBehavior{entity, Move(key)});
             return true;
         }
 
@@ -1505,7 +1505,7 @@ export namespace engine::behavior
         struct PendingBehavior
         {
             scene::EntityHandle entity;
-            Guid scriptClass;
+            foundation::script::BehaviorClassKey key;
         };
 
         void AddPendingBehaviors()
@@ -1525,7 +1525,7 @@ export namespace engine::behavior
                 (m_host != nullptr && m_host->Binding().resolveResources)
                     ? m_host->Binding().resolveResources()
                     : nullptr;
-            for (const PendingBehavior& request : pending)
+            for (PendingBehavior& request : pending)
             {
                 if (!m_scene->IsValid(request.entity))
                 {
@@ -1537,7 +1537,7 @@ export namespace engine::behavior
                     component = &components->Add(request.entity);
                 }
                 AttachedBehavior behavior;
-                behavior.behaviorClass.SetId(request.scriptClass);
+                behavior.SetClass(Move(request.key));
                 if (resources != nullptr)
                 {
                     behavior.behaviorClass.Bind(*resources);
@@ -1611,12 +1611,13 @@ export namespace engine::behavior
             events.scene = scene;
             events.emit(Move(name), Move(payload));
         }
-        /// A behaviour of the class (a script asset id) on the entity, started on the next tick.
-        bool addBehavior(Entity entity, Guid scriptClass) const
+        /// A behaviour on the entity, started on the next tick: the one `key` names in `language` (a
+        /// script's path within Code/, a C# class's full type name, a native class's reflected name).
+        bool addBehavior(Entity entity, String language, String key) const
         {
             EntityBehaviorSystem* system = System();
             return system != nullptr && entity.scene == scene &&
-                   system->QueueBehavior(entity.Handle(), scriptClass);
+                   system->QueueBehavior(entity.Handle(), foundation::script::BehaviorClassKey{Move(language), Move(key)});
         }
 
         // The scene's own, read by scripts as a property of the scene (ExtendScene).
@@ -1638,7 +1639,20 @@ export namespace engine::behavior
     /// scene-settings inspector (reflected) with a script-asset Ref picker.
     struct SceneBehaviorSettings
     {
-        resource::Ref<BehaviorClass> behaviorClass; // the scene behavior (a cooked script asset); nil means none
+        /// Names the behavior `key`: its class is the one under the id the key makes (unbound).
+        void SetClass(foundation::script::BehaviorClassKey key)
+        {
+            // The same key keeps the class it has bound (a re-read, an undo), which a reset would drop.
+            if (key == classKey && behaviorClass.id == key.Id())
+                return;
+            behaviorClass = resource::Ref<BehaviorClass>{};
+            behaviorClass.SetId(key.Id());
+            classKey = Move(key);
+        }
+
+        foundation::script::BehaviorClassKey classKey; // the scene behavior, by its language and key; empty: none
+        // Its cooked class, under the id its key makes (a stored version 2 or before named the id alone).
+        resource::Ref<BehaviorClass> behaviorClass;
         bool enabled = true;
         // Hash-keyed property overrides (values differing from the Level class's harvested
         // defaults): the same default-diff model as a behavior's overrides, one set per scene.
@@ -1682,7 +1696,21 @@ export namespace engine::behavior
 
     inline void SerializeSceneScriptSettings(ISerializer& ar, SceneBehaviorSettings& s)
     {
-        foundation::core::Serialize(ar, "class", s.behaviorClass);
+        // Version 3 names the behavior by its language and key; before, its class asset's id, which
+        // reads into the class alone, for the editor to name by its key.
+        if (ar.Mode() == SerializeMode::Read && (ar.Version() == 1 || ar.Version() == 2)) // 0: the current layout
+        {
+            foundation::core::Serialize(ar, "class", s.behaviorClass);
+        }
+        else
+        {
+            foundation::core::Serialize(ar, "language", s.classKey.language);
+            foundation::core::Serialize(ar, "class", s.classKey.key);
+            if (ar.Mode() == SerializeMode::Read)
+            {
+                s.SetClass(Move(s.classKey));
+            }
+        }
         foundation::core::Serialize(ar, "enabled", s.enabled);
         // Level property overrides (when empty, the class defaults apply).
         foundation::core::Serialize(ar, "overrides", s.overrides); // count-prefixed array scope
