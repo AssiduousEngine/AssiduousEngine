@@ -17,6 +17,8 @@ export module foundation.core:guid;
 
 import :base;
 import :random;
+import :sha256;
+import :span;
 import :string;
 
 export namespace foundation::core
@@ -63,6 +65,33 @@ export namespace foundation::core
             }
             out = Tagged(Guid{words[0], words[1]});
             return true;
+        }
+
+        // A name's GUID within `space` (RFC 9562's name-based form over SHA-256, version 8): the
+        // same space and name give the same id on every machine, so a thing named by text (a
+        // behavior's key) has an id without anyone storing one.
+        [[nodiscard]] static Guid FromName(const Guid& space, StringView name) noexcept
+        {
+            byte prefix[16];
+            for (usize i = 0; i < 8; ++i)
+            {
+                prefix[i] = static_cast<byte>(space.high >> (56 - 8 * i));
+                prefix[8 + i] = static_cast<byte>(space.low >> (56 - 8 * i));
+            }
+            Sha256 hash;
+            hash.Update(Span<const byte>(prefix, 16));
+            hash.Update(Span<const byte>(reinterpret_cast<const byte*>(name.Data()), name.Size()));
+            const Sha256Digest digest = hash.Finish();
+            u64 high = 0;
+            u64 low = 0;
+            for (usize i = 0; i < 8; ++i)
+            {
+                high = (high << 8) | digest.bytes[i];
+                low = (low << 8) | digest.bytes[8 + i];
+            }
+            high = (high & 0xFFFFFFFFFFFF0FFFull) | 0x0000000000008000ull;
+            low = (low & 0x3FFFFFFFFFFFFFFFull) | 0x8000000000000000ull;
+            return Guid{high, low};
         }
 
         // Canonical lowercase 8-4-4-4-12 form into `out` (36 chars + null).

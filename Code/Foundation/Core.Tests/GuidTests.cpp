@@ -51,6 +51,19 @@ TEST_CASE("guid: generation from system entropy is unpredictable and v4-tagged")
     CHECK(((first.low >> 62) & 0x3) == 0x2);
 }
 
+TEST_CASE("guid: a name's guid is RFC 9562's SHA-256 form, the same for the same space and name")
+{
+    // RFC 9562, Appendix B.2: the DNS namespace and "www.example.com".
+    const Guid dns(StringView(u8"6ba7b810-9dad-11d1-80b4-00c04fd430c8"));
+    const Guid named = Guid::FromName(dns, u8"www.example.com");
+    CHECK(named == Guid(StringView(u8"5c146b14-3c52-8afd-938a-375d0df1fbf6")));
+    CHECK(Guid::FromName(dns, u8"www.example.com") == named);
+    CHECK(Guid::FromName(dns, u8"www.example.org") != named);
+    CHECK(Guid::FromName(Guid{1, 2}, u8"www.example.com") != named);
+    CHECK(((named.high >> 12) & 0xF) == 0x8);
+    CHECK(((named.low >> 62) & 0x3) == 0x2);
+}
+
 TEST_CASE("guid: ToChars / TryParse round-trip")
 {
     Random rng(2025);
