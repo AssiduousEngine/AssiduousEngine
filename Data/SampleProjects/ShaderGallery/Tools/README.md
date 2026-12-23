@@ -12,9 +12,10 @@ editor with the project open and its MCP server on (`Tools.Editor Data/SamplePro
    the knot, the rock, the water and the flag; then `importmodels.py` imports them into Models.
 2. `controls.py`: the input map (Controls), made the project's default.
 3. `ui.py`: the lesson list on the engine GUI (`ui/Gallery.xml` over `ui/GallerySheet.css`) and the
-   camera's script (`scripts/Gallery.as`, from `scripts/Gallery.as.in`), written from the lessons
-   table; then `importscripts.py` checks the list with `gui_validate`, imports all three and makes
-   the sheet the project's GUI sheet.
+   camera's script (`Code/Scripts/Gallery.as`, from `Gallery.as.in`), written from the lessons
+   table; then `importui.py` checks the list with `gui_validate`, imports the list and its sheet and
+   makes the sheet the project's GUI sheet. The script names the list by its id: on a new project,
+   run `ui.py` once more after `importui.py`.
 4. `shaders.py`: each lesson's shader (`shaders/NN_Name.hlsl`, checked with `shader_validate`,
    imported into Shaders) and its material (Materials/<Name>, put on the shader with
    `material_set_shader`, its parameters and textures set), then a cook.

@@ -12,7 +12,7 @@ import math, os, random, sys
 from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from scenegen import Doc, mcp, pitch
+from scenegen import Doc, code, mcp, pitch
 
 GEN = os.path.join(HERE, "generated", "Effects")
 
@@ -40,11 +40,9 @@ def main():
     path = os.path.join(GEN, "Track.png")
     track_texture(path)
     texture = mcp("asset_import", {"source": path, "group": "Effects", "importer": "Texture"})["guid"]
-    assets = mcp("asset_list", {})["assets"]
-    script = next(a["guid"] for a in assets if a["type"] == "ScriptClassAsset" and a["name"] == "TrackMark")
     d = Doc("TrackMark")
     root = d.entity("TrackMark")
-    d.script(root, (script, {}))
+    d.script(root, (code("TrackMark"), {}))
     mark = d.entity("Decal", (0, 0.4, 0), pitch(90), parent=root)  # +Z down onto the snow
     d.add(mark, "decal", texture=texture, size={"x": 0.34, "y": 1.9, "z": 1.2},
           color={"r": 1.0, "g": 1.0, "b": 1.0, "a": 0.85})

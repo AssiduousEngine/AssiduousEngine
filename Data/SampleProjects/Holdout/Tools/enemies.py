@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """enemies.py: the enemy prefabs and the gunners' shot (Prefabs/), written through the MCP tools.
-Run after setup.py and importscripts.py (the classes they name); the waves (Game.cs) spawn them.
+Run after setup.py; the waves (Game.cs) spawn them.
 
 Each enemy's root is a navigation agent the size of a person, which moves it, with the Enemy
 behaviour set for its kind. Under it, Body is a kinematic capsule the shots hit (Combat finds the
@@ -15,7 +15,7 @@ and turned to look down -Z, the way the root faces.
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from scenegen import Doc, mcp, yaw, colour
+from scenegen import Doc, code, mcp, yaw, colour
 
 CHARACTER_SCALE = 0.8
 
@@ -31,7 +31,7 @@ def asset(type_name, name, group_suffix=None):
 
 def need(guid, what):
     if guid is None:
-        raise SystemExit("no %s: run setup.py and importscripts.py first" % what)
+        raise SystemExit("no %s: run setup.py first" % what)
     return guid
 
 
@@ -41,7 +41,7 @@ def enemy(name, character, overrides, size=1.0):
     root = d.entity(name)
     d.add(root, "navigation.Agent", radius=0.4 * size, height=1.8 * size, maxSpeed=4.0, maxAcceleration=12.0,
           avoidOthers=True)
-    d.behavior(root, (need(asset("ScriptClassAsset", "Enemy"), "Enemy"), overrides))
+    d.behavior(root, (code("Enemy"), overrides))
     body = d.entity("Body", (0.0, 0.9 * size, 0.0), parent=root)
     d.add(body, "physics.RigidBody", motion=1, layer=2, shape=2, radius=0.35 * size, halfHeight=0.55 * size)
     d.instance(model, (0.0, 0.0, 0.0), yaw(180.0), (CHARACTER_SCALE * size,) * 3, parent=root)
@@ -54,7 +54,7 @@ def shot():
     d = Doc("Shot")
     root = d.entity("Shot", scale=(0.16, 0.16, 0.16))
     d.add(root, "mesh", mesh=sphere, color=colour(1.0, 0.6, 0.2))
-    d.behavior(root, (need(asset("ScriptClassAsset", "Projectile"), "Projectile"), {}))
+    d.behavior(root, (code("Projectile"), {}))
     glow = d.entity("Glow", parent=root)
     d.add(glow, "light", type=1, color=colour(1.0, 0.55, 0.2), intensity=4.0, range=3.0)
     print("Shot", d.write(asset("PrefabDocument", "Shot"), prefab=True, group="Prefabs"))

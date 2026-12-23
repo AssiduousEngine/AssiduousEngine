@@ -21,12 +21,10 @@ scripts drive them; none of this is game content.
 - `ui/*.xml` + `ui/PaperKidSheet.css` + `importui.py`: the screens on the engine GUI (Title, Hud,
   Cleared, Failed, GameOver, Pause, Settings) and the sheet that gives them the morning edition's
   look, the project's GUI sheet; `importui.py` checks each with `gui_validate`, imports them and
-  cooks. The game script names the screens by id (`"{{{Title}}}"`, a braced id), so run
-  `render.py PaperKidGame` after their first import.
-- `scripts/*.as` + `render.py`: the game's scripts with `{{AssetName}}` placeholders;
-  `render.py <Name>...` fills in the asset ids, writes it over the project's copy under `Code/` and compile-checks it.
-  A name several assets answer to (each model's Walk clip) is refused: such an asset is a
-  behaviour property, set where the prefab or scene is built.
+  cooks. The game script names the screens by id (`"{<id>}"`, a braced id), which a re-import keeps.
+- The game's scripts are code under `Code/`, edited there; they name assets by their ids, and an
+  asset several answer to by name (each model's Walk clip) is a behaviour property instead, set where
+  the prefab or scene is built. `code()` in `pkgen.py` names a script's behavior by its file.
 - `anim.py`: the property-animation clips (the marker's bob, the porch mat's pulse) and the
   throw guides' glowing unlit material, written through `asset_data_write`; `kit.py` puts them
   on the delivery zone's pieces and the AimDot and TargetRing prefabs.

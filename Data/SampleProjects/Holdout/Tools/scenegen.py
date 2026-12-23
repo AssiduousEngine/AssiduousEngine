@@ -6,6 +6,24 @@ import json, math, os, sys, uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NIL = "00000000-0000-0000-0000-000000000000"
+
+CODE = os.path.join(os.path.dirname(HERE), "Code")
+LANGUAGES = {".as": "angelscript", ".luau": "luau", ".cs": "csharp"}
+
+
+def code(name):
+    """A behavior by its script's name, as scenes name it: (language, key), the key the script's path
+    under Code/, or a C# class's name."""
+    for folder, dirs, files in os.walk(CODE):
+        dirs[:] = sorted(d for d in dirs if d not in ("obj", "bin") and not d.startswith("."))
+        for f in sorted(files):
+            stem, ext = os.path.splitext(f)
+            if stem == name and ext in LANGUAGES:
+                if LANGUAGES[ext] == "csharp":
+                    return "csharp", name
+                return LANGUAGES[ext], os.path.relpath(os.path.join(folder, f), CODE).replace(os.sep, "/")
+    raise SystemExit("no script named %s under %s" % (name, CODE))
+
 _schemas = {}
 
 sys.path.insert(0, HERE)
@@ -128,14 +146,14 @@ class Doc:
         self.components.append(record(owner, wire, **values))
 
     def behavior(self, owner, *behaviors):
-        """behaviors: (behavior class guid, {property: value}) pairs."""
-        items = ['<string name="class">%s</string><bool name="enabled">true</bool><f32 name="updateInterval">0</f32>'
-                 '<array name="overrides" count="%d">%s</array>' % (g, len(o), "".join(override(k, v) for k, v in o.items()))
+        """behaviors: (behavior, {property: value}) pairs, a behavior (language, key) as code() gives."""
+        items = ['<string name="language">%s</string><string name="class">%s</string><bool name="enabled">true</bool><f32 name="updateInterval">0</f32>'
+                 '<array name="overrides" count="%d">%s</array>' % (g[0], g[1], len(o), "".join(override(k, v) for k, v in o.items()))
                  for g, o in behaviors]
         self.components.append(record(owner, "behavior", behaviors=items))
 
-    def scene_behavior(self, guid, **overrides):
-        self.settings.append(settings("sceneBehavior", **{"class": guid},
+    def scene_behavior(self, behavior, **overrides):
+        self.settings.append(settings("sceneBehavior", **{"language": behavior[0], "class": behavior[1]},
                                       overrides=[override(k, v) for k, v in overrides.items()]))
 
     def instance(self, prefab, pos=(0, 0, 0), rot=(0, 0, 0, 1), scale=(1, 1, 1), parent=None, ops=()):

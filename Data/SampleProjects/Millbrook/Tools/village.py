@@ -19,7 +19,7 @@ Run with the editor open on the project and its MCP server on, after importmodel
 import math, os, random, sys
 import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from scenegen import Doc, mcp, yaw, pitch
+from scenegen import Doc, code, mcp, yaw, pitch
 from look import look
 
 SCALE = 2.0  # metres to a kit cell
@@ -251,9 +251,9 @@ class Village:
         self.d.entity("Camera", (x * SCALE, 7.0, z * SCALE + 7.0), pitch(-38.0), eid=cam)
         self.d.add(cam, "camera", fovYRadians=0.9)
         clip = lambda name: ("asset", asset("AnimationClipAsset", name, group))
-        self.d.script(e, (asset("ScriptClassAsset", "Player"), {"camera": ("entity", cam), "idleClip": clip("idle"),
+        self.d.script(e, (code("Player"), {"camera": ("entity", cam), "idleClip": clip("idle"),
                                                                 "walkClip": clip("walk"), "runClip": clip("sprint")}))
-        self.d.script(cam, (asset("ScriptClassAsset", "CameraRig"), {"target": ("entity", e), "distance": 6.0,
+        self.d.script(cam, (code("CameraRig"), {"target": ("entity", e), "distance": 6.0,
                                                                      "height": 5.0, "lookHeight": 1.0}))
         return e
 

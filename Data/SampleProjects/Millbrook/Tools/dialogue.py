@@ -14,7 +14,7 @@
   (Plugins/dialogue/DialogueBox and DialogueBoxSheet, the plugin's content).
 
 Run with the editor open on the project, after village.py, sounds.py, sequences.py and
-importscripts.py; then checks every file with dialogue_validate.
+importui.py; then checks every file with dialogue_validate.
 """
 import os, sys
 import xml.etree.ElementTree as ET

@@ -27,8 +27,6 @@ ROW = [
     ("Backward", 4.0, -0.25, (0, 1, 0), (0.65, 0.35, 0.85), 2.3),
 ]
 BOB_HEIGHT = 0.3
-# The Engine part's native behaviors, each an asset named like its class.
-NATIVE_BEHAVIORS = ["Bobber", "Showcase", "NativeGame"]
 CAROUSEL_ARMS = 4
 CAROUSEL_RADIUS = 2.0
 
@@ -50,10 +48,8 @@ def main():
     plane = primitive(meshes, "Plane")
     if "Welcome" not in assets("NoteAsset"):
         mcp("asset_create", {"creator": "Native Sample Note", "name": "Welcome"})
-    natives = assets("NativeBehaviorAsset")
-    for name in NATIVE_BEHAVIORS:
-        if name not in natives:
-            natives[name] = mcp("asset_create", {"creator": "Native Behavior", "name": name})["guid"]
+    # The Engine part's native behaviors, by name: (language, key), the key the class's qualified name.
+    natives = {n["name"]: ("native", n["className"]) for n in mcp("native_behavior_list", {})["classes"]}
     scenes = assets("SceneDocument")
 
     d = Doc("Spinners")
@@ -87,7 +83,8 @@ def main():
     d.add(cam, "camera")
 
     guid = d.write(scenes.get("Spinners"), group="Scenes")
-    mcp("project_settings_set", {"defaultSceneId": guid, "runBehaviorId": natives["NativeGame"]})
+    mcp("project_settings_set", {"defaultSceneId": guid, "runBehaviorLanguage": "native",
+                                 "runBehaviorClass": natives["NativeGame"][1]})
     print("Spinners", guid)
 
 

@@ -23,10 +23,11 @@ in `generated/` (gitignored); the imported copies live in the project's `Sources
 4. **Sounds and sequences**: `sounds.py` generates the sounds and the fair's tune into `Audio/`;
    `sequences.py` writes `CartRolls` (the cart into the square) and `FairOpens` (the ending) through
    `sequence_edit`.
-5. **Scripts and screens**: `importscripts.py` imports the screens (`ui/*.xml`, styled by
-   `ui/MillbrookSheet.css`, the project's GUI sheet) and `scripts/*.as`, filling each
-   `{{Type:Name}}` with that asset's id, and makes `Millbrook.as` (the game: the title, talking,
-   the commands, the pause menu, the ending, the credits, the three save slots) the startup script. The rest: the player
+5. **Scripts and screens**: `importui.py` imports the screens (`ui/*.xml`, styled by
+   `ui/MillbrookSheet.css`, the project's GUI sheet), filling each `{{Type:Name}}` with that asset's
+   id, and makes `Code/Scripts/Millbrook.as` (the game: the title, talking, the commands, the pause
+   menu, the ending, the credits, the three save slots) the run behavior. The scripts are code under
+   `Code/Scripts/`, edited there. The rest: the player
    (`Player`) and the quarter-turn camera (`CameraRig`).
 6. **The conversations**: `dialogue.py` imports `dialogue/*.dialogue` (Square, Bakery, Mill), writes
    the cast and the dialogue assets, sets the plugin's settings (the game's commands and flags, the
@@ -34,7 +35,7 @@ in `generated/` (gitignored); the imported copies live in the project's `Sources
    file with `dialogue_validate`.
 
 A change to a conversation is an edit to its file under `dialogue/` and a re-run of `dialogue.py`;
-a change to a script, of `importscripts.py <Name>`.
+a change to a script is an edit to its file under `Code/Scripts/`.
 
 `scenegen.py` (the scene document writer) and `mcp.py` (the MCP client) are the helpers the others
 share.

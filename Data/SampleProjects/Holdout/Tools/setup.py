@@ -90,10 +90,6 @@ def main():
         print(mcp.call("project_create", {"directory": mcp.PROJECT, "name": "Holdout"}))
         print(mcp.call("project_open", {"directory": mcp.PROJECT}))
 
-    assets = mcp.call("asset_list", {})["assets"]
-    if not any(a["type"] == "ScriptAssemblyAsset" for a in assets):
-        print("C# project", mcp.call("asset_create", {"creator": "C# Project", "name": "Holdout"})["guid"])
-
     for folder, names, group in PARTS:
         for name in names:
             original = os.path.join(kit, folder, "glTF", name + ".gltf")

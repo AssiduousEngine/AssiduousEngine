@@ -19,11 +19,11 @@ watched. Each script's header says what it makes and what it needs first. Genera
    the right stick), fire, jump, sprint, reload, the weapons and pause.
 4. `sounds.py --kenney <folder>`: the sounds (`Audio`). The three gunshots are made here; the rest
    are from Kenney's Impact Sounds, Interface Sounds and Sci-Fi Sounds (CC0), downloaded from
-   kenney.nl and unzipped into the folder given. Before `importscripts.py`, whose scripts name them.
-5. `importscripts.py`: the screens (`ui/*.xml` over `ui/HoldoutSheet.css`, each checked with
-   `gui_validate`, the sheet made the project's GUI sheet) and the C# (`scripts/*.cs`) imported and
-   cooked, `Game.cs` made the startup script. A `{{GUI:Hud}}` (or Scene, Prefab, Audio, Clip) in a
-   script is filled with that asset's id first. The C#:
+   kenney.nl and unzipped into the folder given. Before `importui.py`.
+5. `importui.py`: the screens (`ui/*.xml` over `ui/HoldoutSheet.css`, each checked with
+   `gui_validate`, the sheet made the project's GUI sheet) imported and cooked, the class `Game` made
+   the run behavior. The C# is code under `Code/` (`Code/Holdout.csproj` builds every `.cs` there into
+   one assembly), edited there; it names assets by their ids:
    - `Game.cs`: the title, the waves, the HUD, pause and the end of a run.
    - `Player.cs`: first-person look and movement on the character body, and its health.
    - `Weapon.cs` and `Arsenal.cs`: the three weapons, hitscan from the eye, reloads and the muzzle's flash.
