@@ -179,8 +179,8 @@ namespace
     }
 }
 
-TEST_CASE("integration.mcp: script_create - starter-seeded asset, unique names, and the "
-          "create->validate loop")
+TEST_CASE("integration.mcp: script_create - a starter-seeded file named by its key, unique names, "
+          "and the create->validate loop")
 {
     RemoveDirectoryRecursive(u8"mcp_script_project");
     RegisterLanguageCooks();
@@ -214,7 +214,7 @@ TEST_CASE("integration.mcp: script_create - starter-seeded asset, unique names, 
         (void)ScCall(server, u8"project_open", Move(a), true);
     }
 
-    // Create a Luau behavior; the starter lands on disk and the asset records it.
+    // Create a Luau behavior; the starter lands on disk, and its key is its path within Code/.
     JsonValue created;
     {
         JsonValue a = JsonValue::MakeObject();
@@ -222,8 +222,9 @@ TEST_CASE("integration.mcp: script_create - starter-seeded asset, unique names, 
         a.Set(u8"language", JsonValue::MakeString(u8"luau"));
         created = ScCall(server, u8"script_create", Move(a), true);
     }
-    CHECK(created.Get(u8"name").AsString() == StringView(u8"Mover"));
+    CHECK(created.Get(u8"key").AsString() == StringView(u8"Mover.luau"));
     CHECK(created.Get(u8"fileName").AsString() == StringView(u8"Code/Mover.luau")); // a new script is in Code/
+    CHECK_FALSE(created.Has(u8"guid")); // no asset
     const String sourceFile(created.Get(u8"sourceFile").AsString());
     REQUIRE(FileExists(sourceFile.AsView()));
     CHECK(sourceFile.AsView().Contains(u8"/Code/Mover.luau"));
@@ -238,18 +239,34 @@ TEST_CASE("integration.mcp: script_create - starter-seeded asset, unique names, 
         a.Set(u8"source", JsonValue::MakeString(content));
         JsonValue validated = ScCall(server, u8"script_validate", Move(a), true);
         CHECK(validated.Get(u8"valid").AsBool() == true);
-        // The class is named after the asset, not NewBehavior.
+        // The class is named after the file, not NewBehavior.
         CHECK(validated.Get(u8"className").AsString() == StringView(u8"Mover"));
     }
 
-    // A second create with the same name gets a unique name and never overwrites.
+    // A second create with the same name gets a file of its own and never overwrites.
     {
         JsonValue a = JsonValue::MakeObject();
         a.Set(u8"name", JsonValue::MakeString(u8"Mover"));
         a.Set(u8"language", JsonValue::MakeString(u8"luau"));
         JsonValue second = ScCall(server, u8"script_create", Move(a), true);
-        CHECK(second.Get(u8"name").AsString() != StringView(u8"Mover"));
-        CHECK(second.Get(u8"guid").AsString() != created.Get(u8"guid").AsString());
+        CHECK(second.Get(u8"key").AsString() == StringView(u8"Mover.2.luau"));
+    }
+    // In a folder within Code/; one that leaves it is refused.
+    {
+        JsonValue a = JsonValue::MakeObject();
+        a.Set(u8"name", JsonValue::MakeString(u8"Wolf"));
+        a.Set(u8"language", JsonValue::MakeString(u8"luau"));
+        a.Set(u8"folder", JsonValue::MakeString(u8"Enemies"));
+        JsonValue wolf = ScCall(server, u8"script_create", Move(a), true);
+        CHECK(wolf.Get(u8"key").AsString() == StringView(u8"Enemies/Wolf.luau"));
+        CHECK(FileExists(String(wolf.Get(u8"sourceFile").AsString()).AsView()));
+    }
+    {
+        JsonValue a = JsonValue::MakeObject();
+        a.Set(u8"name", JsonValue::MakeString(u8"Wolf"));
+        a.Set(u8"language", JsonValue::MakeString(u8"luau"));
+        a.Set(u8"folder", JsonValue::MakeString(u8"../Outside"));
+        (void)ScCall(server, u8"script_create", Move(a), false);
     }
 }
 #endif

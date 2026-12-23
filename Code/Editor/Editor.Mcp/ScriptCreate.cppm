@@ -3,13 +3,11 @@
 
 // Editor::Mcp - :script_create partition
 //
-// script_create: seed a fresh script asset from the chosen backend's own starter (the language
-// cook's NewAssetTemplate, never hardcoded text), through the creation the editor's New Asset menu
-// and asset_create run (pipeline::CreateScriptInstance). The starter source is written to
-// Code/<name>.<ext> with the behavior's class named after the asset, and a ScriptClassAsset
-// envelope records {fileName, language} in the source database. The agent then edits the file
-// (the file is the truth), checks it with script_validate, and runs asset_cook to make the class
-// attachable.
+// script_create: seed a fresh script file from the chosen backend's own starter (the language
+// cook's NewAssetTemplate, never hardcoded text), written to Code/<folder>/<name>.<ext> with the
+// behavior's class named after the file (pipeline::CreateScriptFile). A script is its file: there
+// is no asset. The agent then edits the file, checks it with script_validate, and attaches it by
+// the key the tool answers.
 
 module;
 #include "Core/Prelude.h"
@@ -59,8 +57,7 @@ namespace editor::mcp::detail
 
 export namespace editor::mcp
 {
-    // Registers script_create against `server` (it writes into the open project's source DB and
-    // Code/ folder).
+    // Registers script_create against `server` (it writes into the open project's Code/ folder).
     inline void RegisterScriptCreateTool(foundation::mcp::McpServer& server,
                                          ProjectSession& session)
     {
@@ -70,23 +67,22 @@ export namespace editor::mcp
 
         server.RegisterTool(
             u8"script_create",
-            u8"Create a new script asset from the backend's starter: writes Code/<name>.<ext> "
-            u8"with the starter of a behavior of the kind asked, its class named after the "
-            u8"asset, and creates the script asset referencing it. Kinds: 'entity' (an "
-            u8"EntityBehavior, set on an entity's Behavior component), 'scene' (a "
-            u8"SceneBehavior, one per scene), 'run' (a RunBehavior, the project's run "
-            u8"behavior). Returns the asset guid and the source file path: edit the FILE to "
-            u8"write your gameplay code, use script_validate as the loop, then asset_cook to "
-            u8"make the class attachable.",
+            u8"Create a new script file from the backend's starter: writes "
+            u8"Code/<folder>/<name>.<ext> with the starter of a behavior of the kind asked, its "
+            u8"class named after the file. Kinds: 'entity' (an EntityBehavior, set on an entity's "
+            u8"Behavior component), 'scene' (a SceneBehavior, one per scene), 'run' (a "
+            u8"RunBehavior, the project's run behavior). Returns the behavior's key (what "
+            u8"behavior_add and the settings name it by) and the file: edit the FILE to write your "
+            u8"gameplay code and use script_validate as the loop. No cook is needed to attach it.",
             SchemaBuilder()
-                .Str(u8"name", u8"the asset name (also the source file stem)", true)
+                .Str(u8"name", u8"the file's stem, which names the class", true)
                 .Str(u8"language", u8"the script language: one whose plugin the project enables "
                                    u8"(angelscript, luau, csharp); an unknown one is refused with the list",
                      true)
                 .Enum(u8"kind", detail::BehaviorKindChoices(),
                       u8"the kind of behavior to seed (default entity)")
-                .Str(u8"group", u8"source-DB group path to place it in (slash-joined; "
-                                u8"default root)")
+                .Str(u8"folder", u8"the folder within Code/ to write it in (slash-joined; default "
+                                 u8"Code/ itself). A C# class goes in its project's folder")
                 .Build(),
                 foundation::mcp::ToolAnnotations::Creates(),
             [s](const JsonValue& args) -> ToolResult
@@ -95,8 +91,8 @@ export namespace editor::mcp
                 {
                     return Err(String(u8"no project is open (call project_open first)"));
                 }
-                const String requestedName = args.Get(u8"name").AsString();
-                if (requestedName.IsEmpty())
+                const String name = args.Get(u8"name").AsString();
+                if (name.IsEmpty())
                 {
                     return Err(String(u8"name must not be empty"));
                 }
@@ -112,37 +108,34 @@ export namespace editor::mcp
                 }
                 const foundation::script::BehaviorKind kind =
                     detail::ParseBehaviorKind(args.Get(u8"kind").AsString().AsView());
-
-                // The same creation File > New and asset_create run: the starter written to
-                // Code/, the behavior's class named after the asset, the asset pointing at the
-                // file.
-                pipeline::AssetCreationContext creation;
-                creation.root = s->project->SourceDb().RootGroup();
-                creation.picked = detail::ResolveGroupPath(creation.root,
-                                                           args.Get(u8"group").AsString().AsView());
-                creation.sources = &s->project->SourcesMount();
-                creation.name = requestedName.AsView();
-                content::Instance* instance = pipeline::CreateScriptInstance(
-                    creation, language.AsView(), backend->fileExtensions[0].AsView(), kind,
-                    pipeline::BehaviorBaseName(kind));
-                if (instance == nullptr)
+                const String folder = args.Get(u8"folder").AsString();
+                if (!folder.IsEmpty() && !PathStaysInside(folder.AsView()))
                 {
-                    return Err(Format(u8"could not create '{}': the source file under '{}' or the "
-                                      u8"asset did not write (log_read says which)",
-                                      requestedName.AsView(), s->project->CodeRoot().AsView()));
+                    return Err(Format(u8"folder '{}' is not a path within Code/", folder));
                 }
-                const String name(instance->Name());
-                // The file it wrote, as its asset names it (Code/<name>.<ext>, or .2 on a clash).
-                RefPtr<ISerializable> written = instance->ReadObject();
-                const auto* asset = Cast<pipeline::Asset>(written.Get());
-                const String fileName(asset != nullptr ? asset->fileName.View() : StringView{});
-                const String path = s->project->SourceFile(fileName.AsView());
+
+                const String fileName =
+                    pipeline::CreateScriptFile(s->project->SourcesMount(), language.AsView(), folder.AsView(), name.AsView(), kind);
+                if (fileName.IsEmpty())
+                {
+                    return Err(Format(u8"could not create '{}': the name is not one plain file name, or the file under '{}' "
+                                      u8"did not write (log_read says which)",
+                                      name.AsView(), s->project->CodeRoot().AsView()));
+                }
+                // The key the code gives it: its path within Code/ for a script, its class's name
+                // for a language whose classes build together (none until its project holds it).
+                String key;
+                for (const pipeline::CodeRecord& record : s->project->ListCode())
+                    if (record.asset && record.asset->fileName.View() == fileName.AsView() && !record.key.IsEmpty())
+                    {
+                        key = record.key;
+                        break;
+                    }
 
                 JsonValue out = JsonValue::MakeObject();
-                out.Set(u8"guid", detail::GuidToJson(instance->Id()));
-                out.Set(u8"name", JsonValue::MakeString(name));
+                out.Set(u8"key", JsonValue::MakeString(key));
                 out.Set(u8"language", JsonValue::MakeString(language));
-                out.Set(u8"sourceFile", JsonValue::MakeString(path));
+                out.Set(u8"sourceFile", JsonValue::MakeString(s->project->SourceFile(fileName.AsView())));
                 out.Set(u8"fileName", JsonValue::MakeString(fileName));
                 return out;
             });

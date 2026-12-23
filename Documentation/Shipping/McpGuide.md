@@ -435,9 +435,10 @@ never trust memorized signatures. A property is listed only when a script can us
 one of a type scripts have no form for (an asset reference, a skeletal animation's `clip`) is left out,
 and is changed through its facade instead (`scene.animation.setClip`); a list member binds as
 methods rather than a property. A member with `readOnly: true` (a network identity's
-`authority`, for one) reads and refuses assignment in every backend. `script_create` seeds a starter asset
-(`kind`: entity, scene or run behavior), then edit the returned source FILE, loop on
-`script_validate`, and `asset_cook` to make the class attachable. Their `language` is one the host
+`authority`, for one) reads and refuses assignment in every backend. `script_create` writes a starter file
+under `Code/` (`kind`: entity, scene or run behavior; `folder`: where within `Code/`) and answers
+its `key`; edit the returned source FILE, loop on `script_validate`, and attach it by the key (no
+cook is needed first). A script is its file: there is no script asset. Their `language` is one the host
 has a cook for; an unknown one is refused with the list. A script whose language's plugin the project
 does not enable is counted under `asset_cook`'s `skipped`, not `failed`: it is not broken, and the
 log names the plugin to enable. A script file may declare several

@@ -14,12 +14,41 @@ module script.pipeline;
 import foundation.core;
 import foundation.content;
 import foundation.script;
+import foundation.vfs; // NativeFileSystem: where a new script is written
 import pipeline.core;
 
 using namespace foundation::core;
 
 namespace pipeline
 {
+    String CreateScriptFile(const foundation::vfs::NativeFileSystem& sources, StringView languageId, StringView folder, StringView name,
+                            foundation::script::BehaviorKind kind)
+    {
+        IScriptLanguageCook* cook = ScriptLanguageCookRegistry::Get().FindByLanguage(languageId);
+        const foundation::script::ScriptBackendDesc* backend = foundation::script::ScriptBackendRegistry::Get().FindByLanguage(languageId);
+        if (cook == nullptr || backend == nullptr || backend->fileExtensions.IsEmpty() || !PathIsPlainComponent(name))
+        {
+            return String{};
+        }
+        const String inCode = folder.IsEmpty() ? String(kCodeGroup) : PathJoin(kCodeGroup, folder);
+        const StringView extension = backend->fileExtensions[0].AsView();
+        String fileName = PathJoin(inCode.AsView(), Format(u8"{}.{}", name, extension).AsView());
+        String path = sources.FullPath(fileName.AsView());
+        for (u32 n = 2; FileExists(path.AsView()); ++n)
+        {
+            fileName = PathJoin(inCode.AsView(), Format(u8"{}.{}.{}", name, n, extension).AsView());
+            path = sources.FullPath(fileName.AsView());
+        }
+        const String className = ClassNameFor(name, BehaviorBaseName(kind));
+        const String starter = cook->NewAssetTemplate(kind, className.AsView());
+        (void)CreateDirectories(PathParent(path.AsView()));
+        if (!WriteFile(path.AsView(), Span<const byte>(reinterpret_cast<const byte*>(starter.Data()), starter.Size())).IsOk())
+        {
+            return String{};
+        }
+        return fileName;
+    }
+
     foundation::content::Instance* CreateScriptInstance(const AssetCreationContext& context,
                                                         StringView languageId,
                                                         StringView extension, foundation::script::BehaviorKind kind,

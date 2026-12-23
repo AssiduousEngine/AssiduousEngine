@@ -85,6 +85,8 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   `native_behavior_list` answers no assets.
 - Editor: a script opens by its file in its code page, with its check, problems and API browser,
   wherever it is opened from.
+- MCP: `script_create` writes a file under Code/ (`folder` says where) and answers the behavior's
+  `key`; it makes no asset, and the behavior can be attached at once, before any cook.
 - Editor: the main window opens where it was left, at its size and maximized when it was; a
   first run opens it maximized over most of the primary screen.
 - MCP: `asset_cook`'s `unbuildable` counts only sources nothing can cook, as `project_health`'s does; scenes and prefabs, which ship as their sources hold them, are staged, and the cook tool says how many.

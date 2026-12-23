@@ -1754,6 +1754,13 @@ export namespace pipeline{
         }
     }
 
+    /// A new script: the language cook's starter for a behavior of `kind`, its class named for
+    /// `name`, written to "<name>.<extension>" in `folder` (a path within the project's code
+    /// folder; empty: its top), or to the first free "<name>.2.<extension>" on. Answers the file's
+    /// source path ("Code/Enemies/Wolf.luau"); empty when the language has no backend or cook, the
+    /// name is not one plain file name, or the write is refused.
+    [[nodiscard]] String CreateScriptFile(const foundation::vfs::NativeFileSystem& sources, StringView languageId, StringView folder,
+                                          StringView name, foundation::script::BehaviorKind kind);
     /// A new script asset: the language cook's starter for a behavior of `kind` written to the
     /// code folder as "<name>.<extension>" (its class named after the asset), and a
     /// ScriptClassAsset linking it with its language. Null when the language has no cook or a
