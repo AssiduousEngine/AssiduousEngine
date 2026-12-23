@@ -15,6 +15,12 @@
 // opens an asset or enters a group; Reveal shows an asset where it lives. Dragging the selection
 // carries its assets (AssetDrag) to a slot. The view is rebuilt when the database's shape changes,
 // whatever made the change, and when a cook changes the badges.
+//
+// The project's code folders are in the tree too, as they are on disk: Code first, then Content,
+// then Plugins. A code folder shows like a group: its folders and then its files on the right, the
+// breadcrumb following (Code > Enemies), the search looking in it and under it. A file opens where
+// the Code Editor preference says; New Script makes one in a folder under Code from its language's
+// starter. Code rows do not drag, rename or delete: a file's name is what names its behavior.
 module;
 #include "Core/Prelude.h"
 #include "Core/Reflection/Reflect.h"
@@ -35,6 +41,7 @@ import :name_prompt;         // NameRequest (a new group's or asset's name, aske
 import :asset_create_dialog; // AssetNames (the names a group or an asset may take)
 import :group_picker_dialog; // GroupPicker::ShownName
 import foundation.script;    // a code file's language, for its icon
+import script.pipeline;      // the languages a new script can be written in, and their projects
 
 using namespace foundation::core;
 
@@ -291,15 +298,10 @@ export namespace editor::app
                                                   if (self->m_building || !index.IsValid())
                                                       return;
                                                   if (content::Group* group = self->TreeGroupAt(index))
-                                                      self->Navigate(*group); // a code node shows nothing in the content
+                                                      self->Navigate(*group);
+                                                  else if (const editor::CodeEntry* folder = self->TreeCodeAt(index))
+                                                      (void)self->NavigateCode(folder->path.AsView());
                                               });
-                // A code file opens.
-                m_tree->SetOnActivated([self](gui::ModelIndex index)
-                                       {
-                                           const editor::CodeEntry* entry = self->TreeCodeAt(index);
-                                           if (entry != nullptr && !entry->isFolder)
-                                               self->OpenCode(entry->path.AsView(), false);
-                                       });
             }
             m_list = Find<gui::ListView>(u8"assets-content");
             if (m_list != nullptr)
@@ -338,7 +340,9 @@ export namespace editor::app
                 (void)m_tree->AddEventListener(gui::EventType::ContextMenu, [self](const gui::Event& e)
                                                {
                                                    if (const editor::CodeEntry* code = self->SelectedTreeCode())
-                                                       self->ShowCodeMenu(*self->m_tree, static_cast<const gui::MouseEvent&>(e).Position, *code);
+                                                       self->ShowCodeMenu(*self->m_tree, static_cast<const gui::MouseEvent&>(e).Position, code->path, true, true);
+                                                   else if (self->ShowsCode())
+                                                       self->ShowCodeMenu(*self->m_tree, static_cast<const gui::MouseEvent&>(e).Position, self->m_codeFolder, true, true);
                                                    else if (self->m_current != nullptr)
                                                        self->ShowGroupMenu(*self->m_tree, static_cast<const gui::MouseEvent&>(e).Position, *self->m_current, true);
                                                    e.Handled = true;
@@ -365,15 +369,18 @@ export namespace editor::app
             {
                 m_crumbs->SetOnNavigate([self](const gui::BreadcrumbItem& item)
                                         {
-                                            if (content::Group* group = self->GroupAt(item.Id.AsView()))
+                                            if (self->ShowsCode())
+                                                (void)self->NavigateCode(item.Id.AsView()); // the chain shown is the code folder's
+                                            else if (content::Group* group = self->GroupAt(item.Id.AsView()))
                                                 self->Navigate(*group);
                                         });
                 // Assets dropped on a segment move up into that group.
                 m_crumbs->SetSegmentDropTypes(AssetDrag::kType);
                 m_crumbs->SetOnSegmentDrop([self](const gui::BreadcrumbItem& item, const gui::DragPayload& payload, gui::DropEffect)
                                            {
-                                               if (content::Group* group = self->GroupAt(item.Id.AsView()))
-                                                   (void)self->Take(payload, *group);
+                                               content::Group* group = self->ShowsCode() ? nullptr : self->GroupAt(item.Id.AsView());
+                                           if (group != nullptr)
+                                               (void)self->Take(payload, *group);
                                            });
             }
             if (auto* search = Find<gui::TextField>(u8"assets-search"))
@@ -417,7 +424,11 @@ export namespace editor::app
             if (db != m_db || revision != m_dbRevision)
                 Rebuild();
             else if (code != m_codeTree || (code != nullptr && code->Version() != m_codeVersion))
+            {
                 BuildTree(); // the code folders changed on disk
+                if (ShowsCode())
+                    BuildRows();
+            }
             else if (cooked != m_cookRevision)
             {
                 m_cookRevision = cooked;
@@ -437,6 +448,7 @@ export namespace editor::app
                 m_rows.Clear();
                 m_db = db;
                 m_current = nullptr;
+                m_codeFolder = String{};
                 m_search = String{};
                 m_type = String{};
                 if (auto* search = Find<gui::TextField>(u8"assets-search"))
@@ -460,8 +472,30 @@ export namespace editor::app
             if (!Contains(&group))
                 return;
             m_current = &group;
+            m_codeFolder = String{};
             SelectTreeGroup(group);
             BuildRows();
+        }
+        /// Shows the code folder at `path` (within the project: Code, Code/Enemies, Plugins/...), as a
+        /// group shows: its folders, then its files. False when the code folders hold no such folder.
+        bool NavigateCode(StringView path)
+        {
+            const editor::CodeEntry* folder = m_codeTree != nullptr ? m_codeTree->Find(path) : nullptr;
+            if (folder == nullptr || !folder->isFolder)
+                return false;
+            m_codeFolder = String(path);
+            SelectTreeCode(path);
+            BuildRows();
+            return true;
+        }
+        /// The code folder shown (its path within the project); empty while a group is.
+        [[nodiscard]] StringView CodeFolder() const noexcept { return m_codeFolder.AsView(); }
+        [[nodiscard]] bool ShowsCode() const noexcept { return !m_codeFolder.IsEmpty(); }
+        /// Whether the type filter shows: it is the content's, hidden while a code folder is shown.
+        [[nodiscard]] bool ShowsTypeFilter() const
+        {
+            const auto* types = Find<gui::Button>(u8"assets-types");
+            return types != nullptr && types->IsDisplayed();
         }
         /// Shows the asset `id` where it lives: its group, with the asset selected and scrolled into
         /// view. False when the project has no such asset.
@@ -528,8 +562,12 @@ export namespace editor::app
         {
             if (row >= m_rows.Size())
                 return {};
+            if (!m_rows[row].codePath.IsEmpty())
+                return PathFilename(m_rows[row].codePath.AsView());
             return m_rows[row].group != nullptr ? m_rows[row].group->Name() : m_rows[row].instance->Name();
         }
+        /// A code row's path within the project (Code/Enemies/Boss.luau); empty for a group's or an asset's.
+        [[nodiscard]] StringView RowCodePath(usize row) const { return row < m_rows.Size() ? m_rows[row].codePath.AsView() : StringView{}; }
         [[nodiscard]] content::Group* RowGroup(usize row) const { return row < m_rows.Size() ? m_rows[row].group : nullptr; }
         [[nodiscard]] content::Instance* RowAsset(usize row) const { return row < m_rows.Size() ? m_rows[row].instance : nullptr; }
         /// Opens an asset's page, or enters a group (Enter, a double click).
@@ -537,7 +575,16 @@ export namespace editor::app
         {
             if (row < 0 || static_cast<usize>(row) >= m_rows.Size())
                 return;
-            if (content::Group* group = m_rows[static_cast<usize>(row)].group)
+            const Row& shown = m_rows[static_cast<usize>(row)];
+            if (!shown.codePath.IsEmpty())
+            {
+                const String path = shown.codePath; // navigating rebuilds the rows
+                if (shown.codeIsFolder)
+                    (void)NavigateCode(path.AsView());
+                else
+                    OpenCode(path.AsView(), false);
+            }
+            else if (content::Group* group = m_rows[static_cast<usize>(row)].group)
                 Navigate(*group);
             else if (content::Instance* instance = m_rows[static_cast<usize>(row)].instance; instance != nullptr && m_services.open)
                 m_services.open(*instance);
@@ -599,8 +646,11 @@ export namespace editor::app
         {
             content::Group* group = nullptr;       // a subgroup's row
             content::Instance* instance = nullptr; // an asset's row
+            String codePath;                       // a code folder's or file's row: its path within the project
+            bool codeIsFolder = false;
         };
         static constexpr u64 kGroupBit = 1ull << 62;
+        static constexpr u64 kCodeBit = 1ull << 63;
 
         // The rows as the list's model: an asset's item id comes from its guid, a group's from its
         // path.
@@ -629,15 +679,19 @@ export namespace editor::app
             }
             [[nodiscard]] static gui::ItemId IdOfRow(const Row& row)
             {
+                if (!row.codePath.IsEmpty())
+                    return (Hash<StringView>{}(row.codePath.AsView()) & ~(kGroupBit | kCodeBit)) | kCodeBit;
                 if (row.group != nullptr)
-                    return (Hash<StringView>{}(row.group->Path().AsView()) & ~(kGroupBit | (kGroupBit << 1))) | kGroupBit;
+                    return (Hash<StringView>{}(row.group->Path().AsView()) & ~(kGroupBit | kCodeBit)) | kGroupBit;
                 const Guid& id = row.instance->Id();
-                return (id.high ^ (id.low * 31u)) & ~(kGroupBit | (kGroupBit << 1));
+                return (id.high ^ (id.low * 31u)) & ~(kGroupBit | kCodeBit);
             }
-            // A row's name is edited in place (F2, the menu's Rename) to rename the asset or group.
+            // A row's name is edited in place (F2, the menu's Rename) to rename the asset or group; a
+            // code row's is not (its file's name is what names its behavior).
             [[nodiscard]] bool IsEditable(const gui::ModelIndex& index) const override
             {
-                return m_view.m_services.operations != nullptr && index.Row >= 0 && static_cast<usize>(index.Row) < m_view.m_rows.Size();
+                return m_view.m_services.operations != nullptr && index.Row >= 0 && static_cast<usize>(index.Row) < m_view.m_rows.Size() &&
+                       m_view.m_rows[static_cast<usize>(index.Row)].codePath.IsEmpty();
             }
             bool SetData(const gui::ModelIndex& index, const gui::Variant& value) override
             {
@@ -772,9 +826,10 @@ export namespace editor::app
             return guid.SubStr(0, Min(m_search.Size(), guid.Size())).ContainsIgnoreCase(m_search.AsView()) && m_search.Size() <= guid.Size();
         }
 
-        // Builds the tree: a node per group, the top one shown as Content, all expanded; then the
-        // code folders (Code, Plugins) as they are on disk, each folder open as the user left it, a
-        // code folder's top open the first time it shows.
+        // Builds the tree: the Code folder, then a node per group, the top one shown as Content, all
+        // expanded, then the Plugins folder; a code folder's folders as they are on disk (its files
+        // show on the right), each open as the user left it, a code folder's top open the first time
+        // it shows.
         void BuildTree()
         {
             if (m_tree == nullptr)
@@ -795,25 +850,30 @@ export namespace editor::app
             m_treeGroups.Clear();
             m_treeCode.Clear();
             m_treeCodeFolders.Clear();
-            if (content::ContentDatabase* db = Sources())
-                AddTreeGroup(*db->RootGroup(), gui::kTreeModelRoot);
             m_codeTree = m_services.code ? m_services.code() : nullptr;
             m_codeVersion = m_codeTree != nullptr ? m_codeTree->Version() : 0;
-            if (m_codeTree != nullptr)
-                for (const StringView folder : editor::CodeTree::Folders())
-                    if (const editor::CodeEntry* top = m_codeTree->Root(folder))
-                    {
-                        if (m_codeTopsShown.Insert(top->path))
-                            (void)m_codeOpen.Insert(top->path);
-                        AddTreeCode(*top, gui::kTreeModelRoot);
-                    }
+            const Span<const StringView> folders = editor::CodeTree::Folders();
+            for (usize i = 0; i < folders.Size(); ++i)
+            {
+                if (i == 1) // Content sits between Code and Plugins
+                    if (content::ContentDatabase* db = Sources())
+                        AddTreeGroup(*db->RootGroup(), gui::kTreeModelRoot);
+                if (const editor::CodeEntry* top = m_codeTree != nullptr ? m_codeTree->Root(folders[i]) : nullptr)
+                {
+                    if (m_codeTopsShown.Insert(top->path))
+                        (void)m_codeOpen.Insert(top->path);
+                    AddTreeCode(*top, gui::kTreeModelRoot);
+                }
+            }
             for (usize node = 0; node < m_treeGroups.Size(); ++node)
             {
                 const editor::CodeEntry* entry = m_treeCode[node];
                 m_tree->SetIdExpanded(static_cast<gui::ItemId>(node),
                                       m_treeGroups[node] != nullptr || (entry != nullptr && m_codeOpen.Contains(entry->path)));
             }
-            if (m_current != nullptr)
+            if (ShowsCode())
+                SelectTreeCode(m_codeFolder.AsView());
+            else if (m_current != nullptr)
                 SelectTreeGroup(*m_current);
             m_building = false;
         }
@@ -826,16 +886,17 @@ export namespace editor::app
             for (content::Group* child : group.Groups())
                 AddTreeGroup(*child, node);
         }
-        void AddTreeCode(const editor::CodeEntry& entry, i32 parent)
+        // A code folder's node, and its folders' under it.
+        void AddTreeCode(const editor::CodeEntry& folder, i32 parent)
         {
-            const i32 node = m_groupModel.AddNode(parent, entry.name.AsView());
-            m_groupModel.SetIcon(node, CodeIcon(entry));
+            const i32 node = m_groupModel.AddNode(parent, folder.name.AsView());
+            m_groupModel.SetIcon(node, CodeIcon(folder.name.AsView(), true));
             Pad(node);
-            m_treeCode[static_cast<usize>(node)] = &entry;
-            if (entry.isFolder)
-                m_treeCodeFolders[static_cast<usize>(node)] = entry.path;
-            for (const UniquePtr<editor::CodeEntry>& child : entry.children)
-                AddTreeCode(*child, node);
+            m_treeCode[static_cast<usize>(node)] = &folder;
+            m_treeCodeFolders[static_cast<usize>(node)] = folder.path;
+            for (const UniquePtr<editor::CodeEntry>& child : folder.children)
+                if (child->isFolder)
+                    AddTreeCode(*child, node);
         }
         // Both node tables reach `node`.
         void Pad(i32 node)
@@ -847,23 +908,44 @@ export namespace editor::app
                 m_treeCodeFolders.PushBack(String(m_allocator));
             }
         }
-        // A folder, a file a script language reads, or any other file.
-        [[nodiscard]] static StringView CodeIcon(const editor::CodeEntry& entry)
+        // A file's extension, lowercase; empty when it has none.
+        [[nodiscard]] static String ExtensionOf(StringView name)
         {
-            if (entry.isFolder)
-                return u8"Editor/Icons/folder.svg";
-            const StringView name = entry.name.AsView();
             usize dot = name.Size();
             while (dot > 0 && name[dot - 1] != utf8char('.'))
                 --dot;
             if (dot == 0 || dot == name.Size())
-                return u8"Editor/Icons/file.svg";
+                return String{};
             String extension(name.SubStr(dot, name.Size() - dot));
             for (usize i = 0; i < extension.Size(); ++i)
                 if (extension[i] >= utf8char('A') && extension[i] <= utf8char('Z'))
                     extension[i] = utf8char(extension[i] - utf8char('A') + utf8char('a'));
-            return foundation::script::ScriptBackendRegistry::Get().FindByExtension(extension.AsView()) != nullptr ? StringView(u8"Editor/Icons/script.svg")
-                                                                                                                      : StringView(u8"Editor/Icons/file.svg");
+            return extension;
+        }
+        // A folder, a file a script language reads, or any other file.
+        [[nodiscard]] static StringView CodeIcon(StringView name, bool isFolder)
+        {
+            if (isFolder)
+                return u8"Editor/Icons/folder.svg";
+            const String extension = ExtensionOf(name);
+            return !extension.IsEmpty() && foundation::script::ScriptBackendRegistry::Get().FindByExtension(extension.AsView()) != nullptr
+                       ? StringView(u8"Editor/Icons/script.svg")
+                       : StringView(u8"Editor/Icons/file.svg");
+        }
+        // What a code file is called in its row: its language's script, its language's project file,
+        // or a file.
+        [[nodiscard]] static String CodeKind(StringView name)
+        {
+            const String extension = ExtensionOf(name);
+            if (extension.IsEmpty())
+                return String(u8"File");
+            if (const foundation::script::ScriptBackendDesc* backend = foundation::script::ScriptBackendRegistry::Get().FindByExtension(extension.AsView()))
+                return Format(u8"{} Script", backend->displayName);
+            for (const foundation::script::ScriptBackendDesc& backend : foundation::script::ScriptBackendRegistry::Get().All())
+                if (const pipeline::IScriptAssemblyCook* build = pipeline::ScriptAssemblyCookRegistry::Get().FindByLanguage(backend.languageId.AsView());
+                    build != nullptr && extension.AsView() == build->ProjectExtension())
+                    return Format(u8"{} Project", backend.displayName);
+            return String(u8"File");
         }
         void SelectTreeGroup(const content::Group& group)
         {
@@ -871,14 +953,42 @@ export namespace editor::app
                 return;
             for (usize node = 0; node < m_treeGroups.Size(); ++node)
                 if (m_treeGroups[node] == &group)
+                    SelectTreeNode(node); // every group is open: each is an item
+        }
+        // Selects a code folder's node, opening the folders above it so it is an item.
+        void SelectTreeCode(StringView path)
+        {
+            if (m_tree == nullptr)
+                return;
+            for (usize node = 0; node < m_treeCodeFolders.Size(); ++node)
+                if (!m_treeCodeFolders[node].IsEmpty() && m_treeCodeFolders[node].AsView() == path)
                 {
-                    const bool building = m_building;
-                    m_building = true; // a selection made from code does not navigate
-                    for (i32 item = 0; item < static_cast<i32>(m_tree->GetItemCount()); ++item)
-                        if (m_tree->GetItemIndex(item).InternalId == static_cast<i64>(node))
-                            m_tree->SetSelectedItem(item); // every group is open: each is an item
-                    m_building = building;
+                    for (const editor::CodeEntry* above = m_treeCode[node]->parent; above != nullptr; above = above->parent)
+                        for (usize at = 0; at < m_treeCode.Size(); ++at)
+                            if (m_treeCode[at] == above)
+                            {
+                                (void)m_codeOpen.Insert(above->path);
+                                m_tree->SetIdExpanded(static_cast<gui::ItemId>(at), true);
+                            }
+                    SelectTreeNode(node);
                 }
+        }
+        void SelectTreeNode(usize node)
+        {
+            const bool building = m_building;
+            m_building = true; // a selection made from code does not navigate
+            // Before the tree has a size every row counts as out of view, and scrolling to the
+            // selection would hide the rows above it (Code, above Content): select without scrolling.
+            if (m_tree->GetContentBounds().height <= 0.0f)
+            {
+                const gui::ItemId id = static_cast<gui::ItemId>(node);
+                m_tree->SetSelectedIds(Span<const gui::ItemId>{&id, 1});
+            }
+            else
+                for (i32 item = 0; item < static_cast<i32>(m_tree->GetItemCount()); ++item)
+                    if (m_tree->GetItemIndex(item).InternalId == static_cast<i64>(node))
+                        m_tree->SetSelectedItem(item);
+            m_building = building;
         }
 
         // Builds the content: the group's subgroups and then its assets, or a search's matches from
@@ -887,7 +997,22 @@ export namespace editor::app
         {
             m_rows.Clear();
             content::ContentDatabase* db = Sources();
-            if (db != nullptr && m_current != nullptr)
+            const editor::CodeEntry* folder = ShowsCode() && m_codeTree != nullptr ? m_codeTree->Find(m_codeFolder.AsView()) : nullptr;
+            if (ShowsCode() && folder == nullptr)
+            {
+                m_codeFolder = String{}; // gone from disk: the group shown before it
+                if (m_current != nullptr)
+                    SelectTreeGroup(*m_current);
+            }
+            if (folder != nullptr)
+            {
+                if (!m_search.IsEmpty())
+                    CollectCodeMatches(*folder);
+                else
+                    for (const UniquePtr<editor::CodeEntry>& child : folder->children) // folders first, then files
+                        m_rows.PushBack(Row{nullptr, nullptr, child->path, child->isFolder});
+            }
+            else if (db != nullptr && m_current != nullptr)
             {
                 if (!m_search.IsEmpty())
                     CollectMatches(*m_current);
@@ -895,21 +1020,35 @@ export namespace editor::app
                 {
                     if (m_type.IsEmpty())
                         for (content::Group* child : m_current->Groups())
-                            m_rows.PushBack(Row{child, nullptr});
+                            m_rows.PushBack(Row{child, nullptr, String{}, false});
                     for (content::Instance* instance : m_current->Instances())
                         if (Matches(*instance))
-                            m_rows.PushBack(Row{nullptr, instance});
+                            m_rows.PushBack(Row{nullptr, instance, String{}, false});
                 }
             }
             m_model.Reset();
             ShowCrumbs();
             ShowState();
+            // The type filter is the content's: a code folder has no types.
+            if (auto* types = Find<gui::Button>(u8"assets-types"))
+                types->SetDisplayed(!ShowsCode());
+        }
+        // A search's matches in a code folder: the files in it and under it whose names hold the text.
+        void CollectCodeMatches(const editor::CodeEntry& folder)
+        {
+            for (const UniquePtr<editor::CodeEntry>& child : folder.children)
+            {
+                if (child->isFolder)
+                    CollectCodeMatches(*child);
+                else if (child->name.AsView().ContainsIgnoreCase(m_search.AsView()))
+                    m_rows.PushBack(Row{nullptr, nullptr, child->path, false});
+            }
         }
         void CollectMatches(content::Group& group)
         {
             for (content::Instance* instance : group.Instances())
                 if (Matches(*instance))
-                    m_rows.PushBack(Row{nullptr, instance});
+                    m_rows.PushBack(Row{nullptr, instance, String{}, false});
             for (content::Group* child : group.Groups())
                 CollectMatches(*child);
         }
@@ -918,6 +1057,26 @@ export namespace editor::app
             if (m_crumbs == nullptr)
                 return;
             Array<gui::BreadcrumbItem> items;
+            if (ShowsCode())
+            {
+                // Each folder on the way down: Code > Enemies, by its path.
+                const StringView path = m_codeFolder.AsView();
+                usize at = 0;
+                while (at <= path.Size())
+                {
+                    usize end = at;
+                    while (end < path.Size() && path[end] != u8'/')
+                        ++end;
+                    gui::BreadcrumbItem item;
+                    item.Id = String(path.SubStr(0, end));
+                    item.Text = String(path.SubStr(at, end - at));
+                    item.Tooltip = item.Id;
+                    items.PushBack(Move(item));
+                    at = end + 1;
+                }
+                m_crumbs->SetItems(items.AsSpan());
+                return;
+            }
             Array<content::Group*> chain;
             for (content::Group* at = m_current; at != nullptr; at = at->Parent())
                 chain.PushBack(at);
@@ -947,6 +1106,18 @@ export namespace editor::app
             String verb;
             if (Sources() == nullptr)
                 title = String(u8"No project is open");
+            else if (ShowsCode() && !m_search.IsEmpty())
+            {
+                icon = u8"Editor/Icons/search.svg";
+                title = Format(u8"Nothing matches {} in {}", m_search, m_codeFolder);
+                verb = String(u8"Clear the search");
+            }
+            else if (ShowsCode())
+            {
+                title = Format(u8"Nothing in {} yet", m_codeFolder);
+                if (IsUnderCode(m_codeFolder.AsView()))
+                    text = String(u8"Make a script here with New Script in its menu.");
+            }
             else if (!m_search.IsEmpty())
             {
                 icon = u8"Editor/Icons/search.svg";
@@ -996,7 +1167,17 @@ export namespace editor::app
                 return;
             const Row& row = m_rows[static_cast<usize>(index)];
             AssetCell::Shown shown;
-            if (row.group != nullptr)
+            shown.StateColumns = row.codePath.IsEmpty(); // code is not cooked, pinned or exported on its own
+            if (!row.codePath.IsEmpty())
+            {
+                const StringView name = PathFilename(row.codePath.AsView());
+                shown.Group = row.codeIsFolder;
+                shown.Glyph = String(CodeIcon(name, row.codeIsFolder));
+                shown.Name = String(name);
+                if (!row.codeIsFolder)
+                    shown.Kind = m_search.IsEmpty() ? CodeKind(name) : Format(u8"{} in {}", CodeKind(name), PathParent(row.codePath.AsView()));
+            }
+            else if (row.group != nullptr)
             {
                 shown.Group = true;
                 shown.Glyph = String(GroupIcon(*row.group));
@@ -1206,14 +1387,14 @@ export namespace editor::app
             const i32 item = m_tree != nullptr ? m_tree->GetSelectedItem() : -1;
             return item < 0 ? nullptr : TreeCodeAt(m_tree->GetItemIndex(item));
         }
-        // A code node's menu: open a file (where the preference says, or the other way), reveal it in
-        // the file manager, copy its path within the project.
-        void ShowCodeMenu(gui::Node& owner, Float2 at, const editor::CodeEntry& entry)
+        // A code file's or folder's menu (`path` within the project). A file opens where the
+        // preference says, or the other way; a folder opens (shown, unless it is the one shown) and,
+        // under Code, makes new code in it. Both reveal in the file manager and copy their path.
+        void ShowCodeMenu(gui::Node& owner, Float2 at, const String& path, bool isFolder, bool shown)
         {
             AssetsView* self = this;
-            const String path = entry.path;
             m_menu = MakeRef<gui::Menu>(m_allocator);
-            if (!entry.isFolder && m_services.openCode)
+            if (!isFolder && m_services.openCode)
             {
                 (void)m_menu->AddItem(u8"Open", [self, path]() { self->OpenCode(path.AsView(), false); });
                 if (m_services.codeOpensOutside && m_services.codeOpensOutside())
@@ -1222,13 +1403,195 @@ export namespace editor::app
                     (void)m_menu->AddItem(u8"Open in Outside Editor", [self, path]() { self->m_services.openPath(self->OnDisk(path.AsView()).AsView()); });
                 m_menu->AddSeparator();
             }
+            else if (isFolder)
+            {
+                if (!shown)
+                {
+                    (void)m_menu->AddItem(u8"Open", [self, path]() { (void)self->NavigateCode(path.AsView()); });
+                    m_menu->AddSeparator();
+                }
+                if (IsUnderCode(path.AsView()) && AddNewCodeMenu(*m_menu, path))
+                    m_menu->AddSeparator();
+            }
             if (m_services.openPath)
             {
-                const String folder = entry.isFolder || entry.parent == nullptr ? path : entry.parent->path;
+                const String folder = isFolder ? path : String(PathParent(path.AsView()));
                 (void)m_menu->AddItem(u8"Reveal in File Manager", [self, folder]() { self->m_services.openPath(self->OnDisk(folder.AsView()).AsView()); });
             }
             (void)m_menu->AddItem(u8"Copy Path", [self, path]() { self->CopyText(path.AsView(), u8"path"); });
             m_menu->Open(owner, owner.GetRootNode()->ConvertToNodeSpace(at));
+        }
+        // Whether `path` (within the project) is the Code folder or under it, where new code goes.
+        [[nodiscard]] static bool IsUnderCode(StringView path)
+        {
+            const StringView code = editor::CodeTree::Folders()[0];
+            return path == code || (path.Size() > code.Size() && path.SubStr(0, code.Size()) == code && path[code.Size()] == u8'/');
+        }
+        // A path within the project under Code, as a folder within Code/ ("Code/Enemies" is "Enemies").
+        [[nodiscard]] static String FolderInCode(StringView path)
+        {
+            const StringView code = editor::CodeTree::Folders()[0];
+            return path.Size() > code.Size() ? String(path.SubStr(code.Size() + 1, path.Size() - code.Size() - 1)) : String{};
+        }
+        // New Script (a submenu per language, a kind each) and a New <Language> Project for each
+        // language whose classes build together when no project file holds the folder. False when
+        // there is nothing to make here (no project, no language loaded).
+        bool AddNewCodeMenu(gui::Menu& menu, const String& path)
+        {
+            editor::EditorProject* project = m_services.context != nullptr ? m_services.context->Project() : nullptr;
+            if (project == nullptr)
+                return false;
+            AssetsView* self = this;
+            const String folder = FolderInCode(path.AsView());
+            bool any = false;
+            gui::Menu* scripts = nullptr;
+            for (const foundation::script::ScriptBackendDesc& backend : foundation::script::ScriptBackendRegistry::Get().All())
+            {
+                if (backend.fileExtensions.IsEmpty() || pipeline::ScriptLanguageCookRegistry::Get().FindByLanguage(backend.languageId.AsView()) == nullptr)
+                    continue;
+                if (scripts == nullptr)
+                    scripts = menu.AddSubMenu(u8"New Script");
+                gui::Menu* kinds = scripts->AddSubMenu(backend.displayName.AsView());
+                const String language = backend.languageId;
+                const foundation::script::BehaviorKind kindsShown[] = {foundation::script::BehaviorKind::Entity, foundation::script::BehaviorKind::Scene,
+                                                                       foundation::script::BehaviorKind::Run};
+                for (const foundation::script::BehaviorKind kind : kindsShown)
+                    (void)kinds->AddItem(Format(u8"{}...", KindName(kind)).AsView(), [self, language, folder, kind]() { self->NewScript(language, folder, kind); });
+                any = true;
+            }
+            for (const foundation::script::ScriptBackendDesc& backend : foundation::script::ScriptBackendRegistry::Get().All())
+            {
+                const pipeline::IScriptAssemblyCook* build = pipeline::ScriptAssemblyCookRegistry::Get().FindByLanguage(backend.languageId.AsView());
+                if (build == nullptr || project->ProjectFileHolds(backend.languageId.AsView(), folder.AsView()))
+                    continue;
+                const String language = backend.languageId;
+                const String display = backend.displayName;
+                (void)menu.AddItem(Format(u8"New {} Project...", display).AsView(), [self, language, display, folder]() { self->NewScriptProject(language, display, folder); });
+                any = true;
+            }
+            return any;
+        }
+        [[nodiscard]] static StringView KindName(foundation::script::BehaviorKind kind)
+        {
+            switch (kind)
+            {
+            case foundation::script::BehaviorKind::Scene:
+                return u8"Scene Behavior";
+            case foundation::script::BehaviorKind::Run:
+                return u8"Run Behavior";
+            default:
+                return u8"Entity Behavior";
+            }
+        }
+        // A new script in `folder` (within Code/), its name asked first when there is a prompt to
+        // ask with; then opened. A C# script with no project above it brings one, said in a notice.
+        void NewScript(const String& language, const String& folder, foundation::script::BehaviorKind kind)
+        {
+            const foundation::script::ScriptBackendDesc* backend = foundation::script::ScriptBackendRegistry::Get().FindByLanguage(language.AsView());
+            if (backend == nullptr || backend->fileExtensions.IsEmpty())
+                return;
+            AssetsView* self = this;
+            const String extension = backend->fileExtensions[0];
+            const String shownFolder = folder.IsEmpty() ? String(editor::CodeTree::Folders()[0]) : PathJoin(editor::CodeTree::Folders()[0], folder.AsView());
+            const auto refusal = [self, shownFolder, extension](StringView name) -> String
+            {
+                if (!PathIsPlainComponent(name) || name.IsEmpty())
+                    return String(u8"A script's name is one plain file name.");
+                if (FileExists(self->OnDisk(PathJoin(shownFolder.AsView(), Format(u8"{}.{}", name, extension).AsView()).AsView()).AsView()))
+                    return Format(u8"{}.{} is in {} already.", name, extension, shownFolder);
+                return String{};
+            };
+            const auto make = [self, language, folder, kind](StringView name)
+            {
+                editor::EditorProject* project = self->m_services.context != nullptr ? self->m_services.context->Project() : nullptr;
+                if (project == nullptr)
+                    return;
+                const editor::EditorProject::CreatedScript made = project->CreateScript(language.AsView(), folder.AsView(), name, kind);
+                if (made.fileName.IsEmpty())
+                {
+                    self->m_services.context->Notify(editor::NoticeKind::Warning, Format(u8"No script was made: {}.", made.problem).AsView());
+                    return;
+                }
+                if (!made.projectFile.IsEmpty())
+                    self->m_services.context->Notify(editor::NoticeKind::Info,
+                                                     Format(u8"Made {} too: its classes build in a project.", made.projectFile).AsView());
+                self->OpenCode(made.fileName.AsView(), false);
+            };
+            String base(BaseNameOf(kind));
+            String suggested = base;
+            for (u32 n = 2; !refusal(suggested.AsView()).IsEmpty(); ++n)
+                suggested = Format(u8"{}{}", base, n);
+            if (!m_services.askName)
+            {
+                make(suggested.AsView());
+                return;
+            }
+            NameRequest request;
+            request.title = Format(u8"New {} {} in {}", backend->displayName, KindName(kind), shownFolder);
+            request.suggested = suggested;
+            request.accept = String(u8"Create");
+            request.refusal = refusal;
+            request.describe = [shownFolder, extension](StringView name) { return Format(u8"Makes {}/{}.{}.", shownFolder, name, extension); };
+            request.accepted = make;
+            m_services.askName(Move(request));
+        }
+        // What a new script of a kind is first named: what it is.
+        [[nodiscard]] static StringView BaseNameOf(foundation::script::BehaviorKind kind)
+        {
+            switch (kind)
+            {
+            case foundation::script::BehaviorKind::Scene:
+                return u8"Level";
+            case foundation::script::BehaviorKind::Run:
+                return u8"Game";
+            default:
+                return u8"Behavior";
+            }
+        }
+        // A new project file of `language` in `folder` (within Code/), its name asked first; named
+        // for the project unless the user names it.
+        void NewScriptProject(const String& language, const String& display, const String& folder)
+        {
+            const pipeline::IScriptAssemblyCook* build = pipeline::ScriptAssemblyCookRegistry::Get().FindByLanguage(language.AsView());
+            editor::EditorProject* project = m_services.context != nullptr ? m_services.context->Project() : nullptr;
+            if (build == nullptr || project == nullptr)
+                return;
+            AssetsView* self = this;
+            const String extension(build->ProjectExtension());
+            const String shownFolder = folder.IsEmpty() ? String(editor::CodeTree::Folders()[0]) : PathJoin(editor::CodeTree::Folders()[0], folder.AsView());
+            const auto refusal = [self, shownFolder, extension](StringView name) -> String
+            {
+                if (!PathIsPlainComponent(name) || name.IsEmpty())
+                    return String(u8"A project's name is one plain file name.");
+                if (FileExists(self->OnDisk(PathJoin(shownFolder.AsView(), Format(u8"{}.{}", name, extension).AsView()).AsView()).AsView()))
+                    return Format(u8"{}.{} is in {} already.", name, extension, shownFolder);
+                return String{};
+            };
+            const auto make = [self, language, display, folder](StringView name)
+            {
+                editor::EditorProject* at = self->m_services.context != nullptr ? self->m_services.context->Project() : nullptr;
+                if (at == nullptr)
+                    return;
+                const String made = at->CreateScriptProject(language.AsView(), folder.AsView(), name);
+                if (made.IsEmpty())
+                    self->m_services.context->Notify(editor::NoticeKind::Warning, Format(u8"No {} project was made.", display).AsView());
+                else
+                    self->m_services.context->Notify(editor::NoticeKind::Info, Format(u8"Made {}: it builds every {} file in its folder and under it.", made, display).AsView());
+            };
+            const String suggested(PathIsPlainComponent(project->Name()) ? project->Name() : StringView(u8"Game"));
+            if (!m_services.askName)
+            {
+                make(suggested.AsView());
+                return;
+            }
+            NameRequest request;
+            request.title = Format(u8"New {} Project in {}", display, shownFolder);
+            request.suggested = suggested;
+            request.accept = String(u8"Create");
+            request.refusal = refusal;
+            request.describe = [shownFolder, extension](StringView name) { return Format(u8"Makes {}/{}.{}.", shownFolder, name, extension); };
+            request.accepted = make;
+            m_services.askName(Move(request));
         }
         // Opens a code file by its path within the project.
         void OpenCode(StringView path, bool builtIn)
@@ -1245,7 +1608,21 @@ export namespace editor::app
 
         void ShowMenuAt(gui::Node& owner, Float2 at, i32 row)
         {
-            if (m_services.operations == nullptr || Sources() == nullptr)
+            if (Sources() == nullptr)
+                return;
+            // A code row's menu, or the code folder shown's where there is no row.
+            if (row >= 0 && static_cast<usize>(row) < m_rows.Size() && !m_rows[static_cast<usize>(row)].codePath.IsEmpty())
+            {
+                const Row& code = m_rows[static_cast<usize>(row)];
+                ShowCodeMenu(owner, at, code.codePath, code.codeIsFolder, false);
+                return;
+            }
+            if (ShowsCode() && (row < 0 || static_cast<usize>(row) >= m_rows.Size()))
+            {
+                ShowCodeMenu(owner, at, m_codeFolder, true, true);
+                return;
+            }
+            if (m_services.operations == nullptr)
                 return;
             if (row >= 0 && static_cast<usize>(row) < m_rows.Size())
             {
@@ -1581,6 +1958,7 @@ export namespace editor::app
         content::Group* m_current = nullptr;      // the group it shows
         u64 m_dbRevision = 0;
         u64 m_cookRevision = 0;
+        String m_codeFolder; // the code folder shown (its path within the project); empty: the group is
         String m_search;
         String m_type;
         bool m_tiles = true;

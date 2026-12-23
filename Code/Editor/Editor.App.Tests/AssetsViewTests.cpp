@@ -21,6 +21,10 @@ import foundation.gui.toolkit;
 import editor.core;
 import editor.app;
 import pipeline.core; // AssetCreator
+#ifdef HAS_PLUGIN_LUAU
+import luau.pipeline; // RegisterLuauScriptCook: a language New Script can write
+import luau.foundation; // RegisterLuauScriptBackend
+#endif
 
 using namespace foundation::core;
 using editor::app::AssetCell;
@@ -774,14 +778,18 @@ namespace
     }
 }
 
-// The code folders show below Content: Code and Plugins, each top open the first time, a folder
-// within closed until opened and kept as it was when the folders change on disk. A file opens on
-// activation, its menu offering the other editor and the file manager, and copying its path; a
-// code node is no group (its selection navigates nowhere, Delete deletes nothing).
-TEST_CASE("assets: the project's code shows below Content and opens from the tree")
+// The code folders are in the tree as folders: Code first, then Content, then Plugins, each top open
+// the first time, a folder within closed until opened and kept as it was when the folders change on
+// disk. A code folder shows like a group: its folders, then its files, with the breadcrumb following
+// and the type filter hidden; a folder's row opens it, a file's opens where the preference says, and
+// its menu offers the other editor, the file manager and its path. Code rows rename and delete
+// nothing, and the search looks in the folder shown and under it.
+TEST_CASE("assets: the project's code is a folder browser, Code first, its files opening where the preference says")
 {
     Bed bed;
     WriteProjectFile(u8"Code/Enemies/Boss.luau");
+    WriteProjectFile(u8"Code/Enemies/Waves/Wave1.luau");
+    WriteProjectFile(u8"Code/Player.luau");
     WriteProjectFile(u8"Code/.luaurc");
     WriteProjectFile(u8"Plugins/Weather/Plugin.xml");
     editor::CodeTree code(bed.project->Directory(), DefaultAllocator());
@@ -794,81 +802,139 @@ TEST_CASE("assets: the project's code shows below Content and opens from the tre
     const i32 plugins = TreeItemNamed(tree, u8"Plugins");
     REQUIRE(codeTop >= 0);
     REQUIRE(plugins >= 0);
-    CHECK(content < codeTop);
-    CHECK(codeTop < plugins);
+    CHECK(codeTop < content);
+    CHECK(content < plugins);
     CHECK(tree.IsItemExpanded(codeTop));
-    CHECK(tree.IsItemExpanded(plugins));
-    CHECK(TreeItemNamed(tree, u8".luaurc") < 0);
-    // Enemies is listed and closed, so Boss.luau is not an item yet.
+    // Folders only: a file is a row on the right, never a node.
+    CHECK(TreeItemNamed(tree, u8"Player.luau") < 0);
     const i32 enemies = TreeItemNamed(tree, u8"Enemies");
     REQUIRE(enemies >= 0);
     CHECK_FALSE(tree.IsItemExpanded(enemies));
-    CHECK(TreeItemNamed(tree, u8"Boss.luau") < 0);
-    tree.SetIdExpanded(tree.GetItemIndex(enemies).InternalId, true);
-    const i32 boss = TreeItemNamed(tree, u8"Boss.luau");
-    REQUIRE(boss >= 0);
 
-    // Selecting a code node shows no group, and Delete over it asks nothing.
-    tree.SetSelectedItem(boss);
-    CHECK(bed.view->CurrentGroup() == bed.top);
-    tree.ActivateItemFromAccess(boss);
+    // Selecting Code shows its folders, then its files (the hidden .luaurc left out).
+    tree.FocusItemFromAccess(codeTop); // as the keyboard selects it
+    CHECK(bed.view->CodeFolder() == StringView(u8"Code"));
+    REQUIRE(bed.view->RowCount() == 2u);
+    CHECK(bed.view->RowName(0) == StringView(u8"Enemies"));
+    CHECK(bed.view->RowName(1) == StringView(u8"Player.luau"));
+    REQUIRE(bed.view->Crumbs() != nullptr);
+    CHECK(bed.view->Crumbs()->ItemCount() == 1u);
+    CHECK_FALSE(bed.view->ShowsTypeFilter());
+
+    // A folder's row opens it: the breadcrumb and the tree follow.
+    bed.view->OpenRow(0);
+    CHECK(bed.view->CodeFolder() == StringView(u8"Code/Enemies"));
+    REQUIRE(bed.view->Crumbs()->ItemCount() == 2u);
+    CHECK(bed.view->Crumbs()->ItemAt(1).Text == StringView(u8"Enemies"));
+    CHECK(bed.view->Crumbs()->ItemAt(1).Id == StringView(u8"Code/Enemies"));
+    REQUIRE(bed.view->RowCount() == 2u);
+    CHECK(bed.view->RowCodePath(0) == StringView(u8"Code/Enemies/Waves"));
+    CHECK(bed.view->RowCodePath(1) == StringView(u8"Code/Enemies/Boss.luau"));
+    CHECK(tree.IsItemExpanded(TreeItemNamed(tree, u8"Code")));
+
+    // A file's row opens where the preference says.
+    bed.view->OpenRow(1);
     REQUIRE(bed.codeOpened.Size() == 1u);
     CHECK(bed.codeOpened[0] == PathJoin(bed.project->Directory(), u8"Code/Enemies/Boss.luau"));
 
-    // Its menu: the preference is the built-in editor, so the other way is the desktop's program.
-    gui::EventDispatcher& d = *bed.root->GetEventDispatcher();
-    tree.RequestFocus();
-    d.InjectKeyDown(static_cast<u32>(gui::KeyCode::Delete));
-    CHECK(bed.view->OpenConfirm() == nullptr);
-    tree.EditLayoutStyle([](gui::LayoutStyle& s)
-    {
-        s.Width = gui::LayoutLength::Px(200.0f);
-        s.Height = gui::LayoutLength::Px(400.0f);
-    });
-    (void)bed.root->UpdateLayout();
-    const gui::Rect box = tree.GetScreenBounds();
-    const f32 rowHeight = tree.GetRowHeight() > 0.0f ? tree.GetRowHeight() : 26.0f;
-    const auto rightClick = [&](i32 item)
-    {
-        const Float2 at{box.x + 60.0f, box.y + rowHeight * (static_cast<f32>(item) + 0.5f)};
-        d.InjectMouseMove(at);
-        d.InjectMouseDown(at, gui::MouseButton::Right);
-        d.InjectMouseUp(at, gui::MouseButton::Right);
-    };
-    rightClick(boss);
+    // The search looks in the folder shown and under it, saying where each match is.
+    bed.view->SetSearch(u8"wave");
+    REQUIRE(bed.view->RowCount() == 1u);
+    CHECK(bed.view->RowCodePath(0) == StringView(u8"Code/Enemies/Waves/Wave1.luau"));
+    bed.view->SetSearch(u8"player");
+    CHECK(bed.view->RowCount() == 0u);
+    CHECK(bed.view->StateTitle() == StringView(u8"Nothing matches player in Code/Enemies"));
+    bed.view->SetSearch(StringView{});
+
+    // A file's menu: the preference is the built-in editor, so the other way is the desktop's program.
+    bed.view->ShowMenuFor(1);
     REQUIRE(bed.view->OpenMenu() != nullptr);
     CHECK(ItemNamed(*bed.view->OpenMenu(), u8"Open") != nullptr);
-    CHECK(ItemNamed(*bed.view->OpenMenu(), u8"Open in Built-in Editor") == nullptr);
-    CHECK(ItemNamed(*bed.view->OpenMenu(), u8"Delete Group...") == nullptr);
+    CHECK(ItemNamed(*bed.view->OpenMenu(), u8"Rename") == nullptr); // a file's name names its behavior
+    CHECK(ItemNamed(*bed.view->OpenMenu(), u8"Delete...") == nullptr);
     REQUIRE(ItemNamed(*bed.view->OpenMenu(), u8"Open in Outside Editor") != nullptr);
     CHECK(ItemNamed(*bed.view->OpenMenu(), u8"Open in Outside Editor")->HandleActivate());
     REQUIRE(bed.pathsOpened.Size() == 1u);
     CHECK(bed.pathsOpened[0] == PathJoin(bed.project->Directory(), u8"Code/Enemies/Boss.luau"));
     // An outside editor preferred: the other way is the built-in one.
     bed.codeOutside = true;
-    rightClick(boss);
-    REQUIRE(bed.view->OpenMenu() != nullptr);
+    bed.view->ShowMenuFor(1);
     REQUIRE(ItemNamed(*bed.view->OpenMenu(), u8"Open in Built-in Editor") != nullptr);
     CHECK(ItemNamed(*bed.view->OpenMenu(), u8"Open in Built-in Editor")->HandleActivate());
     REQUIRE(bed.codeOpened.Size() == 2u);
     CHECK(bed.codeOpened[1] == Format(u8"{} builtIn", PathJoin(bed.project->Directory(), u8"Code/Enemies/Boss.luau")));
-    // Reveal shows the file's folder.
-    rightClick(boss);
+    // The empty area's menu is the folder's: Reveal shows it.
+    bed.view->ShowMenuFor(-1);
     REQUIRE(bed.view->OpenMenu() != nullptr);
+    CHECK(ItemNamed(*bed.view->OpenMenu(), u8"New Group...") == nullptr);
     REQUIRE(ItemNamed(*bed.view->OpenMenu(), u8"Reveal in File Manager") != nullptr);
     CHECK(ItemNamed(*bed.view->OpenMenu(), u8"Reveal in File Manager")->HandleActivate());
     REQUIRE(bed.pathsOpened.Size() == 2u);
     CHECK(bed.pathsOpened[1] == PathJoin(bed.project->Directory(), u8"Code/Enemies"));
 
-    // A file new on disk: the tree builds again, Enemies still open.
+    // A file new on disk shows in the folder shown; Enemies, opened, stays open in the tree.
+    tree.SetIdExpanded(tree.GetItemIndex(TreeItemNamed(tree, u8"Enemies")).InternalId, true);
     WriteProjectFile(u8"Code/Enemies/Grunt.luau");
     const String found(u8"Code/Enemies/Grunt.luau");
     REQUIRE(code.Apply(Span<const String>{&found, 1}, {}));
     bed.view->Refresh();
-    CHECK(TreeItemNamed(tree, u8"Grunt.luau") >= 0);
-    CHECK(TreeItemNamed(tree, u8"Boss.luau") >= 0);
+    CHECK(bed.view->RowCount() == 3u);
+    CHECK(tree.IsItemExpanded(TreeItemNamed(tree, u8"Enemies")));
+
+    // The breadcrumb goes back up; a group leaves the code.
+    bed.view->NavigateCode(u8"Code");
+    CHECK(bed.view->RowCount() == 2u);
+    bed.view->Navigate(*bed.top);
+    CHECK_FALSE(bed.view->ShowsCode());
+    CHECK(bed.view->ShowsTypeFilter());
 
     bed.code = nullptr;
     bed.view->Refresh();
     CHECK(TreeItemNamed(tree, u8"Code") < 0);
 }
+
+#ifdef HAS_PLUGIN_LUAU
+// New Script on a code folder makes one there from its language's starter, by kind, its name asked
+// first (refused when the file is there), then opens it. Plugins, which is no Code folder, offers none.
+TEST_CASE("assets: New Script on a code folder writes the language's starter there and opens it")
+{
+    luau::RegisterLuauScriptBackend();
+    luau::RegisterLuauScriptCook();
+    Bed bed;
+    WriteProjectFile(u8"Code/Enemies/Boss.luau");
+    WriteProjectFile(u8"Plugins/Weather/Plugin.xml");
+    editor::CodeTree code(bed.project->Directory(), DefaultAllocator());
+    code.Load({});
+    bed.code = &code;
+    bed.view->Refresh();
+    REQUIRE(bed.view->NavigateCode(u8"Code/Enemies"));
+    bed.view->ShowMenuFor(-1);
+    REQUIRE(bed.view->OpenMenu() != nullptr);
+    auto* scripts = Cast<gui::MenuSubItem>(ItemNamed(*bed.view->OpenMenu(), u8"New Script"));
+    REQUIRE(scripts != nullptr);
+    REQUIRE(scripts->GetSubMenu() != nullptr);
+    auto* luauItem = Cast<gui::MenuSubItem>(ItemNamed(*scripts->GetSubMenu(), u8"Luau"));
+    REQUIRE(luauItem != nullptr);
+    REQUIRE(luauItem->GetSubMenu() != nullptr);
+    gui::MenuItem* entity = ItemNamed(*luauItem->GetSubMenu(), u8"Entity Behavior...");
+    REQUIRE(entity != nullptr);
+    CHECK(entity->HandleActivate());
+    REQUIRE(bed.asked.Size() == 1u);
+    const editor::app::NameRequest& request = bed.asked[0];
+    CHECK(request.suggested == StringView(u8"Behavior"));
+    CHECK_FALSE(request.refusal(u8"Boss").IsEmpty()); // Boss.luau is there
+    CHECK_FALSE(request.refusal(u8"a/b").IsEmpty());
+    CHECK(request.refusal(u8"Grunt").IsEmpty());
+    request.accepted(u8"Grunt");
+    const String file = PathJoin(bed.project->Directory(), u8"Code/Enemies/Grunt.luau");
+    CHECK(FileExists(file.AsView()));
+    REQUIRE(bed.codeOpened.Size() == 1u);
+    CHECK(bed.codeOpened[0] == file);
+
+    REQUIRE(bed.view->NavigateCode(u8"Plugins"));
+    bed.view->ShowMenuFor(-1);
+    REQUIRE(bed.view->OpenMenu() != nullptr);
+    CHECK(ItemNamed(*bed.view->OpenMenu(), u8"New Script") == nullptr);
+}
+#endif
+

@@ -9,9 +9,12 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Added
 
-- Editor: the Assets panel shows the project's code below Content, as it is on disk: a Code node
-  for Code/ and a Plugins node for the project's own plugin packages. A file opens where the Code
-  Editor preference says; its menu offers the other editor, the file manager and its path.
+- Editor: the Assets panel browses the project's code as it is on disk, as it browses Content: a
+  Code node first and a Plugins node for the project's own plugin packages, their folders in the
+  tree and a folder's folders and files on the right, with the breadcrumb and the search. A file
+  opens where the Code Editor preference says; its menu offers the other editor, the file manager
+  and its path. New Script on a folder under Code makes one there from its language's starter, by
+  kind, and New C# Project makes the project file C# classes build in.
 - Particles: a trail can stretch its texture along its length (Texture: Stretch), newest end to
   oldest, so a streak or gradient runs along the ribbon; Column, the default, draws as before.
 - Particles: a sub-emitter can fire every so long of a particle's life (Interval) or every so far
@@ -89,7 +92,7 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   `key`; it makes no asset, and the behavior can be attached at once, before any cook. A first C#
   script with no project file above it gets one at the top of Code/ (`projectFile`).
 - Code is no asset: a script, a C# project or a native behavior has no asset, and File > New's script
-  and C# project entries are gone (the Code browser will make new scripts). A project made when
+  and C# project entries are gone (the Code browser's New Script makes them). A project made when
   code was assets has its code placed under Code/ and its code assets removed as it opens, as before.
   Dropping a script onto the Assets panel no longer imports it: put it under Code/.
 - Export: a project whose scenes, prefabs or settings name a behavior its code does not provide is

@@ -5,6 +5,10 @@ target_link_libraries(Editor.App.Tests PRIVATE Foundation::VFS Foundation::Conte
     Foundation::Net Foundation::Http Foundation::Http.Client Foundation::Json Foundation::Mcp Foundation::Mcp.Http Editor::Mcp # the MCP host over loopback
     Foundation::Graphics.Null Foundation::Shell.Null # windows over the null device: the present mode applied to each
     Editor::App Editor::Core doctest::doctest)
+# A script language for the Assets panel's New Script (its test is #ifdef HAS_PLUGIN_LUAU).
+if(OPTION_PLUGIN_LUAU)
+    target_link_libraries(Editor.App.Tests PRIVATE $<TARGET_NAME_IF_EXISTS:Plugins::Luau.Pipeline> $<TARGET_NAME_IF_EXISTS:Plugins::Luau.Foundation>)
+endif()
 target_compile_definitions(Editor.App.Tests PRIVATE DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS
     TEST_SOURCE_DIR="${BUILDSYSTEM_TEST_SOURCE_DIR}") # the branding files the splash and logo tests read
 target_compile_options(Editor.App.Tests PRIVATE
