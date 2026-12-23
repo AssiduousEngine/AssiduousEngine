@@ -35,8 +35,6 @@ import foundation.gui.code;
 import editor.core;
 import :asset_page;
 import :code_languages;
-import :markup_page;
-import :asset_object_page;
 import :problems_list;
 
 using namespace foundation::core;
@@ -45,8 +43,29 @@ export namespace editor::app
 {
     namespace gui = foundation::gui;
 
+    // What a code page offers as ICodePage: it moves the page's code editor's cursor. It is held,
+    // not inherited, so the template below has one base and no virtual function of an interface base
+    // to make in every module a page is built in.
+    class CodeLines final : public ICodePage
+    {
+    public:
+        void Attach(gui::CodeEditor* code) noexcept { m_code = code; }
+
+        void ShowLine(u32 line, u32 column) override
+        {
+            if (m_code == nullptr)
+                return;
+            m_code->SetCaret(gui::CodePosition{line > 0 ? line - 1 : 0, column > 0 ? column - 1 : 0});
+            m_code->ScrollToCaret();
+            m_code->RequestFocus();
+        }
+
+    private:
+        gui::CodeEditor* m_code = nullptr;
+    };
+
     template <typename PageBase>
-    class CodePageOf : public PageBase, public ICodePage
+    class CodePageOf : public PageBase
     {
     public:
         /// How long the code must go unedited before it is checked, in seconds.
@@ -221,14 +240,8 @@ export namespace editor::app
             m_code->RequestFocus();
         }
 
-        void ShowLine(u32 line, u32 column) override
-        {
-            if (m_code == nullptr)
-                return;
-            m_code->SetCaret(gui::CodePosition{line > 0 ? line - 1 : 0, column > 0 ? column - 1 : 0});
-            m_code->ScrollToCaret();
-            m_code->RequestFocus();
-        }
+        /// Moves the cursor to `line` and `column` (1-based; 0 is the start) and brings it into view.
+        void ShowLine(u32 line, u32 column) { m_lines.ShowLine(line, column); }
 
         // === For tests ===
         [[nodiscard]] gui::CodeEditor* Code() const noexcept { return m_code; }
@@ -320,7 +333,8 @@ export namespace editor::app
         {
             m_problemsFound = Array<CodeProblem>(this->Context().Allocator());
             m_code = this->template Find<gui::CodeEditor>(u8"page-code");
-            this->template Provide<ICodePage>(*this);
+            m_lines.Attach(m_code);
+            this->template Provide<ICodePage>(m_lines);
             if (auto* host = this->template Find<gui::UIWidget>(u8"page-problems"))
             {
                 m_problems = MakeUnique<ProblemsList>(this->Allocator(), this->Allocator(), *host);
@@ -427,12 +441,6 @@ export namespace editor::app
         bool m_stepping = false; // the page is walking the code's history: push no new step
         f32 m_checkIn = 0.0f;
         Array<CodeProblem> m_problemsFound;
+        CodeLines m_lines;
     };
-
-    // The pages built on this template are in other modules (Editor.Script, Editor.Shaders, the
-    // plugins' editors). This module makes both forms itself, every member with them: gcc emits the
-    // ICodePage thunks of a template's virtual functions only where the template is made, and an
-    // importer that makes it implicitly does not emit them.
-    template class CodePageOf<AssetObjectPage>;
-    template class CodePageOf<MarkupPage>;
 }
