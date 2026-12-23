@@ -125,6 +125,10 @@ TEST_CASE("script page: named by its file")
     CHECK(page->Title() == u8"Hero.as");
     CHECK(page->Language() == u8"angelscript");
     CHECK(page->InstanceId().IsNil());
+    // A script is no asset, so its page shows no asset's state: no "did not read", no kind.
+    const gui::Node* state = app::FindById<gui::Node>(*page->Content(), u8"page-state");
+    CHECK((state == nullptr || !state->IsDisplayed()));
+    CHECK(app::FindById<gui::Node>(*page->Content(), u8"page-kind") == nullptr);
 }
 
 TEST_CASE("script page: the source read and checked, a broken edit's problem on its line, one history, Save writing it")
