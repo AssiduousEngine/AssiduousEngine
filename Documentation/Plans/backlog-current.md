@@ -21,11 +21,9 @@
 - **`sequence-track-fields`**: add_track resolves the field as playback does. Owed: gcc and
   android-arm64 builds (it moved code between modules), then lanes.
 - **`pie-run-text`**: pie_run types text into a focused field. Owed: lanes.
-- **`performance-pass`** (20 commits): rebased onto master 2026-12-23, after code as files, and
-  pushed; owed: lanes. `performance-pass-before-rebase-2026-12-23` is its copy from before that
-  rebase.
-- **Owed, not on a branch:** the Sedulous port notes for what landed since the last batch and the
-  release note; check the CI runs on master since 412ac0942 (its wasm job failed, fixed by
+- **Owed, not on a branch:** the lanes on master after the performance pass merged (2026-12-23;
+  its branch was rebased after code as files and not run again); the Sedulous port notes for what
+  landed since the last batch and the release note; check the CI runs on master since 412ac0942 (its wasm job failed, fixed by
   32c14fb53); the Net.WebSocket idle-deadline test fails under load on gcc (WebSocketTests.cpp,
   the idle test; passes alone).
 

@@ -1,10 +1,11 @@
 # Performance pass: findings
 
-**Status: findings, not started (2026-12-16).** Kept for a later performance pass; nothing here is
-decided, and the user chooses what is built and in what order. The numbers were measured on the C#
-version of this renderer, which shares its design; the C++ locations were read, not measured.
-Names given in the C# code's terms (`DrawEmitState`, `DepthLikeDraw`, `MeshDrawOffsets.BoneBase`)
-need their counterparts found here.
+**Status: built in part and merged to master 2026-12-23.** Built: 1 bind skipping, 2 the merged
+depth, shadow and pick draws, 3 the material table, 4 the batch kinds, 5's open cases but for
+textures, 7 the pack key, 8, 9 and 11 in the UI renderer, 13 the render graph's arrays; what was
+measured is under "Built" below. Not built: 6 forward recording chunks, 10 one UI pipeline (not
+decided), 12 Vulkan memory sub-allocation. The findings, 2026-12-16, are kept below; their
+timings were measured on the C# version of this renderer, and the C++ locations were read.
 
 ## Requirements for the work
 
@@ -76,10 +77,10 @@ What it says:
   recording on the mesh scene path. Masked draws in the material table, and the batch kinds, are to
   win it back.
 
-## Built on the performance-pass branch
+## Built
 
-- **7, the pack key,** bb585814a: the stage at bit 35; a test of every stage's every flag bit.
-- **9, the box shader's early fill,** 0f874e4d2, with a pixel test on Vulkan and WebGPU.
+- **7, the pack key,** 3c65de750: the stage at bit 35; a test of every stage's every flag bit.
+- **9, the box shader's early fill,** 37bf77945, with a pixel test on Vulkan and WebGPU.
   Measured on the 2060 (RelWithDebInfo), swapping the shader alone: PaperKid's title menu in the
   player, `gui.screen`, 0.154 to 0.109 ms, three alternating rounds within 0.002 ms. The editor's
   own UI idle on PaperKid, `gui.window`, 1.23 to 0.92 ms, the median of eight 5 s captures each
@@ -92,13 +93,11 @@ What it says:
   reused, the bind group kept over a pipeline switch and the scissor set only on a change. The
   editor idle on PaperKid (RelWithDebInfo, the 2060, four captures each): GUI.Prepare 0.120 to
   0.011 ms a frame, Editor.WindowRender 0.302 to 0.195; GUI.Encode barely moves without validation.
-- **2, depth, shadow and pick draws merged across materials** (performance-pass-draws branch),
-  InstancedDrawMerger, on the mesh scene path and on the extraction path's shadows and pick (its
+- **2, depth, shadow and pick draws merged across materials,** InstancedDrawMerger, on the mesh scene path and on the extraction path's shadows and pick (its
   camera prepass stays apart: the forward reuses each run's offsets at a dynamic offset that has to
   stay aligned). 2000 unique spheres: draws 6472 to 2025 (mesh scene) and 4024 (extraction). Masked
   materials stay apart, each binding its own (open case 5).
-- **3 in part, the material table read by the built-in forward shaders** (performance-pass-draws
-  branch), their `MATERIAL_TABLE` variant: opaque and masked meshes of PBR, Phong and unlit
+- **3, the material table read by the built-in forward shaders,** their `MATERIAL_TABLE` variant: opaque and masked meshes of PBR, Phong and unlit
   materials whose constants differ but whose textures do not are one forward draw, on the mesh
   scene and extraction, skinned, with several materials a mesh, and with overrides of their own.
   The extraction path's camera prepass joins them too. The material's first row shares the fade's
@@ -141,7 +140,7 @@ What it says:
   Screenshots with the table on and off are the same outside the frame rate's text (2000 unique
   spheres: plain, masked, and two materials a mesh on both paths). What remained of the forward's
   CPU time was resolving each batch, the batch kinds' work (item 4).
-- **4, batch kinds, on the mesh scene path** (performance-pass-draws branch). Once a frame each batch
+- **4, batch kinds, on the mesh scene path**. Once a frame each batch
   gets two kinds, one for the forward and one for the depth prepass and shadows: its mesh, flags, and
   each slot's material kind (its pipeline, effects, textures and depth program) with the slots that
   share a material. A pass resolves the first batch of a kind at each level of detail, category and
@@ -168,7 +167,7 @@ What it says:
   pipeline, shader names and effects with its kind's, since nothing marks a change to them.
 - **The UI's GPU time,** as `gui.window` (a window's own UI, GuiHost) and `gui.screen` (a game's
   screen overlays, RenderSubsystem), timed by GpuPassTimer beside the render graph's passes.
-- **1, bind skipping,** e4198dd8e. 2000 unique spheres: pipeline binds 6473 to 38, bind group
+- **1, bind skipping,** fc254b54a. 2000 unique spheres: pipeline binds 6473 to 38, bind group
   binds 16931 to 8511; every other scene's binds fall the same way.
 
 ## Draws
