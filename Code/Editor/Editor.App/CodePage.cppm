@@ -35,6 +35,8 @@ import foundation.gui.code;
 import editor.core;
 import :asset_page;
 import :code_languages;
+import :markup_page;
+import :asset_object_page;
 import :problems_list;
 
 using namespace foundation::core;
@@ -421,4 +423,11 @@ export namespace editor::app
         f32 m_checkIn = 0.0f;
         Array<CodeProblem> m_problemsFound;
     };
+
+    // The pages built on this template are in other modules (Editor.Script, Editor.Shaders, the
+    // plugins' editors). This module makes both forms itself, every member with them: gcc emits the
+    // ICodePage thunks of a template's virtual functions only where the template is made, and an
+    // importer that makes it implicitly does not emit them.
+    template class CodePageOf<AssetObjectPage>;
+    template class CodePageOf<MarkupPage>;
 }

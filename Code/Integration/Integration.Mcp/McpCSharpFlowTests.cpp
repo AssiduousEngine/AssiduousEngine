@@ -11,8 +11,8 @@
 #include <doctest/doctest.h>
 
 #include "Core/Prelude.h"
-#include "TestOldCodeAssets.h" // a project made when code was assets, written as text
 #include <string>
+#include "TestOldCodeAssets.h" // a project made when code was assets, written as text
 
 import foundation.core;
 import foundation.json;
