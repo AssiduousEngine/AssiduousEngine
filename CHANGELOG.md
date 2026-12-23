@@ -80,6 +80,8 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- Editor: a file under Code/ that is no asset (a project's .csproj) opens with its text filling the
+  page; the page was blank, its editor laid out a few pixels tall.
 - Editor: a build from an outside editor no longer turns its generated sources into assets, nor
   starts a cook: under Code/, the folders a script language's tools write (C#'s bin/ and obj/)
   and hidden folders (.vscode/) are passed by.
