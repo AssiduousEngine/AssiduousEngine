@@ -66,7 +66,8 @@ TEST_CASE("engine.composition: a scene's references and its stream come from the
 
 // A script property holding an asset is a reference a pruned export follows, though the scene never
 // binds it: a behaviour's override and the Level's. An entity override's guid is the scene's, not
-// an asset, and an asset nothing names stays out.
+// an asset, and an asset nothing names stays out. The behaviour itself is code: it is reported by
+// its key, with the entity it is on, and its class's id is no resource.
 TEST_CASE("engine.composition: the scan reaches the assets a script's properties name")
 {
     engine::RegisterAllSceneComponentReflection();
@@ -106,7 +107,8 @@ TEST_CASE("engine.composition: the scan reaches the assets a script's properties
 
     Array<Guid> resources;
     Array<Guid> prefabs;
-    REQUIRE(engine::ScanSceneReferences(DefaultAllocator(), *level, db, resources, prefabs));
+    Array<foundation::script::BehaviorUse> behaviors;
+    REQUIRE(engine::ScanSceneReferences(DefaultAllocator(), *level, db, resources, prefabs, &behaviors));
     const auto has = [&resources](const Guid& id)
     {
         for (const Guid& r : resources)
@@ -118,7 +120,10 @@ TEST_CASE("engine.composition: the scan reaches the assets a script's properties
         }
         return false;
     };
-    CHECK(has(dropper.Id())); // the class it binds, by the id its key makes (an export ships every code product)
+    CHECK_FALSE(has(dropper.Id())); // the class is code, named by its key: no asset
+    REQUIRE(behaviors.Size() == 1u);
+    CHECK(behaviors[0].key == dropper);
+    CHECK(behaviors[0].entity == u8"Spawner");
     CHECK(has(pickup));  // the prefab a behaviour's override names
     CHECK(has(theme));   // the asset the Level's override names
     CHECK_FALSE(has(unused)); // an entity override names no asset
@@ -185,7 +190,8 @@ TEST_CASE("engine.composition: the scan reaches the assets a placed prefab's ove
 
     Array<Guid> resources;
     Array<Guid> prefabs;
-    REQUIRE(engine::ScanSceneReferences(DefaultAllocator(), *level, db, resources, prefabs));
+    Array<foundation::script::BehaviorUse> behaviors;
+    REQUIRE(engine::ScanSceneReferences(DefaultAllocator(), *level, db, resources, prefabs, &behaviors));
     REQUIRE(prefabs.Size() == 1u);
     CHECK(prefabs[0] == crate->Id()); // the placed prefab's id, as before
     const auto has = [&resources](const Guid& id)
@@ -200,6 +206,9 @@ TEST_CASE("engine.composition: the scan reaches the assets a placed prefab's ove
         return false;
     };
     CHECK(has(onPlacement)); // the asset the placement's override names
-    CHECK(has(dropper.Id())); // the class the placement binds, by the id its key makes
+    CHECK_FALSE(has(dropper.Id())); // code, named by its key
+    REQUIRE(behaviors.Size() == 1u); // the placement's behaviour, by its key
+    CHECK(behaviors[0].key == dropper);
+    CHECK(behaviors[0].entity == u8"Body");
     RemoveTree();
 }

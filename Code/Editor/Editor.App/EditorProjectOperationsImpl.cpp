@@ -376,7 +376,7 @@ namespace editor::app
                 const editor::SceneReferenceScanner adapter =
                     [context](content::Instance& instance, content::ContentDatabase& db,
                               editor::SceneReferences& refs)
-                { context->SceneRefScanner(instance, db, refs.resources, refs.prefabs); };
+                { (void)context->SceneRefScanner(instance, db, refs); };
                 const Array<editor::ExportRoot> seeds =
                     editor::CollectExportRoots(project, context->Plugins(), shared.preset.platform.AsView());
                 shared.reachableRoots = editor::ExpandReachableRoots(project, seeds, adapter);
@@ -389,7 +389,7 @@ namespace editor::app
                 editor::EditorContext* context = m_seams.context;
                 const editor::SceneReferenceScanner adapter =
                     [context](content::Instance& instance, content::ContentDatabase& db, editor::SceneReferences& refs)
-                { context->SceneRefScanner(instance, db, refs.resources, refs.prefabs); };
+                { (void)context->SceneRefScanner(instance, db, refs); };
                 const Array<editor::ExportRoot> seeds = editor::ContentRoots(project, context->Plugins(), shared.preset.platform.AsView());
                 shared.contentReach = editor::ExpandReachableRoots(project, seeds, adapter);
                 shared.contentReachValid = true;

@@ -263,6 +263,27 @@ export namespace editor::app
                 if (!editor::LoadExportPresets(projectFs, m_presets).IsOk())
                     editor::DefaultExportPresets(m_presets);
             }
+            // Every behavior the project names is one its code provides: checked here, where the
+            // scenes can be read, as the job cannot.
+            if (context.SceneRefScanner)
+            {
+                editor::EditorContext* contextPtr = &context;
+                const editor::SceneReferenceScanner adapter =
+                    [contextPtr](foundation::content::Instance& inst, foundation::content::ContentDatabase& db, editor::SceneReferences& refs)
+                { (void)contextPtr->SceneRefScanner(inst, db, refs); };
+                const Array<editor::NamedBehavior> named = editor::CollectNamedBehaviors(*project, context.Plugins(), adapter);
+                const Array<editor::MissingBehavior> missing =
+                    editor::FindMissingBehaviors(*project, Span<const editor::NamedBehavior>(named.Data(), named.Size()));
+                if (!missing.IsEmpty())
+                {
+                    for (const editor::MissingBehavior& entry : missing)
+                        LOG_ERROR(u8"Export", u8"{}", editor::DescribeMissingBehavior(entry));
+                    context.Notify(editor::NoticeKind::Error,
+                                   Format(u8"Not exported: the project names {} behavior{} its code does not provide (see Console).", missing.Size(),
+                                          missing.Size() == 1 ? StringView{} : StringView(u8"s")).AsView());
+                    return;
+                }
+            }
             // Pruning needs the scenes' references, which means loading scenes, so the reachable
             // set is found here and the job only cooks and packs it. Without a scanner the job packs
             // everything.
@@ -273,7 +294,7 @@ export namespace editor::app
                 editor::EditorContext* contextPtr = &context;
                 const editor::SceneReferenceScanner adapter =
                     [contextPtr](foundation::content::Instance& inst, foundation::content::ContentDatabase& db, editor::SceneReferences& refs)
-                { contextPtr->SceneRefScanner(inst, db, refs.resources, refs.prefabs); };
+                { (void)contextPtr->SceneRefScanner(inst, db, refs); };
                 // One reachable set serves every preset the job exports, so it starts from the roots
                 // of each pruning preset's platform (a plugin's assets go where it is enabled).
                 Array<editor::ExportRoot> seeds;
@@ -309,7 +330,7 @@ export namespace editor::app
                 editor::EditorContext* contextPtr = &context;
                 const editor::SceneReferenceScanner adapter =
                     [contextPtr](foundation::content::Instance& inst, foundation::content::ContentDatabase& db, editor::SceneReferences& refs)
-                { contextPtr->SceneRefScanner(inst, db, refs.resources, refs.prefabs); };
+                { (void)contextPtr->SceneRefScanner(inst, db, refs); };
                 Array<editor::ExportRoot> seeds;
                 for (const editor::ExportPreset& p : m_presets.presets)
                 {

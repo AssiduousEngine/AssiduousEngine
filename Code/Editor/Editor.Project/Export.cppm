@@ -28,6 +28,7 @@ import foundation.content;
 import foundation.runtime; // PluginHost: the project's plugins as the exporting host loaded them
 import engine.project;
 import foundation.scene.resource;
+import foundation.script.resource; // BehaviorUse: the behaviors a scene names
 import foundation.shaders.resource; // ShaderSource: a custom shader's product, stripped for a dist
 import pipeline.core;
 import pipeline.cook;
@@ -91,6 +92,7 @@ export namespace editor
     {
         Array<Guid> resources; // component resource Ref ids (mesh, material, texture, ... instances)
         Array<Guid> prefabs;   // prefab-instance ids nested in this scene or prefab
+        Array<foundation::script::BehaviorUse> behaviors; // the behaviors it names, by key (code, not assets)
     };
 
     // Caller hook: collects one scene or prefab instance's direct references (see
@@ -103,6 +105,55 @@ export namespace editor
     // hook for the same reason.
     using SceneReferenceScanner = Function<void(
         foundation::content::Instance&, foundation::content::ContentDatabase&, SceneReferences&)>;
+
+    /// A behavior the project names: where (a scene's or prefab's path and the entity, or a
+    /// setting) and its language and key. A setting with no language beside it names a key alone.
+    struct NamedBehavior
+    {
+        String where;
+        foundation::script::BehaviorClassKey key;
+    };
+
+    /// A named behavior no file or class of the project's code provides, with the keys of its
+    /// language closest to it, closest first.
+    struct MissingBehavior
+    {
+        String where;
+        foundation::script::BehaviorClassKey key;
+        Array<String> nearest;
+    };
+
+    /// Where a scene or prefab at `assetPath` names `use`: "Levels/Level1, entity Coin", or
+    /// "Levels/Level1, its scene behavior".
+    [[nodiscard]] String BehaviorPlace(StringView assetPath, const foundation::script::BehaviorUse& use);
+    /// The behaviors the project's settings name (the run behavior), and those of the plugins
+    /// `plugins` loaded (null: none), each placed by its setting.
+    void CollectSettingBehaviors(const EditorProject& project, const foundation::runtime::PluginHost* plugins, Array<NamedBehavior>& out);
+    /// Every behavior the project names: its settings' (CollectSettingBehaviors) and every scene's
+    /// and prefab's, through `scanner`.
+    [[nodiscard]] Array<NamedBehavior> CollectNamedBehaviors(EditorProject& project, const foundation::runtime::PluginHost* plugins,
+                                                             const SceneReferenceScanner& scanner);
+    /// Of `named`, those the project's code provides none of (EditorProject::ListCode).
+    [[nodiscard]] Array<MissingBehavior> FindMissingBehaviors(const EditorProject& project, Span<const NamedBehavior> named);
+    /// One line for `missing`: "Levels/Level1, entity Coin: no luau behavior 'Coin.luau' (nearest:
+    /// Pickups/Coin.luau)".
+    [[nodiscard]] String DescribeMissingBehavior(const MissingBehavior& missing);
+
+    /// The check a host runs after its code changes: every behavior the project names against
+    /// what its code provides, run again only when the keys the code provides have changed since
+    /// the last run (a file added, removed or renamed), since it reads every scene.
+    class NamedBehaviorCheck
+    {
+    public:
+        /// Checks when the code's keys changed since the last call (always the first time), with
+        /// what it found in `out`; false, with `out` untouched, when they had not.
+        bool RunIfCodeChanged(EditorProject& project, const foundation::runtime::PluginHost* plugins, const SceneReferenceScanner& scanner,
+                              Array<MissingBehavior>& out);
+
+    private:
+        u64 m_codeHash = 0;
+        bool m_ran = false;
+    };
 
     // The record of a pruned export, kept loud and auditable: which roots were kept and why, and
     // what was dropped. It lives on ExportResult (the CLI prints it, the editor Console shows it)

@@ -22,6 +22,7 @@ import foundation.core;
 import foundation.content;
 import foundation.scene;
 import foundation.resource;
+import foundation.script.resource; // BehaviorUse: the behaviors a scene names
 export import engine.domain;
 export import :plugin_services; // what a plugin's Engine part adds through its host
 
@@ -75,8 +76,10 @@ export namespace engine
     /// A scene's or prefab's direct references: the component resource Refs, through a
     /// factory-less ResourceManager whose every bind lands unresolved, and the ids its systems name
     /// without binding (a script property's asset: SceneSystem::CollectUnboundReferences), into
-    /// `outResources`; the parked prefab instance ids into `outPrefabs`. False when the stored
-    /// stream does not load.
+    /// `outResources`; the parked prefab instance ids into `outPrefabs`; and the behaviors it names,
+    /// by their keys, into `outBehaviors` when given. A behavior's class is code, named by its key,
+    /// not an asset: its id is never among the resources. False when the stored stream does not
+    /// load.
     ///
     /// The placed prefab instances are spawned from `db` before the scan, with the scene's
     /// overrides applied, so what an instance's override names (a mesh swapped, a script property
@@ -85,7 +88,7 @@ export namespace engine
     /// warning a scene load gives.
     bool ScanSceneReferences(IAllocator& allocator, foundation::content::Instance& instance,
                              foundation::content::IContentDatabase& db, Array<Guid>& outResources,
-                             Array<Guid>& outPrefabs);
+                             Array<Guid>& outPrefabs, Array<foundation::script::BehaviorUse>* outBehaviors = nullptr);
 
     /// Registers every domain's component reflection (data-version gates and field metadata); must
     /// run once before any scene stream with component payloads deserializes. Idempotent.

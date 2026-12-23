@@ -94,10 +94,10 @@ TEST_CASE("scene thumbnail: what it shows that the cook has not made is asked fo
     // What the scene shows (as the export's scan would find it) and the cook's state of it.
     const Guid mesh{0xABCD, 0x1234};
     usize scans = 0;
-    context.SceneRefScanner = [mesh, &scans](foundation::content::Instance&, foundation::content::ContentDatabase&, Array<Guid>& resources, Array<Guid>&)
+    context.SceneRefScanner = [mesh, &scans](foundation::content::Instance&, foundation::content::ContentDatabase&, editor::SceneReferences& out)
     {
         ++scans;
-        resources.PushBack(mesh);
+        out.resources.PushBack(mesh);
         return true;
     };
     bool cooked = false;
@@ -195,9 +195,9 @@ TEST_CASE("scene thumbnail: what a shown asset's product names that the cook has
     foundation::settings::Settings store{DefaultAllocator()};
     context.SetProjectEditorSettings(&store);
 
-    context.SceneRefScanner = [terrain](foundation::content::Instance&, foundation::content::ContentDatabase&, Array<Guid>& resources, Array<Guid>&)
+    context.SceneRefScanner = [terrain](foundation::content::Instance&, foundation::content::ContentDatabase&, editor::SceneReferences& out)
     {
-        resources.PushBack(terrain);
+        out.resources.PushBack(terrain);
         return true;
     };
     bool cooked = false;

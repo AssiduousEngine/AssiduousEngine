@@ -64,11 +64,9 @@ namespace editor::mcp::detail
     // A scene or prefab instance's direct references (component resource Refs and parked
     // prefab-instance ids), as every exporting host scans them. Returns false when the stored
     // stream does not load (project_health counts those; asset_uses skips them).
-    inline bool CollectSceneReferences(content::Instance& instance, content::ContentDatabase& db,
-                                       Array<Guid>& resources, Array<Guid>& prefabs)
+    inline bool CollectSceneReferences(content::Instance& instance, content::ContentDatabase& db, editor::SceneReferences& out)
     {
-        return engine::ScanSceneReferences(editor::EditorRootAllocator(), instance, db, resources,
-                                           prefabs);
+        return engine::ScanSceneReferences(editor::EditorRootAllocator(), instance, db, out.resources, out.prefabs, &out.behaviors);
     }
 
     // Walk every source-DB instance (depth-first) and collect those with an edge to `target`.
@@ -91,9 +89,10 @@ namespace editor::mcp::detail
             const bool isPrefab = inst->TypeName() == StringView(u8"PrefabDocument");
             if (isScene || isPrefab)
             {
-                Array<Guid> resources;
-                Array<Guid> prefabs;
-                CollectSceneReferences(*inst, db, resources, prefabs);
+                editor::SceneReferences references;
+                CollectSceneReferences(*inst, db, references);
+                const Array<Guid>& resources = references.resources;
+                const Array<Guid>& prefabs = references.prefabs;
                 if (ContainsGuid(resources, target))
                 {
                     use.edges.PushBack(String(u8"scene-resource"));

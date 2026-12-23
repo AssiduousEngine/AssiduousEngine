@@ -394,7 +394,7 @@ int main(int argc, char** argv)
     const editor::SceneReferenceScanner scanner =
         [](foundation::content::Instance& instance, foundation::content::ContentDatabase& db,
            editor::SceneReferences& out)
-    { (void)engine::ScanSceneReferences(AppRoot(), instance, db, out.resources, out.prefabs); };
+    { (void)engine::ScanSceneReferences(AppRoot(), instance, db, out.resources, out.prefabs, &out.behaviors); };
 
 
     if (all)

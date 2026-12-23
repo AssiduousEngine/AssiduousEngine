@@ -56,7 +56,7 @@ export namespace editor::mcp
         const editor::SceneReferenceScanner scanner =
             [](content::Instance& instance, content::ContentDatabase& db,
                editor::SceneReferences& out)
-        { (void)detail::CollectSceneReferences(instance, db, out.resources, out.prefabs); };
+        { (void)detail::CollectSceneReferences(instance, db, out); };
         ExportOutcome outcome;
         if (!editor::ExportOne(*session.project, request.preset, templates, builders,
                                request.outRoot.AsView(), dataRoot, request.rebuild,

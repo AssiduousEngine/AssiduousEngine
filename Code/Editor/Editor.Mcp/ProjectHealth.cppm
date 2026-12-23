@@ -15,6 +15,8 @@
 //     with no registered builder, and cook records whose last build failed.
 //   - warnings: what an asset's builder flags as a likely mistake though it cooks
 //     (IAssetBuilder::Warnings: a sound cue with no clip), which never flip `sound`.
+//   - missing behaviors: each behavior a scene, a prefab or a setting names by its key that no
+//     file or class of the project's code provides, with the nearest keys that exist.
 // `sound` is the verdict: true only when nothing is broken (dirty is a normal workflow state and
 // never makes a project unsound; cook it with asset_cook).
 
@@ -31,6 +33,7 @@ import foundation.mcp;
 import pipeline.core;
 import pipeline.cook;
 import editor.project;
+import foundation.script.resource; // BehaviorUse: the behaviors a scene names
 import engine.project; // ForEachSettingAsset (the settings' asset references, by reflection)
 import foundation.runtime; // PluginHost: the loaded plugins whose settings name assets too
 import :session;
@@ -71,6 +74,7 @@ namespace editor::mcp::detail
             Guid to;
         };
         Array<Edge> pluginEdges;
+        Array<editor::NamedBehavior> behaviors; // every behavior a scene or prefab names
     };
 
     // The plugin whose linked content holds the record at `path` (Plugins/<id>/...), or empty for
@@ -142,13 +146,17 @@ namespace editor::mcp::detail
             const bool isPrefab = inst->TypeName() == StringView(u8"PrefabDocument");
             if (isScene || isPrefab)
             {
-                Array<Guid> resources;
-                Array<Guid> prefabs;
-                if (!CollectSceneReferences(*inst, db, resources, prefabs))
+                editor::SceneReferences references;
+                if (!CollectSceneReferences(*inst, db, references))
                 {
                     out.unreadableScenes.PushBack(inst);
                     continue;
                 }
+                const Array<Guid>& resources = references.resources;
+                const Array<Guid>& prefabs = references.prefabs;
+                const String path = inst->Path();
+                for (const foundation::script::BehaviorUse& use : references.behaviors)
+                    out.behaviors.PushBack(editor::NamedBehavior{editor::BehaviorPlace(path.AsView(), use), use.key});
                 AppendDangling(inst, resources, u8"scene-resource", db, out);
                 AppendDangling(inst, prefabs, u8"prefab-instance", db, out);
                 AppendPluginEdges(inst, resources, out);
@@ -225,7 +233,9 @@ export namespace editor::mcp
             u8"though it cooks, such as a sound cue with no clip. A plugin's content (Plugins/<id>) adds "
             u8"pluginIdClashes, a guid its record shares with another (answering: the one a reference "
             u8"reaches), and pluginReferences, its asset referring to one outside its plugin and those it "
-            u8"depends on. "
+            u8"depends on. missingBehaviors lists each behavior a scene, a prefab or a setting names "
+            u8"that no file or class of the project's code provides ({where, language, class, nearest}: "
+            u8"the keys closest to it, as what was likely meant). "
             u8"Returns sound=true only when nothing is broken; a dirty count alone is normal - "
             u8"run asset_cook to clear it. Call after destructive changes (delete/rename) or "
             u8"before an export to catch breakage early; fix dangling refs by re-pointing or "
@@ -274,6 +284,24 @@ export namespace editor::mcp
                                 last = &property;
                             }
                         });
+                }
+
+                // Behaviors named where no file or class provides them: the scenes' and the settings'.
+                editor::CollectSettingBehaviors(*s->project, s->plugins, sweep.behaviors);
+                const Array<editor::MissingBehavior> missing =
+                    editor::FindMissingBehaviors(*s->project, Span<const editor::NamedBehavior>(sweep.behaviors.Data(), sweep.behaviors.Size()));
+                JsonValue missingBehaviors = JsonValue::MakeArray();
+                for (const editor::MissingBehavior& entry : missing)
+                {
+                    JsonValue e = JsonValue::MakeObject();
+                    e.Set(u8"where", JsonValue::MakeString(entry.where));
+                    e.Set(u8"language", JsonValue::MakeString(entry.key.language));
+                    e.Set(u8"class", JsonValue::MakeString(entry.key.key));
+                    JsonValue nearest = JsonValue::MakeArray();
+                    for (const String& key : entry.nearest)
+                        nearest.Add(JsonValue::MakeString(key));
+                    e.Set(u8"nearest", Move(nearest));
+                    missingBehaviors.Add(Move(e));
                 }
 
                 // Cook state: plan only (no build), and the persisted records' failure flags.
@@ -365,12 +393,13 @@ export namespace editor::mcp
                 const bool sound = sweep.dangling.IsEmpty() && sweep.undeserializable.IsEmpty() &&
                                    sweep.unreadableScenes.IsEmpty() &&
                                    settingsDangling.Count() == 0 && plan.orphans.IsEmpty() &&
-                                   failedCooks == 0 && idClashes.Count() == 0 && pluginReferences.Count() == 0;
+                                   failedCooks == 0 && idClashes.Count() == 0 && pluginReferences.Count() == 0 && missing.IsEmpty();
 
                 JsonValue out = JsonValue::MakeObject();
                 out.Set(u8"sound", JsonValue::MakeBool(sound));
                 out.Set(u8"danglingRefs", Move(dangling));
                 out.Set(u8"projectSettingsDangling", Move(settingsDangling));
+                out.Set(u8"missingBehaviors", Move(missingBehaviors));
                 out.Set(u8"undeserializable", Move(undeserializable));
                 out.Set(u8"unreadableScenes", Move(unreadableScenes));
                 out.Set(u8"warnings", Move(warnings)); // likely mistakes that still cook

@@ -416,6 +416,7 @@ export namespace editor::app
             m_store.Reset();
             context.SetProject(nullptr);
             m_project.Reset();
+            m_behaviorCheck = editor::NamedBehaviorCheck{}; // the next project is checked afresh
             context.SetStatus(u8"Project closed.");
         }
 
@@ -633,8 +634,31 @@ export namespace editor::app
                     (void)m_resources->Reload(product);
             ApplyGameUiDefaults();
             CookRevealedReferences();
+            CheckNamedBehaviors();
             if (m_services.cookFinished)
                 m_services.cookFinished();
+        }
+
+        // After the code changes, every behavior the project names is checked against it: each one
+        // no file or class provides is a warning in the Console, with where it is named, and the
+        // editor says how many.
+        void CheckNamedBehaviors()
+        {
+            editor::EditorContext& context = *m_services.context;
+            if (!m_project || !context.SceneRefScanner)
+                return;
+            editor::EditorContext* contextPtr = &context;
+            const editor::SceneReferenceScanner scanner =
+                [contextPtr](foundation::content::Instance& instance, foundation::content::ContentDatabase& db, editor::SceneReferences& refs)
+            { (void)contextPtr->SceneRefScanner(instance, db, refs); };
+            Array<editor::MissingBehavior> missing;
+            if (!m_behaviorCheck.RunIfCodeChanged(*m_project, context.Plugins(), scanner, missing) || missing.IsEmpty())
+                return;
+            for (const editor::MissingBehavior& entry : missing)
+                LOG_WARNING(u8"Editor", u8"{}", editor::DescribeMissingBehavior(entry));
+            context.Notify(editor::NoticeKind::Warning,
+                           Format(u8"The project names {} behavior{} its code does not provide (see Console).", missing.Size(),
+                                  missing.Size() == 1 ? StringView{} : StringView(u8"s")).AsView());
         }
 
         // The reload just now built products that may hold references no earlier bind could see
@@ -663,6 +687,7 @@ export namespace editor::app
         IAllocator& m_allocator;
         Services m_services;
         ReferenceCookRounds m_referenceRounds;
+        editor::NamedBehaviorCheck m_behaviorCheck; // run after the code changes (CheckNamedBehaviors)
         UniquePtr<editor::EditorProject> m_project;
         UniquePtr<foundation::settings::Settings> m_store;
         bool m_closingViews = false; // Close is closing the views: a save writes the store without capturing them

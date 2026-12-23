@@ -3942,6 +3942,135 @@ TEST_CASE("export: a script using a plugin's type is refused on a platform the p
     NukeTree(outRoot.AsView());
     NukeTree(package.AsView());
 }
+
+// A behavior the project names is missing when no file or class of its code has its key in its
+// language; a setting with no language beside it matches any. A missing one is offered the keys
+// closest to it, a file moved into a folder first. The run behavior is named by its setting.
+TEST_CASE("export: a behavior no file or class provides is missing, with the nearest keys")
+{
+    RegisterScriptExportDeps();
+    const String projectDir = TempDir(u8"scratch_export_missing_behaviors");
+    NukeTree(projectDir.AsView());
+    REQUIRE(editor::EditorProject::Create(DefaultAllocator(), projectDir.AsView(), u8"Missing", editor::kNewProjectLanguages, {}).IsOk());
+    UniquePtr<editor::EditorProject> project = editor::EditorProject::Open(DefaultAllocator(), projectDir.AsView());
+    REQUIRE(project);
+    AddScript(*project, u8"Pickups/Coin.as", u8"// a coin\n");
+    AddScript(*project, u8"Door.as", u8"// a door\n");
+    project->Settings().runBehaviorLanguage = String(u8"angelscript");
+    project->Settings().runBehaviorClass = String(u8"Gam.as");
+
+    using editor::NamedBehavior;
+    using foundation::script::BehaviorClassKey;
+    Array<NamedBehavior> named;
+    named.PushBack(NamedBehavior{String(u8"Level1, entity Coin"), BehaviorClassKey{String(u8"angelscript"), String(u8"Coin.as")}});
+    named.PushBack(NamedBehavior{String(u8"Level1, entity Gold"), BehaviorClassKey{String(u8"angelscript"), String(u8"Pickups/Coin.as")}});
+    named.PushBack(NamedBehavior{String(u8"a setting"), BehaviorClassKey{String{}, String(u8"Door.as")}});
+    named.PushBack(NamedBehavior{String(u8"Level1, entity Exit"), BehaviorClassKey{String(u8"luau"), String(u8"Door.as")}});
+    editor::CollectSettingBehaviors(*project, nullptr, named);
+    REQUIRE(named.Size() == 5u);
+    CHECK(named[4].where == u8"the project's setting 'runBehaviorClass'");
+    CHECK(named[4].key == BehaviorClassKey{String(u8"angelscript"), String(u8"Gam.as")});
+
+    const Array<editor::MissingBehavior> missing = editor::FindMissingBehaviors(*project, Span<const NamedBehavior>(named.Data(), named.Size()));
+    REQUIRE(missing.Size() == 3u);
+    CHECK(missing[0].where == u8"Level1, entity Coin");
+    REQUIRE(missing[0].nearest.Size() >= 1u);
+    CHECK(missing[0].nearest[0] == u8"Pickups/Coin.as"); // the file, moved into a folder
+    CHECK(editor::DescribeMissingBehavior(missing[0]) ==
+          u8"Level1, entity Coin: no angelscript behavior 'Coin.as' (nearest: Pickups/Coin.as)");
+    CHECK(missing[1].where == u8"Level1, entity Exit"); // Door.as is AngelScript, not Luau
+    CHECK(missing[1].nearest.IsEmpty());                // nothing of Luau's
+    CHECK(missing[2].key.key == u8"Gam.as");
+    CHECK(missing[2].nearest.IsEmpty()); // no key is near enough to offer
+    project.Reset();
+    NukeTree(projectDir.AsView());
+}
+
+// The check a host runs after a cook reads every scene, so it runs only when the keys the code
+// provides changed since its last run: the first time, then after a file is added, not after a cook
+// that changed no code.
+TEST_CASE("export: the named-behavior check runs again only when the code's keys changed")
+{
+    RegisterScriptExportDeps();
+    const String projectDir = TempDir(u8"scratch_export_behavior_check_runs");
+    NukeTree(projectDir.AsView());
+    REQUIRE(editor::EditorProject::Create(DefaultAllocator(), projectDir.AsView(), u8"Runs", editor::kNewProjectLanguages, {}).IsOk());
+    UniquePtr<editor::EditorProject> project = editor::EditorProject::Open(DefaultAllocator(), projectDir.AsView());
+    REQUIRE(project);
+    REQUIRE(project->SourceDb().RootGroup()->CreateInstance(u8"Level1", foundation::scene::SceneDocument::StaticType()) != nullptr);
+    usize scans = 0;
+    const editor::SceneReferenceScanner scanner =
+        [&scans](foundation::content::Instance&, foundation::content::ContentDatabase&, editor::SceneReferences& out)
+    {
+        ++scans;
+        out.behaviors.PushBack(foundation::script::BehaviorUse{{String(u8"angelscript"), String(u8"Coin.as")}, String(u8"Gold")});
+    };
+    editor::NamedBehaviorCheck check;
+    Array<editor::MissingBehavior> missing;
+    REQUIRE(check.RunIfCodeChanged(*project, nullptr, scanner, missing));
+    CHECK(scans == 1u);
+    REQUIRE(missing.Size() == 1u); // no Coin.as yet
+    CHECK_FALSE(check.RunIfCodeChanged(*project, nullptr, scanner, missing)); // the code is as it was
+    CHECK(scans == 1u);
+    AddScript(*project, u8"Coin.as", u8"// a coin\n");
+    REQUIRE(check.RunIfCodeChanged(*project, nullptr, scanner, missing));
+    CHECK(scans == 2u);
+    CHECK(missing.IsEmpty());
+    project.Reset();
+    NukeTree(projectDir.AsView());
+}
+
+// An export whose scenes name a behavior the code does not provide is refused before anything is
+// built, each one named with where it is; the scenes are read through the scanner the host gives.
+TEST_CASE("export: an export naming a missing behavior is refused, saying where")
+{
+    RegisterScriptExportDeps();
+    const String projectDir = TempDir(u8"scratch_export_missing_behavior_proj");
+    const String toolDir = TempDir(u8"scratch_export_missing_behavior_tool");
+    const String outRoot = TempDir(u8"scratch_export_missing_behavior_out");
+    NukeTree(projectDir.AsView());
+    NukeTree(toolDir.AsView());
+    NukeTree(outRoot.AsView());
+    REQUIRE(editor::EditorProject::Create(DefaultAllocator(), projectDir.AsView(), u8"Missing", editor::kNewProjectLanguages, {}).IsOk());
+    UniquePtr<editor::EditorProject> project = editor::EditorProject::Open(DefaultAllocator(), projectDir.AsView());
+    REQUIRE(project);
+    AddScript(*project, u8"Coin.as", u8"// a coin\n");
+    foundation::content::Group* levels = project->SourceDb().RootGroup()->CreateGroup(u8"Levels");
+    REQUIRE(levels != nullptr);
+    REQUIRE(levels->CreateInstance(u8"Level1", foundation::scene::SceneDocument::StaticType()) != nullptr);
+    // What the scene names, as the host's scan reads it.
+    const editor::SceneReferenceScanner scanner =
+        [](foundation::content::Instance&, foundation::content::ContentDatabase&, editor::SceneReferences& out)
+    {
+        out.behaviors.PushBack(foundation::script::BehaviorUse{{String(u8"angelscript"), String(u8"Coin.as")}, String(u8"Gold")});
+        out.behaviors.PushBack(foundation::script::BehaviorUse{{String(u8"angelscript"), String(u8"Coins.as")}, String(u8"Silver")});
+    };
+
+    REQUIRE(CreateDirectory(toolDir.AsView()));
+    foundation::vfs::NativeFileSystem toolFs(toolDir.AsView(), foundation::core::DefaultAllocator());
+    SaveText(toolFs, GetExecutableName(u8"Player").AsView(), u8"#!player\n");
+    const String angelscript = PathJoin(PathParent(TestDataRoot()), u8"Code/Plugins/AngelScript");
+    SaveText(toolFs, u8"Player.plugins", Format(u8"angelscript|{}\n", angelscript).AsView());
+    editor::TemplateRegistry registry;
+    registry.Refresh(StringView{}, nullptr, toolDir.AsView(), &toolFs);
+    editor::ExportPreset preset;
+    preset.name = String(u8"Host Build");
+    preset.platform = String(GetHostPlatformName());
+    preset.outputSubdir = String(u8"host");
+    pipeline::BuilderRegistry builders{DefaultAllocator()};
+    editor::ExportResult refused;
+    CHECK_FALSE(editor::ExportOne(*project, preset, registry, builders, outRoot.AsView(), TestDataRoot(), false, &refused, {}, true, nullptr,
+                                  &scanner, nullptr, editor::ExportPlugins{})
+                    .IsOk());
+    CHECK(refused.refusal.AsView().Contains(u8"Levels/Level1, entity Silver: no angelscript behavior 'Coins.as' (nearest: Coin.as)"));
+    CHECK_FALSE(refused.refusal.AsView().Contains(u8"entity Gold")); // its behavior is there
+    CHECK_FALSE(FileExists(PathJoin(outRoot.AsView(), u8"host").AsView())); // nothing was built
+
+    project.Reset();
+    NukeTree(projectDir.AsView());
+    NukeTree(toolDir.AsView());
+    NukeTree(outRoot.AsView());
+}
 #endif // HAS_PLUGIN_ANGELSCRIPT
 
 TEST_CASE("export: a pruned or stripped asset's files are its own, never a dotted neighbour's")

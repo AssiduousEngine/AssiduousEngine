@@ -291,6 +291,14 @@ export namespace foundation::script
         [[nodiscard]] bool operator==(const BehaviorClassKey&) const = default;
     };
 
+    /// A behavior a scene or prefab names: its language and key, and the entity it is set on, by
+    /// name (empty: the scene's own behavior).
+    struct BehaviorUse
+    {
+        BehaviorClassKey key;
+        String entity;
+    };
+
     // ---- the cooked record ----
 
     class BehaviorClassSource : public ISerializable

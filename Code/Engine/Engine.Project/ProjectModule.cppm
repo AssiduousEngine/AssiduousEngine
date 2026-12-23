@@ -642,6 +642,28 @@ export namespace engine::project
         }
     }
 
+    /// Every behavior a reflected settings object names: a text setting with the behaviorLanguage
+    /// attribute holds the behavior's key, and the setting that attribute names its language
+    /// (empty when the settings have no such setting). Unset ones are skipped.
+    inline void ForEachSettingBehavior(const Instance& settings,
+                                       const Function<void(const PropertyInfo&, StringView language, StringView key)>& visit)
+    {
+        for (const PropertyInfo& property : Properties(*settings.Type()))
+        {
+            const String* languageSetting = SettingAttribute(property, foundation::settings::kSettingBehaviorLanguageAttribute);
+            if (languageSetting == nullptr || property.type != &TypeOf<String>())
+                continue;
+            const String& key = *static_cast<const String*>(property.address(settings));
+            if (key.IsEmpty())
+                continue;
+            StringView language;
+            for (const PropertyInfo& other : Properties(*settings.Type()))
+                if (other.type == &TypeOf<String>() && StringView(reinterpret_cast<const utf8char*>(other.name)) == languageSetting->AsView())
+                    language = static_cast<const String*>(other.address(settings))->AsView();
+            visit(property, language, key.AsView());
+        }
+    }
+
     /// Every asset the project's settings name. Export roots, asset_uses and project_health walk
     /// this and ForEachPluginSettingAsset, so a new asset setting reaches all three by being
     /// reflected.

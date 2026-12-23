@@ -15,6 +15,8 @@ import foundation.content;
 import foundation.scene;
 import foundation.scene.resource;
 import foundation.resource;
+import foundation.script.resource; // BehaviorUse
+import engine.behavior;            // the behaviors a scene names, by key
 
 using namespace foundation::core;
 namespace scene = foundation::scene;
@@ -60,7 +62,7 @@ namespace engine
 
     bool ScanSceneReferences(IAllocator& allocator, content::Instance& instance,
                              content::IContentDatabase& db, Array<Guid>& outResources,
-                             Array<Guid>& outPrefabs)
+                             Array<Guid>& outPrefabs, Array<foundation::script::BehaviorUse>* outBehaviors)
     {
         scene::Scene scratch(allocator, u8"__export_scan");
         AddAllSceneManagers(scratch);
@@ -83,6 +85,19 @@ namespace engine
             };
             scene::ResolveScenePrefabs(scratch, resolver);
         }
+        // The behaviors it names, by key: the entities' (a placed prefab's included), then the
+        // scene's own.
+        Array<foundation::script::BehaviorUse> behaviors;
+        if (auto* components = scratch.GetSystem<behavior::BehaviorComponentManager>())
+            components->ForEach([&behaviors, &scratch](const behavior::BehaviorComponent& component, scene::EntityHandle entity)
+                                {
+                                    for (const behavior::AttachedBehavior& attached : component.behaviors)
+                                        if (!attached.classKey.IsEmpty())
+                                            behaviors.PushBack(foundation::script::BehaviorUse{attached.classKey, String(scratch.GetEntityName(entity))});
+                                });
+        if (auto* sceneBehavior = scratch.GetSystem<behavior::SceneBehaviorSystem>(); sceneBehavior != nullptr && !sceneBehavior->Settings().classKey.IsEmpty())
+            behaviors.PushBack(foundation::script::BehaviorUse{sceneBehavior->Settings().classKey, String{}});
+
         foundation::resource::ResourceManager collector(allocator, db);
         // Unresolved is the answer here: each bind would otherwise log a missing factory.
         collector.SetReportsMissingFactories(false);
@@ -103,6 +118,17 @@ namespace engine
                 outResources.PushBack(id);
             }
         }
+        // A behavior's class is code, named by its key, not an asset.
+        for (const foundation::script::BehaviorUse& use : behaviors)
+        {
+            const Guid id = use.key.Id();
+            for (usize i = outResources.Size(); i-- > 0;)
+                if (outResources[i] == id)
+                    outResources.RemoveAt(i);
+        }
+        if (outBehaviors != nullptr)
+            for (foundation::script::BehaviorUse& use : behaviors)
+                outBehaviors->PushBack(Move(use));
         return true;
     }
 }

@@ -594,7 +594,11 @@ read the file before trusting it, and leave the judgement of how it looks to the
   `windowHeight`. Compare it with PIE's picture of the same screen: a difference is a finding.
 
 **Export**: `project_health` first (catch breakage before a long cook), then
-`project_export` (preset optional; default = first/host preset). The dist lands under
+`project_export` (preset optional; default = first/host preset). A behavior a scene, a prefab or
+a setting names by a key no file or class of the code provides is in `project_health`'s
+`missingBehaviors`, each with where it is named and the `nearest` keys that exist, and an export
+refuses until each is fixed: name the right key where it is named (`behavior_add` on the entity,
+`project_settings_set` for a setting) or write the missing file. The dist lands under
 `<project>/Dist` unless `out` says otherwise. `export_presets` lists the project's presets and the
 export templates this machine has (each preset's `template` is the one it resolves to here, null
 when none); `export_preset_set` creates, changes or removes one by `name` - another device's

@@ -89,10 +89,9 @@ TEST_CASE("scene services: the export's seams set; a scene's text source staged 
             verbatim = wire[i] == text[i];
         CHECK_FALSE(verbatim); // transcoded, not the source copied as is
 
-        Array<Guid> resources;
-        Array<Guid> prefabs;
-        CHECK(context.SceneRefScanner(*level, project->SourceDb(), resources, prefabs));
-        CHECK(prefabs.IsEmpty());
+        editor::SceneReferences references;
+        CHECK(context.SceneRefScanner(*level, project->SourceDb(), references));
+        CHECK(references.prefabs.IsEmpty());
 
         // Not a model's import: the prefab listener ignores it and reports nothing.
         context.NotifyImported(*level, nullptr);

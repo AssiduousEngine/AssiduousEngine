@@ -23,6 +23,8 @@ import pipeline.importer;
 import pipeline.registration;
 import script.pipeline;
 import engine.composition;
+import engine.behavior; // a scene's behaviors, by key
+import foundation.script.resource; // BehaviorClassKey
 import editor.project;
 import editor.mcp;
 import foundation.script; // BehaviorKind, the starter a cook seeds
@@ -108,7 +110,7 @@ namespace
 
 #if defined(HAS_PLUGIN_LUAU) // the flow imports and cooks a Luau script
 TEST_CASE("integration.mcp: the full agent flow - create, import, cook, author, validate, "
-          "health, host state")
+          "health (a missing behavior named), host state")
 {
     RemoveDirectoryRecursive(u8"mcp_full_project");
 
@@ -198,6 +200,37 @@ TEST_CASE("integration.mcp: the full agent flow - create, import, cook, author, 
     CHECK(health.Get(u8"sound").AsBool() == true);
     CHECK(health.Get(u8"dirty").AsNumber() == doctest::Approx(0.0));
     CHECK(health.Get(u8"failedCooks").AsNumber() == doctest::Approx(0.0));
+    CHECK(health.Get(u8"missingBehaviors").Count() == 0);
+
+    // 7. A scene naming a behavior the code provides, and one it does not (a misspelt key): only
+    //    the second is missing, placed by its scene and entity, with the key it likely meant.
+    {
+        scene::Scene authored(DefaultAllocator(), u8"level2");
+        engine::AddAllSceneManagers(authored);
+        auto* behaviors = authored.GetSystem<engine::behavior::BehaviorComponentManager>();
+        REQUIRE(behaviors != nullptr);
+        const auto attach = [&](StringView entity, StringView key)
+        {
+            engine::behavior::AttachedBehavior behavior;
+            behavior.SetClass(foundation::script::BehaviorClassKey{String(u8"luau"), String(key)});
+            behaviors->Add(authored.CreateEntity(entity)).behaviors.PushBack(Move(behavior));
+        };
+        attach(u8"hero", u8"Mover.luau");
+        attach(u8"ghost", u8"Movr.luau");
+        auto* level2 = session.project->SourceDb().RootGroup()->CreateInstance(u8"level2", scene::SceneDocument::StaticType());
+        REQUIRE(level2 != nullptr);
+        REQUIRE(scene::SaveScene(authored, *level2).IsOk());
+    }
+    health = FfCall(server, u8"project_health", JsonValue::MakeObject());
+    CHECK(health.Get(u8"sound").AsBool() == false);
+    const JsonValue missing = health.Get(u8"missingBehaviors");
+    REQUIRE(missing.Count() == 1);
+    CHECK(missing.At(0).Get(u8"where").AsString() == StringView(u8"level2, entity ghost"));
+    CHECK(missing.At(0).Get(u8"language").AsString() == StringView(u8"luau"));
+    CHECK(missing.At(0).Get(u8"class").AsString() == StringView(u8"Movr.luau"));
+    REQUIRE(missing.At(0).Get(u8"nearest").Count() == 1);
+    CHECK(missing.At(0).Get(u8"nearest").At(0).AsString() == StringView(u8"Mover.luau"));
+    CHECK(health.Get(u8"danglingRefs").Count() == 0); // a behavior is code, not an asset reference
 
     FileDelete(u8"Mover.luau");
 }

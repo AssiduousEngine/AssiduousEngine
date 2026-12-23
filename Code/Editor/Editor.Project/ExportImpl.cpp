@@ -2292,6 +2292,30 @@ namespace editor
             }
             return Status{ErrorCode::InvalidArgument};
         }
+        // Every behavior the project names is one its code provides: a missing one would leave its
+        // entity doing nothing in the game. Run where the scenes can be read here (a host that
+        // reads them on its own thread checks before it starts the export).
+        if (scanner != nullptr && *scanner)
+        {
+            const Array<NamedBehavior> named = CollectNamedBehaviors(project, plugins.host, *scanner);
+            const Array<MissingBehavior> missing = FindMissingBehaviors(project, Span<const NamedBehavior>(named.Data(), named.Size()));
+            if (!missing.IsEmpty())
+            {
+                String refusal(u8"the project names behaviors its code does not provide:");
+                for (const MissingBehavior& entry : missing)
+                {
+                    refusal.Append(u8"\n  ");
+                    refusal.Append(DescribeMissingBehavior(entry).AsView());
+                }
+                LOG_ERROR(u8"Export", u8"preset '{}': {}", preset.name, refusal);
+                result.refusal = refusal;
+                if (outResult != nullptr)
+                {
+                    *outResult = result;
+                }
+                return Status{ErrorCode::InvalidArgument};
+            }
+        }
         // An Android app: what its preset gives the app and what its build needs, before any cook.
         const bool android = IsAndroidPlatform(preset.platform.AsView()) && !contentOnly;
         if (android)
@@ -2824,5 +2848,168 @@ namespace editor
             }
         }
         return (ok == n) ? Status{} : Status{ErrorCode::Internal};
+    }
+
+    String BehaviorPlace(StringView assetPath, const foundation::script::BehaviorUse& use)
+    {
+        return use.entity.IsEmpty() ? Format(u8"{}, its scene behavior", assetPath) : Format(u8"{}, entity {}", assetPath, use.entity);
+    }
+
+    void CollectSettingBehaviors(const EditorProject& project, const foundation::runtime::PluginHost* plugins, Array<NamedBehavior>& out)
+    {
+        const auto visitIn = [&out](StringView owner, const Instance& settings)
+        {
+            engine::project::ForEachSettingBehavior(settings,
+                                                    [&out, owner](const PropertyInfo& property, StringView language, StringView key)
+                                                    {
+                                                        const String name(StringView(reinterpret_cast<const utf8char*>(property.name)));
+                                                        out.PushBack(NamedBehavior{Format(u8"{} setting '{}'", owner, name),
+                                                                                   foundation::script::BehaviorClassKey{String(language), String(key)}});
+                                                    });
+        };
+        visitIn(u8"the project's", Instance(const_cast<engine::project::ProjectSettings*>(&project.Settings()), &engine::project::ProjectSettings::StaticType()));
+        if (plugins == nullptr)
+            return;
+        for (const String& id : plugins->Loaded())
+            if (ISerializable* settings = plugins->Settings(id.AsView()))
+                visitIn(Format(u8"plugin '{}'", id).AsView(), Instance(settings, settings->GetType()));
+    }
+
+    namespace
+    {
+        void CollectSceneBehaviors(EditorProject& project, foundation::content::Group& group, const SceneReferenceScanner& scanner,
+                                   Array<NamedBehavior>& out)
+        {
+            for (foundation::content::Instance* instance : group.Instances())
+            {
+                if (instance->TypeName() != u8"SceneDocument" && instance->TypeName() != u8"PrefabDocument")
+                    continue;
+                SceneReferences references;
+                scanner(*instance, project.SourceDb(), references);
+                const String path = instance->Path();
+                for (const foundation::script::BehaviorUse& use : references.behaviors)
+                    out.PushBack(NamedBehavior{BehaviorPlace(path.AsView(), use), use.key});
+            }
+            for (foundation::content::Group* child : group.Groups())
+                CollectSceneBehaviors(project, *child, scanner, out);
+        }
+
+        utf8char FoldAscii(utf8char c) noexcept
+        {
+            return c >= u8'A' && c <= u8'Z' ? static_cast<utf8char>(c - u8'A' + u8'a') : c;
+        }
+
+        // How many single-character edits turn `a` into `b`, ASCII case aside.
+        usize EditDistance(StringView a, StringView b)
+        {
+            Array<usize> row;
+            for (usize j = 0; j <= b.Size(); ++j)
+                row.PushBack(j);
+            for (usize i = 1; i <= a.Size(); ++i)
+            {
+                usize diagonal = row[0];
+                row[0] = i;
+                for (usize j = 1; j <= b.Size(); ++j)
+                {
+                    const usize above = row[j];
+                    const usize change = diagonal + (FoldAscii(a[i - 1]) == FoldAscii(b[j - 1]) ? 0u : 1u);
+                    row[j] = Min(Min(above + 1, row[j - 1] + 1), change);
+                    diagonal = above;
+                }
+            }
+            return row[b.Size()];
+        }
+    }
+
+    Array<NamedBehavior> CollectNamedBehaviors(EditorProject& project, const foundation::runtime::PluginHost* plugins,
+                                               const SceneReferenceScanner& scanner)
+    {
+        Array<NamedBehavior> named;
+        CollectSettingBehaviors(project, plugins, named);
+        if (scanner && project.SourceDb().RootGroup() != nullptr)
+            CollectSceneBehaviors(project, *project.SourceDb().RootGroup(), scanner, named);
+        return named;
+    }
+
+    Array<MissingBehavior> FindMissingBehaviors(const EditorProject& project, Span<const NamedBehavior> named)
+    {
+        Array<MissingBehavior> missing;
+        if (named.IsEmpty())
+            return missing;
+        const Array<pipeline::CodeRecord> code = project.ListCode();
+        constexpr usize kNearestCount = 3; // the keys offered as what was meant, at most
+        for (const NamedBehavior& behavior : named)
+        {
+            const StringView language = behavior.key.language.AsView();
+            bool provided = false;
+            for (const pipeline::CodeRecord& record : code)
+                provided = provided || (record.key == behavior.key.key && (language.IsEmpty() || record.language.AsView() == language));
+            if (provided)
+                continue;
+            MissingBehavior entry{behavior.where, behavior.key, {}};
+            // How far a key may be from one that exists to be offered as what was meant.
+            const usize reach = Max<usize>(2u, behavior.key.key.Size() / 3u);
+            Array<usize> distances;
+            for (const pipeline::CodeRecord& record : code)
+            {
+                if (record.key.IsEmpty() || (!language.IsEmpty() && record.language.AsView() != language))
+                    continue;
+                const usize distance = EditDistance(behavior.key.key.AsView(), record.key.AsView());
+                // A file moved into a folder keeps its name: offered too.
+                const bool sameFile = PathFilename(record.key.AsView()) == PathFilename(behavior.key.key.AsView());
+                if (distance > reach && !sameFile)
+                    continue;
+                const usize rank = sameFile ? 0u : distance;
+                usize at = 0;
+                while (at < distances.Size() && distances[at] <= rank)
+                    ++at;
+                entry.nearest.Insert(at, record.key);
+                distances.Insert(at, rank);
+            }
+            while (entry.nearest.Size() > kNearestCount)
+                entry.nearest.PopBack();
+            missing.PushBack(Move(entry));
+        }
+        return missing;
+    }
+
+    String DescribeMissingBehavior(const MissingBehavior& missing)
+    {
+        String line = missing.key.language.IsEmpty()
+                          ? Format(u8"{}: no behavior '{}'", missing.where, missing.key.key)
+                          : Format(u8"{}: no {} behavior '{}'", missing.where, missing.key.language, missing.key.key);
+        if (!missing.nearest.IsEmpty())
+        {
+            line.Append(u8" (nearest: ");
+            for (usize i = 0; i < missing.nearest.Size(); ++i)
+            {
+                if (i > 0)
+                    line.Append(u8", ");
+                line.Append(missing.nearest[i].AsView());
+            }
+            line.Append(u8")");
+        }
+        return line;
+    }
+
+    bool NamedBehaviorCheck::RunIfCodeChanged(EditorProject& project, const foundation::runtime::PluginHost* plugins,
+                                              const SceneReferenceScanner& scanner, Array<MissingBehavior>& out)
+    {
+        u64 hash = kFnv1a64OffsetBasis;
+        for (const pipeline::CodeRecord& record : project.ListCode())
+        {
+            hash = HashBytes(record.language.Data(), record.language.Size(), hash);
+            const utf8char separator = u8'\0';
+            hash = HashBytes(&separator, 1, hash);
+            hash = HashBytes(record.key.Data(), record.key.Size(), hash);
+            hash = HashBytes(&separator, 1, hash);
+        }
+        if (m_ran && hash == m_codeHash)
+            return false;
+        m_ran = true;
+        m_codeHash = hash;
+        const Array<NamedBehavior> named = CollectNamedBehaviors(project, plugins, scanner);
+        out = FindMissingBehaviors(project, Span<const NamedBehavior>(named.Data(), named.Size()));
+        return true;
     }
 }

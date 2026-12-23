@@ -287,8 +287,9 @@ namespace editor
                 scan.document = document;
                 if (context != nullptr && context->Project() != nullptr && context->SceneRefScanner)
                 {
-                    Array<Guid> prefabs; // their contents are spawned into the scan already
-                    (void)context->SceneRefScanner(instance, context->Project()->SourceDb(), scan.assets, prefabs);
+                    editor::SceneReferences references; // the prefabs' contents are spawned into the scan already
+                    (void)context->SceneRefScanner(instance, context->Project()->SourceDb(), references);
+                    scan.assets = Move(references.resources);
                 }
                 scans.InsertOrAssign(instance.Id(), Move(scan));
                 known = scans.Find(instance.Id());

@@ -593,16 +593,15 @@ export namespace editor
         /// thread only (it creates a scratch scene through the SceneSubsystem).
         Function<bool(foundation::content::Instance&, Array<byte>&)> SceneStreamStager;
 
-        /// Export reachability hook: collects the assets a scene or prefab instance references, for
-        /// the export closure. It loads the instance over the application's full manager set,
-        /// appending its component resource Ref ids to `outResources` and its nested prefab
-        /// instance ids to `outPrefabs`; returns false for non-scene instances or on failure.
+        /// Export reachability hook: collects what a scene or prefab instance references, for the
+        /// export closure and the project's checks. It loads the instance over the application's
+        /// full manager set, appending its component resource Ref ids, its nested prefab instance
+        /// ids and the behaviors it names by key to `out`; returns false for non-scene instances or
+        /// on failure.
         /// Registered by the scene editor plugin (it needs scene machinery). Main thread only (it
         /// loads a scene through the SceneSubsystem), which is why the editor scans with it on the
         /// main thread first and hands the resulting guid set to the background export job.
-        Function<bool(foundation::content::Instance&, foundation::content::ContentDatabase&,
-                      Array<Guid>& /*outResources*/, Array<Guid>& /*outPrefabs*/)>
-            SceneRefScanner;
+        Function<bool(foundation::content::Instance&, foundation::content::ContentDatabase&, SceneReferences& out)> SceneRefScanner;
 
         void NotifyImported(foundation::content::Instance& instance, const pipeline::ImportOptions* options);
 

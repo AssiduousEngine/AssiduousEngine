@@ -85,15 +85,13 @@ export namespace editor
         // can follow the edges from scenes to assets that the cook's read-dependency graph cannot
         // see. Main thread only.
         context.SceneRefScanner =
-            [](foundation::content::Instance& instance, foundation::content::ContentDatabase& db,
-               Array<Guid>& outResources, Array<Guid>& outPrefabs) -> bool
+            [](foundation::content::Instance& instance, foundation::content::ContentDatabase& db, editor::SceneReferences& out) -> bool
         {
             if (!engine::IsSceneLike(instance))
             {
                 return false;
             }
-            return engine::ScanSceneReferences(editor::EditorRootAllocator(), instance, db,
-                                               outResources, outPrefabs);
+            return engine::ScanSceneReferences(editor::EditorRootAllocator(), instance, db, out.resources, out.prefabs, &out.behaviors);
         };
 
         context.AddImportListener(
