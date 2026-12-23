@@ -1,5 +1,9 @@
 # The Code node in the Assets panel
 
+> ARCHIVED 2026-12-23. Built and merged 2026-12-21; its layout (files in the tree) was replaced by
+> code as files (`code-as-files-history.md`), merged 2026-12-23. Non-authoritative: kept as the
+> record of what was built and why.
+
 **Status:** BUILT 2026-12-21 and merged. Its layout (files in the tree) is replaced by
 `code-as-files.md`: the Code and Plugins nodes become a file system browser shown like Content,
 the Code node first.

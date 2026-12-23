@@ -21,30 +21,9 @@
 - **`sequence-track-fields`**: add_track resolves the field as playback does. Owed: gcc and
   android-arm64 builds (it moved code between modules), then lanes.
 - **`pie-run-text`**: pie_run types text into a focused field. Owed: lanes.
-- **`performance-pass`** (20 commits): rebased onto master again 2026-12-22 (not pushed: a push
-  needs force-with-lease); owed: lanes. `performance-pass-before-rebase-2026-12-22b` is its copy
-  from before that rebase.
-- **`code-as-files`**: code is files, named where it is used by a key (a script's path, a C# or
-  native class's name); the code assets go, and the Code browser is shown like Content, Code
-  first (`Specs/code-as-files.md`, approved 2026-12-21). Step 1 built 2026-12-22 (clang lane
-  green): name-made ids, C# full type names, the cook walking Code/ and cooking code records
-  beside content. Step 2 written 2026-12-22, with what it pulls in from 3 and 4: references by
-  key and their migration, code assets inert to the cook, `AdoptNewCode` and the Native Behavior
-  creator gone, the export shipping all code, the pickers, `behavior_add` by key; built, clang
-  lane green, samples migrated. Of step 3, built 2026-12-22 (clang lane green): the script page
-  by file (code pages split from the asset page; file page factories), the languages in use by
-  extension, `script_create` writing a file and answering its key, the missing-behavior check
-  (export refusal, `project_health`'s `missingBehaviors`, the editor's warning after the code
-  changes), file pages reopened with the project; all eight samples sound under it. Step 4
-  built 2026-12-22 (clang lane green, samples sound): the code types are the cook's descriptions
-  (ScriptClassCode, ScriptAssemblyCode, NativeBehaviorCode), never stored; the code importers and
-  File > New's script entries gone, `script_create` writing a first C# project file; old envelopes
-  read as text, old code placed under Code/ by the migration; groups apart from code. The samples'
-  authoring scripts name behaviors by key and keep code in Code/ only (2026-12-23). Step 5 built
-  2026-12-23 (clang lane green, checked in an editor): the Code browser, folders in the tree and a
-  folder's contents on the right, New Script and New C# Project, the making shared with
-  `script_create` (`EditorProject::CreateScript`). All five steps built; all lanes green
-  2026-12-23 (gcc needed the code pages' template made in editor.app); ready to merge.
+- **`performance-pass`** (20 commits): rebased onto master 2026-12-23, after code as files, and
+  pushed; owed: lanes. `performance-pass-before-rebase-2026-12-23` is its copy from before that
+  rebase.
 - **Owed, not on a branch:** the Sedulous port notes for what landed since the last batch and the
   release note; check the CI runs on master since 412ac0942 (its wasm job failed, fixed by
   32c14fb53); the Net.WebSocket idle-deadline test fails under load on gcc (WebSocketTests.cpp,

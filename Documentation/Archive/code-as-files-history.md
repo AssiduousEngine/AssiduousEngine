@@ -1,5 +1,9 @@
 # Code as files
 
+> ARCHIVED 2026-12-23. All five steps built and merged to master 2026-12-23 (to 2a3a061f9), every
+> lane green. Non-authoritative: the spec as approved, kept as the record of what was built and
+> why; the code has moved on since.
+
 **Status:** APPROVED 2026-12-21 (the design and its three decisions); built 2026-12-23 on the
 `code-as-files` branch, all five steps.
 
