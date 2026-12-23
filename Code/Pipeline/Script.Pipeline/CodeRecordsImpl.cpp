@@ -20,6 +20,25 @@ namespace pipeline
 {
     namespace
     {
+        // Where a native class's declaration goes in the cooked database: its namespaces as folders
+        // ("Native/rtti/nativesample/Bobber"), since a product is a file and ':' is no file name
+        // character on Windows.
+        String NativeProductPath(StringView className)
+        {
+            String path(u8"Native/");
+            for (usize i = 0; i < className.Size(); ++i)
+            {
+                if (className[i] == u8':' && i + 1 < className.Size() && className[i + 1] == u8':')
+                {
+                    path.PushBack(u8'/');
+                    ++i;
+                }
+                else
+                    path.PushBack(className[i]);
+            }
+            return path;
+        }
+
         // Every file under `folder` (a path in the sources), as paths within Code/, but for what
         // `passBy` passes.
         void ListCode(foundation::vfs::IEnumerableFileSystem& files, StringView folder, StringView inCode,
@@ -146,7 +165,7 @@ namespace pipeline
             asset->className = Format(u8"{}::{}", StringView(reinterpret_cast<const utf8char*>(type->namespaceName)),
                                       StringView(reinterpret_cast<const utf8char*>(type->name)));
             const Guid id = BehaviorClassId(kNativeLanguage, asset->className.AsView());
-            records.PushBack(CodeRecord{id, PathJoin(u8"Native", asset->className.AsView()), asset, String(kNativeLanguage), asset->className});
+            records.PushBack(CodeRecord{id, NativeProductPath(asset->className.AsView()), asset, String(kNativeLanguage), asset->className});
         }
         return records;
     }

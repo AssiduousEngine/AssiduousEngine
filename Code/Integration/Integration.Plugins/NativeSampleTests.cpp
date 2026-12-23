@@ -768,6 +768,19 @@ TEST_CASE("plugins: an agent lists the game's native behaviors, makes and cooks 
     REQUIRE_FALSE(cooked.error);
     CHECK(cooked.value.Get(u8"failed").AsNumber() == doctest::Approx(0.0));
     CHECK(cooked.value.Get(u8"cooked").AsNumber() >= 3.0); // the three classes' declarations
+    // Each declaration is a file in the cooked database, under its namespaces as folders: a class's
+    // name ("rtti::nativesample::Bobber") is no file name on Windows.
+    usize native = 0;
+    for (const pipeline::CodeRecord& record : session.project->ListCode())
+    {
+        if (record.language != foundation::script::kNativeLanguage)
+            continue;
+        ++native;
+        CHECK_FALSE(record.path.AsView().Contains(u8":"));
+        if (record.key == u8"rtti::nativesample::Bobber")
+            CHECK(record.path == u8"Native/rtti/nativesample/Bobber");
+    }
+    CHECK(native == 3u);
     // The project's run behavior is a native class by its name, as a script is by its path.
     JsonValue runBehavior = JsonValue::MakeObject();
     runBehavior.Set(u8"runBehaviorLanguage", JsonValue::MakeString(String(foundation::script::kNativeLanguage)));
