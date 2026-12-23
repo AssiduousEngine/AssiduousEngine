@@ -43,8 +43,8 @@
   authoring scripts name behaviors by key and keep code in Code/ only (2026-12-23). Step 5 built
   2026-12-23 (clang lane green, checked in an editor): the Code browser, folders in the tree and a
   folder's contents on the right, New Script and New C# Project, the making shared with
-  `script_create` (`EditorProject::CreateScript`). All five steps built; owed: gcc, clang-shared,
-  wasm, ASAN, then merge.
+  `script_create` (`EditorProject::CreateScript`). All five steps built; all lanes green
+  2026-12-23 (gcc needed the code pages' template made in editor.app); ready to merge.
 - **Owed, not on a branch:** the Sedulous port notes for what landed since the last batch and the
   release note; check the CI runs on master since 412ac0942 (its wasm job failed, fixed by
   32c14fb53); the Net.WebSocket idle-deadline test fails under load on gcc (WebSocketTests.cpp,
