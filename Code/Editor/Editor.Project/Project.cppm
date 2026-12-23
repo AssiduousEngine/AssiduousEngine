@@ -277,8 +277,8 @@ export namespace editor
         BehaviorNaming NameBehaviorsByKey();
 
         /// A project written before a script language became a plugin keeps the languages its
-        /// scripts are written in: each one its script assets use (a script with no language is
-        /// AngelScript) is enabled, and no other. The manifest keeps it from the next save.
+        /// scripts are written in: each one whose files (or project file) it has is enabled, and
+        /// no other. The manifest keeps it from the next save.
         static void EnableLanguagesInUse(EditorProject& project);
 
         /// Puts the files of `assets` in their groups' folders (Sources/<group>/, Code/<group>/

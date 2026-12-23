@@ -20,7 +20,7 @@ import pipeline.importer;
 import fonts.pipeline;
 import texture.pipeline;
 import render.pipeline; // a quality level (RenderQualityAsset)
-import script.pipeline; // ScriptClassAsset (the languages an older project used), ListCodeRecords
+import script.pipeline; // ScriptClassAsset (an older project's code assets), ListCodeRecords
 import :code_tooling;   // what under Code/ is no code (CodeBuildOutputFolders, IsCodeToolingFile)
 import foundation.xml;  // the scenes' and prefabs' text, rewritten in place (NameBehaviorsByKey)
 import foundation.script; // kNativeLanguage
@@ -270,45 +270,25 @@ namespace editor
     void EditorProject::EnableLanguagesInUse(EditorProject& project)
     {
         ProjectSettings& settings = project.m_settings;
-        Array<foundation::content::Instance*> instances;
-        bool collected = false;
-        const StringView scriptType(reinterpret_cast<const utf8char*>(pipeline::ScriptClassAsset::StaticType().name));
+        // The sources with Code/ laid in: an older project's scripts may still sit in Sources/,
+        // before PlaceAllFiles moves them.
+        UniquePtr<foundation::vfs::NativeFileSystem> sourceFs;
         for (const ProjectSettings::LanguageBecamePlugin& language : ProjectSettings::kLanguagesBecamePlugins)
         {
             if (!settings.ReadBefore(language.leftAt) || settings.FindPlugin(language.id) != nullptr)
             {
                 continue;
             }
-            if (!collected)
+            if (!sourceFs)
             {
-                CollectInstances(*project.SourceDb().RootGroup(), instances);
-                collected = true;
+                sourceFs = MakeUnique<foundation::vfs::NativeFileSystem>(project.Allocator(), project.SourcesRoot().AsView(), project.Allocator());
+                project.LinkSourceFolders(*sourceFs);
             }
-            bool used = false;
-            for (foundation::content::Instance* instance : instances)
-            {
-                if (instance->TypeName() != scriptType)
-                {
-                    continue;
-                }
-                const RefPtr<ISerializable> object = instance->ReadObject();
-                const auto* script = Cast<pipeline::ScriptClassAsset>(object.Get());
-                const StringView scriptLanguage = script == nullptr || script->language.IsEmpty() ? StringView(u8"angelscript") : script->language.AsView();
-                if (scriptLanguage == language.id)
-                {
-                    used = true;
-                    break;
-                }
-            }
-            // A project file of the language (C#'s .csproj) uses it too, whether or not a class has
-            // been imported from it yet. It is looked for by its extension: the language's cook,
-            // which would know it, is a plugin that has not loaded when a project opens.
+            // A file of the language, or its project file (C#'s .csproj) before any class is
+            // written in it.
+            bool used = !pipeline::ListSourcesUnder(*sourceFs, StringView{}, language.sourceExtension).IsEmpty();
             if (!used && !language.projectExtension.IsEmpty())
-            {
-                foundation::vfs::NativeFileSystem sourceFs(project.SourcesRoot().AsView(), project.Allocator());
-                project.LinkSourceFolders(sourceFs);
-                used = !pipeline::ListSourcesUnder(sourceFs, StringView{}, language.projectExtension).IsEmpty();
-            }
+                used = !pipeline::ListSourcesUnder(*sourceFs, StringView{}, language.projectExtension).IsEmpty();
             if (used)
             {
                 foundation::runtime::EnabledPlugin entry;

@@ -1727,44 +1727,30 @@ TEST_CASE("editor-project: the files written for an outside editor are no code")
 #endif
 
 // A project written before Luau became a plugin keeps the language its scripts use, and gains no
-// other: one with a Luau script enables luau as it opens, one with only AngelScript scripts (and a
-// script with no language, which is AngelScript) does not, and a project at the current version is
-// left as it is.
+// other: one with a Luau file enables luau as it opens, one with only AngelScript files does not, a
+// script still in Sources/ (where an older project kept it) counts, and a project at the current
+// version is left as it is. The language is the file's extension.
 TEST_CASE("project: an older project enables the language plugins its scripts use, and no other")
 {
-    pipeline::RegisterScriptAssets();
     struct Enabled
     {
         bool angelscript = false;
         bool luau = false;
         bool csharp = false;
     };
-    // A project with one script asset in `language` (empty: none recorded), or, when `projectFile` is
-    // given, that file under its Code folder and no asset; its manifest as an engine at `version` wrote it.
-    const auto make = [](StringView dir, StringView language, u32 version, StringView projectFile = {})
+    // A project with the one file `file` (its path in the project's folder); its manifest as an
+    // engine at `version` wrote it.
+    const auto make = [](StringView dir, StringView file, u32 version)
     {
         (void)RemoveDirectoryRecursive(dir);
         REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"Languages").IsOk());
         {
             UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
             REQUIRE(project);
-            if (projectFile.IsEmpty())
-            {
-                foundation::content::Instance* instance =
-                    project->SourceDb().RootGroup()->CreateInstance(u8"Mover", pipeline::ScriptClassAsset::StaticType());
-                REQUIRE(instance != nullptr);
-                pipeline::ScriptClassAsset script;
-                script.language = String(language);
-                REQUIRE(instance->WriteObject(script).IsOk());
-            }
-            else
-            {
-                const String code = PathJoin(dir, u8"Code/Game");
-                REQUIRE(CreateDirectories(code.AsView()));
-                const StringView text = u8"<Project Sdk=\"Microsoft.NET.Sdk\"/>\n";
-                REQUIRE(WriteFile(PathJoin(code.AsView(), projectFile).AsView(),
-                                  Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size())).IsOk());
-            }
+            const String path = PathJoin(dir, file);
+            REQUIRE(CreateDirectories(PathParent(path.AsView())));
+            const StringView text = u8"// a file\n";
+            REQUIRE(WriteFile(path.AsView(), Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size())).IsOk());
             project->Settings().plugins.Clear(); // no language plugin, as an older engine wrote it
             REQUIRE(project->SaveSettings().IsOk());
         }
@@ -1804,29 +1790,29 @@ TEST_CASE("project: an older project enables the language plugins its scripts us
                        reopened->Settings().FindPlugin(u8"csharp") != nullptr};
     };
     const u32 current = engine::project::ProjectSettings::StaticType().dataVersion;
-    const Enabled luau = make(u8"scratch_project_languages_luau", u8"luau", 16);
+    const Enabled luau = make(u8"scratch_project_languages_luau", u8"Code/Mover.luau", 16);
     CHECK(luau.luau);
     CHECK_FALSE(luau.angelscript);
-    const Enabled angelscript = make(u8"scratch_project_languages_as", u8"angelscript", 17);
+    const Enabled angelscript = make(u8"scratch_project_languages_as", u8"Code/Mover.as", 17);
     CHECK(angelscript.angelscript);
     CHECK_FALSE(angelscript.luau); // read after Luau left, but its scripts are not Luau
-    const Enabled unnamed = make(u8"scratch_project_languages_default", u8"", 16);
-    CHECK(unnamed.angelscript); // a script with no language is AngelScript
-    CHECK_FALSE(unnamed.luau);
-    const Enabled csharp = make(u8"scratch_project_languages_cs", u8"csharp", 18);
+    const Enabled inSources = make(u8"scratch_project_languages_sources", u8"Sources/Scripts/Mover.as", 16);
+    CHECK(inSources.angelscript); // not yet moved under Code/
+    CHECK_FALSE(inSources.luau);
+    const Enabled csharp = make(u8"scratch_project_languages_cs", u8"Code/Game/Mover.cs", 18);
     CHECK(csharp.csharp);
     CHECK_FALSE(csharp.angelscript);
-    const Enabled csproj = make(u8"scratch_project_languages_csproj", {}, 18, u8"Game.csproj"); // no class imported yet
+    const Enabled csproj = make(u8"scratch_project_languages_csproj", u8"Code/Game/Game.csproj", 18); // no class written yet
     CHECK(csproj.csharp);
-    CHECK_FALSE(csproj.angelscript); // no script asset at all
+    CHECK_FALSE(csproj.angelscript); // no script at all
     // At the current version a language is enabled by hand, or not.
-    const Enabled currentLuau = make(u8"scratch_project_languages_current", u8"luau", current);
+    const Enabled currentLuau = make(u8"scratch_project_languages_current", u8"Code/Mover.luau", current);
     CHECK_FALSE(currentLuau.luau);
     CHECK_FALSE(currentLuau.angelscript);
-    const Enabled currentAs = make(u8"scratch_project_languages_current_as", u8"angelscript", current);
+    const Enabled currentAs = make(u8"scratch_project_languages_current_as", u8"Code/Mover.as", current);
     CHECK_FALSE(currentAs.angelscript);
     const StringView made[] = {u8"scratch_project_languages_luau", u8"scratch_project_languages_as",
-                               u8"scratch_project_languages_default", u8"scratch_project_languages_current",
+                               u8"scratch_project_languages_sources", u8"scratch_project_languages_current",
                                u8"scratch_project_languages_current_as", u8"scratch_project_languages_cs",
                                u8"scratch_project_languages_csproj"};
     for (StringView dir : made)

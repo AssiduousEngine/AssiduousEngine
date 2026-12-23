@@ -532,22 +532,25 @@ export namespace engine::project
                                                                {u8"audio", 21}};
 
         /// A script language that became an official plugin: its language id (its plugin's id), the
-        /// project data version it left at, the extension of its project file when its classes build
-        /// together as one (C#'s .csproj), else empty, and the engine build's option that builds it
-        /// (a player built for a project builds the languages the project enables, and no other).
+        /// project data version it left at, the extension of its source files, the extension of its
+        /// project file when its classes build together as one (C#'s .csproj), else empty, and the
+        /// engine build's option that builds it (a player built for a project builds the languages
+        /// the project enables, and no other).
         struct LanguageBecamePlugin
         {
             StringView id;
             u32 leftAt;
+            StringView sourceExtension;
             StringView projectExtension;
             StringView buildOption;
         };
-        /// A project read at an older version enables the ones its scripts use (or whose project file
-        /// it has), and no other: that takes its assets, so the project open does it.
+        /// A project read at an older version enables the ones whose files it has, and no other.
+        /// The extensions are written here because the languages' plugins, which know them, have
+        /// not loaded when a project opens.
         static constexpr LanguageBecamePlugin kLanguagesBecamePlugins[] = {
-            {u8"luau", 17, {}, u8"OPTION_PLUGIN_LUAU"},
-            {u8"angelscript", 18, {}, u8"OPTION_PLUGIN_ANGELSCRIPT"},
-            {u8"csharp", 19, u8"csproj", u8"OPTION_PLUGIN_CSHARP"}};
+            {u8"luau", 17, u8"luau", {}, u8"OPTION_PLUGIN_LUAU"},
+            {u8"angelscript", 18, u8"as", {}, u8"OPTION_PLUGIN_ANGELSCRIPT"},
+            {u8"csharp", 19, u8"cs", u8"csproj", u8"OPTION_PLUGIN_CSHARP"}};
 
         /// Whether the manifest was read at a version older than `version` (and recorded one).
         [[nodiscard]] bool ReadBefore(u32 version) const noexcept { return readDataVersion >= 9 && readDataVersion < version; }
