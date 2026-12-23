@@ -53,6 +53,7 @@ target_sources(Editor.App
             EditorWindowPlace.cppm
             McpActivity.cppm
             McpPanel.cppm
+            MarkupPage.cppm
             AssetObjectPage.cppm
             PreviewPane.cppm
             EditorStatusBar.cppm
@@ -102,6 +103,7 @@ target_sources(Editor.App
             EditorInputTools.cppm
             CodeLanguages.cppm
             ProblemsList.cppm
+            CodePage.cppm
             CodeAssetPage.cppm
             CodeOpener.cppm
             TextFilePage.cppm

@@ -6,7 +6,8 @@
 // EditorCodeOpener: where the editor opens code, by the user's Code Editor preference
 // (EditorCodeEditorSettings). An outside editor gets its command with the file, line, column and
 // the project's Code/ folder put in; the built-in editor opens the asset's page at the line, and a
-// file in the Code folder that is no asset (a .csproj) as plain text. A command that does not
+// file in the Code folder that is no asset in the page made for it (a script's code page), or as
+// plain text (a .csproj). A command that does not
 // start falls back to the built-in editor, saying so. The Code folder opens in
 // the outside editor's folder command, or the system's file manager. Every way the user opens code
 // comes here (the Assets browser, a log line, the menu); an agent's page_open keeps its page.
@@ -38,7 +39,8 @@ export namespace editor::app
             editor::EditorContext* context = nullptr; // the project, the user's store, notices
             /// Opens (or brings forward) the page for an asset; null when it has none.
             Function<editor::EditorPage*(foundation::content::Instance&)> openPage;
-            /// Opens a page showing a file that is no asset as plain text; null when it cannot.
+            /// Opens a page showing a file that is no asset (a script's code page, or its plain
+            /// text); null when it cannot.
             Function<editor::EditorPage*(StringView file)> openFile;
             /// Starts a program and leaves it running; LaunchDetached unless a test records it.
             Function<bool(StringView program, Span<const StringView> args)> launch;
@@ -132,7 +134,7 @@ export namespace editor::app
         }
 
         // The asset whose file `file` is opens its page at the line; another file in the Code
-        // folder or under Plugins/ opens as plain text.
+        // folder or under Plugins/ opens in the page made for it, or as plain text.
         bool OpenBuiltIn(editor::EditorProject& project, StringView file, u32 line, u32 column)
         {
             const String name = SourceNameOf(project, file);

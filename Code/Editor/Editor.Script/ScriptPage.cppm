@@ -3,8 +3,9 @@
 
 // Editor::Script - the `editor.script` module.
 //
-// ScriptEditorPage: a behaviour script's code on the GUI, built from its markup
-// (Data/Editor/ScriptPage.xml) on the code pages' base: the source file, its language's colours,
+// ScriptEditorPage: a script file's code on the GUI (a file under the project's Code folder whose
+// extension a script language claims), built from its markup (Data/Editor/ScriptPage.xml) on the
+// code pages' base: the source file, its language's colours,
 // a check shortly after each edit that fills the problems list, one undo history, and Save
 // followed by a cook. The check compiles the code as the cook does without running any of it, so
 // a failing check leaves the last good class running. Completion and hover come from what the
@@ -14,7 +15,7 @@
 // hovering a name shows its value.
 //
 // The page is backend-neutral and never names a language: its cook, API and colours are found by
-// the asset's language id.
+// the language that claims the file's extension.
 
 module;
 #include "Core/Prelude.h"
@@ -38,12 +39,14 @@ using namespace foundation::core;
 
 export namespace editor
 {
-    class ScriptEditorPage final : public app::CodeAssetPage
+    class ScriptEditorPage final : public app::CodePageOf<app::MarkupPage>
     {
     public:
         static constexpr StringView kPath = u8"Editor/ScriptPage.xml";
 
-        ScriptEditorPage(EditorContext& context, app::AssetPageServices services, foundation::content::Instance& instance);
+        /// The page over `sourceName`, the file's path as the project's sources mount reads it
+        /// ("Code/Enemies/Wolf.luau").
+        ScriptEditorPage(EditorContext& context, app::AssetPageServices services, StringView sourceName);
         ~ScriptEditorPage() override;
 
         void OnUpdate(foundation::runtime::IApplicationHost& host, f32 dt) override;
@@ -94,12 +97,13 @@ export namespace editor
         u64 m_executionSeen = ~u64(0);
     };
 
-    class ScriptClassPageFactory final : public IEditorPageFactory
+    /// Opens a file under Code/ whose extension a script language claims in the script page.
+    class ScriptFilePageFactory final : public IEditorFilePageFactory
     {
     public:
-        explicit ScriptClassPageFactory(const app::AssetPageServicesSource& services) : m_services(&services) {}
-        [[nodiscard]] const TypeInfo* PrimaryType() const override;
-        [[nodiscard]] UniquePtr<EditorPage> CreatePage(EditorContext& context, foundation::content::Instance& instance) override;
+        explicit ScriptFilePageFactory(const app::AssetPageServicesSource& services) : m_services(&services) {}
+        [[nodiscard]] bool Opens(StringView sourceName) const override;
+        [[nodiscard]] UniquePtr<EditorPage> CreatePage(EditorContext& context, StringView sourceName) override;
 
     private:
         const app::AssetPageServicesSource* m_services = nullptr;
@@ -110,7 +114,7 @@ export namespace editor
     /// (pipeline::RegisterScriptCreators).
     inline void RegisterScriptEditor(EditorContext& context, const app::AssetPageServicesSource& services)
     {
-        context.Pages().Register(UniquePtr<IEditorPageFactory>(
-            editor::EditorRootAllocator().New<ScriptClassPageFactory>(services), editor::EditorRootAllocator()));
+        context.FilePages().Register(UniquePtr<IEditorFilePageFactory>(
+            editor::EditorRootAllocator().New<ScriptFilePageFactory>(services), editor::EditorRootAllocator()));
     }
 }

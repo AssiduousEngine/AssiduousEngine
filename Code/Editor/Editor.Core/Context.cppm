@@ -432,6 +432,8 @@ export namespace editor
         // === Registries ===
 
         [[nodiscard]] EditorPageRegistry& Pages() noexcept { return m_pageRegistry; }
+        /// The pages that open a file under Code/ by its path (a script's code page).
+        [[nodiscard]] EditorFilePageRegistry& FilePages() noexcept { return m_filePageRegistry; }
         /// The import window's previews, by asset type: a domain registers one beside its page.
         [[nodiscard]] ImportPreviewRegistry& ImportPreviews() noexcept { return m_importPreviews; }
         /// The editor's long work off the frame (Archive/task-layer-history.md): the import previews' reads,
@@ -686,6 +688,7 @@ export namespace editor
         Array<McpToolContribution> m_mcpToolContributions;
         pipeline::ImporterRegistry m_importers;                               // borrowed
         EditorPageRegistry m_pageRegistry;
+        EditorFilePageRegistry m_filePageRegistry;
         ImportPreviewRegistry m_importPreviews;
         TaskPool m_tasks;
         TaskLane m_buildLane = TaskLane::Shared;

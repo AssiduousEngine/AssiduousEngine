@@ -26,6 +26,9 @@ import foundation.resource;
 import foundation.settings;
 import foundation.gui;
 import foundation.gui.docking;
+import foundation.vfs; // AfterFolder: a file's place under the Code folder
+import pipeline.core; // kCodeGroup
+import editor.project;
 import editor.core;
 import :ui_page;
 import :text_file_page;
@@ -121,8 +124,9 @@ export namespace editor::app
             return instance != nullptr ? Open(*instance) : nullptr;
         }
 
-        /// Opens (or brings forward) a page showing `file`, a file on disk that is no asset, as plain
-        /// text (a script project's file in the Code folder).
+        /// Opens (or brings forward) a page showing `file`, a file on disk that is no asset: the page
+        /// a file page factory makes for a file under the project's Code folder (a script's code
+        /// page), or else its plain text (a script project's file).
         UIEditorPage* OpenFile(StringView file)
         {
             const String panel = Format(u8"file:{}", file);
@@ -132,11 +136,35 @@ export namespace editor::app
                     Reveal(open.page);
                     return open.page;
                 }
-            UniquePtr<editor::EditorPage> made(m_allocator.New<TextFilePage>(m_allocator, file), m_allocator);
+            UniquePtr<editor::EditorPage> made;
+            const String sourceName = CodeSourceName(file);
+            if (!sourceName.IsEmpty())
+                if (editor::IEditorFilePageFactory* factory = m_services.context->FilePages().FindFactory(sourceName.AsView()))
+                    made = factory->CreatePage(*m_services.context, sourceName.AsView());
+            if (!made)
+                made = UniquePtr<editor::EditorPage>(m_allocator.New<TextFilePage>(m_allocator, file), m_allocator);
             auto* page = static_cast<UIEditorPage*>(m_services.context->AdoptPage(Move(made)));
             if (page != nullptr)
                 Dock(*page, panel);
             return page;
+        }
+
+        /// The path the project's sources mount reads `file` by ("Code/Enemies/Wolf.luau"), when it
+        /// lies under the project's Code folder; empty otherwise.
+        [[nodiscard]] String CodeSourceName(StringView file) const
+        {
+            editor::EditorProject* project = m_services.project ? m_services.project() : nullptr;
+            if (project == nullptr)
+                return String{};
+            String path(file);
+            for (usize i = 0; i < path.Size(); ++i)
+                if (path[i] == utf8char('\\'))
+                    path[i] = utf8char('/');
+            const String code = project->CodeRoot();
+            StringView rest;
+            if (!foundation::vfs::AfterFolder(path.AsView(), code.AsView(), rest) || rest.IsEmpty())
+                return String{};
+            return PathJoin(pipeline::kCodeGroup, rest);
         }
 
         /// Opens the Game tab (`newInstance`: another one beside it, with an application run of its own).

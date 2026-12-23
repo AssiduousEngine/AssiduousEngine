@@ -6,7 +6,7 @@
 // tab shows its name, an unsaved mark and an active mark. A close runs at the next frame, and a page
 // with unsaved changes asks first (Save, Discard, Cancel). Also covers the active page following the
 // dock, the Game tabs, saving the open pages to the store and restoring them, the check for unsaved
-// pages before an exit, and Save As.
+// pages before an exit, Save As, and a file under Code/ opening in the page made for it.
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
 #include "Core/Reflection/Reflect.h"
@@ -94,6 +94,18 @@ namespace
 
     private:
         int* m_closed;
+    };
+
+    // Opens the files under Code/ with the extension ".probe", each in a TestPage named for its
+    // path.
+    class TestFilePageFactory final : public editor::IEditorFilePageFactory
+    {
+    public:
+        [[nodiscard]] bool Opens(StringView sourceName) const override { return sourceName.EndsWith(u8".probe"); }
+        [[nodiscard]] UniquePtr<editor::EditorPage> CreatePage(editor::EditorContext&, StringView sourceName) override
+        {
+            return UniquePtr<editor::EditorPage>(DefaultAllocator().New<TestPage>(sourceName), DefaultAllocator());
+        }
     };
 
     gui::MessageBox* FindBox(gui::Node& node)
@@ -227,6 +239,28 @@ TEST_CASE("editor pages: a page docks by its asset's guid in the central stack, 
     bed.Frame();
     CHECK(described->Title == String(u8"First"));
     CHECK(described->TabClasses == String(u8"active"));
+}
+
+TEST_CASE("editor pages: a file under Code/ opens in the page a file page factory makes for it, by its path; another as plain text; each once")
+{
+    Bed bed;
+    bed.context.FilePages().Register(UniquePtr<editor::IEditorFilePageFactory>(DefaultAllocator().New<TestFilePageFactory>(), DefaultAllocator()));
+    REQUIRE(CreateDirectories(PathJoin(bed.project->CodeRoot().AsView(), u8"Enemies").AsView()));
+    const String probe = PathJoin(bed.project->CodeRoot().AsView(), u8"Enemies/Wolf.probe");
+    const String other = PathJoin(bed.project->CodeRoot().AsView(), u8"Game.csproj");
+    const String files[] = {probe, other};
+    for (const String& file : files)
+        REQUIRE(WriteFile(file.AsView(), Span<const byte>(reinterpret_cast<const byte*>("x"), 1)).IsOk());
+
+    editor::app::UIEditorPage* page = bed.pages->OpenFile(probe.AsView());
+    REQUIRE(page != nullptr);
+    CHECK(page->Title() == u8"Code/Enemies/Wolf.probe"); // the factory had it by its source path
+    CHECK(bed.pages->OpenFile(probe.AsView()) == page); // brought forward, not opened again
+
+    editor::app::UIEditorPage* text = bed.pages->OpenFile(other.AsView());
+    REQUIRE(text != nullptr);
+    CHECK(text->Title() == u8"Game.csproj"); // the plain text page, named for the file
+    CHECK(bed.pages->Count() == 2u);
 }
 
 TEST_CASE("editor pages: a user's open goes first to an editor that claims the asset, else its page opens")

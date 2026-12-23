@@ -12,6 +12,9 @@ import foundation.core;
 import foundation.content;
 import foundation.runtime.client;
 import foundation.script;
+import foundation.vfs; // AfterFolder: a file under Code/
+import pipeline.core; // kCodeGroup
+import pipeline.importer; // FileExtensionLower
 import foundation.gui;
 import foundation.gui.code;
 import script.pipeline;
@@ -23,13 +26,22 @@ namespace gui = foundation::gui;
 
 namespace editor
 {
-    ScriptEditorPage::ScriptEditorPage(EditorContext& context, app::AssetPageServices services, foundation::content::Instance& instance)
-        : app::CodeAssetPage(context, Move(services), instance, pipeline::ScriptClassAsset::StaticType(), kPath)
+    namespace
     {
-        HideAssetRows(); // the code fills the page, so no property grid
-        if (const auto* asset = ObjectAs<pipeline::ScriptClassAsset>())
-            m_doc.Bind(context.Project() != nullptr ? &context.Project()->SourcesMount() : nullptr, asset->fileName.View(),
-                       asset->language.AsView());
+        // The language that claims the file's extension; empty for none.
+        StringView LanguageOfFile(StringView sourceName)
+        {
+            const String extension = pipeline::FileExtensionLower(sourceName);
+            const foundation::script::ScriptBackendDesc* backend = foundation::script::ScriptBackendRegistry::Get().FindByExtension(extension.AsView());
+            return backend != nullptr ? backend->languageId.AsView() : StringView{};
+        }
+    }
+
+    ScriptEditorPage::ScriptEditorPage(EditorContext& context, app::AssetPageServices services, StringView sourceName)
+        : app::CodePageOf<app::MarkupPage>(context, Move(services), PathFilename(sourceName), kPath)
+    {
+        OpenSource(sourceName);
+        m_doc.Bind(context.Project() != nullptr ? &context.Project()->SourcesMount() : nullptr, sourceName, LanguageOfFile(sourceName));
         m_surface.SetLanguage(m_doc.Language());
         const gui::CodeLanguage* language = Services().languages != nullptr ? Services().languages->Find(m_doc.Language()) : nullptr;
         m_service = MakeUnique<ScriptLanguageService>(Allocator(), m_surface, language);
@@ -117,7 +129,7 @@ namespace editor
 
     void ScriptEditorPage::OnUpdate(foundation::runtime::IApplicationHost& host, f32 dt)
     {
-        app::CodeAssetPage::OnUpdate(host, dt);
+        app::CodePageOf<app::MarkupPage>::OnUpdate(host, dt);
         if (m_executionSeen != Context().ScriptExecutionVersion())
         {
             m_executionSeen = Context().ScriptExecutionVersion();
@@ -235,14 +247,15 @@ namespace editor
         code->RequestFocus();
     }
 
-    const TypeInfo* ScriptClassPageFactory::PrimaryType() const
+    bool ScriptFilePageFactory::Opens(StringView sourceName) const
     {
-        return &pipeline::ScriptClassAsset::StaticType();
+        StringView rest;
+        return foundation::vfs::AfterFolder(sourceName, pipeline::kCodeGroup, rest) && !rest.IsEmpty() && !LanguageOfFile(sourceName).IsEmpty();
     }
 
-    UniquePtr<EditorPage> ScriptClassPageFactory::CreatePage(EditorContext& context, foundation::content::Instance& instance)
+    UniquePtr<EditorPage> ScriptFilePageFactory::CreatePage(EditorContext& context, StringView sourceName)
     {
-        auto* page = editor::EditorRootAllocator().New<ScriptEditorPage>(context, m_services->Make(), instance);
+        auto* page = editor::EditorRootAllocator().New<ScriptEditorPage>(context, m_services->Make(), sourceName);
         return UniquePtr<EditorPage>(page, editor::EditorRootAllocator());
     }
 }

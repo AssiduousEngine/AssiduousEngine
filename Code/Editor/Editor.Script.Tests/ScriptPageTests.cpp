@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026-Present Robert Campbell
 
-// The script page over its markup without a host (AngelScript). The source is read into the code
+// The script page over its markup without a host (AngelScript), opened on a file under Code/ by
+// its path. The source is read into the code
 // and checked; a broken edit reports a problem on its line; there is one history (the code's
 // steps go on the page's stack, and Ctrl+Z is the page's undo); Save writes the source; a missing
 // source is a problem and cannot be saved; the API browser is built when opened and can be
@@ -55,16 +56,16 @@ namespace
         return loader.LoadFromString(text.AsView());
     }
 
-    // A project with a behaviour made from the cook's starter ("Hero", Sources/Hero.as) and one
-    // whose source is missing ("Gone").
+    // A project with a behaviour made from the cook's starter (Code/Hero.as); Code/Gone.as is
+    // not there.
     struct Bed
     {
         String dir = String(u8"scratch_script_page_project");
         UniquePtr<EditorProject> project;
         EditorContext context{DefaultAllocator()};
         app::CodeLanguages languages{DefaultAllocator(), [](StringView path, String& out) { return ReadData(path, out); }};
-        foundation::content::Instance* hero = nullptr;
-        foundation::content::Instance* gone = nullptr;
+        StringView hero = u8"Code/Hero.as";
+        StringView gone = u8"Code/Gone.as";
         String source;
 
         Bed()
@@ -79,19 +80,9 @@ namespace
             pipeline::IScriptLanguageCook* cook = pipeline::ScriptLanguageCookRegistry::Get().FindByLanguage(u8"angelscript");
             REQUIRE(cook != nullptr);
             source = cook->NewAssetTemplate(foundation::script::BehaviorKind::Entity, u8"Hero");
-            REQUIRE(WriteFile(PathJoin(project->SourcesRoot().AsView(), u8"Hero.as").AsView(),
+            REQUIRE(CreateDirectories(project->CodeRoot().AsView()));
+            REQUIRE(WriteFile(project->SourceFile(hero).AsView(),
                               Span<const byte>(reinterpret_cast<const byte*>(source.Data()), source.Size())).IsOk());
-            foundation::content::Group* top = project->SourceDb().RootGroup();
-            hero = top->CreateInstance(u8"Hero", pipeline::ScriptClassAsset::StaticType());
-            gone = top->CreateInstance(u8"Gone", pipeline::ScriptClassAsset::StaticType());
-            REQUIRE(hero != nullptr);
-            REQUIRE(gone != nullptr);
-            pipeline::ScriptClassAsset asset;
-            asset.language = String(u8"angelscript");
-            asset.fileName = foundation::vfs::SourcePath(u8"Hero.as");
-            REQUIRE(hero->WriteObject(asset).IsOk());
-            asset.fileName = foundation::vfs::SourcePath(u8"Gone.as");
-            REQUIRE(gone->WriteObject(asset).IsOk());
         }
         ~Bed()
         {
@@ -99,17 +90,17 @@ namespace
             project.Reset();
             (void)RemoveDirectoryRecursive(dir.AsView());
         }
-        UniquePtr<ScriptEditorPage> Open(foundation::content::Instance& instance)
+        UniquePtr<ScriptEditorPage> Open(StringView sourceName)
         {
             app::AssetPageServices services;
             services.loadMarkup = [](StringView path) { return LoadMarkup(path); };
             services.languages = &languages;
-            return MakeUnique<ScriptEditorPage>(DefaultAllocator(), context, Move(services), instance);
+            return MakeUnique<ScriptEditorPage>(DefaultAllocator(), context, Move(services), sourceName);
         }
         String OnDisk() const
         {
             String text;
-            Result<Array<byte>> bytes = ReadFile(PathJoin(project->SourcesRoot().AsView(), u8"Hero.as").AsView());
+            Result<Array<byte>> bytes = ReadFile(project->SourceFile(hero).AsView());
             if (bytes.HasValue())
                 text = String(StringView(reinterpret_cast<const utf8char*>(bytes.Value().Data()), bytes.Value().Size()));
             return text;
@@ -117,21 +108,30 @@ namespace
     };
 }
 
-TEST_CASE("script page: registered for the script asset")
+TEST_CASE("script page: opens a file under Code/ that a script language claims, by its path")
 {
+    angelscript::RegisterAngelScriptScriptCook();
     const app::AssetPageServicesSource none;
     EditorContext context{DefaultAllocator()};
     RegisterScriptEditor(context, none);
-    IEditorPageFactory* found = context.Pages().FindFactory(pipeline::ScriptClassAsset::StaticType());
-    REQUIRE(found != nullptr);
-    CHECK(found->PrimaryType() == &pipeline::ScriptClassAsset::StaticType());
+    CHECK(context.FilePages().FindFactory(u8"Code/Enemies/Wolf.as") != nullptr);
+    CHECK(context.FilePages().FindFactory(u8"Code/Game.csproj") == nullptr); // no language's script
+    CHECK(context.FilePages().FindFactory(u8"Wolf.as") == nullptr);          // not under Code/
+}
+
+TEST_CASE("script page: named by its file")
+{
+    Bed bed;
+    UniquePtr<ScriptEditorPage> page = bed.Open(bed.hero);
+    CHECK(page->Title() == u8"Hero.as");
+    CHECK(page->Language() == u8"angelscript");
+    CHECK(page->InstanceId().IsNil());
 }
 
 TEST_CASE("script page: the source read and checked, a broken edit's problem on its line, one history, Save writing it")
 {
     Bed bed;
-    UniquePtr<ScriptEditorPage> page = bed.Open(*bed.hero);
-    REQUIRE_FALSE(page->LoadFailed());
+    UniquePtr<ScriptEditorPage> page = bed.Open(bed.hero);
     REQUIRE(page->Code() != nullptr);
     REQUIRE(page->Problems() != nullptr);
     CHECK(page->SourceRead());
@@ -172,7 +172,7 @@ TEST_CASE("script page: the source read and checked, a broken edit's problem on 
 TEST_CASE("script page: Discard puts back the source as last saved, and the code's history goes with the page's")
 {
     Bed bed;
-    UniquePtr<ScriptEditorPage> page = bed.Open(*bed.hero);
+    UniquePtr<ScriptEditorPage> page = bed.Open(bed.hero);
     REQUIRE(page->Code() != nullptr);
     page->Code()->SetCaret(gui::CodePosition{0, 0});
     page->Code()->Type(u8"// saved\n");
@@ -196,7 +196,7 @@ TEST_CASE("script page: Discard puts back the source as last saved, and the code
 TEST_CASE("script page: a source that is not there is a problem, the code read only, Save refused")
 {
     Bed bed;
-    UniquePtr<ScriptEditorPage> page = bed.Open(*bed.gone);
+    UniquePtr<ScriptEditorPage> page = bed.Open(bed.gone);
     CHECK_FALSE(page->SourceRead());
     REQUIRE(page->Code() != nullptr);
     CHECK(page->Code()->IsReadOnly());
@@ -208,7 +208,7 @@ TEST_CASE("script page: a source that is not there is a problem, the code read o
 TEST_CASE("script page: the API browser built when it opens and searched; a breakpoint the editor's")
 {
     Bed bed;
-    UniquePtr<ScriptEditorPage> page = bed.Open(*bed.hero);
+    UniquePtr<ScriptEditorPage> page = bed.Open(bed.hero);
     CHECK_FALSE(page->ApiShown());
     CHECK(page->ApiTree().nodes.IsEmpty()); // not built while closed
     page->ShowApi(true);
@@ -226,10 +226,10 @@ TEST_CASE("script page: the API browser built when it opens and searched; a brea
 
     page->ToggleBreakpoint(2);
     CHECK(page->HasBreakpointMark(2));
-    CHECK(bed.context.HasBreakpoint(u8"Hero.as", 3));
+    CHECK(bed.context.HasBreakpoint(u8"Code/Hero.as", 3));
     page->ToggleBreakpoint(2);
     CHECK_FALSE(page->HasBreakpointMark(2));
-    CHECK_FALSE(bed.context.HasBreakpoint(u8"Hero.as", 3));
+    CHECK_FALSE(bed.context.HasBreakpoint(u8"Code/Hero.as", 3));
 }
 #endif // HAS_PLUGIN_ANGELSCRIPT
 
@@ -239,13 +239,13 @@ TEST_CASE("script page: a source changed outside the editor is not saved over in
     // The page compared its text only with what it last read, never the file: Save wrote over an
     // edit made in another editor without a word.
     Bed bed;
-    UniquePtr<ScriptEditorPage> page = bed.Open(*bed.hero);
+    UniquePtr<ScriptEditorPage> page = bed.Open(bed.hero);
     REQUIRE(page->Code() != nullptr);
     String outside(u8"// edited elsewhere\n");
     outside.Append(bed.source.AsView());
     const auto writeOutside = [&]
     {
-        REQUIRE(WriteFile(PathJoin(bed.project->SourcesRoot().AsView(), u8"Hero.as").AsView(),
+        REQUIRE(WriteFile(bed.project->SourceFile(bed.hero).AsView(),
                           Span<const byte>(reinterpret_cast<const byte*>(outside.Data()), outside.Size())).IsOk());
     };
 

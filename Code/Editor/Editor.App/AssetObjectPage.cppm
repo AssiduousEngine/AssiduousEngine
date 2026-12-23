@@ -5,8 +5,7 @@
 //
 // AssetObjectPage: the behaviour every page over one reflected asset shares, so a derived page
 // adds only what is specific to it (a picture, a preview). It reads the asset when it opens. The
-// page's markup has the kit's bar, whose `page-save`, `page-undo`, `page-redo`, `page-discard`,
-// `page-cook` and `page-rebuild` buttons it binds to the page's actions; a grid (`page-grid`); the
+// page's markup has the kit's bar (MarkupPage binds it); a grid (`page-grid`); the
 // state shown in place of the grid when the asset fails to read (`page-state`); and `page-kind`,
 // where it names the asset's kind. The grid holds the asset's reflected properties under its
 // type's name and, under "Source", read-only rows the page supplies (a file, a size), never fields
@@ -34,7 +33,7 @@ import pipeline.core; // Asset: its source file
 import foundation.vfs; // SourcePath: a relinked source
 import editor.core;
 import :ui_page;
-import :page_action_bar;
+import :markup_page;
 import :property_sections;
 import :property_extras;
 import :resource_ref_editor;
@@ -111,7 +110,7 @@ export namespace editor::app
 
     RTTI_DEFINE_OBJECT(SourcePathEditor, "rtti::editor::editor::app")
 
-    class AssetObjectPage : public UIEditorPage
+    class AssetObjectPage : public MarkupPage
     {
     public:
         static constexpr StringView kFactsTitle = u8"Source";
@@ -121,14 +120,14 @@ export namespace editor::app
         /// at `markupPath`.
         AssetObjectPage(EditorContext& context, AssetPageServices services, foundation::content::Instance& instance, const TypeInfo& type,
                         StringView markupPath)
-            : UIEditorPage(context.Allocator()), m_context(&context), m_services(Move(services)), m_title(instance.Name()), m_format(context.Allocator())
+            : MarkupPage(context, Move(services), instance.Name(), markupPath), m_format(context.Allocator())
         {
             SetInstanceId(instance.Id());
             RefPtr<ISerializable> object = instance.ReadObject();
             if (object.Get() != nullptr && object->GetType() != nullptr && IsDerivedFrom(object->GetType(), &type))
                 m_object = Move(object);
             else
-                LOG_ERROR(u8"Editor", u8"asset '{}' failed to read - its page shows why", m_title);
+                LOG_ERROR(u8"Editor", u8"asset '{}' failed to read - its page shows why", Title());
 
             AssetObjectPage* self = this;
             m_properties = MakeUnique<gui::ReflectedPropertySource>(Allocator(), Allocator());
@@ -147,16 +146,8 @@ export namespace editor::app
                 m_baseline = SnapshotObject(*m_object);
             }
 
-            m_content = m_services.loadMarkup ? m_services.loadMarkup(markupPath) : RefPtr<gui::Node>{};
-            if (!m_content)
+            if (!Content())
                 return;
-            m_bar = MakeUnique<PageActionBar>(Allocator(), Allocator(), context.Actions(), *this);
-            m_bar->Bind(Find<gui::ButtonBase>(u8"page-save"), u8"file.save");
-            m_bar->Bind(Find<gui::ButtonBase>(u8"page-undo"), u8"edit.undo");
-            m_bar->Bind(Find<gui::ButtonBase>(u8"page-redo"), u8"edit.redo");
-            m_bar->Bind(Find<gui::ButtonBase>(u8"page-discard"), u8"page.discardChanges");
-            m_bar->Bind(Find<gui::ButtonBase>(u8"page-cook"), u8"build.cookPage");
-            m_bar->Bind(Find<gui::ButtonBase>(u8"page-rebuild"), u8"build.rebuildPage");
             if (auto* kind = Find<gui::Label>(u8"page-kind"); kind != nullptr && m_object.Get() != nullptr)
                 kind->SetText(TypeAttrString(*m_object->GetType(), "displayName", StringView{}));
             if (gui::Node* state = Find<gui::Node>(u8"page-state"))
@@ -165,13 +156,13 @@ export namespace editor::app
             if (m_grid != nullptr)
             {
                 m_grid->SetDisplayed(m_object.Get() != nullptr);
-                if (m_services.refs != nullptr)
-                    ResourceRefEditor::Register(m_grid->GetEditors(), *m_services.refs);
+                if (Services().refs != nullptr)
+                    ResourceRefEditor::Register(m_grid->GetEditors(), *Services().refs);
                 PropertyExtras::Register(m_grid->GetEditors()); // the notices
                 m_grid->GetEditors().RegisterHint(SourcePathEditor::kHint, [self](IAllocator& allocator) -> RefPtr<gui::PropertyEditor>
                                                   {
                                                       Function<void()> browse;
-                                                      if (!self->SourceExtensions().IsEmpty() && self->m_services.pick)
+                                                      if (!self->SourceExtensions().IsEmpty() && self->Services().pick)
                                                           browse = [self]() { self->BrowseSource(); };
                                                       return MakeRef<SourcePathEditor>(allocator, [self]() { return self->SourceFile(); }, Move(browse));
                                                   });
@@ -190,9 +181,6 @@ export namespace editor::app
         AssetObjectPage(const AssetObjectPage&) = delete;
         AssetObjectPage& operator=(const AssetObjectPage&) = delete;
 
-        [[nodiscard]] StringView Title() const override { return m_title.AsView(); }
-        [[nodiscard]] RefPtr<gui::Node> Content() override { return m_content; }
-        void OnUpdate(foundation::runtime::IApplicationHost&, f32) override { Refresh(); }
         /// Called when the asset is written outside the page (an agent's asset_data_write,
         /// page_reload). A clean page shows what is stored now and clears its undo history; a page
         /// with unsaved edits keeps them and warns, as the scene page does.
@@ -200,7 +188,7 @@ export namespace editor::app
         {
             if (IsDirty())
             {
-                m_context->Notify(NoticeKind::Warning, Format(u8"'{}' changed on disk but has unsaved edits here - not refreshed.", m_title).AsView());
+                Context().Notify(NoticeKind::Warning, Format(u8"'{}' changed on disk but has unsaved edits here - not refreshed.", Title()).AsView());
                 return;
             }
             (void)ReadAgain();
@@ -210,26 +198,19 @@ export namespace editor::app
 
         [[nodiscard]] Status Save() override
         {
-            if (m_object.Get() == nullptr || m_context->Project() == nullptr)
+            if (m_object.Get() == nullptr || Context().Project() == nullptr)
                 return Status{ErrorCode::NotFound};
-            foundation::content::Instance* instance = m_context->Project()->SourceDb().GetInstance(InstanceId());
+            foundation::content::Instance* instance = Context().Project()->SourceDb().GetInstance(InstanceId());
             if (instance == nullptr)
                 return Status{ErrorCode::NotFound};
             const Status saved = instance->WriteObject(*m_object);
             if (saved.IsOk())
             {
                 ClearDirty();
-                m_context->RequestCook(false);
-                LOG_INFO(u8"Editor", u8"saved asset '{}'", m_title);
+                Context().RequestCook(false);
+                LOG_INFO(u8"Editor", u8"saved asset '{}'", Title());
             }
             return saved;
-        }
-
-        /// Called once a frame: syncs the bar with the state of the page's actions.
-        virtual void Refresh()
-        {
-            if (m_bar)
-                m_bar->Sync();
         }
 
         // === For tests ===
@@ -253,12 +234,12 @@ export namespace editor::app
         void BrowseSource()
         {
             const auto* asset = Cast<pipeline::Asset>(m_object.Get());
-            if (asset == nullptr || !m_services.pick || Context().Project() == nullptr)
+            if (asset == nullptr || !Services().pick || Context().Project() == nullptr)
                 return;
             PickerRequest request = PathPicker::Request(Allocator(), Context().Project()->SourcesRoot().AsView(), SourceExtensions(), asset->fileName.View());
             AssetObjectPage* self = this;
             request.OnPicked = [self](StringView picked) { self->RelinkSource(picked); };
-            m_services.pick(Move(request));
+            Services().pick(Move(request));
         }
         /// Sets `path` (under the project's sources) as the asset's source in one undo step; the
         /// page's rows read it again.
@@ -298,22 +279,6 @@ export namespace editor::app
         {
             return Cast<T>(m_object.Get());
         }
-        [[nodiscard]] EditorContext& Context() const noexcept { return *m_context; }
-        [[nodiscard]] const AssetPageServices& Services() const noexcept { return m_services; }
-        /// Binds a button of the page's own to the action `id`, as the kit's bar buttons are bound
-        /// (a clip's transport to the playback actions). Its enabled and checked states and its
-        /// tooltip follow the action each frame.
-        void BindAction(gui::ButtonBase* button, StringView id)
-        {
-            if (m_bar)
-                m_bar->Bind(button, id);
-        }
-        template <typename T>
-        [[nodiscard]] T* Find(StringView id) const
-        {
-            return m_content ? FindById<T>(*m_content, id) : nullptr;
-        }
-
         /// Shows `value` in the read-only row `name` under "Source", in the order first set.
         void SetFact(StringView name, StringView value)
         {
@@ -345,7 +310,7 @@ export namespace editor::app
         /// previous object. Returns false when the read fails; the page then keeps what it had.
         bool ReadAgain()
         {
-            foundation::content::Instance* instance = m_context->Project() != nullptr ? m_context->Project()->SourceDb().GetInstance(InstanceId()) : nullptr;
+            foundation::content::Instance* instance = Context().Project() != nullptr ? Context().Project()->SourceDb().GetInstance(InstanceId()) : nullptr;
             RefPtr<ISerializable> object = instance != nullptr ? instance->ReadObject() : RefPtr<ISerializable>{};
             if (m_object.Get() == nullptr || object.Get() == nullptr || object->GetType() != m_object->GetType())
                 return false;
@@ -480,9 +445,6 @@ export namespace editor::app
             OnObjectChanged();
         }
 
-        EditorContext* m_context;
-        AssetPageServices m_services;
-        String m_title;
         XmlPropertyTextFormat m_format;
         RefPtr<ISerializable> m_object;
         UniquePtr<gui::ReflectedPropertySource> m_properties;
@@ -499,8 +461,6 @@ export namespace editor::app
         Array<OwnSection> m_own; // the page's sections (AddSection)
         String m_assetTitle;
         bool m_showsAssetRows = true; // HideAssetRows
-        RefPtr<gui::Node> m_content;
         gui::PropertyGrid* m_grid = nullptr; // owned by the markup
-        UniquePtr<PageActionBar> m_bar;
     };
 }

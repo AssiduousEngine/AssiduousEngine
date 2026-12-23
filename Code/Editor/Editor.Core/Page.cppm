@@ -355,4 +355,73 @@ export namespace editor
         Array<Entry> m_factories;
         u64 m_nextKey = 1;
     };
+
+    /// Makes the page for a file under the project's Code/ that is no asset (a script is a file):
+    /// a language's code page, say. A file no factory opens shows as plain text.
+    class IEditorFilePageFactory
+    {
+    public:
+        virtual ~IEditorFilePageFactory() = default;
+
+        /// Whether this factory's pages open `sourceName`, the file's path as the project's
+        /// sources mount reads it ("Code/Enemies/Wolf.luau").
+        [[nodiscard]] virtual bool Opens(StringView sourceName) const = 0;
+
+        /// Creates the page showing `sourceName`. Null on failure.
+        [[nodiscard]] virtual UniquePtr<EditorPage> CreatePage(EditorContext& context, StringView sourceName) = 0;
+    };
+
+    /// The file page factories, asked in the order registered: the first that opens a file makes
+    /// its page.
+    class EditorFilePageRegistry
+    {
+    public:
+        EditorFilePageRegistry() = default;
+        EditorFilePageRegistry(const EditorFilePageRegistry&) = delete;
+        EditorFilePageRegistry& operator=(const EditorFilePageRegistry&) = delete;
+
+        /// Adds a factory; its key for Unregister (0, nothing added, for a null one).
+        u64 Register(UniquePtr<IEditorFilePageFactory> factory)
+        {
+            if (!factory)
+                return 0;
+            const u64 key = m_nextKey++;
+            m_factories.PushBack(Entry{key, Move(factory)});
+            return key;
+        }
+
+        /// Removes the factory `key`; false when there is none.
+        bool Unregister(u64 key)
+        {
+            for (usize i = 0; i < m_factories.Size(); ++i)
+            {
+                if (m_factories[i].key == key)
+                {
+                    m_factories.RemoveAt(i);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// The factory that opens `sourceName`, or null when none does.
+        [[nodiscard]] IEditorFilePageFactory* FindFactory(StringView sourceName) const
+        {
+            for (const Entry& entry : m_factories)
+                if (entry.factory->Opens(sourceName))
+                    return entry.factory.Get();
+            return nullptr;
+        }
+
+        [[nodiscard]] usize Size() const noexcept { return m_factories.Size(); }
+
+    private:
+        struct Entry
+        {
+            u64 key = 0;
+            UniquePtr<IEditorFilePageFactory> factory;
+        };
+        Array<Entry> m_factories;
+        u64 m_nextKey = 1;
+    };
 }
