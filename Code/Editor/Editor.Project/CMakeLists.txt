@@ -36,6 +36,7 @@ target_sources(Editor.Project
         CodeFoldersImpl.cpp
         ProjectScaffoldImpl.cpp
         ProjectSeedImpl.cpp
+        ProjectCodeImpl.cpp
         ExportTemplateImpl.cpp
         ExportImpl.cpp
     PUBLIC

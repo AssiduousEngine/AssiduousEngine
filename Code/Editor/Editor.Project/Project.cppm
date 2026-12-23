@@ -35,6 +35,7 @@ import engine.project;
 import foundation.runtime; // PluginPartKind (the game package's parts)
 import pipeline.core; // AssetCreatorRegistry (the starter content's primitives)
 import pipeline.importer; // ImporterRegistry (new code found under Code/)
+import foundation.script; // BehaviorKind (a new script's)
 import :export_roots; // the project owns its "Always Export" set (export_roots.xml)
 
 using namespace foundation::core;
@@ -403,6 +404,30 @@ export namespace editor
         /// id made from what names it, passing by a language's build output and an outside editor's
         /// files. Reads the registries: the main thread's, before a plan.
         [[nodiscard]] Array<pipeline::CodeRecord> ListCode() const;
+
+        /// A script made in the code (CreateScript): its file (a source path, Code/...), the key its
+        /// behavior is named by, and the project file made with it (empty: none); on failure the
+        /// file is empty and `problem` says why.
+        struct CreatedScript
+        {
+            String fileName;
+            String key;
+            String projectFile;
+            String problem;
+        };
+        /// Writes a new script of `language` named `name` in `folder` (a path within Code/; empty:
+        /// Code/ itself), seeded from the language cook's starter for a behavior of `kind`, its class
+        /// named after the file. A language whose classes build together (C#) also gets a project
+        /// file at the top of Code/, named for the project, when none holds the folder.
+        [[nodiscard]] CreatedScript CreateScript(StringView language, StringView folder, StringView name,
+                                                 foundation::script::BehaviorKind kind) const;
+        /// Whether a project file of `language` is in `folder` (a path within Code/) or a folder above
+        /// it, up to Code/ itself; false for a language whose classes do not build together.
+        [[nodiscard]] bool ProjectFileHolds(StringView language, StringView folder) const;
+        /// Writes a project file of `language` named `name` in `folder` (a path within Code/), with
+        /// its local files beside it; its source path, or empty when the language builds no project,
+        /// the name is not one plain file name or the file is there already.
+        [[nodiscard]] String CreateScriptProject(StringView language, StringView folder, StringView name) const;
 
         /// The cooked output database (binary envelopes), which the runtime loads.
         [[nodiscard]] foundation::content::ContentDatabase& CookedDb() noexcept

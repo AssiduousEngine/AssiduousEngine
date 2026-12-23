@@ -5,7 +5,8 @@
 //
 // script_create: seed a fresh script file from the chosen backend's own starter (the language
 // cook's NewAssetTemplate, never hardcoded text), written to Code/<folder>/<name>.<ext> with the
-// behavior's class named after the file (pipeline::CreateScriptFile). A script is its file: there
+// behavior's class named after the file (EditorProject::CreateScript, as the Assets panel's New
+// Script). A script is its file: there
 // is no asset. The agent then edits the file, checks it with script_validate, and attaches it by
 // the key the tool answers.
 
@@ -32,26 +33,6 @@ namespace content = foundation::content;
 
 namespace editor::mcp::detail
 {
-    /// Whether a project file of `language` is in `folder` (a path within Code/) or a folder above
-    /// it, up to Code/ itself.
-    inline bool ProjectFileHolds(const editor::EditorProject& project, StringView language, StringView folder)
-    {
-        const pipeline::IScriptAssemblyCook* build = pipeline::ScriptAssemblyCookRegistry::Get().FindByLanguage(language);
-        if (build == nullptr)
-            return false;
-        String at(folder);
-        for (;;)
-        {
-            const String inCode = at.IsEmpty() ? String(pipeline::kCodeGroup) : PathJoin(pipeline::kCodeGroup, at.AsView());
-            for (const String& file : pipeline::ListSourcesUnder(project.SourcesMount(), inCode.AsView(), build->ProjectExtension()))
-                if (PathParent(file.AsView()) == inCode.AsView())
-                    return true;
-            if (at.IsEmpty())
-                return false;
-            at = String(PathParent(at.AsView()));
-        }
-    }
-
     inline Array<String> BehaviorKindChoices()
     {
         Array<String> choices;
@@ -129,48 +110,20 @@ export namespace editor::mcp
                 const foundation::script::BehaviorKind kind =
                     detail::ParseBehaviorKind(args.Get(u8"kind").AsString().AsView());
                 const String folder = args.Get(u8"folder").AsString();
-                if (!folder.IsEmpty() && !PathStaysInside(folder.AsView()))
+                const editor::EditorProject::CreatedScript made =
+                    s->project->CreateScript(language.AsView(), folder.AsView(), name.AsView(), kind);
+                if (made.fileName.IsEmpty())
                 {
-                    return Err(Format(u8"folder '{}' is not a path within Code/", folder));
+                    return Err(made.problem);
                 }
-
-                // A language whose classes build together needs a project file holding the script:
-                // with none in its folder or one above, one goes at the top of Code/, named for the
-                // project.
-                String projectFile;
-                if (cook->BuildsInAssembly() && !detail::ProjectFileHolds(*s->project, language.AsView(), folder.AsView()))
-                {
-                    const StringView projectName = PathIsPlainComponent(s->project->Name()) ? s->project->Name() : StringView(u8"Game");
-                    projectFile = pipeline::CreateScriptProjectFile(s->project->SourcesMount(), language.AsView(), StringView{}, projectName);
-                    if (projectFile.IsEmpty())
-                        return Err(Format(u8"could not write a {} project file at the top of '{}' (log_read says why)", language,
-                                          s->project->CodeRoot().AsView()));
-                }
-                const String fileName =
-                    pipeline::CreateScriptFile(s->project->SourcesMount(), language.AsView(), folder.AsView(), name.AsView(), kind);
-                if (fileName.IsEmpty())
-                {
-                    return Err(Format(u8"could not create '{}': the name is not one plain file name, or the file under '{}' "
-                                      u8"did not write (log_read says which)",
-                                      name.AsView(), s->project->CodeRoot().AsView()));
-                }
-                // The key the code gives it: its path within Code/ for a script, its class's name
-                // for a language whose classes build together (none until its project holds it).
-                String key;
-                for (const pipeline::CodeRecord& record : s->project->ListCode())
-                    if (record.asset && record.asset->fileName.View() == fileName.AsView() && !record.key.IsEmpty())
-                    {
-                        key = record.key;
-                        break;
-                    }
 
                 JsonValue out = JsonValue::MakeObject();
-                out.Set(u8"key", JsonValue::MakeString(key));
+                out.Set(u8"key", JsonValue::MakeString(made.key));
                 out.Set(u8"language", JsonValue::MakeString(language));
-                out.Set(u8"sourceFile", JsonValue::MakeString(s->project->SourceFile(fileName.AsView())));
-                out.Set(u8"fileName", JsonValue::MakeString(fileName));
-                if (!projectFile.IsEmpty())
-                    out.Set(u8"projectFile", JsonValue::MakeString(projectFile));
+                out.Set(u8"sourceFile", JsonValue::MakeString(s->project->SourceFile(made.fileName.AsView())));
+                out.Set(u8"fileName", JsonValue::MakeString(made.fileName));
+                if (!made.projectFile.IsEmpty())
+                    out.Set(u8"projectFile", JsonValue::MakeString(made.projectFile));
                 return out;
             });
     }
