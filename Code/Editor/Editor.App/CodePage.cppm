@@ -52,19 +52,9 @@ export namespace editor::app
         /// How long the code must go unedited before it is checked, in seconds.
         static constexpr f32 kCheckDelay = 0.6f;
 
-        /// The base page made from `args`; the derived page then names its source (OpenSource).
-        template <typename... Args>
-        explicit CodePageOf(Args&&... args) : PageBase(Forward<Args>(args)...), m_problemsFound(this->Context().Allocator())
-        {
-            m_code = this->template Find<gui::CodeEditor>(u8"page-code");
-            this->template Provide<ICodePage>(*this);
-            if (auto* host = this->template Find<gui::UIWidget>(u8"page-problems"))
-            {
-                m_problems = MakeUnique<ProblemsList>(this->Allocator(), this->Allocator(), *host);
-                CodePageOf* self = this;
-                m_problems->SetOnChoose([self](const CodeProblem& problem) { self->GoTo(problem); });
-            }
-        }
+        /// The page is made as its base page is; the derived page's constructor then names its source
+        /// (OpenSource), which takes the markup's code editor and problems list.
+        using PageBase::PageBase;
         ~CodePageOf() override
         {
             if (m_code != nullptr && m_listening)
@@ -261,6 +251,7 @@ export namespace editor::app
         /// history and dirty state with it. Called once, by the derived page's constructor.
         void OpenSource(StringView fileName)
         {
+            TakeMarkup();
             if (!fileName.IsEmpty() && this->Context().Project() != nullptr)
             {
                 m_fileName = String(fileName);
@@ -323,6 +314,20 @@ export namespace editor::app
 
     private:
         static constexpr usize kUndoLimit = 100000;
+
+        // Takes the markup's code editor and problems list, and offers the page as code.
+        void TakeMarkup()
+        {
+            m_problemsFound = Array<CodeProblem>(this->Context().Allocator());
+            m_code = this->template Find<gui::CodeEditor>(u8"page-code");
+            this->template Provide<ICodePage>(*this);
+            if (auto* host = this->template Find<gui::UIWidget>(u8"page-problems"))
+            {
+                m_problems = MakeUnique<ProblemsList>(this->Allocator(), this->Allocator(), *host);
+                CodePageOf* self = this;
+                m_problems->SetOnChoose([self](const CodeProblem& problem) { self->GoTo(problem); });
+            }
+        }
         static constexpr f32 kFileCheckInterval = 1.0f;
 
         // One of the code's steps on the page's stack. It is already done when pushed (the code
