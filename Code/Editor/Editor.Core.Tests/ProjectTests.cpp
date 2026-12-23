@@ -1435,6 +1435,12 @@ TEST_CASE("editor-project: an older project's files move into their groups' fold
     CHECK(db.GetInstance(notesId) == nullptr);
     CHECK_FALSE(DirectoryExists(PathJoin(sources.AsView(), u8"Code.moved").AsView()));
     CHECK(project->SourceFile(u8"Code/Hero.as") == PathJoin(code.AsView(), u8"Hero.as"));
+    // And back: a file's source path, under Code/ or Sources/, either separator standing in it.
+    CHECK(project->SourceNameOf(PathJoin(code.AsView(), u8"Hero.as").AsView()) == u8"Code/Hero.as");
+    CHECK(project->SourceNameOf(Format(u8"{}\\Enemies\\Wolf.luau", code).AsView()) == u8"Code/Enemies/Wolf.luau");
+    CHECK(project->SourceNameOf(PathJoin(sources.AsView(), u8"Quality/Tiles.png").AsView()) == u8"Quality/Tiles.png");
+    CHECK(project->SourceNameOf(PathJoin(dir, u8"Elsewhere/Hero.as").AsView()).IsEmpty());
+    CHECK(project->SourceNameOf(code.AsView()).IsEmpty()); // the folder itself is no file in it
     project.Reset();
 
     // Again: nothing left to move.

@@ -121,7 +121,7 @@ export namespace editor::app
         // folder or under Plugins/ opens in the page made for it, or as plain text.
         bool OpenBuiltIn(editor::EditorProject& project, StringView file, u32 line, u32 column)
         {
-            const String name = SourceNameOf(project, file);
+            const String name = project.SourceNameOf(file);
             foundation::content::Instance* instance = name.IsEmpty() ? nullptr : FindBySource(*project.SourceDb().RootGroup(), name.AsView());
             editor::EditorPage* page = nullptr;
             if (instance != nullptr && m_services.openPage)
@@ -138,24 +138,6 @@ export namespace editor::app
             return true;
         }
 
-        // The source path a file on disk has: Code/ and its place under the code folder, or its place
-        // under Sources/. Empty when it is under neither.
-        [[nodiscard]] static String SourceNameOf(editor::EditorProject& project, StringView file)
-        {
-            String path(file);
-            for (usize i = 0; i < path.Size(); ++i)
-                if (path[i] == utf8char('\\'))
-                    path[i] = utf8char('/');
-            StringView rest;
-            const String code = project.CodeRoot();
-            if (foundation::vfs::AfterFolder(path.AsView(), code.AsView(), rest) && !rest.IsEmpty())
-                return PathJoin(pipeline::kCodeGroup, rest);
-            const String sources = project.SourcesRoot();
-            if (foundation::vfs::AfterFolder(path.AsView(), sources.AsView(), rest) && !rest.IsEmpty())
-                return String(rest);
-            return String{};
-        }
-
         // Whether a file that is no asset opens as plain text here: one under the code folder (its
         // source path `name` starts Code/) or under the project's own plugin packages (Plugins/).
         [[nodiscard]] static bool InCodeFolder(editor::EditorProject& project, StringView file, StringView name)
@@ -164,10 +146,9 @@ export namespace editor::app
             if (foundation::vfs::AfterFolder(name, pipeline::kCodeGroup, rest) && !rest.IsEmpty())
                 return true;
             String path(file);
-            for (usize i = 0; i < path.Size(); ++i)
-                if (path[i] == utf8char('\\'))
-                    path[i] = utf8char('/');
-            const String plugins = PathJoin(project.Directory(), engine::project::kProjectPluginsDir);
+            (void)path.Replace(utf8char('\\'), utf8char('/'));
+            String plugins = PathJoin(project.Directory(), engine::project::kProjectPluginsDir);
+            (void)plugins.Replace(utf8char('\\'), utf8char('/'));
             return foundation::vfs::AfterFolder(path.AsView(), plugins.AsView(), rest) && !rest.IsEmpty();
         }
 

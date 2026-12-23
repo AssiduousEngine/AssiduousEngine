@@ -448,6 +448,21 @@ export namespace editor
         /// The file on disk a source path names (an asset's fileName): under Code/ when it starts
         /// with Code/, in a linked plugin's Sources/ under Plugins/<id>, else under Sources/.
         [[nodiscard]] String SourceFile(StringView sourceName) const { return m_sourcesMount->FullPath(sourceName); }
+        /// The source path a file on disk has, the other way from SourceFile: Code/ and its place
+        /// under the code folder, or its place under Sources/. Empty when it is under neither.
+        /// Either separator may stand in `file` and in the project's folder (Windows paths).
+        [[nodiscard]] String SourceNameOf(StringView file) const
+        {
+            const String path = ForwardSlashes(file);
+            StringView rest;
+            const String code = ForwardSlashes(CodeRoot().AsView());
+            if (foundation::vfs::AfterFolder(path.AsView(), code.AsView(), rest) && !rest.IsEmpty())
+                return PathJoin(pipeline::kCodeGroup, rest);
+            const String sources = ForwardSlashes(SourcesRoot().AsView());
+            if (foundation::vfs::AfterFolder(path.AsView(), sources.AsView(), rest) && !rest.IsEmpty())
+                return String(rest);
+            return String{};
+        }
         /// The project's sources, its code folder laid in as their code group (LinkSourceFolders): what
         /// an import, a creator or a script page writes and reads a source file through.
         [[nodiscard]] vfs::NativeFileSystem& SourcesMount() const { return *m_sourcesMount; }
@@ -627,6 +642,13 @@ export namespace editor
         }
 
     private:
+        [[nodiscard]] static String ForwardSlashes(StringView path)
+        {
+            String out(path);
+            (void)out.Replace(utf8char('\\'), utf8char('/'));
+            return out;
+        }
+
         // Whether the project's Content/ has a folder of its own named Plugins, where the plugins'
         // content would be shown.
         [[nodiscard]] static bool HasOwnPluginContentGroup(StringView directory)

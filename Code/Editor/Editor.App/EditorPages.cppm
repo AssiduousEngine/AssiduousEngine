@@ -156,15 +156,9 @@ export namespace editor::app
             editor::EditorProject* project = m_services.project ? m_services.project() : nullptr;
             if (project == nullptr)
                 return String{};
-            String path(file);
-            for (usize i = 0; i < path.Size(); ++i)
-                if (path[i] == utf8char('\\'))
-                    path[i] = utf8char('/');
-            const String code = project->CodeRoot();
+            const String name = project->SourceNameOf(file);
             StringView rest;
-            if (!foundation::vfs::AfterFolder(path.AsView(), code.AsView(), rest) || rest.IsEmpty())
-                return String{};
-            return PathJoin(pipeline::kCodeGroup, rest);
+            return foundation::vfs::AfterFolder(name.AsView(), pipeline::kCodeGroup, rest) ? name : String{};
         }
 
         /// Opens the Game tab (`newInstance`: another one beside it, with an application run of its own).
