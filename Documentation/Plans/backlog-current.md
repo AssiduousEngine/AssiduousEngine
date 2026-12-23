@@ -33,10 +33,11 @@
   creator gone, the export shipping all code, the pickers, `behavior_add` by key; built, clang
   lane green, samples migrated. Of step 3, built 2026-12-22 (clang lane green): the script page
   by file (code pages split from the asset page; file page factories), the languages in use by
-  extension, `script_create` writing a file and answering its key. Next: the missing-behavior
-  check; groups apart from code; file pages reopened with the project (a script page was
-  restored as an asset's, and a file page is not yet); then 4 (the code asset types, importers
-  and creators gone) and the panel (5). Owed: gcc, clang-shared, wasm, ASAN.
+  extension, `script_create` writing a file and answering its key, the missing-behavior check
+  (export refusal, `project_health`'s `missingBehaviors`, the editor's warning after the code
+  changes), file pages reopened with the project; all eight samples sound under it. Groups apart
+  from code comes with 4, as only code assets moved with a group. Next: 4 (the code asset types,
+  importers and creators gone) and the panel (5). Owed: gcc, clang-shared, wasm, ASAN.
 - **Owed, not on a branch:** the Sedulous port notes for what landed since the last batch and the
   release note; check the CI runs on master since 412ac0942 (its wasm job failed, fixed by
   32c14fb53); the Net.WebSocket idle-deadline test fails under load on gcc (WebSocketTests.cpp,
