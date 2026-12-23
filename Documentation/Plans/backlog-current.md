@@ -35,9 +35,14 @@
   by file (code pages split from the asset page; file page factories), the languages in use by
   extension, `script_create` writing a file and answering its key, the missing-behavior check
   (export refusal, `project_health`'s `missingBehaviors`, the editor's warning after the code
-  changes), file pages reopened with the project; all eight samples sound under it. Groups apart
-  from code comes with 4, as only code assets moved with a group. Next: 4 (the code asset types,
-  importers and creators gone) and the panel (5). Owed: gcc, clang-shared, wasm, ASAN.
+  changes), file pages reopened with the project; all eight samples sound under it. Step 4
+  built 2026-12-22 (clang lane green, samples sound): the code types are the cook's descriptions
+  (ScriptClassCode, ScriptAssemblyCode, NativeBehaviorCode), never stored; the code importers and
+  File > New's script entries gone, `script_create` writing a first C# project file; old envelopes
+  read as text, old code placed under Code/ by the migration; groups apart from code. Next: the
+  samples' authoring scripts (`Tools/*.py` in nine samples still name code assets and write behavior
+  records by id), then 5, the panel, with New Script and New C# Project on a code folder. Owed:
+  gcc, clang-shared, wasm, ASAN.
 - **Owed, not on a branch:** the Sedulous port notes for what landed since the last batch and the
   release note; check the CI runs on master since 412ac0942 (its wasm job failed, fixed by
   32c14fb53); the Net.WebSocket idle-deadline test fails under load on gcc (WebSocketTests.cpp,
