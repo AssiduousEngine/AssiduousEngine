@@ -12,7 +12,8 @@
 //                             dock tree, which still reads into the new layout (its splits,
 //                             shares, tab groups and chosen tabs).
 //   EditorFavoritesSettings:  pinned asset guids (EditorContext favorites)
-//   EditorOpenPagesSettings:  open page instance guids and the active one
+//   EditorOpenPagesSettings:  open page instance guids and open files (a script's page), and the
+//                             active one. Version 2; version 1 held the pages alone.
 //
 // Other modules add their own sections to the same store (e.g. the material page's preview
 // prefs) through EditorContext::ProjectEditorSettings(); their types must be registered
@@ -201,12 +202,18 @@ export namespace editor::app
     public:
         Array<Guid> pages;
         Guid active;
+        Array<String> files; // each by its path within the project's folder ("Code/Player.luau")
+        String activeFile;   // the active page when it is a file's
 
         void Serialize(ISerializer& ar) override
         {
             foundation::core::Serialize(ar, "pages", pages);
             ar.Key("active");
             ar.GuidValue(active);
+            if (ar.Mode() == SerializeMode::Read && ar.Version() == 1)
+                return;
+            foundation::core::Serialize(ar, "files", files);
+            foundation::core::Serialize(ar, "activeFile", activeFile);
         }
     };
 
@@ -325,26 +332,38 @@ export namespace editor::app
         }
     }
 
-    inline void CaptureOpenPages(settings::Settings& store, const Array<Guid>& pages,
-                                 const Guid& activePage)
+    /// The open pages: the assets' by guid and the files' by their paths within the project's
+    /// folder, and the active one (a nil guid and an empty file when neither).
+    struct OpenPages
+    {
+        Array<Guid> pages;
+        Guid active;
+        Array<String> files;
+        String activeFile;
+    };
+
+    inline void CaptureOpenPages(settings::Settings& store, const OpenPages& open)
     {
         EditorOpenPagesSettings& section = store.Section<EditorOpenPagesSettings>();
-        section.pages = pages;
-        section.active = activePage;
+        section.pages = open.pages;
+        section.active = open.active;
+        section.files = open.files;
+        section.activeFile = open.activeFile;
         store.MarkChanged<EditorOpenPagesSettings>();
     }
 
     // NotFound when no page set was ever saved (first launch: the caller opens the default scene).
-    [[nodiscard]] inline Status ApplyOpenPages(settings::Settings& store, Array<Guid>& outPages,
-                                               Guid& outActivePage)
+    [[nodiscard]] inline Status ApplyOpenPages(settings::Settings& store, OpenPages& out)
     {
         const EditorOpenPagesSettings* section = store.Find<EditorOpenPagesSettings>();
         if (section == nullptr)
         {
             return Status{ErrorCode::NotFound};
         }
-        outPages = section->pages;
-        outActivePage = section->active;
+        out.pages = section->pages;
+        out.active = section->active;
+        out.files = section->files;
+        out.activeFile = section->activeFile;
         return Status{};
     }
 
@@ -399,6 +418,6 @@ export namespace editor::app
 
     RTTI_DEFINE_OBJECT_VERSIONED(EditorDockLayoutSettings, "rtti::editor::editor::app", 2)
     RTTI_DEFINE_OBJECT_VERSIONED(EditorFavoritesSettings, "rtti::editor::editor::app", 1)
-    RTTI_DEFINE_OBJECT_VERSIONED(EditorOpenPagesSettings, "rtti::editor::editor::app", 1)
+    RTTI_DEFINE_OBJECT_VERSIONED(EditorOpenPagesSettings, "rtti::editor::editor::app", 2)
     RTTI_DEFINE_OBJECT_VERSIONED(EditorAssetBrowserSettings, "rtti::editor::editor::app", 1)
 }

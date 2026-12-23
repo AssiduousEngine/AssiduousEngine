@@ -129,7 +129,7 @@ export namespace editor::app
         /// page), or else its plain text (a script project's file).
         UIEditorPage* OpenFile(StringView file)
         {
-            const String panel = Format(u8"file:{}", file);
+            const String panel = Format(u8"{}{}", kFilePanelPrefix, file);
             for (const OpenPage& open : m_open)
                 if (open.panel == panel && !IsClosing(open.page))
                 {
@@ -391,40 +391,67 @@ export namespace editor::app
                 open.page->OnAfterSceneRender(host, frame);
         }
 
-        /// Stores the open pages that have an asset, and the active one.
+        /// Stores the open pages that have an asset, those that show a file in the project's
+        /// folder (by its path within it), and the active one.
         void Capture(foundation::settings::Settings& store) const
         {
-            Array<Guid> pages;
-            Guid active;
+            OpenPages pages;
+            editor::EditorProject* project = m_services.project ? m_services.project() : nullptr;
             for (const OpenPage& open : m_open)
             {
-                if (open.page->InstanceId().IsNil())
-                    continue; // a Game tab: nothing to reopen
-                pages.PushBack(open.page->InstanceId());
-                if (m_services.context->ActivePage() == open.page)
-                    active = open.page->InstanceId();
+                const bool active = m_services.context->ActivePage() == open.page;
+                if (!open.page->InstanceId().IsNil())
+                {
+                    pages.pages.PushBack(open.page->InstanceId());
+                    if (active)
+                        pages.active = open.page->InstanceId();
+                    continue;
+                }
+                // A file's page, by its panel ("file:<path>"); a Game tab has nothing to reopen.
+                StringView file;
+                StringView inProject;
+                if (project != nullptr && open.panel.AsView().StartsWith(kFilePanelPrefix))
+                    file = open.panel.AsView().SubStr(kFilePanelPrefix.Size(), open.panel.Size() - kFilePanelPrefix.Size());
+                if (file.IsEmpty() || !foundation::vfs::AfterFolder(file, project->Directory(), inProject) || inProject.IsEmpty())
+                    continue;
+                pages.files.PushBack(String(inProject));
+                if (active)
+                    pages.activeFile = String(inProject);
             }
-            CaptureOpenPages(store, pages, active);
+            CaptureOpenPages(store, pages);
         }
         /// Reopens the store's pages (`progress` hears each one, for the splash) and makes the
-        /// saved active one active. False when none were saved (a project's first open).
+        /// saved active one active. False when none were saved (a project's first open). A file
+        /// no longer there is passed by.
         bool Restore(foundation::settings::Settings& store, const Function<void(StringView, f32)>& progress = {})
         {
-            Array<Guid> pages;
-            Guid active;
+            OpenPages pages;
             foundation::content::ContentDatabase* sources = Sources();
-            if (sources == nullptr || !ApplyOpenPages(store, pages, active).IsOk())
+            editor::EditorProject* project = m_services.project ? m_services.project() : nullptr;
+            if (sources == nullptr || project == nullptr || !ApplyOpenPages(store, pages).IsOk())
                 return false;
             UIEditorPage* toActivate = nullptr;
-            for (usize i = 0; i < pages.Size(); ++i)
-                if (foundation::content::Instance* instance = sources->GetInstance(pages[i]))
+            const usize total = pages.pages.Size() + pages.files.Size();
+            for (usize i = 0; i < pages.pages.Size(); ++i)
+                if (foundation::content::Instance* instance = sources->GetInstance(pages.pages[i]))
                 {
                     if (progress)
-                        progress(instance->Name(), static_cast<f32>(i) / static_cast<f32>(pages.Size()));
+                        progress(instance->Name(), static_cast<f32>(i) / static_cast<f32>(total));
                     UIEditorPage* page = Open(*instance);
-                    if (page != nullptr && pages[i] == active)
+                    if (page != nullptr && pages.pages[i] == pages.active)
                         toActivate = page;
                 }
+            for (usize i = 0; i < pages.files.Size(); ++i)
+            {
+                const String file = PathJoin(project->Directory(), pages.files[i].AsView());
+                if (!FileExists(file.AsView()))
+                    continue;
+                if (progress)
+                    progress(PathFilename(file.AsView()), static_cast<f32>(pages.pages.Size() + i) / static_cast<f32>(total));
+                UIEditorPage* page = OpenFile(file.AsView());
+                if (page != nullptr && pages.files[i] == pages.activeFile)
+                    toActivate = page;
+            }
             if (toActivate != nullptr)
                 Reveal(toActivate);
             return true;
@@ -489,6 +516,8 @@ export namespace editor::app
         }
 
     private:
+        static constexpr StringView kFilePanelPrefix = u8"file:"; // a file's page's panel: "file:<path>"
+
         struct OpenPage
         {
             UIEditorPage* page = nullptr; // the context owns it

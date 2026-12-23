@@ -50,10 +50,11 @@ TEST_CASE("editor session: a project closed with a page open writes that page; a
     // The views' state: the page while it is up, and nothing once it has closed.
     services.captureState = [&](foundation::settings::Settings& store)
     {
-        Array<Guid> pages;
+        app::OpenPages pages;
         if (open)
-            pages.PushBack(page);
-        app::CaptureOpenPages(store, pages, open ? page : Guid{});
+            pages.pages.PushBack(page);
+        pages.active = open ? page : Guid{};
+        app::CaptureOpenPages(store, pages);
     };
     // The views close: the page goes, saving its own state as a scene page does.
     services.closing = [&]()
@@ -73,12 +74,11 @@ TEST_CASE("editor session: a project closed with a page open writes that page; a
     REQUIRE(project);
     foundation::settings::Settings store{DefaultAllocator()};
     REQUIRE(app::LoadProjectEditorSettings(store, project->EditorStateRoot().AsView()).IsOk());
-    Array<Guid> pages;
-    Guid active;
-    REQUIRE(app::ApplyOpenPages(store, pages, active).IsOk());
-    REQUIRE(pages.Size() == 1u);
-    CHECK(pages[0] == page);
-    CHECK(active == page);
+    app::OpenPages pages;
+    REQUIRE(app::ApplyOpenPages(store, pages).IsOk());
+    REQUIRE(pages.pages.Size() == 1u);
+    CHECK(pages.pages[0] == page);
+    CHECK(pages.active == page);
     project.Reset();
     (void)RemoveDirectoryRecursive(dir.AsView());
 }

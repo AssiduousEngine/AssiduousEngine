@@ -434,6 +434,37 @@ TEST_CASE("editor pages: the open pages and the active one through the store and
     CHECK(bed.context.ActivePage()->InstanceId() == bed.one->Id());
 }
 
+TEST_CASE("editor pages: an open file's page through the store and back, by its path in the project; one no longer there is passed by")
+{
+    Bed bed;
+    bed.context.FilePages().Register(UniquePtr<editor::IEditorFilePageFactory>(DefaultAllocator().New<TestFilePageFactory>(), DefaultAllocator()));
+    REQUIRE(CreateDirectories(bed.project->CodeRoot().AsView()));
+    const String wolf = PathJoin(bed.project->CodeRoot().AsView(), u8"Wolf.probe");
+    const String gone = PathJoin(bed.project->CodeRoot().AsView(), u8"Gone.probe");
+    const String files[] = {wolf, gone};
+    for (const String& file : files)
+        REQUIRE(WriteFile(file.AsView(), Span<const byte>(reinterpret_cast<const byte*>("x"), 1)).IsOk());
+    foundation::settings::Settings store(DefaultAllocator());
+    REQUIRE(bed.pages->Open(*bed.one) != nullptr);
+    REQUIRE(bed.pages->OpenFile(gone.AsView()) != nullptr);
+    editor::app::UIEditorPage* page = bed.pages->OpenFile(wolf.AsView());
+    REQUIRE(page != nullptr);
+    bed.context.RevealPage(page);
+    bed.pages->Capture(store);
+    const editor::app::EditorOpenPagesSettings* saved = store.Find<editor::app::EditorOpenPagesSettings>();
+    REQUIRE(saved != nullptr);
+    REQUIRE(saved->files.Size() == 2u);
+    CHECK(saved->files[1] == u8"Code/Wolf.probe"); // within the project's folder
+    CHECK(saved->activeFile == u8"Code/Wolf.probe");
+    bed.pages->CloseAll();
+    REQUIRE(FileDelete(gone.AsView()));
+
+    REQUIRE(bed.pages->Restore(store));
+    CHECK(bed.pages->Count() == 2u); // the asset's page and Wolf's
+    REQUIRE(bed.context.ActivePage() != nullptr);
+    CHECK(bed.context.ActivePage()->Title() == u8"Code/Wolf.probe");
+}
+
 TEST_CASE("editor pages: the unsaved-pages gate goes on at once with none; with some it asks: Cancel stays, the other two go on, saving first")
 {
     Bed bed;
