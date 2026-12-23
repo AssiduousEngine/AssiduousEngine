@@ -129,6 +129,41 @@ TEST_CASE("layout store: the old dock's tree (version 1) reads into the new layo
     (void)RemoveDirectoryRecursive(kDir);
 }
 
+TEST_CASE("layout store: open pages saved before files had pages (version 1) read, with no files open")
+{
+    editor::app::RegisterEditorProjectSettingsTypes();
+    (void)RemoveDirectoryRecursive(kDir);
+    (void)CreateDirectories(kDir);
+    constexpr StringView kOld = u8R"(<root>
+	<array name="sections" count="1">
+		<object>
+			<string name="typeNamespace">rtti::editor::editor::app</string>
+			<string name="typeName">EditorOpenPagesSettings</string>
+			<array name="dataVersions" count="1">
+				<u64 name="type">14939280200601666575</u64>
+				<u32 name="version">1</u32>
+			</array>
+			<object name="payload">
+				<array name="pages" count="1"><string>2ec13757-466e-4b94-bcdc-56b9c2c86cce</string></array>
+				<string name="active">2ec13757-466e-4b94-bcdc-56b9c2c86cce</string>
+			</object>
+		</object>
+	</array>
+</root>)";
+    const String path = PathJoin(kDir, editor::app::kProjectEditorSettingsFile);
+    REQUIRE(WriteFile(path.AsView(), Span<const byte>(reinterpret_cast<const byte*>(kOld.Data()), kOld.Size())).IsOk());
+
+    foundation::settings::Settings loaded(DefaultAllocator());
+    REQUIRE(editor::app::LoadProjectEditorSettings(loaded, kDir).IsOk()); // the store reads back in full
+    editor::app::OpenPages open;
+    REQUIRE(editor::app::ApplyOpenPages(loaded, open).IsOk());
+    REQUIRE(open.pages.Size() == 1u);
+    CHECK(open.active == open.pages[0]);
+    CHECK(open.files.IsEmpty());
+    CHECK(open.activeFile.IsEmpty());
+    (void)RemoveDirectoryRecursive(kDir);
+}
+
 TEST_CASE("layout store: the old tree's nested splits each split their own region, with their shares")
 {
     using editor::app::detail::LegacyDockNode;

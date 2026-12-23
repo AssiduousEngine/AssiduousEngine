@@ -249,6 +249,8 @@ export namespace editor::app
         GlobalTypeRegistry().Register(EditorOpenPagesSettings::StaticType(),
                                       TypeDomain(u8"Editor"));
         RegisterSerializable<EditorOpenPagesSettings>();
+        // Version 1 held the pages alone; it reads with no files open.
+        KeepLegacyReader(const_cast<TypeInfo&>(EditorOpenPagesSettings::StaticType()), 1);
         GlobalTypeRegistry().Register(EditorAssetBrowserSettings::StaticType(),
                                       TypeDomain(u8"Editor"));
         RegisterSerializable<EditorAssetBrowserSettings>();
