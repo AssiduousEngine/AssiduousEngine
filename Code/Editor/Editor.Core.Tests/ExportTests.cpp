@@ -35,7 +35,7 @@ import shaders.pipeline;            // ShaderAsset and its compiling cook
 // The script core is the engine's, with or without a language; only the tests that cook a script
 // need a backend, and they and its imports are guarded, so the file always compiles.
 import foundation.script;          // the backend registries and BehaviorClassFactory namespace
-import script.pipeline;            // ScriptClassAsset, ScriptClassAssetBuilder, the assembly cooks
+import script.pipeline;            // ScriptClassBuilder, the assembly cooks
 import foundation.script.resource; // RegisterScriptResource, BehaviorClass, BehaviorClassFactory
 #ifdef HAS_PLUGIN_ANGELSCRIPT
 import angelscript.foundation; // the AngelScript backend (the cook compile-checks against it)
@@ -78,8 +78,7 @@ namespace
         StringView source;
     };
 
-    // Registers every enabled script backend, its cook and the ScriptClassAsset type (all
-    // idempotent).
+    // Registers every enabled script backend and its cook (all idempotent).
     void RegisterScriptExportDeps()
     {
         namespace script = foundation::script;
@@ -92,8 +91,6 @@ namespace
         luau::RegisterLuauScriptCook();
 #endif
         script::RegisterScriptResource();
-        GlobalTypeRegistry().Register(pipeline::ScriptClassAsset::StaticType());
-        RegisterSerializable<pipeline::ScriptClassAsset>();
     }
 
     // A Game-tier startup script in the first enabled language, for tests whose subject is not the
@@ -143,7 +140,7 @@ namespace
         // Export with the script builder (it cooks the project's code, the run behavior among it).
         pipeline::BuilderRegistry registry{DefaultAllocator()};
         registry.Register(UniquePtr<pipeline::IAssetBuilder>(
-            DefaultAllocator().New<pipeline::ScriptClassAssetBuilder>(), DefaultAllocator()));
+            DefaultAllocator().New<pipeline::ScriptClassBuilder>(), DefaultAllocator()));
         editor::ExportStats stats;
         {
             UniquePtr<editor::EditorProject> project = editor::EditorProject::Open(DefaultAllocator(), projectDir);
@@ -3231,7 +3228,7 @@ TEST_CASE("export: desktop Content.pak is byte-identical with a sibling target D
 
     pipeline::BuilderRegistry registry{DefaultAllocator()};
     registry.Register(UniquePtr<pipeline::IAssetBuilder>(
-        DefaultAllocator().New<pipeline::ScriptClassAssetBuilder>(), DefaultAllocator()));
+        DefaultAllocator().New<pipeline::ScriptClassBuilder>(), DefaultAllocator()));
 
     const auto readPak = [](StringView dir) {
         foundation::vfs::NativeFileSystem fs(dir, foundation::core::DefaultAllocator());

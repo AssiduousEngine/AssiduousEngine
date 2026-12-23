@@ -11,8 +11,6 @@
 #include "CookBed.h"
 
 import editor.core;       // ScriptSourceDocument (the ScriptPage save-and-recook loop)
-import pipeline.importer; // ScriptFileImporter (extension acceptance, the class an import records)
-import foundation.xml.serialization; // a script asset as a project stores it, at data version 0
 
 using namespace foundation::core;
 using namespace pipeline;
@@ -218,20 +216,14 @@ TEST_CASE("script.pipeline: B3 - the neutral builder resolves a per-language COO
     // An asset naming an unregistered language fails the cook cleanly (no cook resolves).
     content::Instance* second =
         bed.outputDb->RootGroup()->CreateInstance(u8"cooked2", BehaviorClassSource::StaticType());
-    ScriptClassAsset asset;
+    ScriptClassCode asset;
     asset.fileName = foundation::vfs::SourcePath(u8"fake.ftl");
     asset.language = String(u8"nosuchlang");
-    ScriptClassAssetBuilder builder;
+    ScriptClassBuilder builder;
     pipeline::AssetBuildContext ctx{DefaultAllocator()};
     ctx.sources = bed.sources.Get();
     ctx.output = second;
     CHECK_FALSE(builder.Build(asset, ctx).IsOk());
-
-    // The importer accepts exactly the registered extensions (language-clean).
-    ScriptFileImporter importer;
-    CHECK(importer.Accepts(u8"as"));
-    CHECK(importer.Accepts(u8"ftl"));
-    CHECK_FALSE(importer.Accepts(u8"lua"));
 }
 
 TEST_CASE("script.pipeline: the New Asset starter template cooks with its declared "
@@ -362,141 +354,19 @@ TEST_CASE("script.pipeline: ScriptSourceDocument::Validate compiles without runn
     CHECK(doc.Errors().Data()[0].column == 30);
 }
 
-// An imported script lands in the code folder and plays the class that derives from a kind, wherever
-// its copy lands: kept beside another file's ("Battle.2.as") it still plays Battle, where the file's
-// stem names no class and the first one (EffectDef) is a helper.
-TEST_CASE("script.pipeline: an imported script plays its class deriving from a kind, wherever its copy lands")
+// A script plays the class that derives from a kind, whatever its file is named: "Battle.2.as" plays
+// Battle, where the stem names no class and the first one (EffectDef) is a helper.
+TEST_CASE("script.pipeline: a script plays its class deriving from a kind, whatever its file is named")
 {
-    CookBed bed(u8"as_import_class");
-    const String root = String(u8"scratch_scriptpipe_import_class");
-    CookBed::RemoveTree(root.AsView());
-    const String sources = PathJoin(root.AsView(), u8"Sources");
-    const String code = PathJoin(root.AsView(), u8"Code");
-    const String one = PathJoin(root.AsView(), u8"one");
-    const String two = PathJoin(root.AsView(), u8"two");
-    const String db = PathJoin(root.AsView(), u8"db");
-    for (const String* d : {&sources, &code, &one, &two, &db})
-        REQUIRE(CreateDirectories(d->AsView()));
-    auto write = [](const String& folder, StringView text)
-    {
-        const String path = PathJoin(folder.AsView(), u8"Battle.as");
-        REQUIRE(WriteFile(path.AsView(), Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size())).IsOk());
-        return path;
-    };
-    const String first = write(one, u8"class EffectDef { int turns; }\nclass Battle : EntityBehavior { void onStart() {} }\n");
-    const String second = write(two, u8"class EffectDef { int turns; }\nclass Fighter { int hp; }\nclass Battle : EntityBehavior { void onUpdate(double dt) {} }\n");
-
-    foundation::vfs::NativeFileSystem mount(db.AsView(), DefaultAllocator());
-    content::ContentDatabase sourceDb(DefaultAllocator(), mount, BinarySerializerFactory(), u8".asset");
-    content::Group& group = *sourceDb.RootGroup();
-    foundation::vfs::NativeFileSystem sourcesMount(sources.AsView(), DefaultAllocator());
-    sourcesMount.Link(kCodeGroup, code.AsView());
-    ImportContext context{DefaultAllocator(), sourcesMount};
-    context.ledgerPath = ImportLedgerPath(PathJoin(root.AsView(), u8".cache").AsView());
-    ScriptFileImporter importer;
-    // A copy of an instance's asset (the asset type is not copyable: field by field).
-    auto copyOf = [](const ScriptClassAsset& from, ScriptClassAsset& to)
-    {
-        to.fileName = from.fileName;
-        to.language = from.language;
-    };
-    auto assetOf = [&](content::Instance& instance, ScriptClassAsset& to)
-    {
-        RefPtr<ISerializable> object = instance.ReadObject();
-        const ScriptClassAsset* asset = Cast<ScriptClassAsset>(object.Get());
-        REQUIRE(asset != nullptr);
-        copyOf(*asset, to);
-    };
-    auto cookClass = [&](const ScriptClassAsset& asset, String& className)
-    {
-        content::Instance* out = bed.outputDb->RootGroup()->GetInstance(u8"cooked");
-        if (out == nullptr)
-            out = bed.outputDb->RootGroup()->CreateInstance(u8"cooked", BehaviorClassSource::StaticType());
-        ScriptClassAssetBuilder builder;
-        pipeline::AssetBuildContext ctx{DefaultAllocator()};
-        ctx.sources = &sourcesMount;
-        ctx.output = out;
-        const bool ok = builder.Build(asset, ctx).IsOk();
-        RefPtr<ISerializable> object = out->ReadObject();
-        if (const BehaviorClassSource* cooked = Cast<BehaviorClassSource>(object.Get()); ok && cooked != nullptr)
-            className = cooked->className;
-        return ok;
-    };
-
-    Result<content::Instance*> made = importer.Import(first.AsView(), context, group, nullptr, nullptr, nullptr);
-    REQUIRE(made.HasValue());
-    ScriptClassAsset madeAsset;
-    assetOf(*made.Value(), madeAsset);
-    CHECK(madeAsset.fileName.View() == StringView(u8"Code/Battle.as")); // a script lands in the code folder
-    CHECK(FileExists(PathJoin(code.AsView(), u8"Battle.as").AsView()));
-    // Its earlier import is found again by the file's name, wherever in Code/ its copy is.
-    CHECK(importer.StoredSelection(group, first.AsView()).entries.Size() == 1u);
-
-    context.onConflict = ImportConflictChoice::KeepBoth;
-    Result<content::Instance*> beside = importer.Import(second.AsView(), context, group, nullptr, nullptr, nullptr);
-    REQUIRE(beside.HasValue());
-    ScriptClassAsset kept;
-    assetOf(*beside.Value(), kept);
-    CHECK(kept.fileName.View() == StringView(u8"Code/Battle.2.as"));
-    String played;
-    REQUIRE(cookClass(kept, played));
-    CHECK(played == u8"Battle");
-
-    CookBed::RemoveTree(root.AsView());
-}
-
-// A script asset stored before it recorded a class (data version 0, as the sample projects keep
-// them) or while it did (version 1) still reads; version 1's class name is read past, since the class
-// is the one deriving from a kind. Written again, it is version 3, the old name not carried over.
-TEST_CASE("script.pipeline: a version 0 or 1 script asset reads, and is written without its old class name")
-{
-    const String root = String(u8"scratch_scriptpipe_versions");
-    RegisterScriptAssets();
-    for (const u32 version : {0u, 1u})
-    {
-        CookBed::RemoveTree(root.AsView());
-        REQUIRE(CreateDirectories(root.AsView()));
-        const String recorded = version == 1 ? String(u8"\t\t<string name=\"className\">Paper</string>\n") : String{};
-        const String text = Format(u8"<root>\n"
-                                   u8"\t<string name=\"guid\">20ce951c-b789-4c02-b3b0-63e3ba3993ef</string>\n"
-                                   u8"\t<string name=\"typeNamespace\">rtti::pipeline::script</string>\n"
-                                   u8"\t<string name=\"typeName\">ScriptClassAsset</string>\n"
-                                   u8"\t<array name=\"dataVersions\" count=\"1\">\n"
-                                   u8"\t\t<u64 name=\"type\">{}</u64>\n"
-                                   u8"\t\t<u32 name=\"version\">{}</u32>\n"
-                                   u8"\t</array>\n"
-                                   u8"\t<object name=\"payload\">\n"
-                                   u8"\t\t<string name=\"fileName\">Paper.as</string>\n"
-                                   u8"\t\t<string name=\"language\">angelscript</string>\n"
-                                   u8"{}"
-                                   u8"\t</object>\n"
-                                   u8"</root>\n",
-                                   ScriptClassAsset::StaticType().id, version, recorded.AsView());
-        const String file = PathJoin(root.AsView(), u8"Paper.xasset");
-        REQUIRE(WriteFile(file.AsView(), Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size())).IsOk());
-        {
-            foundation::vfs::NativeFileSystem mount(root.AsView(), DefaultAllocator());
-            content::ContentDatabase db(DefaultAllocator(), mount, foundation::xml::XmlSerializerFactory(), u8".xasset");
-            content::Instance* instance = db.RootGroup()->GetInstance(u8"Paper");
-            REQUIRE(instance != nullptr);
-            RefPtr<ISerializable> object = instance->ReadObject();
-            const ScriptClassAsset* asset = Cast<ScriptClassAsset>(object.Get());
-            REQUIRE(asset != nullptr);
-            CHECK(asset->fileName.View() == StringView(u8"Paper.as"));
-            CHECK(asset->language == u8"angelscript");
-            CHECK(asset->className.IsEmpty());
-            ScriptClassAsset updated;
-            updated.fileName = asset->fileName;
-            updated.language = asset->language;
-            REQUIRE(instance->WriteObject(updated).IsOk());
-        }
-        Result<Array<byte>> written = ReadFile(file.AsView());
-        REQUIRE(written.HasValue());
-        const StringView saved(reinterpret_cast<const utf8char*>(written.Value().Data()), written.Value().Size());
-        CHECK_FALSE(saved.Contains(u8">Paper<"));
-        CHECK(saved.Contains(u8"<u32 name=\"version\">3</u32>"));
-    }
-    CookBed::RemoveTree(root.AsView());
+    CookBed bed(u8"as_class_by_kind");
+    bed.WriteSource(u8"Battle.2.as", u8"class EffectDef { int turns; }\nclass Fighter { int hp; }\n"
+                                     u8"class Battle : EntityBehavior { void onUpdate(double dt) {} }\n");
+    content::Instance* instance = nullptr;
+    REQUIRE(bed.Cook(u8"Battle.2.as", u8"angelscript", instance).IsOk());
+    RefPtr<ISerializable> object = instance->ReadObject();
+    const BehaviorClassSource* cooked = Cast<BehaviorClassSource>(object.Get());
+    REQUIRE(cooked != nullptr);
+    CHECK(cooked->className == u8"Battle");
 }
 
 TEST_CASE("script.pipeline: an included file is a cook input and travels in the record, the record runs from source")
@@ -512,10 +382,10 @@ TEST_CASE("script.pipeline: an included file is a cook input and travels in the 
                     u8"#include \"Rules.as\"\n#include \"../Shared/Numbers.as\"\n"
                     u8"class Boot { int answer() { return four() + twice(17); } }\n");
 
-    ScriptClassAsset asset;
+    ScriptClassCode asset;
     asset.fileName = foundation::vfs::SourcePath(u8"Game/Boot.as");
     asset.language = String(u8"angelscript");
-    ScriptClassAssetBuilder builder;
+    ScriptClassBuilder builder;
     pipeline::AssetBuildContext ctx{DefaultAllocator()};
     ctx.sources = bed.sources.Get();
     pipeline::AssetDependencies deps;

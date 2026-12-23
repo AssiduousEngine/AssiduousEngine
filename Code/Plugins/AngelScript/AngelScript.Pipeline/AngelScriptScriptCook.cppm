@@ -97,7 +97,7 @@ export namespace angelscript
         u8"}\n";
 
     /// Registers the AngelScript cook (and, idempotently, the AngelScript backend it
-    /// needs) so the neutral ScriptClassAssetBuilder resolves it by language. Entry points
+    /// needs) so the neutral ScriptClassBuilder resolves it by language. Entry points
     /// call this alongside the other script cook registrations. Idempotent.
     void RegisterAngelScriptScriptCook();
 }

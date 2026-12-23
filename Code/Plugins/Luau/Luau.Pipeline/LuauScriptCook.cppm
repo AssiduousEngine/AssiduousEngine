@@ -114,7 +114,7 @@ export namespace luau
         u8"end\n";
 
     /// Registers the Luau cook (and, idempotently, the Luau backend it needs) so the neutral
-    /// ScriptClassAssetBuilder resolves it by language. Entry points call this alongside
+    /// ScriptClassBuilder resolves it by language. Entry points call this alongside
     /// RegisterAngelScriptScriptCook(). Idempotent.
     void RegisterLuauScriptCook();
 }

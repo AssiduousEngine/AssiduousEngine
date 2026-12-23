@@ -84,6 +84,10 @@ The Code and Plugins nodes become a file system browser that looks and behaves l
   the Code Editor preference says.
 - A file or folder row has the code menu (Open, the other way to open, Reveal in File Manager, Copy
   Path); the empty area offers Reveal and Copy Path for the folder shown.
+- **New Script** on a code folder (or its empty area) makes one in that folder, by language and kind,
+  from the language cook's starter, and **New C# Project** makes a project file where none holds the
+  folder: what File > New's script entries did, which go with the code assets. Making a file needs no
+  reference rewritten, unlike a rename, a move or a delete.
 - Search looks in the folder shown and under it. The type filter is Content's and hides while a
   code folder is shown. Code rows do not drag.
 - **The Code node comes first**, then Content, then Plugins.
@@ -98,7 +102,7 @@ The Code and Plugins nodes become a file system browser that looks and behaves l
 
 ## Not in this work
 
-- Making, renaming, moving or deleting files from the Code browser. When that comes, a rename
+- Renaming, moving or deleting files from the Code browser. When that comes, a rename
   rewrites the references to it across the project.
 - A `require` for Luau. Scripts stand alone today; a path-based `require` fits this design later,
   and would need the player to load bytecode by path, since it has no Luau compiler.

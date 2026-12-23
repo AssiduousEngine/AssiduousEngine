@@ -102,7 +102,6 @@ namespace pipeline
         foundation::vg::RegisterVGResource();
         RegisterGuiAssets();
         foundation::gui::RegisterGuiResource();
-        RegisterScriptAssets();
         foundation::script::RegisterScriptResource();
         // The script builder resolves a per-language cook through the registry. The languages are
         // plugins (angelscript, luau, csharp): each registers its cook as the host loads it.
@@ -141,9 +140,9 @@ namespace pipeline
         AddBuilder<VectorImageAssetBuilder>(registry);
         AddBuilder<GuiDocumentAssetBuilder>(registry);
         AddBuilder<GuiStyleSheetAssetBuilder>(registry);
-        AddBuilder<ScriptAssemblyAssetBuilder>(registry);
-        AddBuilder<ScriptClassAssetBuilder>(registry);
-        AddBuilder<NativeBehaviorAssetBuilder>(registry);
+        AddBuilder<ScriptAssemblyBuilder>(registry);
+        AddBuilder<ScriptClassBuilder>(registry);
+        AddBuilder<NativeBehaviorBuilder>(registry);
 
         // Scenes and prefabs are not built: their streams ship as the sources hold them.
         registry.RegisterStaged(foundation::scene::SceneDocument::StaticType());
@@ -156,8 +155,6 @@ namespace pipeline
         AddImporter<ModelFileImporter>(registry);
         AddImporter<VectorImageFileImporter>(registry);
         AddImporter<GuiFileImporter>(registry);
-        AddImporter<ScriptFileImporter>(registry);
-        AddImporter<ScriptAssemblyFileImporter>(registry);
         AddImporter<ShaderFileImporter>(registry);
         AddImporter<FontAssetImporter>(registry);
         AddImporter<ImageFileImporter>(registry);
@@ -172,7 +169,7 @@ namespace pipeline
         (void)GenerateForImport(allocator, primary, options, prefab, generatedScene);
     }
 
-    usize RegisterAllCreators(AssetCreatorRegistry& registry)
+    void RegisterAllCreators(AssetCreatorRegistry& registry)
     {
         RegisterSceneCreators(registry);
         RegisterInputCreators(registry);
@@ -186,6 +183,5 @@ namespace pipeline
         RegisterAnimationCreators(registry);
         RegisterPropertyAnimationCreators(registry);
         RegisterSequenceCreators(registry);
-        return RegisterScriptCreators(registry);
     }
 }

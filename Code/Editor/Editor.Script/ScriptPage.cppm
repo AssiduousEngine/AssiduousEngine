@@ -109,9 +109,8 @@ export namespace editor
         const app::AssetPageServicesSource* m_services = nullptr;
     };
 
-    /// Registers the script page; called from the editor's assembly. The New Asset creators (one
-    /// per tier for each backend with a cook) are registered by the script pipeline
-    /// (pipeline::RegisterScriptCreators).
+    /// Registers the script page, which opens each script file under Code/ whose language is known;
+    /// called from the editor's assembly.
     inline void RegisterScriptEditor(EditorContext& context, const app::AssetPageServicesSource& services)
     {
         context.FilePages().Register(UniquePtr<IEditorFilePageFactory>(

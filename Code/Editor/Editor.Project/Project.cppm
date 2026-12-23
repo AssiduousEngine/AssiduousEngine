@@ -246,8 +246,8 @@ export namespace editor
         static void UpgradeToQualityLevels(EditorProject& project, u32 msaaSamples);
 
         /// A project made before its files followed their groups kept them flat in Sources/, its
-        /// code among them. Puts every asset's file in its group's folder (PlaceInGroupFolders:
-        /// code, pipeline::Asset::IsCode, under Code/); a folder already at Sources/Code, which
+        /// code among them. Puts every asset's file in its group's folder (PlaceInGroupFolders; its
+        /// code goes to Code/ with NameBehaviorsByKey); a folder already at Sources/Code, which
         /// Code/ would hide, is renamed first and the assets naming files in it follow. Nothing to
         /// do once every file is in place.
         ///
@@ -268,12 +268,12 @@ export namespace editor
         /// A project made when its code was assets names each behavior by its language and key
         /// instead of its asset's id: every scene's and prefab's behaviors and scene behavior, and
         /// the run behavior. A code asset records what it named (its file, its C# class, its native
-        /// class), which gives the key. The code assets whose behaviors it named are removed; their
-        /// files stay, being the code. A payload naming an id no asset gives a key for is left as it
-        /// is, and said. Nothing to do once no code asset is left.
+        /// class), read from its envelope's text, which gives the key; a code file not yet under
+        /// Code/ goes there first, in its group's folder. The code assets whose behaviors it named
+        /// are removed; their files stay, being the code. A payload naming an id no asset gives a
+        /// key for is left as it is, and said. Nothing to do once no code asset is left.
         ///
-        /// A host runs it once after opening, after PlaceAllFiles (code assets read as their types,
-        /// and their files are under Code/).
+        /// A host runs it once after opening, after PlaceAllFiles.
         BehaviorNaming NameBehaviorsByKey();
 
         /// A project written before a script language became a plugin keeps the languages its
@@ -281,8 +281,8 @@ export namespace editor
         /// no other. The manifest keeps it from the next save.
         static void EnableLanguagesInUse(EditorProject& project);
 
-        /// Puts the files of `assets` in their groups' folders (Sources/<group>/, Code/<group>/
-        /// for code): each file not there moves, with its companions (a .gltf's sidecars), and
+        /// Puts the files of `assets` in their groups' folders (Sources/<group>/; code is no asset,
+        /// and stays where it is): each file not there moves, with its companions (a .gltf's sidecars), and
         /// every asset naming it or a companion follows (ids kept, the import ledger's origins
         /// carried). A file assets in different groups share stays where it is; a name taken in
         /// the folder takes the next free one ("a.2.png"). Folders a move leaves empty go. Run
@@ -707,6 +707,10 @@ export namespace editor
         UniquePtr<vfs::NativeFileSystem> m_contentMount;
         UniquePtr<vfs::NativeFileSystem> m_cookedMount;
         UniquePtr<vfs::NativeFileSystem> m_sourcesMount; // Sources/ with Code/ and the plugins' Sources/ linked (SourcesMount)
+        String m_codeFolderRenamedTo; // what PlaceAllFiles renamed an older Sources/Code to, for the code in it
+        // Moves an older code asset's file (`fileName`, as it recorded it) into Code/, in its group's
+        // folder, unless it is there; answers where it is now.
+        String PlaceOldCode(const foundation::content::Instance& instance, StringView fileName);
         UniquePtr<foundation::content::ContentDatabase> m_sourceDb;
         UniquePtr<foundation::content::ContentDatabase> m_cookedDb;
         UniquePtr<foundation::content::LayeredContentDatabase> m_resourceDb; // the cooked over the sources (ResourceDb)

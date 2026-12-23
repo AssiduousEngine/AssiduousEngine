@@ -70,7 +70,6 @@ namespace
 
         Bed()
         {
-            pipeline::RegisterScriptAssets();
             angelscript::RegisterAngelScriptScriptCook();
             (void)RemoveDirectoryRecursive(dir.AsView());
             REQUIRE(EditorProject::Create(DefaultAllocator(), dir.AsView(), u8"P").IsOk());

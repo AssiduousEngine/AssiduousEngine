@@ -17,8 +17,6 @@ import pipeline.importer;
 import pipeline.registration;
 import foundation.content; // ContentDatabase: a plain source database, no editor
 import foundation.vfs;
-import foundation.script; // the backends, for the creators each brings
-import script.pipeline;   // which of them build their classes in a project
 
 using namespace foundation::core;
 
@@ -126,22 +124,10 @@ TEST_CASE("pipeline.registration: every builder's ProductType is a registered se
 // sources folder are all a creation needs, so a headless host creates through the same creators.
 TEST_CASE("pipeline.registration: every creator makes its asset with no editor")
 {
-    pipeline::RegisterPipelineTypes(); // the script creators need the cooks
+    pipeline::RegisterPipelineTypes();
     pipeline::AssetCreatorRegistry creators{DefaultAllocator()};
-    const usize scripts = pipeline::RegisterAllCreators(creators);
-    // Three tiers per language with a cook, and a project creator for one that builds its classes
-    // together.
-    usize expected = 0;
-    for (const foundation::script::ScriptBackendDesc& backend : foundation::script::ScriptBackendRegistry::Get().All())
-    {
-        if (pipeline::ScriptLanguageCookRegistry::Get().FindByLanguage(backend.languageId.AsView()) == nullptr)
-            continue;
-        expected += 3;
-        if (pipeline::ScriptAssemblyCookRegistry::Get().FindByLanguage(backend.languageId.AsView()) != nullptr)
-            expected += 1;
-    }
-    CHECK(scripts == expected);
-    CHECK(creators.Count() == pipeline::kCreatorCount + scripts);
+    pipeline::RegisterAllCreators(creators);
+    CHECK(creators.Count() == pipeline::kCreatorCount); // code is no asset: no script creators
 
     constexpr StringView kRoot = u8"scratch_creators_db";
     constexpr StringView kSources = u8"scratch_creators_sources";
@@ -190,7 +176,8 @@ TEST_CASE("pipeline.registration: every creator makes its asset with no editor")
 // Tripwire: every type a project can hold declares its display name, the kind the editor names it
 // by (an asset page's bar, the picker); a type without one shows a blank there. What a project holds
 // is every asset type, and what a builder cooks or a creator makes (the scene and prefab documents
-// derive no Asset). A new type is caught as soon as it is registered.
+// derive no Asset), when the content database can make it: code is described to its builders, never
+// held. A new type is caught as soon as it is registered.
 TEST_CASE("pipeline.registration: every type a project holds declares a display name")
 {
     pipeline::RegisterPipelineTypes();
@@ -203,7 +190,8 @@ TEST_CASE("pipeline.registration: every type a project holds declares a display 
     pipeline::RegisterAllBuilders(builders, foundation::vfs::FindDataRoot());
     builders.ForEach([&named](const pipeline::IAssetBuilder& builder)
                      {
-                         if (const TypeInfo* source = builder.AssetType())
+                         const TypeInfo* source = builder.AssetType();
+                         if (source != nullptr && GlobalSerializableRegistry().Contains(source->id))
                              named(*source);
                      });
     pipeline::AssetCreatorRegistry creators{DefaultAllocator()};
@@ -224,7 +212,7 @@ TEST_CASE("pipeline.registration: every type a project holds declares a display 
         ++assets;
         named(*type);
     }
-    CHECK(assets >= 25u); // physics' collision shape and material, and audio's clip, cue and bus layout, are their plugins'
+    CHECK(assets >= 22u); // physics' collision shape and material, and audio's clip, cue and bus layout, are their plugins'; code is no asset
 }
 
 // Names are unique per group but the sources folder is flat: a second "Menu" document in another

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026-Present Robert Campbell
 
-// Shared cook harness for the neutral-builder pipeline tests. The ScriptClassAssetBuilder is
+// Shared cook harness for the neutral-builder pipeline tests. The ScriptClassBuilder is
 // backend-neutral: it resolves a per-language cook through the registry, so an
 // AngelScript-source test (AngelScriptPipelineTests.cpp) and a Luau-source test
 // (LuauPipelineTests.cpp) drive the same path from source through builder to factory, each in its
@@ -65,7 +65,6 @@ namespace scriptpipe
             luau::RegisterLuauScriptCook();
 #endif
             RegisterScriptResource();
-            RegisterScriptAssets();
             srcDir = String(u8"scratch_scriptpipe_src_");
             srcDir += tag;
             outDir = String(u8"scratch_scriptpipe_out_");
@@ -102,10 +101,10 @@ namespace scriptpipe
 
         [[nodiscard]] Status Cook(StringView fileName, StringView language, content::Instance*& outInstance)
         {
-            ScriptClassAsset asset;
+            ScriptClassCode asset;
             asset.fileName = foundation::vfs::SourcePath(fileName);
             asset.language = String(language);
-            ScriptClassAssetBuilder builder;
+            ScriptClassBuilder builder;
             pipeline::AssetBuildContext ctx{foundation::core::DefaultAllocator()};
             ctx.sources = sources.Get();
             if (outInstance == nullptr)

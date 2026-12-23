@@ -128,38 +128,29 @@ namespace
     {
         String root = String(u8"scratch_scriptassembly");
         UniquePtr<foundation::vfs::NativeFileSystem> sources;
-        UniquePtr<foundation::vfs::NativeFileSystem> sourceMount;
         UniquePtr<foundation::vfs::NativeFileSystem> outputMount;
-        UniquePtr<content::ContentDatabase> sourceDb;
         UniquePtr<content::ContentDatabase> outputDb;
 
         Bed()
         {
             RegisterScriptResource();
-            RegisterScriptAssets();
             ScriptAssemblyCookRegistry::Get().Register(String(kLanguage), MakeUnique<StandInAssemblyCook>(DefaultAllocator()));
             ScriptLanguageCookRegistry::Get().Register(String(kLanguage), MakeUnique<StandInClassCook>(DefaultAllocator()));
             (void)RemoveDirectoryRecursive(root.AsView());
             for (const StringView folder : {StringView(u8"src/Game/Enemies"), StringView(u8"src/Game/bin"), StringView(u8"src/Tools/Inner"),
-                                            StringView(u8"db"), StringView(u8"out")})
+                                            StringView(u8"out")})
                 REQUIRE(CreateDirectories(PathJoin(root.AsView(), folder).AsView()));
             sources = MakeUnique<foundation::vfs::NativeFileSystem>(DefaultAllocator(), PathJoin(root.AsView(), u8"src").AsView(),
                                                                     DefaultAllocator());
-            sourceMount = MakeUnique<foundation::vfs::NativeFileSystem>(DefaultAllocator(), PathJoin(root.AsView(), u8"db").AsView(),
-                                                                        DefaultAllocator());
             outputMount = MakeUnique<foundation::vfs::NativeFileSystem>(DefaultAllocator(), PathJoin(root.AsView(), u8"out").AsView(),
                                                                         DefaultAllocator());
-            sourceDb = MakeUnique<content::ContentDatabase>(DefaultAllocator(), DefaultAllocator(), *sourceMount, BinarySerializerFactory(),
-                                                            u8".asset");
             outputDb = MakeUnique<content::ContentDatabase>(DefaultAllocator(), DefaultAllocator(), *outputMount, BinarySerializerFactory(),
                                                             u8".rasset");
         }
         ~Bed()
         {
             outputDb = nullptr;
-            sourceDb = nullptr;
             sources = nullptr;
-            sourceMount = nullptr;
             outputMount = nullptr;
             (void)RemoveDirectoryRecursive(root.AsView());
         }
@@ -172,53 +163,62 @@ namespace
                         .IsOk());
         }
 
-        content::Instance* AddProject(StringView name, StringView file)
+        // A project file, as the code lists it: its id is made from its language and folder.
+        struct Project
         {
-            ScriptAssemblyAsset asset;
-            asset.fileName = foundation::vfs::SourcePath(file);
-            asset.language = String(kLanguage);
-            content::Instance* instance = sourceDb->RootGroup()->CreateInstance(name, ScriptAssemblyAsset::StaticType());
-            REQUIRE(instance != nullptr);
-            REQUIRE(instance->WriteObject(asset).IsOk());
-            return instance;
+            Guid id;
+            String name;
+            String file;
+
+            // Its description, as the code lists it (the type is not copyable: filled in).
+            void Describe(ScriptAssemblyCode& code) const
+            {
+                code.fileName = foundation::vfs::SourcePath(file.AsView());
+                code.language = String(kLanguage);
+            }
+        };
+
+        [[nodiscard]] static Project AddProject(StringView name, StringView file)
+        {
+            return Project{ScriptAssemblyId(kLanguage, PathParent(file)), String(name), String(file)};
         }
 
         AssetBuildContext Context(content::Instance* output)
         {
             AssetBuildContext ctx{DefaultAllocator()};
             ctx.sources = sources.Get();
-            ctx.sourceDb = sourceDb.Get();
             ctx.db = outputDb.Get();
             ctx.output = output;
             return ctx;
         }
 
-        // The project's product, written where a class's cook looks for it (its asset's id).
-        Status BuildProject(content::Instance* project)
+        // The project's product, written where a class's cook looks for it (the project's id).
+        Status BuildProject(const Project& project)
         {
-            content::Instance* product = outputDb->GetInstance(project->Id());
+            content::Instance* product = outputDb->GetInstance(project.id);
             if (product == nullptr)
-                product = outputDb->RootGroup()->CreateInstanceWithId(project->Id(), project->Name(), ScriptAssemblySource::StaticType());
-            RefPtr<ISerializable> object = project->ReadObject();
+                product = outputDb->RootGroup()->CreateInstanceWithId(project.id, project.name.AsView(), ScriptAssemblySource::StaticType());
             AssetBuildContext ctx = Context(product);
-            ScriptAssemblyAssetBuilder builder;
-            return builder.Build(*Cast<ScriptAssemblyAsset>(object.Get()), ctx);
+            ScriptAssemblyBuilder builder;
+            ScriptAssemblyCode code;
+            project.Describe(code);
+            return builder.Build(code, ctx);
         }
 
-        Status CookClass(StringView file, BehaviorClassSource& out, AssetDependencies* deps = nullptr)
+        // A class of `file`, built into the assembly `assembly` (nil: in no project).
+        Status CookClass(StringView file, BehaviorClassSource& out, AssetDependencies* deps = nullptr, const Guid& assembly = Guid{})
         {
-            ScriptClassAsset asset;
+            ScriptClassCode asset;
             asset.fileName = foundation::vfs::SourcePath(file);
             asset.language = String(kLanguage);
+            asset.assembly = assembly;
             content::Instance* product = outputDb->RootGroup()->CreateInstance(PathFilename(file), BehaviorClassSource::StaticType());
             AssetBuildContext ctx = Context(product);
-            ScriptClassAssetBuilder builder;
+            ScriptClassBuilder builder;
             if (deps != nullptr)
             {
-                // As the cook driver scans: the source database as the context's db.
                 AssetBuildContext scan{DefaultAllocator()};
                 scan.sources = sources.Get();
-                scan.db = sourceDb.Get();
                 builder.ScanDependencies(asset, scan, *deps);
             }
             const Status built = builder.Build(asset, ctx);
@@ -251,20 +251,18 @@ TEST_CASE("script assembly: a project builds every source under its folder, and 
     bed.Write(u8"Game/bin/Stale.si", u8"class Stale");   // an IDE's build output: not a source
     bed.Write(u8"Game/Notes.txt", u8"class Notes");      // another language's file
     bed.Write(u8"Tools/Tools.siproj", u8"project");
-    bed.Write(u8"Tools/Inner/Inner.siproj", u8"project");
-    bed.Write(u8"Tools/Inner/Deep.si", u8"class Deep");
     bed.Write(u8"Loose.si", u8"class Loose");            // in no project
-    content::Instance* game = bed.AddProject(u8"Game", u8"Game/Game.siproj");
-    content::Instance* tools = bed.AddProject(u8"Tools", u8"Tools/Tools.siproj");
-    content::Instance* inner = bed.AddProject(u8"Inner", u8"Tools/Inner/Inner.siproj");
+    const Bed::Project game = Bed::AddProject(u8"Game", u8"Game/Game.siproj");
+    const Bed::Project tools = Bed::AddProject(u8"Tools", u8"Tools/Tools.siproj");
 
     // The sources a project builds from are its inputs, sorted.
     {
-        RefPtr<ISerializable> object = game->ReadObject();
         AssetBuildContext ctx = bed.Context(nullptr);
         AssetDependencies deps;
-        ScriptAssemblyAssetBuilder builder;
-        builder.ScanDependencies(*Cast<ScriptAssemblyAsset>(object.Get()), ctx, deps);
+        ScriptAssemblyBuilder builder;
+        ScriptAssemblyCode code;
+        game.Describe(code);
+        builder.ScanDependencies(code, ctx, deps);
         REQUIRE(deps.files.Size() == 3u);
         CHECK(deps.files[0].View() == StringView(u8"Game/Enemies/Wolf.si"));
         CHECK(deps.files[1].View() == StringView(u8"Game/Helpers.si"));
@@ -272,7 +270,7 @@ TEST_CASE("script assembly: a project builds every source under its folder, and 
     }
     REQUIRE(bed.BuildProject(game).IsOk());
     {
-        RefPtr<ISerializable> record = bed.outputDb->GetInstance(game->Id())->ReadObject();
+        RefPtr<ISerializable> record = bed.outputDb->GetInstance(game.id)->ReadObject();
         const ScriptAssemblySource* built = Cast<ScriptAssemblySource>(record.Get());
         REQUIRE(built != nullptr);
         CHECK(built->language == kLanguage);
@@ -283,44 +281,32 @@ TEST_CASE("script assembly: a project builds every source under its folder, and 
     // A class reads its project (which cooks first) and names it; its description is the build's.
     BehaviorClassSource player;
     AssetDependencies deps;
-    REQUIRE(bed.CookClass(u8"Game/Player.si", player, &deps).IsOk());
+    REQUIRE(bed.CookClass(u8"Game/Player.si", player, &deps, game.id).IsOk());
     REQUIRE(deps.reads.Size() == 1u);
-    CHECK(deps.reads[0] == game->Id());
+    CHECK(deps.reads[0] == game.id);
     REQUIRE(deps.references.Size() == 1u);
-    CHECK(player.assembly == game->Id());
+    CHECK(player.assembly == game.id);
     CHECK(player.className == u8"Player");
     REQUIRE(player.handlers.Size() == 1u);
     CHECK(player.bytecode.IsEmpty());
-
-    // Nested projects: the nearest holds the file.
-    REQUIRE(bed.BuildProject(inner).IsOk());
-    BehaviorClassSource deep;
-    REQUIRE(bed.CookClass(u8"Tools/Inner/Deep.si", deep).IsOk());
-    CHECK(deep.assembly == inner->Id());
-    CHECK(deep.assembly != tools->Id());
 
     // In no project, or in one that has not built: the cook fails.
     BehaviorClassSource loose;
     CHECK(bed.CookClass(u8"Loose.si", loose).Code() == ErrorCode::NotFound);
     bed.Write(u8"Tools/Tool.si", u8"class Tool");
     BehaviorClassSource tool;
-    CHECK(bed.CookClass(u8"Tools/Tool.si", tool).Code() == ErrorCode::NotFound);
+    CHECK(bed.CookClass(u8"Tools/Tool.si", tool, nullptr, tools.id).Code() == ErrorCode::NotFound);
 }
 
-TEST_CASE("script assembly: a project that does not build writes nothing, and its file imports as its language's project")
+TEST_CASE("script assembly: a project that does not build writes nothing")
 {
     Bed bed;
     bed.Write(u8"Game/Game.siproj", u8"broken");
     bed.Write(u8"Game/Player.si", u8"class Player");
-    content::Instance* game = bed.AddProject(u8"Game", u8"Game/Game.siproj");
+    const Bed::Project game = Bed::AddProject(u8"Game", u8"Game/Game.siproj");
     CHECK_FALSE(bed.BuildProject(game).IsOk());
-    RefPtr<ISerializable> record = bed.outputDb->GetInstance(game->Id())->ReadObject();
+    RefPtr<ISerializable> record = bed.outputDb->GetInstance(game.id)->ReadObject();
     CHECK(Cast<ScriptAssemblySource>(record.Get()) == nullptr);
-
-    ScriptAssemblyFileImporter importer;
-    CHECK(importer.Accepts(u8"siproj"));
-    CHECK_FALSE(importer.Accepts(u8"si"));
-    CHECK(importer.AssetTypeName(u8"Game.siproj") == StringView(u8"ScriptAssemblyAsset"));
 }
 
 TEST_CASE("script assembly: a project's local files are written beside it when it is made and at each cook")
@@ -334,41 +320,27 @@ TEST_CASE("script assembly: a project's local files are written beside it when i
                                 : String{};
     };
 
-    // Made: the project file in the project's code folder (its fileName Code/Made.siproj) and,
-    // beside it, the cook's local files; nothing under the sources folder.
+    // Made: the project file in the project's code folder and, beside it, the cook's local files;
+    // nothing under the sources folder. A name taken is refused, the file kept.
     const String code = PathAbsolute(PathJoin(bed.root.AsView(), u8"code").AsView());
     foundation::vfs::NativeFileSystem sourcesMount(src.AsView(), DefaultAllocator());
     sourcesMount.Link(kCodeGroup, code.AsView());
-    AssetCreationContext context;
-    context.root = bed.sourceDb->RootGroup();
-    context.sources = &sourcesMount;
-    context.name = u8"Made";
-    content::Instance* made = CreateScriptProjectInstance(context, kLanguage, u8".siproj");
-    REQUIRE(made != nullptr);
+    CHECK(CreateScriptProjectFile(sourcesMount, kLanguage, StringView{}, u8"Made") == u8"Code/Made.siproj");
     CHECK(FileExists(PathJoin(code.AsView(), u8"Made.siproj").AsView()));
     CHECK_FALSE(FileExists(PathJoin(src.AsView(), u8"Made.siproj").AsView()));
     CHECK(read(PathJoin(code.AsView(), u8"obj/Local.txt").AsView()) == StringView(u8"this machine"));
-    RefPtr<ISerializable> madeAsset = made->ReadObject();
-    REQUIRE(Cast<ScriptAssemblyAsset>(madeAsset.Get()) != nullptr);
-    CHECK(Cast<ScriptAssemblyAsset>(madeAsset.Get())->fileName.View() == StringView(u8"Code/Made.siproj"));
-    // Made in a group: in that group's folder under Code/, its local files beside it.
-    content::Group* tools = bed.sourceDb->RootGroup()->CreateGroup(u8"Tools");
-    REQUIRE(tools != nullptr);
-    context.picked = tools;
-    context.name = u8"Builder";
-    content::Instance* grouped = CreateScriptProjectInstance(context, kLanguage, u8".siproj");
-    REQUIRE(grouped != nullptr);
-    RefPtr<ISerializable> groupedAsset = grouped->ReadObject();
-    CHECK(Cast<ScriptAssemblyAsset>(groupedAsset.Get())->fileName.View() == StringView(u8"Code/Tools/Builder.siproj"));
+    CHECK(CreateScriptProjectFile(sourcesMount, kLanguage, StringView{}, u8"Made").IsEmpty());
+    CHECK(CreateScriptProjectFile(sourcesMount, u8"nosuchlanguage", StringView{}, u8"Other").IsEmpty());
+    // Made in a folder: its local files beside it.
+    CHECK(CreateScriptProjectFile(sourcesMount, kLanguage, u8"Tools", u8"Builder") == u8"Code/Tools/Builder.siproj");
     CHECK(FileExists(PathJoin(code.AsView(), u8"Tools/Builder.siproj").AsView()));
     CHECK(read(PathJoin(code.AsView(), u8"Tools/obj/Local.txt").AsView()) == StringView(u8"this machine"));
-    context.picked = nullptr;
 
     // Cooked: written beside the project's file, and written again when it is no longer what the
     // cook would write (another machine's, or edited).
     bed.Write(u8"Game/Game.siproj", u8"project");
     bed.Write(u8"Game/Player.si", u8"class Player");
-    content::Instance* game = bed.AddProject(u8"Game", u8"Game/Game.siproj");
+    const Bed::Project game = Bed::AddProject(u8"Game", u8"Game/Game.siproj");
     REQUIRE(bed.BuildProject(game).IsOk());
     const String local = PathJoin(src.AsView(), u8"Game/obj/Local.txt");
     CHECK(read(local.AsView()) == StringView(u8"this machine"));
@@ -377,7 +349,7 @@ TEST_CASE("script assembly: a project's local files are written beside it when i
     CHECK(read(local.AsView()) == StringView(u8"this machine"));
 
     // Never an input: the project still builds only its sources.
-    RefPtr<ISerializable> record = bed.outputDb->GetInstance(game->Id())->ReadObject();
+    RefPtr<ISerializable> record = bed.outputDb->GetInstance(game.id)->ReadObject();
     CHECK(ImageText(*Cast<ScriptAssemblySource>(record.Get())) == StringView(u8"Game/Player.si;"));
 }
 
@@ -388,8 +360,8 @@ TEST_CASE("script assembly: a native behaviour asset naming no class cooks to th
     Bed bed;
     content::Instance* product = bed.outputDb->RootGroup()->CreateInstance(u8"Unnamed", BehaviorClassSource::StaticType());
     REQUIRE(product != nullptr);
-    NativeBehaviorAsset asset;
-    NativeBehaviorAssetBuilder builder;
+    NativeBehaviorCode asset;
+    NativeBehaviorBuilder builder;
     pipeline::AssetBuildContext ctx{DefaultAllocator()};
     ctx.output = product;
     CHECK(builder.Build(asset, ctx).IsOk());
@@ -417,6 +389,9 @@ TEST_CASE("script assembly: the code's records are each script, project and clas
     bed.Write(u8"Code/Game/bin/Built.si", u8"class Game.Built");
     bed.Write(u8"Code/Scripts/Coin.pl", u8"coin");
     bed.Write(u8"Code/notes.txt", u8"no language");
+    bed.Write(u8"Code/Tools/Tools.siproj", u8"project");
+    bed.Write(u8"Code/Tools/Inner/Inner.siproj", u8"project");
+    bed.Write(u8"Code/Tools/Inner/Deep.si", u8"class Tools.Deep");
     const auto passBy = [](StringView path, bool folder) { return folder && PathFilename(path) == StringView(u8"bin"); };
     const auto find = [](const Array<CodeRecord>& records, const Guid& id) -> const CodeRecord*
     {
@@ -427,7 +402,7 @@ TEST_CASE("script assembly: the code's records are each script, project and clas
     };
 
     const Array<CodeRecord> records = ListCodeRecords(DefaultAllocator(), *bed.sources, passBy);
-    CHECK(records.Size() == 4u);
+    CHECK(records.Size() == 7u);
     const Guid assembly = ScriptAssemblyId(kLanguage, u8"Game");
     const CodeRecord* project = find(records, assembly);
     REQUIRE(project != nullptr);
@@ -439,13 +414,17 @@ TEST_CASE("script assembly: the code's records are each script, project and clas
     CHECK(turret->path == u8"Code/Game/Enemies/Game.Turret");
     CHECK(turret->language == kLanguage);
     CHECK(turret->key == u8"Game.Turret");
-    const ScriptClassAsset* turretClass = Cast<ScriptClassAsset>(turret->asset.Get());
+    const ScriptClassCode* turretClass = Cast<ScriptClassCode>(turret->asset.Get());
     REQUIRE(turretClass != nullptr);
     CHECK(turretClass->fileName.View() == u8"Code/Game/Enemies/Turret.si");
     CHECK(turretClass->className == u8"Game.Turret");
     CHECK(turretClass->assembly == assembly);
     CHECK(find(records, BehaviorClassId(kLanguage, u8"Game.Shot")) != nullptr);
     CHECK(find(records, BehaviorClassId(kLanguage, u8"Game.Built")) == nullptr); // passed by
+    // Nested projects: the nearest holds a file.
+    const CodeRecord* deep = find(records, BehaviorClassId(kLanguage, u8"Tools.Deep"));
+    REQUIRE(deep != nullptr);
+    CHECK(Cast<ScriptClassCode>(deep->asset.Get())->assembly == ScriptAssemblyId(kLanguage, u8"Tools/Inner"));
     // A file standing alone is a record named by its path within Code/.
     const CodeRecord* coin = find(records, BehaviorClassId(u8"plain", u8"Scripts/Coin.pl"));
     REQUIRE(coin != nullptr);

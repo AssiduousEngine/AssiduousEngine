@@ -31,7 +31,7 @@ import engine.project;
 import foundation.scene.resource;
 import pipeline.core;
 import pipeline.cook;
-import script.pipeline; // ScriptClassAsset and the language cooks (the per-platform script check)
+import script.pipeline; // ScriptClassCode and the language cooks (the per-platform script check)
 import foundation.shaders;
 import foundation.shaders.system; // kShaderFolder / kShaderPackPath (the dist data layout)
 import foundation.shaders.resource; // ShaderSource: a project's custom shader, cooked into the pack
@@ -1253,7 +1253,7 @@ namespace editor
         }
         for (const pipeline::CodeRecord& record : project.ListCode())
         {
-            const auto* script = Cast<pipeline::ScriptClassAsset>(record.asset.Get());
+            const auto* script = Cast<pipeline::ScriptClassCode>(record.asset.Get());
             if (script == nullptr)
             {
                 continue;

@@ -73,7 +73,7 @@ namespace
             REQUIRE(script != nullptr);
             OpenerAsset object;
             REQUIRE(script->WriteObject(object).IsOk());
-            script->SetSourceName(u8"Code/Scripts/Player.cs");
+            script->SetSourceName(u8"Shaders/Player.hlsl"); // an asset written as code (a shader)
             context.SetProject(project.Get());
             context.SetUserEditorSettings(&user);
             Bed* self = this;
@@ -109,7 +109,7 @@ namespace
             project.Reset();
             (void)RemoveDirectoryRecursive(u8"code_opener_project");
         }
-        [[nodiscard]] String ScriptFile() const { return project->SourceFile(u8"Code/Scripts/Player.cs"); }
+        [[nodiscard]] String ScriptFile() const { return project->SourceFile(u8"Shaders/Player.hlsl"); }
         void Prefer(StringView editorId, StringView fileCommand = {}, StringView folderCommand = {})
         {
             editor::EditorCodeEditorSettings& code = user.Section<editor::EditorCodeEditorSettings>();
@@ -137,7 +137,7 @@ TEST_CASE("code opener: with no preference a file opens its asset's page at the 
     CHECK(bed.warnings.Size() == 1u);
 }
 
-TEST_CASE("code opener: VS Code gets the folder and the file at its line; a code asset opens there too")
+TEST_CASE("code opener: VS Code gets the folder and the file at its line")
 {
     Bed bed;
     bed.Prefer(u8"vscode");
@@ -151,13 +151,9 @@ TEST_CASE("code opener: VS Code gets the folder and the file at its line; a code
     CHECK(call[3] == Format(u8"{}:7:1", bed.ScriptFile()));
     CHECK(bed.opened.IsEmpty());
 
-    CHECK(bed.opener->OpenAsset(*bed.script));
-    CHECK(bed.launched.Size() == 2u);
-    CHECK(bed.opened.IsEmpty());
-
-    // Open in Built-in Editor takes the page whatever is preferred.
-    CHECK(bed.opener->OpenAsset(*bed.script, true));
-    CHECK(bed.launched.Size() == 2u);
+    // The built-in editor, asked for, takes the page whatever is preferred.
+    CHECK(bed.opener->Open(bed.ScriptFile().AsView(), 7, 0, true));
+    CHECK(bed.launched.Size() == 1u);
     CHECK(bed.opened.Size() == 1u);
 }
 

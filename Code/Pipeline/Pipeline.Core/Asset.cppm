@@ -64,10 +64,6 @@ export namespace pipeline
         // which assets share a copy without reading them).
         [[nodiscard]] StringView SourceName() const override { return fileName.View(); }
 
-        // Whether its file is code (a script, a script project), which lives in the project's
-        // Code/ folder: its fileName starts Code/ (kCodeGroup).
-        [[nodiscard]] virtual bool IsCode() const { return false; }
-
         // The files beside its file that belong with it, relative to its folder (a .gltf's buffers
         // and images): they move with it. `fileOnDisk` is its file's path. None by default.
         [[nodiscard]] virtual Array<String> CompanionFiles(StringView /*fileOnDisk*/) const { return {}; }
@@ -203,11 +199,6 @@ export namespace pipeline
         // recook otherwise reads every asset in it. False, the default, scans every time: a
         // builder whose scan looks anything up says nothing here.
         [[nodiscard]] virtual bool ScanReadsOnlyTheAsset() const { return false; }
-
-        // Whether what it builds is code: the cook builds it from the project's code records alone
-        // (CookDriver::SetCode), each named by its key, and a content record of its asset type (a
-        // project made when code was assets) cooks nothing.
-        [[nodiscard]] virtual bool BuildsCode() const { return false; }
 
         // What in `asset` is likely a mistake though it cooks (a sound cue with no clip), one line
         // each, for project_health to report as warnings. Never fails a cook. Default: none.

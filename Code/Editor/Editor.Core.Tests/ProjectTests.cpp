@@ -8,6 +8,7 @@
 
 #include "Core/Prelude.h"
 #include "Core/Reflection/Reflect.h"
+#include "TestOldCodeAssets.h" // an older project's code assets, written as text
 
 import foundation.core;
 import foundation.settings; // the settings attributes (label, assetType, ...)
@@ -19,7 +20,7 @@ import engine.project;
 import engine.render;  // a quality level's values
 import render.pipeline; // RenderQualityAsset: an older project's upgrade
 import pipeline.core;   // Asset: what a source file names
-import script.pipeline; // ScriptClassAsset: code, which an older project kept under Sources/
+import script.pipeline; // the language cooks an older project's code is named through
 import foundation.script; // a language backend naming its build output
 import pipeline.importer; // ImporterRegistry (new code found under Code/)
 #ifdef HAS_PLUGIN_ANGELSCRIPT
@@ -1363,10 +1364,10 @@ TEST_CASE("project: the folders the editor, a cook and an export write are its o
 }
 
 // A project from before its files followed their groups: everything flat under Sources/, scripts
-// too. Opened, each file moves into its group's folder, code under Code/, and its asset follows
-// (id kept); a folder that was already at Sources/Code, which Code/ would hide, is renamed and the
-// asset naming a file in it follows; opening again moves nothing more.
-// The host places them (PlaceAllFiles) once its types are registered.
+// too. Opened, each file moves into its group's folder and its asset follows (id kept); its code goes
+// into Code/ as its code assets go, a script in a folder at Sources/Code, which Code/ would hide,
+// following it there once the folder is renamed; opening again moves nothing more. The host places
+// them (PlaceAllFiles, then NameBehaviorsByKey) once its types are registered.
 TEST_CASE("editor-project: an older project's files move into their groups' folders when it opens")
 {
     const StringView dir = u8"scratch_editor_code_move";
@@ -1374,8 +1375,6 @@ TEST_CASE("editor-project: an older project's files move into their groups' fold
     REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P").IsOk());
     const String sources = PathJoin(dir, u8"Sources");
     const String code = PathJoin(dir, u8"Code");
-    // Both code asset types read back (the editor's pipeline registers them; a test, itself).
-    pipeline::RegisterScriptAssets();
     const auto write = [&sources](StringView path, StringView text)
     {
         const String full = PathJoin(sources.AsView(), path);
@@ -1388,55 +1387,53 @@ TEST_CASE("editor-project: an older project's files move into their groups' fold
         const auto* asset = Cast<pipeline::Asset>(object.Get());
         return asset != nullptr ? String(asset->fileName.View()) : String{};
     };
-    Guid heroId, projectId, tilesId, notesId;
+    // As an older editor left it: the assets naming files under Sources/, a folder Code there.
+    const Guid heroId{0x4E50, 0x1};
+    const Guid projectId{0x4E50, 0x2};
+    const Guid notesId{0x4E50, 0x3};
+    oldcode::WriteOldCodeAsset(dir, heroId, {}, u8"Hero", u8"ScriptClassAsset", u8"Hero.as", u8"angelscript");
+    oldcode::WriteOldCodeAsset(dir, projectId, {}, u8"Game", u8"ScriptAssemblyAsset", u8"Game/Game.siproj", u8"silang");
+    // A script that was in the folder Code/ will hide.
+    oldcode::WriteOldCodeAsset(dir, notesId, {}, u8"Notes", u8"ScriptClassAsset", u8"Code/Notes.as", u8"angelscript");
+    write(u8"Hero.as", u8"class Hero {}");
+    write(u8"Game/Game.siproj", u8"project");
+    write(u8"Code/Notes.as", u8"older");
+    write(u8"Tiles.png", u8"png");
+    Guid tilesId;
     {
-        // As an older editor left it: the assets naming files under Sources/, a folder Code there.
         UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
         REQUIRE(static_cast<bool>(project));
-        foundation::content::Group* root = project->SourceDb().RootGroup();
-        foundation::content::Group* quality = root->CreateGroup(u8"Quality");
+        foundation::content::Group* quality = project->SourceDb().RootGroup()->CreateGroup(u8"Quality");
         REQUIRE(quality != nullptr);
-        auto add = [root](StringView name, pipeline::Asset& asset, const TypeInfo& type, StringView file,
-                          foundation::content::Group* in = nullptr)
-        {
-            foundation::content::Instance* instance = (in != nullptr ? in : root)->CreateInstance(name, type);
-            REQUIRE(instance != nullptr);
-            asset.fileName = foundation::vfs::SourcePath(file);
-            REQUIRE(instance->WriteObject(asset).IsOk());
-            return instance->Id();
-        };
-        pipeline::ScriptClassAsset hero;
-        heroId = add(u8"Hero", hero, pipeline::ScriptClassAsset::StaticType(), u8"Hero.as");
-        pipeline::ScriptAssemblyAsset game;
-        projectId = add(u8"Game", game, pipeline::ScriptAssemblyAsset::StaticType(), u8"Game/Game.siproj");
-        pipeline::ScriptClassAsset notes; // a script that was in the folder Code/ will hide
-        notesId = add(u8"Notes", notes, pipeline::ScriptClassAsset::StaticType(), u8"Code/Notes.as");
-        pipeline::RenderQualityAsset tiles; // not code
-        tilesId = add(u8"Tiles", tiles, pipeline::RenderQualityAsset::StaticType(), u8"Tiles.png", quality);
-        write(u8"Hero.as", u8"class Hero {}");
-        write(u8"Game/Game.siproj", u8"project");
-        write(u8"Code/Notes.as", u8"older");
-        write(u8"Tiles.png", u8"png");
+        foundation::content::Instance* tiles = quality->CreateInstance(u8"Tiles", pipeline::RenderQualityAsset::StaticType());
+        REQUIRE(tiles != nullptr);
+        pipeline::RenderQualityAsset asset; // not code
+        asset.fileName = foundation::vfs::SourcePath(u8"Tiles.png");
+        REQUIRE(tiles->WriteObject(asset).IsOk());
+        tilesId = tiles->Id();
     }
 
     UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
     REQUIRE(static_cast<bool>(project));
     project->PlaceAllFiles();
+    (void)project->NameBehaviorsByKey();
     foundation::content::ContentDatabase& db = project->SourceDb();
-    CHECK(fileNameOf(db.GetInstance(heroId)) == StringView(u8"Code/Hero.as"));
+    // Code: in Code/, its assets gone.
     CHECK(FileExists(PathJoin(code.AsView(), u8"Hero.as").AsView()));
     CHECK_FALSE(FileExists(PathJoin(sources.AsView(), u8"Hero.as").AsView()));
+    CHECK(db.GetInstance(heroId) == nullptr);
     // In the root group: Code/ itself (its folder under Sources/, Game/, left empty and gone).
-    CHECK(fileNameOf(db.GetInstance(projectId)) == StringView(u8"Code/Game.siproj"));
     CHECK(FileExists(PathJoin(code.AsView(), u8"Game.siproj").AsView()));
     CHECK_FALSE(DirectoryExists(PathJoin(sources.AsView(), u8"Game").AsView()));
+    CHECK(db.GetInstance(projectId) == nullptr);
     // Not code, in the Quality group: Sources/Quality/.
     CHECK(fileNameOf(db.GetInstance(tilesId)) == StringView(u8"Quality/Tiles.png"));
     CHECK(FileExists(PathJoin(sources.AsView(), u8"Quality/Tiles.png").AsView()));
-    // The older folder, renamed; its script followed it and then moved into Code/ as any other
-    // (the renamed folder, left empty, gone).
-    CHECK(fileNameOf(db.GetInstance(notesId)) == StringView(u8"Code/Notes.as"));
+    // The older folder, renamed; its script moved from it into Code/ (the renamed folder, left
+    // empty, gone).
     CHECK(FileExists(PathJoin(code.AsView(), u8"Notes.as").AsView()));
+    CHECK(db.GetInstance(notesId) == nullptr);
+    CHECK_FALSE(DirectoryExists(PathJoin(sources.AsView(), u8"Code.moved").AsView()));
     CHECK(project->SourceFile(u8"Code/Hero.as") == PathJoin(code.AsView(), u8"Hero.as"));
     project.Reset();
 
@@ -1444,7 +1441,9 @@ TEST_CASE("editor-project: an older project's files move into their groups' fold
     project = EditorProject::Open(DefaultAllocator(), dir);
     REQUIRE(static_cast<bool>(project));
     project->PlaceAllFiles();
-    CHECK(fileNameOf(project->SourceDb().GetInstance(heroId)) == StringView(u8"Code/Hero.as"));
+    CHECK(project->NameBehaviorsByKey().assetsRemoved == 0u);
+    CHECK(fileNameOf(project->SourceDb().GetInstance(tilesId)) == StringView(u8"Quality/Tiles.png"));
+    CHECK(FileExists(PathJoin(code.AsView(), u8"Hero.as").AsView()));
     project.Reset();
     (void)RemoveDirectoryRecursive(dir);
 }
@@ -1659,7 +1658,6 @@ TEST_CASE("editor-project: a companion file moves with its owner, never on its o
 TEST_CASE("editor-project: a language's build output and hidden folders under Code are no code")
 {
     angelscript::RegisterAngelScriptBackend();
-    pipeline::RegisterScriptAssets();
     foundation::script::ScriptBackendDesc builds;
     builds.languageId = String(u8"build-output-test");
     builds.buildOutputFolders.PushBack(String(u8"obj"));
@@ -1698,7 +1696,6 @@ TEST_CASE("editor-project: a language's build output and hidden folders under Co
 TEST_CASE("editor-project: the files written for an outside editor are no code")
 {
     luau::RegisterLuauScriptBackend();
-    pipeline::RegisterScriptAssets();
     const StringView dir = u8"scratch_editor_code_tooling";
     (void)RemoveDirectoryRecursive(dir);
     REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P").IsOk());
@@ -2067,26 +2064,21 @@ TEST_CASE("editor-project: a source name under a plugin's group resolves into it
 TEST_CASE("editor-project: a project made when code was assets names its behaviors by key")
 {
     luau::RegisterLuauScriptBackend();
-    pipeline::RegisterScriptAssets();
     foundation::scene::RegisterSceneResourceTypes();
     const StringView dir = u8"scratch_editor_behavior_keys";
     (void)RemoveDirectoryRecursive(dir);
     REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P").IsOk());
+    const Guid coinId{0xC012, 0x7};
+    oldcode::WriteOldCodeAsset(dir, coinId, u8"Scripts", u8"Coin", u8"ScriptClassAsset", u8"Code/Scripts/Coin.luau", u8"luau");
     UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
     REQUIRE(static_cast<bool>(project));
+    REQUIRE(project->SourceDb().GetInstance(coinId) != nullptr);
     const String coinFile = project->SourceFile(u8"Code/Scripts/Coin.luau");
     REQUIRE(CreateDirectories(PathParent(coinFile.AsView())));
     const StringView coinText = u8"Coin = EntityBehavior.class()\n";
     REQUIRE(WriteFile(coinFile.AsView(), Span<const byte>(reinterpret_cast<const byte*>(coinText.Data()), coinText.Size())).IsOk());
 
     foundation::content::Group* root = project->SourceDb().RootGroup();
-    foundation::content::Instance* coin = root->CreateGroup(u8"Scripts")->CreateInstance(u8"Coin", pipeline::ScriptClassAsset::StaticType());
-    REQUIRE(coin != nullptr);
-    pipeline::ScriptClassAsset asset;
-    asset.fileName = foundation::vfs::SourcePath(u8"Code/Scripts/Coin.luau");
-    asset.language = String(u8"luau");
-    REQUIRE(coin->WriteObject(asset).IsOk());
-    const Guid coinId = coin->Id();
     const String coinText36 = Format(u8"{}", coinId);
 
     foundation::content::Instance* scene = root->CreateInstance(u8"Level", foundation::scene::SceneDocument::StaticType());

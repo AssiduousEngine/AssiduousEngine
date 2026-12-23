@@ -20,7 +20,7 @@ import pipeline.importer;
 import fonts.pipeline;
 import texture.pipeline;
 import render.pipeline; // a quality level (RenderQualityAsset)
-import script.pipeline; // ScriptClassAsset (an older project's code assets), ListCodeRecords
+import script.pipeline; // the language cooks (a C# class's name in an older project's code assets), ListCodeRecords
 import :code_tooling;   // what under Code/ is no code (CodeBuildOutputFolders, IsCodeToolingFile)
 import foundation.xml;  // the scenes' and prefabs' text, rewritten in place (NameBehaviorsByKey)
 import foundation.script; // kNativeLanguage
@@ -61,14 +61,8 @@ namespace editor
 
     namespace
     {
-        // The folder an asset's file belongs in: its group's, under Code/ for code.
-        String GroupFolderOf(const foundation::content::Instance& instance, const pipeline::Asset& asset)
-        {
-            const String group = instance.OwningGroup().Path();
-            if (!asset.IsCode())
-                return group;
-            return group.IsEmpty() ? String(pipeline::kCodeGroup) : PathJoin(pipeline::kCodeGroup, group.AsView());
-        }
+        // The folder an asset's file belongs in: its group's. Code is no asset: it stays where it is.
+        String GroupFolderOf(const foundation::content::Instance& instance) { return instance.OwningGroup().Path(); }
 
         // `file` in `folder` ("" is the sources' root).
         String InFolder(StringView folder, StringView file) { return folder.IsEmpty() ? String(file) : PathJoin(folder, file); }
@@ -121,7 +115,7 @@ namespace editor
                 uses.InsertOrAssign(file, Array<Use>(*m_allocator));
                 list = uses.Find(file);
             }
-            list->PushBack(Use{instance, GroupFolderOf(*instance, *asset)});
+            list->PushBack(Use{instance, GroupFolderOf(*instance)});
         }
 
         // Which files are companions (a .gltf's sidecars), and of which files: a companion moves only
@@ -183,7 +177,7 @@ namespace editor
                 continue;
             done.PushBack(file);
             const Array<Use>* list = uses.Find(file);
-            const String folder = GroupFolderOf(*instance, *asset);
+            const String folder = GroupFolderOf(*instance);
             bool agreed = list != nullptr;
             if (list != nullptr)
                 for (const Use& use : *list)
@@ -271,7 +265,7 @@ namespace editor
     {
         ProjectSettings& settings = project.m_settings;
         // The sources with Code/ laid in: an older project's scripts may still sit in Sources/,
-        // before PlaceAllFiles moves them.
+        // before NameBehaviorsByKey moves them.
         UniquePtr<foundation::vfs::NativeFileSystem> sourceFs;
         for (const ProjectSettings::LanguageBecamePlugin& language : ProjectSettings::kLanguagesBecamePlugins)
         {
@@ -321,6 +315,7 @@ namespace editor
                 return;
             }
             LOG_WARNING(u8"Project", u8"Sources/{} is now Sources/{}: Code/ is the project's code folder", code, renamed);
+            m_codeFolderRenamedTo = renamed; // the code assets naming files in it are placed as they go (NameBehaviorsByKey)
             for (foundation::content::Instance* instance : instances)
             {
                 StringView rest;
@@ -449,45 +444,138 @@ namespace editor
         };
     }
 
+    namespace
+    {
+        // What an older project's code asset recorded: its file, its language and its class.
+        struct CodeEnvelope
+        {
+            String fileName;
+            String language;
+            String className;
+        };
+
+        // Reads a code asset's envelope as text: its payload's strings by name.
+        bool ReadCodeEnvelope(IAllocator& allocator, const foundation::content::Instance& instance, CodeEnvelope& out)
+        {
+            UniquePtr<IStream> stream = instance.OpenEnvelope();
+            if (!stream)
+                return false;
+            Array<byte> bytes(allocator);
+            bytes.Resize(static_cast<usize>(stream->Size()));
+            if (stream->Read(bytes.Data(), bytes.Size()) != bytes.Size())
+                return false;
+            xml::XmlDocument document(allocator);
+            if (document.Parse(StringView(reinterpret_cast<const utf8char*>(bytes.Data()), bytes.Size())) != xml::XmlResult::Ok ||
+                document.RootElement() == nullptr)
+                return false;
+            const xml::XmlElement* payload = Child(*document.RootElement(), u8"object", u8"payload");
+            if (payload == nullptr)
+                return false;
+            const auto field = [payload](StringView name)
+            {
+                const xml::XmlElement* element = Child(*payload, u8"string", name);
+                return element != nullptr ? TextOf(*element) : String{};
+            };
+            out.fileName = field(u8"fileName");
+            out.language = field(u8"language");
+            // A script's record named a C# class by its full name from version 3; version 1 held a
+            // short name, which names nothing now. A native record's has always been its name.
+            const xml::XmlElement* version = VersionOf(*document.RootElement());
+            const bool script = instance.TypeName() == StringView(u8"ScriptClassAsset");
+            if (!script || (version != nullptr && TextOf(*version) == StringView(u8"3")))
+                out.className = field(u8"className");
+            return true;
+        }
+    }
+
+    String EditorProject::PlaceOldCode(const foundation::content::Instance& instance, StringView fileName)
+    {
+        // A project from before Code/ kept its code among the other files, in its group's folder,
+        // or in a Sources/Code that PlaceAllFiles renamed: the file goes to Code/, in its group's
+        // folder there, as the last thing its asset does.
+        const StringView code = pipeline::kCodeGroup;
+        StringView rest;
+        const bool inCode = foundation::vfs::AfterFolder(fileName, code, rest) && !rest.IsEmpty();
+        if (fileName.IsEmpty() || (inCode && FileExists(m_sourcesMount->FullPath(fileName).AsView())))
+            return String(fileName);
+        String from = m_sourcesMount->FullPath(fileName);
+        if (inCode && !m_codeFolderRenamedTo.IsEmpty())
+            from = PathJoin(PathJoin(SourcesRoot().AsView(), m_codeFolderRenamedTo.AsView()).AsView(), rest);
+        if (!FileExists(from.AsView()))
+            return String(fileName); // gone: what names it is reported missing
+        const String group = instance.OwningGroup().Path();
+        const String folder = group.IsEmpty() ? String(code) : PathJoin(code, group.AsView());
+        const String placed = PathJoin(folder.AsView(), PathFilename(fileName));
+        const String to = m_sourcesMount->FullPath(placed.AsView());
+        if (FileExists(to.AsView()))
+        {
+            LOG_WARNING(u8"Project", u8"'{}' stays where it is: {} holds a file of its name", fileName, folder);
+            return String(fileName);
+        }
+        (void)CreateDirectories(PathParent(to.AsView()));
+        if (!FileMove(from.AsView(), to.AsView()))
+        {
+            LOG_ERROR(u8"Project", u8"'{}' could not move into {}", fileName, folder);
+            return String(fileName);
+        }
+        // The folders it leaves empty go, as a group's move leaves none.
+        const StringView restFolder = PathParent(rest);
+        const String left = !inCode                ? String(PathParent(fileName))
+                            : restFolder.IsEmpty() ? m_codeFolderRenamedTo
+                                                   : PathJoin(m_codeFolderRenamedTo.AsView(), restFolder);
+        const String sourcesRoot = SourcesRoot();
+        RemoveEmptyFolders(left.AsView(), [&sourcesRoot](StringView at) { return PathJoin(sourcesRoot.AsView(), at); });
+        return placed;
+    }
+
     EditorProject::BehaviorNaming EditorProject::NameBehaviorsByKey()
     {
         BehaviorNaming naming;
         Array<foundation::content::Instance*> all(*m_allocator);
         CollectInstances(*m_sourceDb->RootGroup(), all);
 
-        // What each code asset names, from what it records.
-        const auto typeName = [](const TypeInfo& type) { return StringView(reinterpret_cast<const utf8char*>(type.name)); };
-        const StringView scriptType = typeName(pipeline::ScriptClassAsset::StaticType());
-        const StringView nativeType = typeName(pipeline::NativeBehaviorAsset::StaticType());
-        const StringView assemblyType = typeName(pipeline::ScriptAssemblyAsset::StaticType());
+        // What each code asset names, from what its envelope records: read as text, since the types
+        // that wrote them are gone.
+        const StringView scriptType = u8"ScriptClassAsset";
+        const StringView nativeType = u8"NativeBehaviorAsset";
+        const StringView assemblyType = u8"ScriptAssemblyAsset";
         HashMap<Guid, BehaviorClassKey> keys;
         Array<foundation::content::Instance*> named(*m_allocator);
-        Array<foundation::content::Instance*> assemblies(*m_allocator);
+        struct OldAssembly
+        {
+            foundation::content::Instance* instance = nullptr;
+            String language;
+        };
+        Array<OldAssembly> assemblies(*m_allocator);
         HashSet<String> languagesUnnamed; // a language some class asset of which no key names
         pipeline::AssetBuildContext reading{*m_allocator};
         reading.sources = m_sourcesMount.Get();
         for (foundation::content::Instance* instance : all)
         {
             const StringView type = instance->TypeName();
-            if (type == assemblyType)
+            if (type != scriptType && type != nativeType && type != assemblyType)
+                continue;
+            CodeEnvelope envelope;
+            if (!ReadCodeEnvelope(*m_allocator, *instance, envelope))
             {
-                assemblies.PushBack(instance);
+                naming.unnamed.PushBack(Format(u8"{} (its record does not read)", instance->Path()));
                 continue;
             }
-            if (type != scriptType && type != nativeType)
-                continue;
-            RefPtr<ISerializable> object = instance->ReadObject();
-            if (const pipeline::NativeBehaviorAsset* native = Cast<pipeline::NativeBehaviorAsset>(object.Get()))
+            if (type != nativeType)
+                envelope.fileName = PlaceOldCode(*instance, envelope.fileName.AsView());
+            if (type == assemblyType)
             {
-                keys.InsertOrAssign(instance->Id(), BehaviorClassKey{String(foundation::script::kNativeLanguage), native->className});
+                assemblies.PushBack(OldAssembly{instance, Move(envelope.language)});
+                continue;
+            }
+            if (type == nativeType)
+            {
+                keys.InsertOrAssign(instance->Id(), BehaviorClassKey{String(foundation::script::kNativeLanguage), envelope.className});
                 named.PushBack(instance);
                 continue;
             }
-            const pipeline::ScriptClassAsset* script = Cast<pipeline::ScriptClassAsset>(object.Get());
-            if (script == nullptr)
-                continue;
-            const String language = script->language.IsEmpty() ? String(u8"angelscript") : script->language; // as an asset without one played
-            const StringView file = script->fileName.View();
+            const String language = envelope.language.IsEmpty() ? String(u8"angelscript") : envelope.language; // as an asset without one played
+            const StringView file = envelope.fileName.AsView();
             const String codePrefix = Format(u8"{}/", pipeline::kCodeGroup);
             String key;
             const pipeline::IScriptLanguageCook* cook = pipeline::ScriptLanguageCookRegistry::Get().FindByLanguage(language.AsView());
@@ -495,7 +583,7 @@ namespace editor
             {
                 // A class built into an assembly is named by its full type name: the one its record
                 // gives, else the one class its file declares deriving from a kind.
-                key = script->className;
+                key = envelope.className;
                 String text;
                 if (key.IsEmpty() && pipeline::DefaultAssetBuilder::ReadSourceText(reading, file, text).IsOk())
                 {
@@ -589,13 +677,9 @@ namespace editor
 
         // The assets whose behaviors are named by key go, their files staying: they are the code.
         // A project's assembly asset goes with its language's classes, unless one of them stays.
-        for (foundation::content::Instance* instance : assemblies)
-        {
-            RefPtr<ISerializable> object = instance->ReadObject();
-            const pipeline::ScriptAssemblyAsset* assembly = Cast<pipeline::ScriptAssemblyAsset>(object.Get());
-            if (assembly == nullptr || !languagesUnnamed.Contains(assembly->language))
-                named.PushBack(instance);
-        }
+        for (const OldAssembly& assembly : assemblies)
+            if (!languagesUnnamed.Contains(assembly.language))
+                named.PushBack(assembly.instance);
         for (foundation::content::Instance* instance : named)
         {
             const String path = instance->Path();

@@ -86,7 +86,12 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 - Editor: a script opens by its file in its code page, with its check, problems and API browser,
   wherever it is opened from.
 - MCP: `script_create` writes a file under Code/ (`folder` says where) and answers the behavior's
-  `key`; it makes no asset, and the behavior can be attached at once, before any cook.
+  `key`; it makes no asset, and the behavior can be attached at once, before any cook. A first C#
+  script with no project file above it gets one at the top of Code/ (`projectFile`).
+- Code is no asset: a script, a C# project or a native behavior has no asset, and File > New's script
+  and C# project entries are gone (the Code browser will make new scripts). A project made when
+  code was assets has its code placed under Code/ and its code assets removed as it opens, as before.
+  Dropping a script onto the Assets panel no longer imports it: put it under Code/.
 - Export: a project whose scenes, prefabs or settings name a behavior its code does not provide is
   refused, each one named with where it is and the names closest to it. MCP: `project_health`
   lists them as `missingBehaviors`, and a behavior is no longer counted as a dangling reference.

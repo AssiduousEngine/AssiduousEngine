@@ -281,9 +281,7 @@ shares with the project's or another plugin's (`answering` is the record a refer
 project's own, else the plugin listed first), and `pluginReferences`, a plugin's asset referring to
 one outside its plugin and the plugins it depends on.
 
-**Assets**: `asset_import` (OS file -> Sources/ + typed asset; a script or a script project file goes
-to the project's Code/ folder instead, its fileName starting `Code/`, which `project_info`'s
-`codeRoot` names) -> `asset_cook`
+**Assets**: `asset_import` (OS file -> Sources/ + typed asset) -> `asset_cook`
 (incremental; `force` for full). `options` sets the importer's settings by label, as the import
 window shows them: a flag true or false (`{"Generate collision": true}` gives an imported model's
 prefab colliders), a number (a model's `"Scale": 0.01` for a file in centimetres) or a choice by
@@ -438,7 +436,10 @@ methods rather than a property. A member with `readOnly: true` (a network identi
 `authority`, for one) reads and refuses assignment in every backend. `script_create` writes a starter file
 under `Code/` (`kind`: entity, scene or run behavior; `folder`: where within `Code/`) and answers
 its `key`; edit the returned source FILE, loop on `script_validate`, and attach it by the key (no
-cook is needed first). A script is its file: there is no script asset. Their `language` is one the host
+cook is needed first). A script is its file: there is no script asset, and none is imported (code
+goes into `Code/`, which `project_info`'s `codeRoot` names, as files). For a language whose classes
+build together into a project (C#), the first script with no project file in its folder or one above
+also gets one at the top of `Code/`, named for the project, answered as `projectFile`. Their `language` is one the host
 has a cook for; an unknown one is refused with the list. A script whose language's plugin the project
 does not enable is counted under `asset_cook`'s `skipped`, not `failed`: it is not broken, and the
 log names the plugin to enable. A script file may declare several

@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026-Present Robert Campbell
 
-// Pipeline::Script - reflection implementation unit: ScriptClassAsset's reflected surface.
+// Pipeline::Script - implementation unit: the code descriptions' types, the registries, the native
+// behaviors' harvest.
 //
 // Kept out of the ScriptAsset.cppm interface (REFLECT_MEMBERS bodies make GCC emit a gcm cluster).
-// ScriptClassAsset::StaticType() gains its `language` and `className` properties here. There are no enums, so the
-// reflection comes with StaticType() and needs no registrar.
 
 module;
 #include "Core/Prelude.h"
@@ -228,38 +227,6 @@ namespace pipeline{
 
     namespace
     {
-        void FindAssemblies(content::Group& group, StringView language, StringView file, content::Instance*& best, usize& bestDepth)
-        {
-            for (content::Instance* instance : group.Instances())
-            {
-                if (instance->TypeName() != StringView(u8"ScriptAssemblyAsset"))
-                {
-                    continue;
-                }
-                RefPtr<ISerializable> object = instance->ReadObject();
-                const auto* project = Cast<ScriptAssemblyAsset>(object.Get());
-                if (project == nullptr || project->language.AsView() != language)
-                {
-                    continue;
-                }
-                const StringView folder = PathParent(project->fileName.View());
-                if (!folder.IsEmpty() && !PathIsInside(file, folder))
-                {
-                    continue;
-                }
-                // The nearest project: the deepest folder holding the file.
-                if (best == nullptr || folder.Size() + 1 > bestDepth)
-                {
-                    best = instance;
-                    bestDepth = folder.Size() + 1;
-                }
-            }
-            for (content::Group* child : group.Groups())
-            {
-                FindAssemblies(*child, language, file, best, bestDepth);
-            }
-        }
-
         void ListSources(foundation::vfs::IEnumerableFileSystem& files, StringView folder, StringView extension, Array<String>& out)
         {
             Array<foundation::vfs::DirEntry> entries;
@@ -287,17 +254,6 @@ namespace pipeline{
         }
     }
 
-    content::Instance* FindScriptAssemblyFor(content::IContentDatabase& sourceDb, StringView language, StringView file)
-    {
-        content::Instance* best = nullptr;
-        usize bestDepth = 0;
-        if (content::Group* root = sourceDb.RootGroup())
-        {
-            FindAssemblies(*root, language, file, best, bestDepth);
-        }
-        return best;
-    }
-
     Array<String> ListSourcesUnder(foundation::vfs::IFileSystem& sources, StringView folder, StringView extension)
     {
         Array<String> out;
@@ -319,14 +275,7 @@ namespace pipeline{
         return out;
     }
 
-    REFLECT_MEMBERS(ScriptAssemblyAsset, "rtti::pipeline::script")
-    {
-        builder.Attribute("displayName", String(u8"Script project"))
-            .Attribute("category", String(u8"Scripting"))
-            .Property<&ScriptAssemblyAsset::language>("language")
-            .PropAttribute("displayName", String(u8"Language"))
-            .PropAttribute("description", String(u8"Backend id (e.g. \"csharp\")"));
-    }
+    RTTI_DEFINE_OBJECT(ScriptAssemblyCode, "rtti::pipeline::script")
 
     // ---- native behaviors ----
 
@@ -533,9 +482,9 @@ namespace pipeline{
         return sum;
     }
 
-    Status NativeBehaviorAssetBuilder::Build(const pipeline::Asset& asset, pipeline::AssetBuildContext& ctx)
+    Status NativeBehaviorBuilder::Build(const pipeline::Asset& asset, pipeline::AssetBuildContext& ctx)
     {
-        const NativeBehaviorAsset& native = static_cast<const NativeBehaviorAsset&>(asset);
+        const NativeBehaviorCode& native = static_cast<const NativeBehaviorCode&>(asset);
         if (ctx.output == nullptr)
         {
             return Status{ErrorCode::InvalidArgument};
@@ -564,26 +513,6 @@ namespace pipeline{
         return ctx.output->WriteObject(cooked);
     }
 
-    REFLECT_MEMBERS(NativeBehaviorAsset, "rtti::pipeline::script")
-    {
-        builder.Attribute("displayName", String(u8"Native Behavior"))
-            .Attribute("category", String(u8"Scripting"))
-            .Property<&NativeBehaviorAsset::className>("className")
-            .PropAttribute("displayName", String(u8"Class"))
-            .PropAttribute("description", String(u8"The C++ class's qualified reflected name (rtti::game::Orb), which a "
-                                                 u8"plugin of the project registers"));
-    }
-
-    REFLECT_MEMBERS(ScriptClassAsset, "rtti::pipeline::script")
-    {
-        // v1 added "className", v2 removed it (the class is the one deriving from a kind), v3 has it
-        // again as a C# class's full type name, with its assembly; v0 to v2 payloads still read.
-        builder.DataVersion(3)
-            .ReadsDataVersionsFrom(0)
-            .Attribute("displayName", String(u8"Script"))
-            .Attribute("category", String(u8"Scripting"))
-            .Property<&ScriptClassAsset::language>("language")
-            .PropAttribute("displayName", String(u8"Language"))
-            .PropAttribute("description", String(u8"Backend id (e.g. \"angelscript\", \"luau\")"));
-    }
+    RTTI_DEFINE_OBJECT(NativeBehaviorCode, "rtti::pipeline::script")
+    RTTI_DEFINE_OBJECT(ScriptClassCode, "rtti::pipeline::script")
 }

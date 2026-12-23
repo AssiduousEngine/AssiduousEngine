@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026-Present Robert Campbell
 
-// C# end to end, as an agent makes a game's C#: a project file and two sources imported through the
-// MCP tools, where one source's behaviour uses a class the other declares; one cook builds the
+// C# end to end, as an agent makes a game's C#: a project file and two sources written under Code/, where one source's behaviour uses a class the other declares; one cook builds the
 // project's assembly and cooks each class from it; the cooked behaviour then runs in a scene, its
 // inspector default (computed by the other file's class) applied, a component of its entity read
 // through NetworkComponent.of (an object and an enum crossing), messages with a value it sends itself
@@ -12,6 +11,7 @@
 #include <doctest/doctest.h>
 
 #include "Core/Prelude.h"
+#include "TestOldCodeAssets.h" // a project made when code was assets, written as text
 #include <string>
 
 import foundation.core;
@@ -83,11 +83,12 @@ namespace
         REQUIRE(WriteFile(path, Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size())).IsOk());
     }
 
-    String Import(McpServer& server, StringView file)
+    // A file of the project's code, in its Code/scripts folder, as an agent or an IDE writes it.
+    void WriteCode(StringView projectDir, StringView name, StringView text)
     {
-        JsonValue imported = CallOk(server, u8"asset_import",
-                                    With(With(Obj(), u8"source", PathAbsolute(file).AsView()), u8"group", u8"scripts"));
-        return imported.Get(u8"guid").AsString();
+        const String path = Format(u8"{}/Code/scripts/{}", projectDir, name);
+        REQUIRE(CreateDirectories(PathParent(path.AsView())));
+        Write(path.AsView(), text);
     }
 
     constexpr StringView kMover = u8"using Engine;\n\n"
@@ -132,15 +133,12 @@ TEST_CASE("integration.mcp: a C# project cooks whole through the MCP tools, and 
     CallOk(server, u8"project_create", With(With(Obj(), u8"directory", projectDir), u8"name", u8"CSharp"));
     CallOk(server, u8"project_open", With(Obj(), u8"directory", projectDir));
 
-    // The project file, a helper and a behaviour that uses it, imported as an agent would.
-    Write(u8"Game.csproj", csharp->NewProjectTemplate(u8"Game").AsView());
-    Write(u8"Speeds.cs", u8"public static class Speeds\n{\n    public static float Doubled(float v) => v * 2.0f;\n}\n");
-    Write(u8"Mover.cs", kMover);
-    (void)Import(server, u8"Game.csproj");
+    // The project file, a helper and a behaviour that uses it, written as an agent would.
+    WriteCode(projectDir, u8"Game.csproj", csharp->NewProjectTemplate(u8"Game").AsView());
     // The assembly is known by its language and its folder within Code/, its classes by their names.
     const Guid assemblyId = foundation::script::ScriptAssemblyId(u8"csharp", u8"scripts");
-    (void)Import(server, u8"Speeds.cs");
-    (void)Import(server, u8"Mover.cs");
+    WriteCode(projectDir, u8"Speeds.cs", u8"public static class Speeds\n{\n    public static float Doubled(float v) => v * 2.0f;\n}\n");
+    WriteCode(projectDir, u8"Mover.cs", kMover);
 
     JsonValue cooked = CallOk(server, u8"asset_cook", Obj());
     INFO(std::string(reinterpret_cast<const char*>(cooked.ToString().Data()), cooked.ToString().Size()));
@@ -276,10 +274,8 @@ TEST_CASE("integration.mcp: C# reaches an official plugin's component as it reac
     CallOk(server, u8"project_create", With(With(Obj(), u8"directory", projectDir), u8"name", u8"CSharpPlugin"));
     CallOk(server, u8"project_open", With(Obj(), u8"directory", projectDir));
 
-    Write(u8"Game.csproj", csharp->NewProjectTemplate(u8"Game").AsView());
-    Write(u8"Widener.cs", kWidener);
-    (void)Import(server, u8"Game.csproj");
-    (void)Import(server, u8"Widener.cs");
+    WriteCode(projectDir, u8"Game.csproj", csharp->NewProjectTemplate(u8"Game").AsView());
+    WriteCode(projectDir, u8"Widener.cs", kWidener);
     JsonValue cooked = CallOk(server, u8"asset_cook", Obj());
     INFO(std::string(reinterpret_cast<const char*>(cooked.ToString().Data()), cooked.ToString().Size()));
     REQUIRE(cooked.Get(u8"failed").AsInt() == 0); // it compiled against the plugin's binding
@@ -327,6 +323,40 @@ TEST_CASE("integration.mcp: C# reaches an official plugin's component as it reac
 
     (void)RemoveDirectoryRecursive(projectDir);
 }
+
+// A C# class builds in its project's assembly, so script_create writes the project file the first
+// C# script needs: at the top of Code/, named for the project, said in its answer. A second script,
+// in a folder under it, is held by that project and makes none.
+TEST_CASE("integration.mcp: script_create writes the C# project file a first C# script needs, and only then")
+{
+    const StringView projectDir = u8"mcp_csharp_script_create";
+    (void)RemoveDirectoryRecursive(projectDir);
+    pipeline::RegisterPipelineTypes();
+    csharp::RegisterDotNetScriptCook(DefaultAllocator());
+
+    McpServer server;
+    server.Paths().AddFolder(GetCurrentDirectory().AsView());
+    editor::mcp::ProjectSession session;
+    editor::mcp::ProjectOwner owner;
+    editor::mcp::RegisterProjectOpenTools(server, session, owner);
+    editor::mcp::RegisterScriptCreateTool(server, session);
+    CallOk(server, u8"project_create", With(With(Obj(), u8"directory", projectDir), u8"name", u8"Yard"));
+    CallOk(server, u8"project_open", With(Obj(), u8"directory", projectDir));
+
+    JsonValue first = CallOk(server, u8"script_create", With(With(Obj(), u8"name", u8"Gate"), u8"language", u8"csharp"));
+    CHECK(first.Get(u8"projectFile").AsString() == StringView(u8"Code/Yard.csproj"));
+    CHECK(first.Get(u8"fileName").AsString() == StringView(u8"Code/Gate.cs"));
+    CHECK(first.Get(u8"key").AsString() == StringView(u8"Gate")); // its class, held by the project
+    CHECK(FileExists(Format(u8"{}/Code/Yard.csproj", projectDir).AsView()));
+
+    JsonValue second =
+        CallOk(server, u8"script_create", With(With(With(Obj(), u8"name", u8"Wolf"), u8"language", u8"csharp"), u8"folder", u8"Enemies"));
+    CHECK_FALSE(second.Has(u8"projectFile"));
+    CHECK(second.Get(u8"fileName").AsString() == StringView(u8"Code/Enemies/Wolf.cs"));
+    CHECK(second.Get(u8"key").AsString() == StringView(u8"Wolf"));
+
+    (void)RemoveDirectoryRecursive(projectDir);
+}
 #endif // HAS_PLUGIN_CSHARP
 
 // A C# project made when its code was assets names its behaviors by their full type names as it
@@ -342,6 +372,13 @@ TEST_CASE("integration.mcp: a C# project made when code was assets names its beh
     pipeline::IScriptAssemblyCook* csharp = pipeline::ScriptAssemblyCookRegistry::Get().FindByLanguage(u8"csharp");
     REQUIRE(csharp != nullptr);
     REQUIRE(editor::EditorProject::Create(DefaultAllocator(), projectDir, u8"Keys").IsOk());
+    // As a project made when code was assets kept them: a class asset per file, its project's.
+    const Guid mover{0xC5, 0x1};
+    const Guid speeds{0xC5, 0x2};
+    const Guid assemblyId{0xC5, 0x3};
+    oldcode::WriteOldCodeAsset(projectDir, mover, {}, u8"Mover", u8"ScriptClassAsset", u8"Code/Game/Mover.cs", u8"csharp");
+    oldcode::WriteOldCodeAsset(projectDir, speeds, {}, u8"Speeds", u8"ScriptClassAsset", u8"Code/Game/Speeds.cs", u8"csharp");
+    oldcode::WriteOldCodeAsset(projectDir, assemblyId, {}, u8"Game", u8"ScriptAssemblyAsset", u8"Code/Game/Game.csproj", u8"csharp");
     UniquePtr<editor::EditorProject> project = editor::EditorProject::Open(DefaultAllocator(), projectDir);
     REQUIRE(project);
     const auto write = [&project](StringView path, StringView text)
@@ -354,26 +391,6 @@ TEST_CASE("integration.mcp: a C# project made when code was assets names its beh
     write(u8"Code/Game/Speeds.cs", u8"public static class Speeds\n{\n    public static float Doubled(float v) => v * 2.0f;\n}\n");
     write(u8"Code/Game/Mover.cs", kMover);
 
-    foundation::content::Group* root = project->SourceDb().RootGroup();
-    const auto classAsset = [root](StringView name, StringView file) -> Guid
-    {
-        foundation::content::Instance* instance = root->CreateInstance(name, pipeline::ScriptClassAsset::StaticType());
-        REQUIRE(instance != nullptr);
-        pipeline::ScriptClassAsset asset;
-        asset.fileName = foundation::vfs::SourcePath(file);
-        asset.language = String(u8"csharp");
-        REQUIRE(instance->WriteObject(asset).IsOk());
-        return instance->Id();
-    };
-    const Guid mover = classAsset(u8"Mover", u8"Code/Game/Mover.cs");
-    const Guid speeds = classAsset(u8"Speeds", u8"Code/Game/Speeds.cs");
-    foundation::content::Instance* assembly = root->CreateInstance(u8"Game", pipeline::ScriptAssemblyAsset::StaticType());
-    REQUIRE(assembly != nullptr);
-    pipeline::ScriptAssemblyAsset assemblyAsset;
-    assemblyAsset.fileName = foundation::vfs::SourcePath(u8"Code/Game/Game.csproj");
-    assemblyAsset.language = String(u8"csharp");
-    REQUIRE(assembly->WriteObject(assemblyAsset).IsOk());
-    const Guid assemblyId = assembly->Id();
     project->Settings().runBehaviorIdBeforeKeys = mover; // any behavior: the run behavior names it as a scene would
 
     const editor::EditorProject::BehaviorNaming naming = project->NameBehaviorsByKey();

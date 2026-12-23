@@ -4,17 +4,15 @@
 // Pipeline::Script - the `script.pipeline` module (tooling).
 //
 // Source-side script authoring and cook, backend-neutral: no language syntax lives here.
-//   * ScriptClassAsset (pipeline::Asset): the copied script file and its language id
-//     (defaulted from the imported file's extension). The asset is just source bytes, a
-//     language id and cooked metadata; nothing language-specific.
+//   * ScriptClassCode, ScriptAssemblyCode, NativeBehaviorCode: the code the cook builds, as it
+//     finds it under Code/ (ListCodeRecords): a script file and its language, a C# project file,
+//     a native class. Never stored: code is files, not assets.
 //   * IScriptLanguageCook: the per-language cook service. Each language library provides
 //     one (AngelScript: angelscript.pipeline) and registers it into
 //     ScriptLanguageCookRegistry, keyed by languageId (as ScriptBackendRegistry is). A cook
 //     compile-checks and harvests metadata; the New-Asset starter is its NewAssetTemplate().
-//   * ScriptClassAssetBuilder: a thin shell that resolves the cook by the asset's language
-//     and delegates NewAssetTemplate / Cook. It never names a language or a backend type.
-//   * ScriptFileImporter: drop-import for any extension a registered backend claims; no
-//     options dialog.
+//   * ScriptClassBuilder: a thin shell that resolves the cook by the script's language
+//     and delegates to it. It never names a language or a backend type.
 //   * Shared cook conventions (not language syntax): the on<Upper>(...) handler scan
 //     (ScanScriptHandlers), the C-family comment stripper (StripScriptComments), the top-level
 //     `class Name` scan (ListScriptClassNames), the choice of the class a script plays
@@ -44,12 +42,16 @@ using namespace foundation::script;
 export namespace pipeline{
     namespace content = foundation::content;
 
-    // Source asset: the script file, the backend that compiles it, and the class it plays.
-    class ScriptClassAsset final : public pipeline::Asset
+    // The code the cook builds is described to it by what the project's Code/ holds
+    // (ListCodeRecords), never stored: these are the builders' inputs, made fresh for each cook, and
+    // their serialized bytes are what the cook hashes to know a description changed.
+
+    // A script file, the backend that compiles it, and the class it plays.
+    class ScriptClassCode final : public pipeline::Asset
     {
-        RTTI_OBJECT(ScriptClassAsset, pipeline::Asset)
+        RTTI_OBJECT(ScriptClassCode, pipeline::Asset)
     public:
-        String language; // backend id ("angelscript"), defaulted from the file extension
+        String language; // backend id ("angelscript"), from the file's extension
         // For a language whose classes build together into their project's assembly (C#), a file
         // may hold several behaviors: the one this record cooks, by its full type name, and the
         // assembly it is built into. Empty and nil for a script that plays the one class deriving
@@ -57,36 +59,22 @@ export namespace pipeline{
         String className;
         Guid assembly;
 
-        [[nodiscard]] bool IsCode() const override { return true; }
-
         void Serialize(ISerializer& ar) override
         {
             pipeline::Asset::Serialize(ar); // fileName
             foundation::core::Serialize(ar, "language", language);
-            // Version 1 recorded the class it played as its short name, which version 2 dropped (the
-            // class is the one deriving from a kind): read past it.
-            if (ar.Mode() == SerializeMode::Read && ar.Version() == 1)
-            {
-                String shortName;
-                foundation::core::Serialize(ar, "className", shortName);
-            }
-            if (ar.Mode() != SerializeMode::Read || ar.Version() >= 3)
-            {
-                foundation::core::Serialize(ar, "className", className);
-                foundation::core::Serialize(ar, "assembly", assembly);
-            }
+            foundation::core::Serialize(ar, "className", className);
+            foundation::core::Serialize(ar, "assembly", assembly);
         }
     };
 
-    // Source asset: a project file (a C# .csproj) whose folder's sources of its language, every one
-    // under it, build together into one assembly; each class asset there names the assembly.
-    class ScriptAssemblyAsset final : public pipeline::Asset
+    // A project file (a C# .csproj) whose folder's sources of its language, every one under it,
+    // build together into one assembly; each class there names the assembly.
+    class ScriptAssemblyCode final : public pipeline::Asset
     {
-        RTTI_OBJECT(ScriptAssemblyAsset, pipeline::Asset)
+        RTTI_OBJECT(ScriptAssemblyCode, pipeline::Asset)
     public:
         String language; // backend id ("csharp"), from the project file's extension
-
-        [[nodiscard]] bool IsCode() const override { return true; }
 
         void Serialize(ISerializer& ar) override
         {
@@ -900,12 +888,6 @@ export namespace pipeline{
         Array<Entry> m_cooks;
     };
 
-    /// The project assembly a `language` source file at `file` (a path in the sources) builds into:
-    /// the ScriptAssemblyAsset of that language whose project file's folder holds `file`, the
-    /// nearest when projects nest. Null when no project holds it. Defined in ScriptAssetImpl.cpp.
-    [[nodiscard]] content::Instance* FindScriptAssemblyFor(content::IContentDatabase& sourceDb, StringView language,
-                                                           StringView file);
-
     /// Every file under `folder` (a path in the sources; empty for the root) whose extension is
     /// `extension`, through `sources`, sorted; build output folders (bin, obj) are passed over.
     /// Defined in ScriptAssetImpl.cpp.
@@ -1002,7 +984,7 @@ export namespace pipeline{
             }
         }
 
-        /// Sum of every registered cook's CookVersion(), folded into the ScriptClassAssetBuilder
+        /// Sum of every registered cook's CookVersion(), folded into the ScriptClassBuilder
         /// fingerprint so a compiler/vendor bump in any bytecode language recooks the script
         /// packs. Order-independent (a sum), and 0 when every cook is source-only.
         [[nodiscard]] u32 CombinedCookVersion() const
@@ -1034,16 +1016,15 @@ export namespace pipeline{
     /// build and plugins. Defined in ScriptAssetImpl.cpp.
     [[nodiscard]] u64 ScriptSurfaceHash(const TypeRegistry& registry);
 
-    // Cooks a ScriptClassAsset to a BehaviorClassSource by delegating to the language cook the
+    // Cooks a ScriptClassCode to a BehaviorClassSource by delegating to the language cook the
     // asset's language resolves to. A thin shell: it reads the source, resolves the
     // cook, and delegates, with no language syntax and no VM handling.
-    class ScriptClassAssetBuilder final : public pipeline::DefaultAssetBuilder
+    class ScriptClassBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
-        [[nodiscard]] bool BuildsCode() const override { return true; }
         [[nodiscard]] const TypeInfo* AssetType() const override
         {
-            return &ScriptClassAsset::StaticType();
+            return &ScriptClassCode::StaticType();
         }
         [[nodiscard]] const TypeInfo* ProductType() const override
         {
@@ -1069,7 +1050,7 @@ export namespace pipeline{
         void ScanDependencies(const pipeline::Asset& asset, pipeline::AssetBuildContext& ctx,
                               pipeline::AssetDependencies& out) override
         {
-            const ScriptClassAsset& scriptAsset = static_cast<const ScriptClassAsset&>(asset);
+            const ScriptClassCode& scriptAsset = static_cast<const ScriptClassCode&>(asset);
             IScriptLanguageCook* cook = ScriptLanguageCookRegistry::Get().FindByLanguage(LanguageOf(scriptAsset));
             if (cook == nullptr)
             {
@@ -1083,19 +1064,8 @@ export namespace pipeline{
                 {
                     out.reads.PushBack(scriptAsset.assembly);
                     out.references.PushBack(scriptAsset.assembly);
-                    return;
                 }
-                // A scan's context carries the source database as `db` (a build's as `sourceDb`).
-                content::IContentDatabase* sourceDb = ctx.sourceDb != nullptr ? ctx.sourceDb : ctx.db;
-                if (sourceDb != nullptr)
-                {
-                    if (content::Instance* project = FindScriptAssemblyFor(*sourceDb, LanguageOf(scriptAsset), scriptAsset.fileName.View()))
-                    {
-                        out.reads.PushBack(project->Id());
-                        out.references.PushBack(project->Id());
-                    }
-                }
-                return;
+                return; // with none, no project holds it: Build says so
             }
             Array<String> pending;
             pending.PushBack(String(scriptAsset.fileName.View()));
@@ -1137,7 +1107,7 @@ export namespace pipeline{
         [[nodiscard]] Status Build(const pipeline::Asset& asset,
                                    pipeline::AssetBuildContext& ctx) override
         {
-            const ScriptClassAsset& scriptAsset = static_cast<const ScriptClassAsset&>(asset);
+            const ScriptClassCode& scriptAsset = static_cast<const ScriptClassCode&>(asset);
             if (ctx.output == nullptr)
             {
                 return Status{ErrorCode::InvalidArgument};
@@ -1196,29 +1166,23 @@ export namespace pipeline{
         }
 
     private:
-        [[nodiscard]] static StringView LanguageOf(const ScriptClassAsset& scriptAsset)
+        [[nodiscard]] static StringView LanguageOf(const ScriptClassCode& scriptAsset)
         {
             return scriptAsset.language.IsEmpty() ? StringView(u8"angelscript") : scriptAsset.language.AsView();
         }
 
         // A class of a language that builds per project: its description from the project's cooked
         // assembly, and the record naming that assembly.
-        [[nodiscard]] static Status CookFromProject(IScriptLanguageCook& cook, const ScriptClassAsset& scriptAsset, StringView source,
+        [[nodiscard]] static Status CookFromProject(IScriptLanguageCook& cook, const ScriptClassCode& scriptAsset, StringView source,
                                                     pipeline::AssetBuildContext& ctx, CookScriptErrorSink& sink, BehaviorClassSource& cooked)
         {
             const StringView file = scriptAsset.fileName.View();
-            Guid projectId = scriptAsset.assembly;
+            const Guid projectId = scriptAsset.assembly;
             if (projectId.IsNil())
             {
-                content::Instance* project =
-                    ctx.sourceDb != nullptr ? FindScriptAssemblyFor(*ctx.sourceDb, LanguageOf(scriptAsset), file) : nullptr;
-                if (project == nullptr)
-                {
-                    LOG_ERROR(u8"Script", u8"'{}': no {} project holds it (a project file in its folder or one above) - cook failed",
-                              file, LanguageOf(scriptAsset));
-                    return Status{ErrorCode::NotFound};
-                }
-                projectId = project->Id();
+                LOG_ERROR(u8"Script", u8"'{}': no {} project holds it (a project file in its folder or one above) - cook failed", file,
+                          LanguageOf(scriptAsset));
+                return Status{ErrorCode::NotFound};
             }
             content::Instance* built = ctx.db != nullptr ? ctx.db->GetInstance(projectId) : nullptr;
             RefPtr<ISerializable> record = built != nullptr ? built->ReadObject() : RefPtr<ISerializable>{};
@@ -1251,11 +1215,10 @@ export namespace pipeline{
 
     // Builds a project's script assembly: the project file and every source of its language under
     // its folder, through the language's assembly cook.
-    class ScriptAssemblyAssetBuilder final : public pipeline::DefaultAssetBuilder
+    class ScriptAssemblyBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
-        [[nodiscard]] bool BuildsCode() const override { return true; }
-        [[nodiscard]] const TypeInfo* AssetType() const override { return &ScriptAssemblyAsset::StaticType(); }
+        [[nodiscard]] const TypeInfo* AssetType() const override { return &ScriptAssemblyCode::StaticType(); }
         [[nodiscard]] const TypeInfo* ProductType() const override { return &ScriptAssemblySource::StaticType(); }
         [[nodiscard]] u32 Version() const override { return 1 + ScriptAssemblyCookRegistry::Get().CombinedCookVersion(); }
 
@@ -1266,7 +1229,7 @@ export namespace pipeline{
         // one rebuilds it.
         void ScanDependencies(const pipeline::Asset& asset, pipeline::AssetBuildContext& ctx, pipeline::AssetDependencies& out) override
         {
-            const ScriptAssemblyAsset& project = static_cast<const ScriptAssemblyAsset&>(asset);
+            const ScriptAssemblyCode& project = static_cast<const ScriptAssemblyCode&>(asset);
             IScriptAssemblyCook* cook = ScriptAssemblyCookRegistry::Get().FindByLanguage(project.language.AsView());
             if (cook == nullptr || ctx.sources == nullptr)
             {
@@ -1280,7 +1243,7 @@ export namespace pipeline{
 
         [[nodiscard]] Status Build(const pipeline::Asset& asset, pipeline::AssetBuildContext& ctx) override
         {
-            const ScriptAssemblyAsset& project = static_cast<const ScriptAssemblyAsset&>(asset);
+            const ScriptAssemblyCode& project = static_cast<const ScriptAssemblyCode&>(asset);
             if (ctx.output == nullptr || ctx.sources == nullptr)
             {
                 return Status{ErrorCode::InvalidArgument};
@@ -1358,13 +1321,13 @@ export namespace pipeline{
 
     // ---- native behaviors ----
 
-    /// Source asset: a behavior written in C++. It names the class by its qualified reflected name
-    /// ("rtti::game::Orb"), which a project's plugin registers; it cooks into an ordinary
-    /// BehaviorClass of language `native`, so an entity, a scene or the project refers to it as
-    /// it refers to a script's class. No file: the class is the plugin's.
-    class NativeBehaviorAsset final : public pipeline::Asset
+    /// A behavior written in C++, by its class's qualified reflected name ("rtti::game::Orb"), which
+    /// a project's plugin registers; it cooks into an ordinary BehaviorClass of language `native`,
+    /// so an entity, a scene or the project refers to it as it refers to a script's class. No
+    /// file: the class is the plugin's.
+    class NativeBehaviorCode final : public pipeline::Asset
     {
-        RTTI_OBJECT(NativeBehaviorAsset, pipeline::Asset)
+        RTTI_OBJECT(NativeBehaviorCode, pipeline::Asset)
     public:
         String className;
 
@@ -1394,144 +1357,15 @@ export namespace pipeline{
     [[nodiscard]] u64 NativeBehaviorsHash(const TypeRegistry& registry);
 
     /// Cooks a Native Behavior asset: the class's declaration, harvested from its reflection.
-    class NativeBehaviorAssetBuilder final : public pipeline::DefaultAssetBuilder
+    class NativeBehaviorBuilder final : public pipeline::DefaultAssetBuilder
     {
     public:
-        [[nodiscard]] bool BuildsCode() const override { return true; }
         [[nodiscard]] bool ScanReadsOnlyTheAsset() const override { return true; }
-        [[nodiscard]] const TypeInfo* AssetType() const override { return &NativeBehaviorAsset::StaticType(); }
+        [[nodiscard]] const TypeInfo* AssetType() const override { return &NativeBehaviorCode::StaticType(); }
         [[nodiscard]] const TypeInfo* ProductType() const override { return &BehaviorClassSource::StaticType(); }
         [[nodiscard]] u32 Version() const override { return 1; }
         [[nodiscard]] u64 EnvironmentHash() const override { return NativeBehaviorsHash(GlobalTypeRegistry()); }
         [[nodiscard]] Status Build(const pipeline::Asset& asset, pipeline::AssetBuildContext& ctx) override;
-    };
-
-    // OS-file importer (editor drag-drop): accepts any extension a registered script
-    // backend claims (language-clean), copies the file into Sources/, and creates
-    // a ScriptClassAsset whose language records the owning backend. No options dialog.
-    class ScriptFileImporter final : public pipeline::IFileImporter
-    {
-    public:
-        [[nodiscard]] StringView Label() const override { return u8"Script"; }
-        [[nodiscard]] bool ImportsCode() const override { return true; }
-
-        [[nodiscard]] bool Accepts(StringView extension) const override
-        {
-            return ScriptBackendRegistry::Get().FindByExtension(extension) != nullptr;
-        }
-
-        [[nodiscard]] pipeline::ImportPlan DescribeImport(StringView sourcePath,
-                                                          const pipeline::ImportOptions*,
-                                                          Object*) override
-        {
-            return pipeline::SingleAssetPlan(sourcePath); // one asset, named after the stem
-        }
-
-        [[nodiscard]] StringView AssetTypeName(StringView) const override { return u8"ScriptClassAsset"; }
-
-        [[nodiscard]] pipeline::ImportPlan StoredSelection(content::Group& group,
-                                                           StringView sourcePath) override
-        {
-            return pipeline::SingleAssetStoredSelection(group, sourcePath,
-                                                        u8"ScriptClassAsset");
-        }
-
-        [[nodiscard]] RefPtr<pipeline::ImportOptions> CreateOptions(IAllocator&) const override
-        {
-            return {}; // no options dialog: the drop imports immediately
-        }
-
-        [[nodiscard]] Result<content::Instance*>
-        Import(StringView sourcePath, const pipeline::ImportContext& context,
-               content::Group& group, const pipeline::ImportOptions* options, Object*,
-               Array<pipeline::DeferredImportWrite>*) override
-        {
-            const String extension = pipeline::FileExtensionLower(sourcePath);
-            const ScriptBackendDesc* backend =
-                ScriptBackendRegistry::Get().FindByExtension(extension.AsView());
-            if (backend == nullptr)
-            {
-                return Err(ErrorCode::NotSupported);
-            }
-
-            // The name claimed by the clash rule, the file copied in beside any other's (pipeline::ClaimSingleAsset).
-            String fileName;
-            pipeline::ImportClashKind clash = pipeline::ImportClashKind::None;
-            Result<content::Instance*> claimed =
-                pipeline::ClaimSingleAsset(context, group, options, sourcePath, ScriptClassAsset::StaticType(), fileName, &clash,
-                                           pipeline::kCodeGroup); // code goes in the project's Code/
-            if (!claimed.HasValue())
-            {
-                return Err(claimed.Error());
-            }
-            content::Instance* instance = claimed.Value();
-
-            ScriptClassAsset asset;
-            asset.fileName = foundation::vfs::SourcePath(fileName.AsView());
-            asset.language = String(backend->languageId.AsView());
-            const Status written = instance->WriteObject(asset);
-            if (!written.IsOk())
-            {
-                return Err(written.Code());
-            }
-            return instance;
-        }
-    };
-
-    // OS-file importer for a project file (a C# .csproj): any extension a registered project build
-    // claims, copied into Sources/ as a ScriptAssemblyAsset of that language.
-    class ScriptAssemblyFileImporter final : public pipeline::IFileImporter
-    {
-    public:
-        [[nodiscard]] StringView Label() const override { return u8"Script project"; }
-        [[nodiscard]] bool ImportsCode() const override { return true; }
-
-        [[nodiscard]] bool Accepts(StringView extension) const override
-        {
-            return !ScriptAssemblyCookRegistry::Get().LanguageOfProject(extension).IsEmpty();
-        }
-
-        [[nodiscard]] pipeline::ImportPlan DescribeImport(StringView sourcePath, const pipeline::ImportOptions*, Object*) override
-        {
-            return pipeline::SingleAssetPlan(sourcePath);
-        }
-
-        [[nodiscard]] StringView AssetTypeName(StringView) const override { return u8"ScriptAssemblyAsset"; }
-
-        [[nodiscard]] pipeline::ImportPlan StoredSelection(content::Group& group, StringView sourcePath) override
-        {
-            return pipeline::SingleAssetStoredSelection(group, sourcePath, u8"ScriptAssemblyAsset");
-        }
-
-        [[nodiscard]] RefPtr<pipeline::ImportOptions> CreateOptions(IAllocator&) const override { return {}; }
-
-        [[nodiscard]] Result<content::Instance*> Import(StringView sourcePath, const pipeline::ImportContext& context, content::Group& group,
-                                                        const pipeline::ImportOptions* options, Object*,
-                                                        Array<pipeline::DeferredImportWrite>*) override
-        {
-            const String extension = pipeline::FileExtensionLower(sourcePath);
-            const StringView language = ScriptAssemblyCookRegistry::Get().LanguageOfProject(extension.AsView());
-            if (language.IsEmpty())
-            {
-                return Err(ErrorCode::NotSupported);
-            }
-            String fileName;
-            Result<content::Instance*> claimed =
-                pipeline::ClaimSingleAsset(context, group, options, sourcePath, ScriptAssemblyAsset::StaticType(), fileName, nullptr,
-                                           pipeline::kCodeGroup);
-            if (!claimed.HasValue())
-            {
-                return Err(claimed.Error());
-            }
-            ScriptAssemblyAsset asset;
-            asset.fileName = foundation::vfs::SourcePath(fileName.AsView());
-            asset.language = String(language);
-            if (const Status written = claimed.Value()->WriteObject(asset); !written.IsOk())
-            {
-                return Err(written.Code());
-            }
-            return claimed.Value();
-        }
     };
 
     // ---- ScriptPage editing model ----
@@ -1673,18 +1507,6 @@ export namespace pipeline{
         bool m_lastCompileOk = true;
     };
 
-    // Registers the asset type for content-DB construction and deserialization.
-    inline void RegisterScriptAssets()
-    {
-        GlobalTypeRegistry().Register(ScriptClassAsset::StaticType(), TypeDomain(u8"Pipeline"));
-        RegisterSerializable<ScriptClassAsset>();
-        GlobalTypeRegistry().Register(ScriptAssemblyAsset::StaticType(), TypeDomain(u8"Pipeline"));
-        RegisterSerializable<ScriptAssemblyAsset>();
-        GlobalTypeRegistry().Register(NativeBehaviorAsset::StaticType(), TypeDomain(u8"Pipeline"));
-        RegisterSerializable<NativeBehaviorAsset>();
-    }
-
-    // ScriptClassAsset::StaticType() is defined with its reflected properties in ScriptAssetImpl.cpp.
 
     /// The placeholder a behaviour starter spells its class name with.
     inline constexpr StringView kStarterClassName = u8"{ClassName}";
@@ -1761,25 +1583,12 @@ export namespace pipeline{
     /// name is not one plain file name, or the write is refused.
     [[nodiscard]] String CreateScriptFile(const foundation::vfs::NativeFileSystem& sources, StringView languageId, StringView folder,
                                           StringView name, foundation::script::BehaviorKind kind);
-    /// A new script asset: the language cook's starter for a behavior of `kind` written to the
-    /// code folder as "<name>.<extension>" (its class named after the asset), and a
-    /// ScriptClassAsset linking it with its language. Null when the language has no cook or a
-    /// write is refused.
-    [[nodiscard]] foundation::content::Instance* CreateScriptInstance(
-        const AssetCreationContext& context, StringView languageId, StringView extension,
-        foundation::script::BehaviorKind kind, StringView baseName);
     /// A new project file for a language whose classes build together (a C# .csproj): the project
-    /// build's template written to the sources folder as "<name><dottedExtension>", and its
-    /// ScriptAssemblyAsset. Null when the language has no project build or a write is refused.
-    [[nodiscard]] foundation::content::Instance* CreateScriptProjectInstance(const AssetCreationContext& context, StringView languageId,
-                                                                             StringView dottedExtension);
-    /// File > New's creators for script language `languageId`: one per behavior kind and, for a
-    /// language whose classes build together (C#), its project file. None when the language has no
-    /// backend or cook registered. A language's plugin adds them as it loads.
-    [[nodiscard]] Array<AssetCreator> ScriptCreatorsFor(StringView languageId);
-
-    /// ScriptCreatorsFor every registered language, into `registry`: for a host that registers its
-    /// languages itself (a test, a sample). Answers how many it registered. Register the cooks first.
-    usize RegisterScriptCreators(AssetCreatorRegistry& registry);
+    /// build's template written to "<name>.<extension>" in `folder` (a path within Code/; empty:
+    /// its top), with the build's local files beside it. Answers its source path
+    /// ("Code/Game.csproj"); empty when the language has no project build, the name is not one
+    /// plain file name, the file exists, or the write is refused.
+    [[nodiscard]] String CreateScriptProjectFile(const foundation::vfs::NativeFileSystem& sources, StringView languageId, StringView folder,
+                                                 StringView name);
 
 }

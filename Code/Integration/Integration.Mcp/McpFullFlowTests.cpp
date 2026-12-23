@@ -109,7 +109,7 @@ namespace
 }
 
 #if defined(HAS_PLUGIN_LUAU) // the flow imports and cooks a Luau script
-TEST_CASE("integration.mcp: the full agent flow - create, import, cook, author, validate, "
+TEST_CASE("integration.mcp: the full agent flow - create, write a script, cook, author, validate, "
           "health (a missing behavior named), host state")
 {
     RemoveDirectoryRecursive(u8"mcp_full_project");
@@ -151,19 +151,12 @@ TEST_CASE("integration.mcp: the full agent flow - create, import, cook, author, 
     (void)FfCall(server, u8"project_open",
                  FfStr(JsonValue::MakeObject(), u8"directory", u8"mcp_full_project"));
 
-    // 2. Import a real script source from disk: the Luau starter, which compiles.
-    {
-        pipeline::IScriptLanguageCook* cook =
-            pipeline::ScriptLanguageCookRegistry::Get().FindByLanguage(u8"luau");
-        REQUIRE(cook != nullptr);
-        const String starter = cook->NewAssetTemplate(foundation::script::BehaviorKind::Entity, {});
-        WriteText(u8"Mover.luau", starter.AsView());
-    }
-    JsonValue imported =
-        FfCall(server, u8"asset_import", FfStr(JsonValue::MakeObject(), u8"source", u8"Mover.luau"));
-    CHECK(imported.Get(u8"type").AsString() == StringView(u8"ScriptClassAsset"));
+    // 2. Write a script: the Luau starter, which compiles, as a file under Code/, named by its path.
+    JsonValue created = FfCall(server, u8"script_create",
+                               FfStr(FfStr(FfStr(JsonValue::MakeObject(), u8"name", u8"Mover"), u8"language", u8"luau"), u8"kind", u8"entity"));
+    CHECK(created.Get(u8"key").AsString() == StringView(u8"Mover.luau"));
 
-    // 3. Cook: the imported script compiles into the cooked database.
+    // 3. Cook: the script compiles into the cooked database.
     JsonValue cooked = FfCall(server, u8"asset_cook", JsonValue::MakeObject());
     CHECK(cooked.Get(u8"cooked").AsNumber() >= 1.0);
     CHECK(cooked.Get(u8"failed").AsNumber() == doctest::Approx(0.0));
@@ -232,7 +225,6 @@ TEST_CASE("integration.mcp: the full agent flow - create, import, cook, author, 
     CHECK(missing.At(0).Get(u8"nearest").At(0).AsString() == StringView(u8"Mover.luau"));
     CHECK(health.Get(u8"danglingRefs").Count() == 0); // a behavior is code, not an asset reference
 
-    FileDelete(u8"Mover.luau");
 }
 #endif
 

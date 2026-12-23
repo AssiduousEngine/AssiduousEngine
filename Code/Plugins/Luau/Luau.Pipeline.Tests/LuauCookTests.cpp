@@ -255,7 +255,7 @@ TEST_CASE("luau.cook: the fingerprint carries the vendored Luau bytecode version
     IScriptLanguageCook* cook = LuauCook();
     REQUIRE(cook != nullptr);
     // A vendor bump changes luau::LuauBytecodeVersion(), which flows through the cook's CookVersion()
-    // into the registry's combined version and the ScriptClassAssetBuilder fingerprint, recooking
+    // into the registry's combined version and the ScriptClassBuilder fingerprint, recooking
     // every Luau pack. Non-zero (a real bytecode version) and equal to the vendored constant.
     CHECK(luau::LuauBytecodeVersion() != 0u);
     CHECK(cook->CookVersion() == luau::LuauBytecodeVersion());

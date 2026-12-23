@@ -7,10 +7,11 @@
 // reader has the databases.
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
+#include "TestOldCodeAssets.h" // an older project's code asset, written as text
 
 import foundation.core;
 import pipeline.core;
-import script.pipeline; // ScriptClassAsset and its builder: a script whose language is not loaded
+import script.pipeline; // ScriptClassCode and its builder: a script whose language is not loaded
 import foundation.script.resource; // RegisterScriptResource (the builder's product type)
 import foundation.script; // a language backend naming its build output
 import foundation.content;
@@ -214,24 +215,19 @@ TEST_CASE("cook-service: a language's build output and hidden folders under Code
 TEST_CASE("cook-service: a code asset an older project kept is passed by")
 {
     foundation::script::RegisterScriptResource();
-    pipeline::RegisterScriptAssets();
     (void)RemoveDirectoryRecursive(u8"cook_service_skipped");
     REQUIRE(EditorProject::Create(DefaultAllocator(), u8"cook_service_skipped", u8"Skipped", {}, {}).IsOk());
+    const Guid lost{0x1057, 0xC0DE};
+    oldcode::WriteOldCodeAsset(u8"cook_service_skipped", lost, {}, u8"Lost", u8"ScriptClassAsset", u8"lost.lost", u8"lostlang");
     UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), u8"cook_service_skipped");
     REQUIRE(project);
+    REQUIRE(project->SourceDb().GetInstance(lost) != nullptr);
     const StringView text = u8"anything\n";
     REQUIRE(WriteFile(project->SourceFile(u8"lost.lost").AsView(),
                       Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size())).IsOk());
-    foundation::content::Instance* instance =
-        project->SourceDb().RootGroup()->CreateInstance(u8"Lost", pipeline::ScriptClassAsset::StaticType());
-    REQUIRE(instance != nullptr);
-    pipeline::ScriptClassAsset script;
-    script.fileName = foundation::vfs::SourcePath(u8"lost.lost");
-    script.language = String(u8"lostlang");
-    REQUIRE(instance->WriteObject(script).IsOk());
 
     pipeline::BuilderRegistry builders{DefaultAllocator()};
-    builders.Register(UniquePtr<pipeline::IAssetBuilder>(DefaultAllocator().New<pipeline::ScriptClassAssetBuilder>(), DefaultAllocator()));
+    builders.Register(UniquePtr<pipeline::IAssetBuilder>(DefaultAllocator().New<pipeline::ScriptClassBuilder>(), DefaultAllocator()));
     EditorCookService cook;
     cook.Initialize(*project, builders);
     REQUIRE(cook.IsReady());
@@ -241,7 +237,7 @@ TEST_CASE("cook-service: a code asset an older project kept is passed by")
     CHECK(summary.cooked == 0u);
     CHECK(summary.skipped == 0u);
     CHECK(summary.failed == 0u);
-    CHECK(project->CookedDb().GetInstance(instance->Id()) == nullptr);
+    CHECK(project->CookedDb().GetInstance(lost) == nullptr);
     cook.Shutdown();
     project = nullptr;
     (void)RemoveDirectoryRecursive(u8"cook_service_skipped");
@@ -257,7 +253,6 @@ TEST_CASE("cook-service: each script under Code cooks with no asset of its own, 
     luau::RegisterLuauScriptBackend();
     luau::RegisterLuauScriptCook();
     foundation::script::RegisterScriptResource();
-    pipeline::RegisterScriptAssets();
     (void)RemoveDirectoryRecursive(u8"cook_service_code");
     REQUIRE(EditorProject::Create(DefaultAllocator(), u8"cook_service_code", u8"Code", {}, {}).IsOk());
     UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), u8"cook_service_code");
@@ -273,7 +268,7 @@ TEST_CASE("cook-service: each script under Code cooks with no asset of its own, 
                               u8"function Game:onStart() end\n");
 
     pipeline::BuilderRegistry builders{DefaultAllocator()};
-    builders.Register(UniquePtr<pipeline::IAssetBuilder>(DefaultAllocator().New<pipeline::ScriptClassAssetBuilder>(), DefaultAllocator()));
+    builders.Register(UniquePtr<pipeline::IAssetBuilder>(DefaultAllocator().New<pipeline::ScriptClassBuilder>(), DefaultAllocator()));
     EditorCookService cook;
     cook.Initialize(*project, builders);
     REQUIRE(cook.IsReady());

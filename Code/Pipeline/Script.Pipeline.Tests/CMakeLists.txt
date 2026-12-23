@@ -1,6 +1,6 @@
 # The library under test (Pipeline::Script) stays backend-neutral and resolves the per-language cook
-# through the registry. The neutral text scanners (ScriptPipelineTests.cpp) and reflection
-# (ScriptReflectionTests.cpp) always build; each backend's neutral-builder cook round-trip lives in
+# through the registry. The neutral text scanners (ScriptPipelineTests.cpp) always build; each
+# backend's neutral-builder cook round-trip lives in
 # its own file, without #ifdefs, compiled only when that backend is on. They share CookBed.h.
 set(_script_pipeline_backend_tests "")
 set(_script_pipeline_backend_libs "")
@@ -13,7 +13,7 @@ if(OPTION_PLUGIN_LUAU)
     list(APPEND _script_pipeline_backend_libs $<TARGET_NAME_IF_EXISTS:Plugins::Luau.Pipeline> $<TARGET_NAME_IF_EXISTS:Plugins::Luau.Foundation>)
 endif()
 add_executable(Script.Pipeline.Tests TestsMain.cpp ScriptPipelineTests.cpp
-    ${_script_pipeline_backend_tests} ScriptReflectionTests.cpp CachedCheckManagerTests.cpp ScriptAssemblyPipelineTests.cpp)
+    ${_script_pipeline_backend_tests} CachedCheckManagerTests.cpp ScriptAssemblyPipelineTests.cpp)
 target_link_libraries(Script.Pipeline.Tests PRIVATE
     Pipeline::Script Foundation::Script.Resource Foundation::Script
     Foundation::Script.Facades ${_script_pipeline_backend_libs}

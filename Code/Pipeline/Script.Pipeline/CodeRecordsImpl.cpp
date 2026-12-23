@@ -74,7 +74,7 @@ namespace pipeline
                 continue;
             Project project{String(language), String(PathParent(file.AsView())), Guid{}};
             project.id = ScriptAssemblyId(language, project.folder.AsView());
-            RefPtr<ScriptAssemblyAsset> asset = MakeRef<ScriptAssemblyAsset>(allocator);
+            RefPtr<ScriptAssemblyCode> asset = MakeRef<ScriptAssemblyCode>(allocator);
             asset->fileName = foundation::vfs::SourcePath(PathJoin(kCodeGroup, file.AsView()).AsView());
             asset->language = project.language;
             records.PushBack(CodeRecord{project.id, ProductPath(file.AsView(), PathFilename(file.AsView())), asset, project.language, String{}});
@@ -117,7 +117,7 @@ namespace pipeline
                             known = known || record.id == id;
                         if (known)
                             continue;
-                        RefPtr<ScriptClassAsset> asset = MakeRef<ScriptClassAsset>(allocator);
+                        RefPtr<ScriptClassCode> asset = MakeRef<ScriptClassCode>(allocator);
                         asset->fileName = foundation::vfs::SourcePath(sourcePath.AsView());
                         asset->language = String(language);
                         asset->className = declared.name;
@@ -128,7 +128,7 @@ namespace pipeline
                 }
                 // No project holds it, or it does not read: a record of the file, whose cook says why.
             }
-            RefPtr<ScriptClassAsset> asset = MakeRef<ScriptClassAsset>(allocator);
+            RefPtr<ScriptClassCode> asset = MakeRef<ScriptClassCode>(allocator);
             asset->fileName = foundation::vfs::SourcePath(sourcePath.AsView());
             asset->language = String(language);
             records.PushBack(CodeRecord{BehaviorClassId(language, file.AsView()), ProductPath(file.AsView(), PathFilename(file.AsView())),
@@ -142,7 +142,7 @@ namespace pipeline
                 StringView(reinterpret_cast<const utf8char*>(type->namespaceName)) ==
                     StringView(reinterpret_cast<const utf8char*>(kNativeBehaviorNamespace)))
                 continue;
-            RefPtr<NativeBehaviorAsset> asset = MakeRef<NativeBehaviorAsset>(allocator);
+            RefPtr<NativeBehaviorCode> asset = MakeRef<NativeBehaviorCode>(allocator);
             asset->className = Format(u8"{}::{}", StringView(reinterpret_cast<const utf8char*>(type->namespaceName)),
                                       StringView(reinterpret_cast<const utf8char*>(type->name)));
             const Guid id = BehaviorClassId(kNativeLanguage, asset->className.AsView());

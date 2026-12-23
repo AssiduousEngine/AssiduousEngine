@@ -5,9 +5,9 @@
 //
 // EditorCodeOpener: where the editor opens code, by the user's Code Editor preference
 // (EditorCodeEditorSettings). An outside editor gets its command with the file, line, column and
-// the project's Code/ folder put in; the built-in editor opens the asset's page at the line, and a
-// file in the Code folder that is no asset in the page made for it (a script's code page), or as
-// plain text (a .csproj). A command that does not
+// the project's Code/ folder put in; the built-in editor opens the page of the asset a file is
+// (a shader's) at the line, and a file in the Code folder, which is no asset, in the page made for
+// it (a script's code page) or as plain text (a .csproj). A command that does not
 // start falls back to the built-in editor, saying so. The Code folder opens in
 // the outside editor's folder command, or the system's file manager. Every way the user opens code
 // comes here (the Assets browser, a log line, the menu); an agent's page_open keeps its page.
@@ -84,25 +84,9 @@ export namespace editor::app
             return OpenBuiltIn(*project, file, line, column);
         }
 
-        /// Opens a code asset where the preference says (the Assets browser's Open), or in the
-        /// built-in editor when `builtIn`. False when it is not code, or nothing opened.
-        bool OpenAsset(foundation::content::Instance& instance, bool builtIn = false)
-        {
-            editor::EditorProject* project = m_services.context != nullptr ? m_services.context->Project() : nullptr;
-            if (project == nullptr || !IsCode(instance))
-                return false;
-            return Open(project->SourceFile(instance.SourceName()).AsView(), 0, 0, builtIn);
-        }
-
         /// Whether code opens in an outside editor (the Code Editor preference names one).
         [[nodiscard]] bool OpensOutside() const { return editor::CodeEditorCommandsOf(Preference()).Outside(); }
 
-        /// Whether the asset's file is code (it lives in the project's Code/ folder).
-        [[nodiscard]] static bool IsCode(const foundation::content::Instance& instance)
-        {
-            StringView rest;
-            return foundation::vfs::AfterFolder(instance.SourceName(), pipeline::kCodeGroup, rest) && !rest.IsEmpty();
-        }
 
     private:
         [[nodiscard]] const editor::EditorCodeEditorSettings* Preference() const

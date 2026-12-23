@@ -3,7 +3,7 @@
 
 // CSharp.Pipeline - the `csharp.pipeline` module (tooling).
 //
-// The C# cook. A C# project (a .csproj, a ScriptAssemblyAsset) builds with `dotnet build`: every
+// The C# cook. A C# project (a .csproj, a ScriptAssemblyCode) builds with `dotnet build`: every
 // .cs under its folder, against the engine's managed runtime, into one assembly with its debug
 // symbols; the runtime then describes every public class (its handlers, its inspector fields with
 // their defaults, tooltips and replication). Each .cs asset's class cooks from that description.

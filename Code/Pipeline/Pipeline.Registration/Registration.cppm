@@ -47,10 +47,8 @@ export namespace pipeline
     void RegisterAllImporters(ImporterRegistry& registry);
 
     /// Populate `registry` with every New Asset creator the pipeline domains offer (File > New,
-    /// asset_create), in the menu's order, the scripts' last. Run RegisterPipelineTypes first:
-    /// the script creators are one set per language with a registered cook. Answers how many
-    /// script creators that added (three per such language).
-    usize RegisterAllCreators(AssetCreatorRegistry& registry);
+    /// asset_create), in the menu's order. Code is no asset: a script is made as a file.
+    void RegisterAllCreators(AssetCreatorRegistry& registry);
 
     /// What the pipeline makes once an import has landed, beyond what the importer itself made:
     /// a model's prefab (and its scene, when asked). A host without the editor's import
@@ -65,7 +63,7 @@ export namespace pipeline
     /// The GUI's asset kinds (a document and a style sheet), when the GUI is built.
     inline constexpr usize kGuiAssetKinds = 2;
     inline constexpr usize kBuilderCount = 23 + kGuiAssetKinds; // 23: particles, terrain, navigation, physics and audio became plugins
-    inline constexpr usize kImporterCount = 10; // the splatmap and mask importers are terrain's, the sound file importer audio's
+    inline constexpr usize kImporterCount = 8; // code is files, not imported; the splatmap and mask importers are terrain's, the sound file importer audio's
     /// The creators every build has; the scripts add three per language with a cook on top.
     inline constexpr usize kCreatorCount = 23 + kGuiAssetKinds; // 23: particles, terrain, navigation, physics and audio became plugins; a native behavior needs none
 }

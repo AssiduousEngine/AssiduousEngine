@@ -15,7 +15,6 @@ import foundation.content; // Instance: the class asset
 import foundation.runtime;
 import engine.project;
 import editor.project;
-import script.pipeline; // ScriptClassAsset: the project's C# class
 import csharp.tooling;
 
 using namespace foundation::core;
@@ -120,12 +119,6 @@ TEST_CASE("csharp tooling: loaded by an exporting host, the plugin makes the exp
     const StringView languages[] = {u8"csharp"};
     UniquePtr<editor::EditorProject> project = MakeProject(dir, Span<const StringView>(languages, 1));
     SaveText(PathJoin(dir, u8"Sources/Game/Game.csproj").AsView(), u8"<Project />");
-    pipeline::RegisterScriptAssets();
-    foundation::content::Instance* mover = project->SourceDb().RootGroup()->CreateInstance(u8"Mover", pipeline::ScriptClassAsset::StaticType());
-    REQUIRE(mover != nullptr);
-    pipeline::ScriptClassAsset script;
-    script.language = String(u8"csharp");
-    REQUIRE(mover->WriteObject(script).IsOk());
 
     foundation::runtime::SubsystemManager subsystems(DefaultAllocator());
     editor::ExportPluginServices services(DefaultAllocator());

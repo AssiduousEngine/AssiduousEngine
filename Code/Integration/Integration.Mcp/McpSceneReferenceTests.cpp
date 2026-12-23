@@ -405,12 +405,12 @@ TEST_CASE("integration.mcp: a reference's product joins to the source asset type
     CHECK(post[0] == u8"PostProcessProfileAsset");
     // A product made from two cooked forms has two asset types.
     CHECK(names(foundation::texture::Texture::StaticType()).Size() == 2u);
-    // A cooked form two builders make gives both their asset types: a behavior class is cooked
-    // from a script's asset and from a native behavior's.
+    // A cooked form two builders make gives both their input types: a behavior class is cooked
+    // from a script and from a native class.
     const Array<String> behaviors = names(foundation::script::BehaviorClass::StaticType());
     REQUIRE(behaviors.Size() == 2u);
-    CHECK(((behaviors[0] == u8"ScriptClassAsset" && behaviors[1] == u8"NativeBehaviorAsset") ||
-           (behaviors[0] == u8"NativeBehaviorAsset" && behaviors[1] == u8"ScriptClassAsset")));
+    CHECK(((behaviors[0] == u8"ScriptClassCode" && behaviors[1] == u8"NativeBehaviorCode") ||
+           (behaviors[0] == u8"NativeBehaviorCode" && behaviors[1] == u8"ScriptClassCode")));
     // A mesh slot (a MeshComponent's, a Ref<StaticMesh>) takes static and skinned meshes, as its
     // factory builds either; a skinned mesh's slot takes skinned meshes alone.
     const Array<String> staticMeshes = names(foundation::geometry::StaticMesh::StaticType());

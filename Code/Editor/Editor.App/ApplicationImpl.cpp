@@ -67,12 +67,7 @@ namespace editor::app
         services.cook = &m_cookService;
         services.builders = &m_builders;
         EditorApplication* self = this;
-        // New code opens where the Code Editor preference says, like code opened from the browser.
-        services.openPage = [self](foundation::content::Instance& instance)
-        {
-            if (!self->m_codeOpener || !self->m_codeOpener->OpenAsset(instance))
-                (void)self->m_pages->Open(instance);
-        };
+        services.openPage = [self](foundation::content::Instance& instance) { (void)self->m_pages->Open(instance); };
         return services;
     }
 
@@ -460,7 +455,6 @@ namespace editor::app
             (void)RefServices(); // the type icons
             assets.icons = m_typeIcons.Get();
             assets.open = [self](foundation::content::Instance& instance) { (void)self->m_pages->OpenForUser(instance.Id()); };
-            assets.openBuiltIn = [self](foundation::content::Instance& instance) { (void)self->m_codeOpener->OpenAsset(instance, true); };
             assets.picture = [self](const Guid& id) { return self->m_thumbnailService.Get(id); };
             assets.operations = m_assetOps.Get();
             assets.import = [self](foundation::content::Group& group)
@@ -631,7 +625,6 @@ namespace editor::app
                                              else if (self->m_context.RevealAsset)
                                                  self->m_context.RevealAsset(id);
                                          });
-        (void)m_context.AddOpenAssetInterceptor([self](foundation::content::Instance& instance) { return self->m_codeOpener->OpenAsset(instance); });
     }
 
     // A project's first open: its default scene, by guid (else by path, for a manifest without one).

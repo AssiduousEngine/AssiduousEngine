@@ -32,6 +32,26 @@ namespace content = foundation::content;
 
 namespace editor::mcp::detail
 {
+    /// Whether a project file of `language` is in `folder` (a path within Code/) or a folder above
+    /// it, up to Code/ itself.
+    inline bool ProjectFileHolds(const editor::EditorProject& project, StringView language, StringView folder)
+    {
+        const pipeline::IScriptAssemblyCook* build = pipeline::ScriptAssemblyCookRegistry::Get().FindByLanguage(language);
+        if (build == nullptr)
+            return false;
+        String at(folder);
+        for (;;)
+        {
+            const String inCode = at.IsEmpty() ? String(pipeline::kCodeGroup) : PathJoin(pipeline::kCodeGroup, at.AsView());
+            for (const String& file : pipeline::ListSourcesUnder(project.SourcesMount(), inCode.AsView(), build->ProjectExtension()))
+                if (PathParent(file.AsView()) == inCode.AsView())
+                    return true;
+            if (at.IsEmpty())
+                return false;
+            at = String(PathParent(at.AsView()));
+        }
+    }
+
     inline Array<String> BehaviorKindChoices()
     {
         Array<String> choices;
@@ -114,6 +134,18 @@ export namespace editor::mcp
                     return Err(Format(u8"folder '{}' is not a path within Code/", folder));
                 }
 
+                // A language whose classes build together needs a project file holding the script:
+                // with none in its folder or one above, one goes at the top of Code/, named for the
+                // project.
+                String projectFile;
+                if (cook->BuildsInAssembly() && !detail::ProjectFileHolds(*s->project, language.AsView(), folder.AsView()))
+                {
+                    const StringView projectName = PathIsPlainComponent(s->project->Name()) ? s->project->Name() : StringView(u8"Game");
+                    projectFile = pipeline::CreateScriptProjectFile(s->project->SourcesMount(), language.AsView(), StringView{}, projectName);
+                    if (projectFile.IsEmpty())
+                        return Err(Format(u8"could not write a {} project file at the top of '{}' (log_read says why)", language,
+                                          s->project->CodeRoot().AsView()));
+                }
                 const String fileName =
                     pipeline::CreateScriptFile(s->project->SourcesMount(), language.AsView(), folder.AsView(), name.AsView(), kind);
                 if (fileName.IsEmpty())
@@ -137,6 +169,8 @@ export namespace editor::mcp
                 out.Set(u8"language", JsonValue::MakeString(language));
                 out.Set(u8"sourceFile", JsonValue::MakeString(s->project->SourceFile(fileName.AsView())));
                 out.Set(u8"fileName", JsonValue::MakeString(fileName));
+                if (!projectFile.IsEmpty())
+                    out.Set(u8"projectFile", JsonValue::MakeString(projectFile));
                 return out;
             });
     }

@@ -356,12 +356,11 @@ TEST_CASE("integration.mcp: asset_list / asset_info read the open project's cont
 #if defined(HAS_PLUGIN_ANGELSCRIPT) || defined(HAS_PLUGIN_LUAU)
 namespace
 {
-    // The import and cook flow is the same for every backend: RegisterPipelineTypes registers
-    // every enabled cook, the ScriptFileImporter accepts each backend's extension, and the cook
-    // resolves by language. Only the source language and file extension differ, so the same flow
-    // runs per backend.
-    void DriveImportCookFlow(StringView projectDir, StringView sourceStem, StringView ext,
-                             StringView sourceBody)
+    // The code and cook flow is the same for every backend: a script is a file under Code/, never
+    // imported as an asset, and the cook resolves its language by its extension. Only the source
+    // language and file extension differ, so the same flow runs per backend.
+    void DriveCodeCookFlow(StringView projectDir, StringView sourceStem, StringView ext,
+                           StringView sourceBody)
     {
         const String srcFile = Format(u8"{}.{}", sourceStem, ext);
         RemoveDirectoryRecursive(projectDir);
@@ -390,30 +389,18 @@ namespace
         CallOk(server, u8"project_open", With(Obj(), u8"directory", projectDir));
 
         // A real source file on disk (the working directory is .test-scratch). A trivial class
-        // cooks clean.
+        // cooks clean. Code is not imported: an asset_import of it is refused, nothing written.
         (void)WriteFile(srcFile.AsView(),
                         Span<const byte>(reinterpret_cast<const byte*>(sourceBody.Data()), sourceBody.Size()));
         const String absPath = PathAbsolute(srcFile.AsView());
+        JsonValue refused = CallResponse(server, u8"asset_import", With(Obj(), u8"source", absPath.AsView()));
+        CHECK(refused.Get(u8"result").Get(u8"isError").AsBool() == true);
+        CHECK(CallOk(server, u8"asset_list", Obj()).Get(u8"count").AsInt() == 0);
 
-        // Import routes by extension through the shared importer set into the source DB.
-        JsonValue imported = CallOk(server, u8"asset_import",
-                                    With(With(Obj(), u8"source", absPath.AsView()), u8"group",
-                                         u8"scripts"));
-        CHECK(imported.Get(u8"type").AsString() == StringView(u8"ScriptClassAsset"));
-        CHECK(imported.Get(u8"name").AsString() == sourceStem);
-        CHECK(imported.Get(u8"importer").AsString() == StringView(u8"Script"));
-        CHECK_FALSE(imported.Get(u8"guid").AsString().IsEmpty());
-
-        // It is written to the source DB, in the requested group.
-        JsonValue list = CallOk(server, u8"asset_list", Obj());
-        CHECK(list.Get(u8"count").AsInt() == 1);
-        CHECK(list.Get(u8"assets").At(0).Get(u8"group").AsString() == StringView(u8"scripts"));
-
-        // The raw source was copied into the project's Code/ (a script is code), in its group's
-        // folder, and the envelope written under Content/.
-        CHECK(FileExists(Format(u8"{}/Code/scripts/{}", projectDir, srcFile.AsView()).AsView())); // its group's folder
-        CHECK_FALSE(FileExists(Format(u8"{}/Sources/{}", projectDir, srcFile.AsView()).AsView()));
-        CHECK(FileExists(Format(u8"{}/Content/scripts/{}.xasset", projectDir, sourceStem).AsView()));
+        // The script is its file, under the project's Code/.
+        const String inCode = Format(u8"{}/Code/scripts/{}", projectDir, srcFile.AsView());
+        REQUIRE(CreateDirectories(PathParent(inCode.AsView())));
+        REQUIRE(WriteFile(inCode.AsView(), Span<const byte>(reinterpret_cast<const byte*>(sourceBody.Data()), sourceBody.Size())).IsOk());
 
         // Cook builds the file under Code/ into the cooked DB, where its path within Code/ puts it,
         // under the id its language and that path make (the asset is not what names it).
@@ -438,19 +425,19 @@ namespace
 }
 
 #ifdef HAS_PLUGIN_ANGELSCRIPT
-TEST_CASE("integration.mcp: an agent imports + cooks an AngelScript source via MCP tools")
+TEST_CASE("integration.mcp: an agent writes and cooks an AngelScript file under Code via MCP tools")
 {
     angelscript::RegisterAngelScriptScriptCook(); // the angelscript plugin's part does this as a project enabling it loads
-    DriveImportCookFlow(u8"mcp_write_as", u8"mcp_write_as_src", u8"as",
+    DriveCodeCookFlow(u8"mcp_write_as", u8"mcp_write_as_src", u8"as",
                         u8"class Hello {\n  Hello() {}\n  void greet() {}\n}\n");
 }
 #endif // HAS_PLUGIN_ANGELSCRIPT
 
 #ifdef HAS_PLUGIN_LUAU
-TEST_CASE("integration.mcp: an agent imports + cooks a Luau source via MCP tools")
+TEST_CASE("integration.mcp: an agent writes and cooks a Luau file under Code via MCP tools")
 {
     luau::RegisterLuauScriptCook(); // the luau plugin's part does this as a project enabling it loads
-    DriveImportCookFlow(u8"mcp_write_luau", u8"mcp_write_luau_src", u8"luau",
+    DriveCodeCookFlow(u8"mcp_write_luau", u8"mcp_write_luau_src", u8"luau",
                         u8"Hello = {}\nHello.__index = Hello\n"
                         u8"function Hello.new(entity)\n  return setmetatable({}, Hello)\nend\n"
                         u8"function Hello:greet() end\n");

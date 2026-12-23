@@ -136,7 +136,7 @@ TEST_CASE("script.pipeline: the shared startCoroutine( surface is detected neutr
 // player has), so every host that cooks agrees on it.
 TEST_CASE("script.pipeline: the script surface hash follows the runtime types, in any order")
 {
-    const TypeInfo& asset = ScriptClassAsset::StaticType();
+    const TypeInfo& asset = ScriptClassCode::StaticType();
     const TypeInfo& source = Asset::StaticType();
     TypeRegistry one;
     one.Register(asset);
@@ -365,7 +365,6 @@ TEST_CASE("script pipeline: a script document reads and saves its file through t
 TEST_CASE("script pipeline: the class builder skips a script whose language's plugin is not loaded")
 {
     foundation::script::RegisterScriptResource();
-    RegisterScriptAssets();
     const StringView srcDir = u8"scratch_scriptpipe_skip_src";
     const StringView outDir = u8"scratch_scriptpipe_skip_out";
     (void)RemoveDirectoryRecursive(srcDir);
@@ -379,10 +378,10 @@ TEST_CASE("script pipeline: the class builder skips a script whose language's pl
         foundation::vfs::NativeFileSystem sources(srcDir, DefaultAllocator());
         foundation::vfs::NativeFileSystem output(outDir, DefaultAllocator());
         foundation::content::ContentDatabase outputDb(DefaultAllocator(), output, BinarySerializerFactory(), u8".rasset");
-        ScriptClassAsset asset;
+        ScriptClassCode asset;
         asset.fileName = foundation::vfs::SourcePath(u8"lost.lost");
         asset.language = String(u8"lostlang");
-        ScriptClassAssetBuilder builder;
+        ScriptClassBuilder builder;
         AssetBuildContext ctx{DefaultAllocator()};
         ctx.sources = &sources;
         ctx.output = outputDb.RootGroup()->CreateInstance(u8"cooked", foundation::script::BehaviorClassSource::StaticType());
