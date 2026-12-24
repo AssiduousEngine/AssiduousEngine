@@ -92,6 +92,7 @@ export namespace editor
         void OnUpdate(runtime::IApplicationHost& host, f32 dt) override;
         void OnRenderWindow(runtime::IApplicationHost& host, foundation::graphics::FrameContext& frame) override;
         void OnClose() override;
+        void OnScenesRestored() override;
 
         // === For tests ===
         /// What the last check said the shader is ("Lit surface shader", "Low-level shader"), empty while it does not compile.
@@ -114,7 +115,9 @@ export namespace editor
         String m_shaderLibrary;
         foundation::shaders::Compiler* m_compiler = nullptr; // reused by every check
         UniquePtr<app::PreviewPane> m_pane;
-        foundation::scene::EntityHandle m_sphere{};
+        // The preview sphere entity, by its id: a plugin reload restores the preview scene by
+        // rebuilding its entities, which keeps their ids and not their handles.
+        Guid m_sphereId;
         RefPtr<foundation::geometry::StaticMesh> m_previewMesh;
         RefPtr<foundation::materials::Material> m_previewMaterial;
         foundation::gui::Node* m_staleNote = nullptr;

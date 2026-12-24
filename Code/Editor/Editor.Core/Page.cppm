@@ -177,6 +177,13 @@ export namespace editor
         /// page with more to say of it overrides.
         virtual void OnAssetDeleted() {}
 
+        /// The live scenes were captured and restored around a reload of the plugins: each scene
+        /// was rebuilt from its snapshot in place. Its entities keep their ids and not their
+        /// handles, and a reference set directly (a runtime mesh, a borrowed material) is not in
+        /// the snapshot. A page holding an entity of its own scene finds it again by its id and
+        /// sets those references again here; the default does nothing.
+        virtual void OnScenesRestored() {}
+
         /// Its asset's file went outside the editor and has not been written back.
         [[nodiscard]] bool IsAssetDeleted() const noexcept { return m_assetDeleted; }
         /// Where its asset's record lived ("group/name") while IsAssetDeleted; empty otherwise.

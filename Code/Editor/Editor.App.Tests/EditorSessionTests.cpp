@@ -6,7 +6,8 @@
 // plugin host, and closing it unloads them. A page that saves its own state as it closes must not cause the open pages to
 // be written again, or the last page to close would leave none to reopen, and a project closed with
 // a scene open would reopen with none. After each cook, the references its reload revealed cook in
-// rounds until one adds nothing new.
+// rounds until one adds nothing new. Reloading the plugins restores the live scenes, and a page
+// holding an entity of its own scene finds it again by its id once told.
 
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
@@ -17,10 +18,12 @@ import foundation.runtime;
 import foundation.runtime.client;
 import foundation.shell;
 import foundation.graphics;
+import foundation.scene;
 import pipeline.core;
 import pipeline.importer;
 import engine.project;
 import engine.defaultapp;
+import engine.scene;
 import editor.core;
 import editor.app;
 
@@ -130,6 +133,35 @@ namespace
     {
         g_partLog.PushBack(Format(u8"unload:{}", foundation::runtime::PluginPartKindName(Kind)));
     }
+    // A page holding an entity of its own scene, as a preview page does: what it finds by the
+    // entity's id when told the scenes were restored.
+    class RestoredPage final : public EditorPage
+    {
+    public:
+        explicit RestoredPage(foundation::scene::Scene& scene) : EditorPage(DefaultAllocator()), m_scene(&scene)
+        {
+            taken = scene.CreateEntity(u8"Probe");
+            id = scene.GetEntityId(taken);
+        }
+
+        [[nodiscard]] StringView Title() const override { return u8"restored"; }
+        [[nodiscard]] Status Save() override { return Status{}; }
+
+        void OnScenesRestored() override
+        {
+            ++restores;
+            found = m_scene->FindEntity(id);
+        }
+
+        foundation::scene::EntityHandle taken;
+        foundation::scene::EntityHandle found;
+        Guid id;
+        u32 restores = 0;
+
+    private:
+        foundation::scene::Scene* m_scene;
+    };
+
     template <foundation::runtime::PluginPartKind Kind>
     const foundation::runtime::PluginPart* Part()
     {
@@ -185,6 +217,7 @@ TEST_CASE("editor session: a project's plugins load with it into the embedded ru
     services.thumbnails = &thumbnails;
     services.embeddedHost = &host;
     services.embeddedApp = &embedded;
+    services.runtime = &host.Subsystems(); // whose scenes a reload captures and restores
     services.linkedPlugins = Span<const foundation::runtime::LinkedPlugin>(linked, 1);
     app::AssetPageServicesSource pageServices;
     services.pageServices = &pageServices;
@@ -206,11 +239,32 @@ TEST_CASE("editor session: a project's plugins load with it into the embedded ru
         REQUIRE(g_pipelineSeen != nullptr); // a Pipeline part adds to the editor's registries
         CHECK(g_pipelineSeen->Registries().builders == &builders);
         CHECK(g_pipelineSeen->Registries().importers == &context.Importers());
+
+        // A page's own scene, registered as a preview registers its scenes: the reload captures and
+        // restores it with the rest. The page hears of it once the scene is back, and finds its
+        // entity again by its id; the handle it took at the start names nothing now.
+        auto* scenes = host.Subsystems().GetSubsystem<engine::scene::SceneSubsystem>();
+        REQUIRE(scenes != nullptr);
+        foundation::scene::SceneManager previews(DefaultAllocator());
+        scenes->RegisterManager(&previews);
+        foundation::scene::Scene* preview = previews.CreateScene(u8"probe.preview");
+        REQUIRE(preview != nullptr);
+        auto* page = static_cast<RestoredPage*>(context.AdoptPage(MakeUnique<RestoredPage>(DefaultAllocator(), *preview)));
+        REQUIRE(page != nullptr);
+        session.ReloadPlugins();
+        CHECK(context.Plugins() != nullptr);
+        CHECK(page->restores == 1u);
+        CHECK_FALSE(preview->IsValid(page->taken));
+        REQUIRE(preview->IsValid(page->found));
+        CHECK(preview->GetEntityId(page->found) == page->id);
+        context.ClosePage(page);
+        scenes->UnregisterManager(&previews);
+        g_partLog.Clear(); // the reload unloaded and loaded again; what follows is the close
         session.Close();
         CHECK(context.Plugins() == nullptr);
         CHECK(embedded.Plugins() == nullptr);
-        REQUIRE(g_partLog.Size() == 8u);
-        CHECK(g_partLog[4] == String(u8"unload:Editor")); // the reverse of the load
+        REQUIRE(g_partLog.Size() == 4u);
+        CHECK(g_partLog[0] == String(u8"unload:Editor")); // the reverse of the load
     }
     context.Tasks().Finish();
     embedded.OnShutdown(host);

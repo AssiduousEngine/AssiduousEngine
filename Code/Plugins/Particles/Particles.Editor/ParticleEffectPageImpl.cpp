@@ -661,9 +661,10 @@ namespace particles
         if (scenePtr == nullptr || Effect() == nullptr)
             return;
         preview->SetSimulationEnabled(true); // particles show only while simulating
-        m_emitter = scenePtr->CreateEntity(u8"Emitter");
+        const scene::EntityHandle emitter = scenePtr->CreateEntity(u8"Emitter");
+        m_emitterId = scenePtr->GetEntityId(emitter);
         if (auto* effects = scenePtr->GetSystem<particles::ParticleEffectComponentManager>())
-            (void)effects->Add(m_emitter); // FollowEffect gives it the effect
+            (void)effects->Add(emitter); // FollowEffect gives it the effect
         const scene::EntityHandle sun = scenePtr->CreateEntity(u8"Sun");
         Transform t;
         t.rotation = Quaternion::FromAxisAngle(Float3{0, 1, 0}, 0.35f) * Quaternion::FromAxisAngle(Float3{1, 0, 0}, -1.05f);
@@ -683,7 +684,7 @@ namespace particles
         PreviewViewport* preview = m_pane ? m_pane->Viewport() : nullptr;
         scene::Scene* scenePtr = preview != nullptr ? preview->Scene() : nullptr;
         auto* effects = scenePtr != nullptr ? scenePtr->GetSystem<particles::ParticleEffectComponentManager>() : nullptr;
-        const particles::ParticleEffectComponent* component = effects != nullptr ? effects->Get(m_emitter) : nullptr;
+        const particles::ParticleEffectComponent* component = effects != nullptr ? effects->Get(scenePtr->FindEntity(m_emitterId)) : nullptr;
         return component != nullptr ? component->instance.Get() : nullptr;
     }
 
@@ -718,7 +719,7 @@ namespace particles
         PreviewViewport* preview = m_pane ? m_pane->Viewport() : nullptr;
         scene::Scene* scenePtr = preview != nullptr ? preview->Scene() : nullptr;
         auto* effects = scenePtr != nullptr ? scenePtr->GetSystem<particles::ParticleEffectComponentManager>() : nullptr;
-        particles::ParticleEffectComponent* component = effects != nullptr ? effects->Edit(m_emitter) : nullptr;
+        particles::ParticleEffectComponent* component = effects != nullptr ? effects->Edit(scenePtr->FindEntity(m_emitterId)) : nullptr;
         if (reshaped)
         {
             ++m_restarts;
@@ -736,12 +737,21 @@ namespace particles
             RebindPreviewResources();
     }
 
+    // The restore gave the emitter back without the effect and the resources the page set on it
+    // directly: followed again as if new, which sets both.
+    void ParticleEffectEditorPage::OnScenesRestored()
+    {
+        m_shape.Clear();
+        m_bindings.Clear();
+        FollowEffect();
+    }
+
     void ParticleEffectEditorPage::RebindPreviewResources()
     {
         PreviewViewport* preview = m_pane ? m_pane->Viewport() : nullptr;
         scene::Scene* scenePtr = preview != nullptr ? preview->Scene() : nullptr;
         auto* effects = scenePtr != nullptr ? scenePtr->GetSystem<particles::ParticleEffectComponentManager>() : nullptr;
-        particles::ParticleEffectComponent* component = effects != nullptr ? effects->Edit(m_emitter) : nullptr;
+        particles::ParticleEffectComponent* component = effects != nullptr ? effects->Edit(scenePtr->FindEntity(m_emitterId)) : nullptr;
         foundation::resource::ResourceManager* resources = Context().Resources();
         if (component == nullptr || Effect() == nullptr)
             return;
@@ -948,10 +958,10 @@ namespace particles
                     particles::ParticleEffectComponent& component = manager->Add(emitter);
                     component.effectAsset.SetId(id);
                     component.effectAsset.Bind(resources);
-                    m_emitter = emitter;
+                    m_emitterId = stage.GetEntityId(emitter);
                     m_staged = true;
                 }
-                const particles::ParticleEffectComponent* component = manager->Get(m_emitter);
+                const particles::ParticleEffectComponent* component = manager->Get(stage.FindEntity(m_emitterId));
                 if (component == nullptr)
                 {
                     return ThumbnailStageStep::Failed;
@@ -974,11 +984,13 @@ namespace particles
             void Unstage(foundation::scene::Scene&) override
             {
                 m_staged = false;
-                m_emitter = {};
+                m_emitterId = Guid{};
             }
 
         private:
-            foundation::scene::EntityHandle m_emitter{};
+            // The staged emitter, by its id: a plugin reload restores the stage by rebuilding its
+            // entities, which keeps their ids and not their handles.
+            Guid m_emitterId;
             bool m_staged = false;
         };
     }

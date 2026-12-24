@@ -78,29 +78,31 @@ namespace editor
 
                 Transform t;
                 t.position = Float3{} - m_mesh->bounds.Center();
-                stage.SetLocalTransform(m_display, t);
+                stage.SetLocalTransform(stage.FindEntity(m_displayId), t);
                 outFraming.radius = Max(Length(m_mesh->bounds.Extents()), 0.05f);
                 return ThumbnailStageStep::Ready;
             }
 
             void Unstage(scene::Scene& stage) override
             {
+                const scene::EntityHandle display = stage.FindEntity(m_displayId);
+                const scene::EntityHandle sun = stage.FindEntity(m_sunId);
                 if (auto* meshes = stage.GetSystem<engine::render::MeshComponentManager>())
                 {
-                    if (engine::render::MeshComponent* component = meshes->Edit(m_display))
+                    if (engine::render::MeshComponent* component = meshes->Edit(display))
                     {
                         component->mesh.SetId(Guid{});
                         component->mesh.SetDirect(RefPtr<geometry::StaticMesh>{});
                     }
                 }
                 m_proxy = {};
-                if (m_display.IsAssigned() && stage.IsValid(m_display))
+                if (stage.IsValid(display))
                 {
-                    stage.SetActive(m_display, false);
+                    stage.SetActive(display, false);
                 }
-                if (m_sun.IsAssigned() && stage.IsValid(m_sun))
+                if (stage.IsValid(sun))
                 {
-                    stage.SetActive(m_sun, false);
+                    stage.SetActive(sun, false);
                 }
             }
 
@@ -115,25 +117,31 @@ namespace editor
                 {
                     return nullptr;
                 }
-                if (!m_display.IsAssigned() || !stage.IsValid(m_display))
+                scene::EntityHandle display = stage.FindEntity(m_displayId);
+                scene::EntityHandle sun = stage.FindEntity(m_sunId);
+                if (!stage.IsValid(display) || !stage.IsValid(sun))
                 {
-                    m_display = stage.CreateEntity(u8"ThumbCollision");
-                    meshes->Add(m_display);
-                    m_sun = stage.CreateEntity(u8"ThumbCollisionSun");
+                    display = stage.CreateEntity(u8"ThumbCollision");
+                    m_displayId = stage.GetEntityId(display);
+                    meshes->Add(display);
+                    sun = stage.CreateEntity(u8"ThumbCollisionSun");
+                    m_sunId = stage.GetEntityId(sun);
                     Transform t;
                     t.rotation = Quaternion::FromAxisAngle(Float3{0, 1, 0}, 0.35f) *
                                  Quaternion::FromAxisAngle(Float3{1, 0, 0}, -1.05f);
-                    stage.SetLocalTransform(m_sun, t);
-                    engine::render::LightComponent& light = lights->Add(m_sun);
+                    stage.SetLocalTransform(sun, t);
+                    engine::render::LightComponent& light = lights->Add(sun);
                     light.castsShadows = false;
                 }
-                stage.SetActive(m_display, true);
-                stage.SetActive(m_sun, true);
-                return meshes->Edit(m_display);
+                stage.SetActive(display, true);
+                stage.SetActive(sun, true);
+                return meshes->Edit(display);
             }
 
-            scene::EntityHandle m_display{};
-            scene::EntityHandle m_sun{};
+            // The display entity and its light, by their ids: a plugin reload restores the stage
+            // by rebuilding its entities, which keeps their ids and not their handles.
+            Guid m_displayId;
+            Guid m_sunId;
             resource::Proxy<physics::CollisionShape> m_proxy;
             RefPtr<geometry::StaticMesh> m_mesh;
             RefPtr<materials::Material> m_material;

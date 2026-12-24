@@ -111,11 +111,12 @@ namespace editor
         {
             return;
         }
-        m_sphere = scenePtr->CreateEntity(u8"PreviewSphere");
+        const scene::EntityHandle sphere = scenePtr->CreateEntity(u8"PreviewSphere");
+        m_sphereId = scenePtr->GetEntityId(sphere);
         m_previewMesh = foundation::geometry::Primitives::Sphere(Allocator(), 1.0f, 48, 24);
         if (auto* meshes = scenePtr->GetSystem<engine::render::MeshComponentManager>())
         {
-            engine::render::MeshComponent& mc = meshes->Add(m_sphere);
+            engine::render::MeshComponent& mc = meshes->Add(sphere);
             mc.mesh = m_previewMesh.Get(); // direct override (runtime-built, not an asset)
         }
         const scene::EntityHandle sun = scenePtr->CreateEntity(u8"Sun");
@@ -189,7 +190,7 @@ namespace editor
     void ShaderEditorPage::UpdatePreview(const pipeline::ShaderCheck& check)
     {
         scene::Scene* scenePtr = m_pane && m_pane->Viewport() != nullptr ? m_pane->Viewport()->Scene() : nullptr;
-        if (!m_previewShader.IsHeld() || scenePtr == nullptr || !m_sphere.IsAssigned())
+        if (!m_previewShader.IsHeld() || scenePtr == nullptr || !scenePtr->FindEntity(m_sphereId).IsAssigned())
         {
             return;
         }
@@ -212,10 +213,28 @@ namespace editor
         m_previewMaterial = materials::MaterialFromSource(Allocator(), laidOut, name);
         if (auto* meshes = scenePtr->GetSystem<engine::render::MeshComponentManager>())
         {
-            if (engine::render::MeshComponent* mc = meshes->Edit(m_sphere))
+            if (engine::render::MeshComponent* mc = meshes->Edit(scenePtr->FindEntity(m_sphereId)))
             {
                 mc->SetMaterial(RefPtr<materials::Material>(m_previewMaterial.Get()));
             }
+        }
+    }
+
+    // The restore gave the preview sphere back without the mesh and material the page set on it
+    // directly: both set again.
+    void ShaderEditorPage::OnScenesRestored()
+    {
+        scene::Scene* scenePtr = m_pane && m_pane->Viewport() != nullptr ? m_pane->Viewport()->Scene() : nullptr;
+        auto* meshes = scenePtr != nullptr ? scenePtr->GetSystem<engine::render::MeshComponentManager>() : nullptr;
+        engine::render::MeshComponent* mc = meshes != nullptr ? meshes->Edit(scenePtr->FindEntity(m_sphereId)) : nullptr;
+        if (mc == nullptr)
+        {
+            return;
+        }
+        mc->mesh = m_previewMesh.Get();
+        if (m_previewMaterial)
+        {
+            mc->SetMaterial(RefPtr<materials::Material>(m_previewMaterial.Get()));
         }
     }
 

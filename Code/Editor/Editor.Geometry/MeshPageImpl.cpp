@@ -188,9 +188,10 @@ namespace editor
         scene::Scene* scenePtr = m_pane && m_pane->Viewport() != nullptr ? m_pane->Viewport()->Scene() : nullptr;
         if (scenePtr == nullptr)
             return;
-        m_entity = scenePtr->CreateEntity(u8"PreviewMesh");
+        const scene::EntityHandle entity = scenePtr->CreateEntity(u8"PreviewMesh");
+        m_entityId = scenePtr->GetEntityId(entity);
         if (auto* meshes = scenePtr->GetSystem<engine::render::MeshComponentManager>())
-            meshes->Add(m_entity); // mesh bound in BindMesh once the product resolves
+            meshes->Add(entity); // mesh bound in BindMesh once the product resolves
         const scene::EntityHandle sun = scenePtr->CreateEntity(u8"Sun");
         Transform t;
         t.rotation = Quaternion::FromAxisAngle(Float3{0, 1, 0}, 0.35f) * Quaternion::FromAxisAngle(Float3{1, 0, 0}, -1.05f);
@@ -323,7 +324,7 @@ namespace editor
     {
         scene::Scene* scenePtr = m_pane && m_pane->Viewport() != nullptr ? m_pane->Viewport()->Scene() : nullptr;
         auto* meshes = scenePtr ? scenePtr->GetSystem<engine::render::MeshComponentManager>() : nullptr;
-        engine::render::MeshComponent* mc = meshes != nullptr ? meshes->Edit(m_entity) : nullptr;
+        engine::render::MeshComponent* mc = meshes != nullptr ? meshes->Edit(scenePtr->FindEntity(m_entityId)) : nullptr;
         if (mc == nullptr)
             return;
         mc->mesh.SetId(Guid{});
@@ -335,6 +336,10 @@ namespace editor
         ApplyPreviewMaterial();
     }
 
+    // The restore gave the preview entity back without the product, the LOD or the material the
+    // page set on it directly: all three set again.
+    void MeshEditorPage::OnScenesRestored() { PointComponentAtMesh(m_meshProxy ? m_meshProxy.Get() : nullptr); }
+
     void MeshEditorPage::SetPreviewLod(i32 lod)
     {
         m_previewForceLod = lod;
@@ -345,7 +350,7 @@ namespace editor
     {
         scene::Scene* scenePtr = m_pane && m_pane->Viewport() != nullptr ? m_pane->Viewport()->Scene() : nullptr;
         auto* meshes = scenePtr ? scenePtr->GetSystem<engine::render::MeshComponentManager>() : nullptr;
-        if (engine::render::MeshComponent* mc = meshes != nullptr ? meshes->Edit(m_entity) : nullptr)
+        if (engine::render::MeshComponent* mc = meshes != nullptr ? meshes->Edit(scenePtr->FindEntity(m_entityId)) : nullptr)
             mc->forceLod = m_previewForceLod;
     }
 
@@ -353,7 +358,7 @@ namespace editor
     {
         scene::Scene* scenePtr = m_pane && m_pane->Viewport() != nullptr ? m_pane->Viewport()->Scene() : nullptr;
         auto* meshes = scenePtr ? scenePtr->GetSystem<engine::render::MeshComponentManager>() : nullptr;
-        engine::render::MeshComponent* mc = meshes != nullptr ? meshes->Edit(m_entity) : nullptr;
+        engine::render::MeshComponent* mc = meshes != nullptr ? meshes->Edit(scenePtr->FindEntity(m_entityId)) : nullptr;
         if (mc == nullptr)
             return;
         materials::Material* picked = m_previewMaterial ? m_previewMaterial.Get() : nullptr;

@@ -122,6 +122,9 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 - Export: a pruned export from a clean cache ships the project's scripts; no scene names a script,
   so the reachable cook left them out.
+- Editor: after Reload Plugins, the mesh, material, shader, particle effect and terrain pages keep
+  their preview drawing and following edits; the reload rebuilt their preview scenes, and the
+  pages lost track of the entity they showed.
 - Editor: a file under Code/ that is no asset (a project's .csproj) opens with its text filling the
   page; the page was blank, its editor laid out a few pixels tall.
 - Editor: a build from an outside editor no longer turns its generated sources into assets, nor

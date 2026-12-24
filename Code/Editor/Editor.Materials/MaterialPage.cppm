@@ -118,6 +118,7 @@ export namespace editor
         void OnUpdate(runtime::IApplicationHost& host, f32 dt) override;
         void OnRenderWindow(runtime::IApplicationHost&, foundation::graphics::FrameContext& frame) override;
         void OnClose() override;
+        void OnScenesRestored() override;
 
         /// The rows' sections: the material's (shader, pipeline state), its properties, its textures.
         [[nodiscard]] foundation::gui::PropertyBag& MaterialRows() noexcept { return *m_materialRows; }
@@ -252,7 +253,9 @@ export namespace editor
         bool m_inGesture = false;
         Array<byte> m_gestureBefore;
 
-        scene::EntityHandle m_shape;
+        // The preview shape entity, by its id: a plugin reload restores the preview scene by
+        // rebuilding its entities, which keeps their ids and not their handles.
+        Guid m_shapeId;
         RefPtr<foundation::geometry::StaticMesh> m_previewMesh;
         RefPtr<materials::Material> m_previewMaterial;
         u32 m_previewShape = 0;

@@ -70,6 +70,7 @@ export namespace terrain
         void OnUpdate(foundation::runtime::IApplicationHost& host, f32 dt) override;
         void OnRenderWindow(foundation::runtime::IApplicationHost&, foundation::graphics::FrameContext& frame) override;
         void OnClose() override;
+        void OnScenesRestored() override;
 
         /// The row sections: the terrain, its base layer and its paint layers.
         [[nodiscard]] foundation::gui::PropertyBag& TerrainRows() noexcept { return *m_terrainRows; }
@@ -108,7 +109,9 @@ export namespace terrain
         UniquePtr<foundation::gui::PropertyBag> m_layerRows;
         RefPtr<foundation::gui::ToolMenuButton> m_splat;
         UniquePtr<app::PreviewPane> m_pane;
-        foundation::scene::EntityHandle m_entity;
+        // The preview terrain entity, by its id: a plugin reload restores the preview scene by
+        // rebuilding its entities, which keeps their ids and not their handles.
+        Guid m_entityId;
         foundation::resource::Proxy<terrain::TerrainResource> m_product; // the cooked terrain (follows reloads)
         const void* m_shownProduct = nullptr;                            // the product the preview and facts show
     };

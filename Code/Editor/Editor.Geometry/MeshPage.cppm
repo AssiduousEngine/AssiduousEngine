@@ -56,6 +56,7 @@ export namespace editor
         void OnUpdate(runtime::IApplicationHost& host, f32 dt) override;
         void OnRenderWindow(runtime::IApplicationHost&, foundation::graphics::FrameContext& frame) override;
         void OnClose() override;
+        void OnScenesRestored() override;
 
         /// The preview's material (nil: the neutral default), kept with the project per asset.
         void SetPreviewMaterial(const Guid& picked);
@@ -90,7 +91,9 @@ export namespace editor
         UniquePtr<app::PreviewPane> m_pane;
         RefPtr<app::AssetPickerSlot> m_materialSlot; // on the preview bar
         RefPtr<foundation::gui::ComboBox> m_lod;     // on the preview bar: a chain's levels
-        scene::EntityHandle m_entity;                // the preview mesh entity
+        // The preview mesh entity, by its id: a plugin reload restores the preview scene by
+        // rebuilding its entities, which keeps their ids and not their handles.
+        Guid m_entityId;
         RefPtr<materials::Material> m_defaultMaterial;
         resource::Proxy<materials::Material> m_previewMaterial; // chosen override (null = default)
         Guid m_previewMaterialId;

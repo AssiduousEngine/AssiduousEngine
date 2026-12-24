@@ -85,6 +85,7 @@ export namespace particles
         void OnUpdate(foundation::runtime::IApplicationHost& host, f32 dt) override;
         void OnRenderWindow(foundation::runtime::IApplicationHost&, foundation::graphics::FrameContext& frame) override;
         void OnClose() override;
+        void OnScenesRestored() override;
 
         // === IPlaybackPage: the preview's transport ===
         [[nodiscard]] bool CanPlay() const override;
@@ -157,7 +158,9 @@ export namespace particles
         RefPtr<foundation::gui::Menu> m_rowMenu; // a tree row's context menu
 
         UniquePtr<app::PreviewPane> m_pane;
-        foundation::scene::EntityHandle m_emitter;
+        // The preview emitter entity, by its id: a plugin reload restores the preview scene by
+        // rebuilding its entities, which keeps their ids and not their handles.
+        Guid m_emitterId;
         RefPtr<foundation::core::Object> m_previewResources; // the effect's references bound, for the preview's drawing
         Array<const void*> m_shape;        // the systems and modules the preview runs over
         Array<Guid> m_bindings;            // what they draw with, as last bound

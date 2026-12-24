@@ -513,9 +513,10 @@ namespace terrain
         scene::Scene* scenePtr = m_pane && m_pane->Viewport() != nullptr ? m_pane->Viewport()->Scene() : nullptr;
         if (scenePtr == nullptr)
             return;
-        m_entity = scenePtr->CreateEntity(u8"PreviewTerrain");
+        const scene::EntityHandle entity = scenePtr->CreateEntity(u8"PreviewTerrain");
+        m_entityId = scenePtr->GetEntityId(entity);
         if (auto* terrains = scenePtr->GetSystem<terrain::TerrainComponentManager>())
-            terrains->Add(m_entity); // assigned its terrain once the product resolves
+            terrains->Add(entity); // assigned its terrain once the product resolves
         const scene::EntityHandle sun = scenePtr->CreateEntity(u8"Sun");
         Transform t;
         t.rotation = Quaternion::FromAxisAngle(Float3{0, 1, 0}, 0.5f) * Quaternion::FromAxisAngle(Float3{1, 0, 0}, -0.9f);
@@ -528,11 +529,14 @@ namespace terrain
         }
     }
 
+    // The restore gave the preview entity back without the product the page set on it directly.
+    void TerrainEditorPage::OnScenesRestored() { PointPreviewAt(m_product ? m_product.Get() : nullptr); }
+
     void TerrainEditorPage::PointPreviewAt(terrain::TerrainResource* product)
     {
         scene::Scene* scenePtr = m_pane && m_pane->Viewport() != nullptr ? m_pane->Viewport()->Scene() : nullptr;
         auto* terrains = scenePtr != nullptr ? scenePtr->GetSystem<terrain::TerrainComponentManager>() : nullptr;
-        terrain::TerrainComponent* component = terrains != nullptr ? terrains->Edit(m_entity) : nullptr;
+        terrain::TerrainComponent* component = terrains != nullptr ? terrains->Edit(scenePtr->FindEntity(m_entityId)) : nullptr;
         if (component == nullptr)
             return;
         component->terrain.SetId(Guid{});

@@ -301,6 +301,8 @@ export namespace editor::app
             for (SceneBracket& b : brackets) // after the plugins, so their components rehydrate
                 if (!b.snapshot->Restore(*b.scene, m_resources.Get()).IsOk())
                     LOG_ERROR(u8"Editor", u8"plugin reload: scene '{}' failed to restore", b.scene->Name());
+            for (const UniquePtr<editor::EditorPage>& open : context.OpenPages())
+                open->OnScenesRestored();
             const foundation::runtime::PluginHost* plugins = context.Plugins();
             const bool refused = plugins == nullptr || !plugins->Report().refused.IsEmpty();
             context.Notify(refused ? editor::NoticeKind::Warning : editor::NoticeKind::Success,
