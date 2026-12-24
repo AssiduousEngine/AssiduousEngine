@@ -613,10 +613,10 @@ export namespace editor
                                                    const Array<ExportRoot>& seeds,
                                                    const SceneReferenceScanner& scanner);
 
-    /// Cooks and computes the reachable closure with one CookDriver: PlanFor(planRoots) yields the
-    /// closure (asset to asset), and when `cook` is set, Execute cooks only that set, so only what
-    /// ships is cooked. Fills stats.cooked, stats.cookFailed and `outReachable` (the full closure's
-    /// guids).
+    /// Cooks and computes the reachable closure with one CookDriver: PlanFor(planRoots and every
+    /// code record, which ships whole) yields the closure (asset to asset), and when `cook` is set,
+    /// Execute cooks only that set, so only what ships is cooked. Fills stats.cooked,
+    /// stats.cookFailed and `outReachable` (the full closure's guids).
     [[nodiscard]] Status CookReachable(EditorProject& project, BuilderRegistry& builders,
                                        Span<const Guid> planRoots, bool cook, bool rebuild,
                                        ExportStats& stats, Array<Guid>& outReachable,

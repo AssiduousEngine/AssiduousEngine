@@ -2173,6 +2173,46 @@ TEST_CASE("export: EditorExportSettings round-trips through the editor settings 
     NukeTree(dir.AsView());
 }
 
+#if defined(HAS_PLUGIN_ANGELSCRIPT) || defined(HAS_PLUGIN_LUAU)
+TEST_CASE("export: a pruned export from a clean cache cooks the project's code, which no root names")
+{
+    namespace script = foundation::script;
+    RegisterScriptExportDeps();
+    const ScriptSample sample = FirstScriptSample();
+    const String projectDir = TempDir(u8"scratch_pruned_code_proj");
+    NukeTree(projectDir.AsView());
+    REQUIRE(editor::EditorProject::Create(DefaultAllocator(), projectDir.AsView(), u8"PrunedCode", {}, {}).IsOk());
+    UniquePtr<editor::EditorProject> project = editor::EditorProject::Open(DefaultAllocator(), projectDir.AsView());
+    REQUIRE(static_cast<bool>(project));
+    const String file = project->SourceFile(PathJoin(pipeline::kCodeGroup, sample.file).AsView());
+    REQUIRE(CreateDirectories(PathParent(file.AsView())));
+    REQUIRE(WriteFile(file.AsView(),
+                      Span<const byte>(reinterpret_cast<const byte*>(sample.source.Data()), sample.source.Size()))
+                .IsOk());
+
+    pipeline::BuilderRegistry builders{DefaultAllocator()};
+    builders.Register(UniquePtr<pipeline::IAssetBuilder>(DefaultAllocator().New<pipeline::ScriptClassBuilder>(),
+                                                         DefaultAllocator()));
+
+    // No root names the class: a behavior is named by its key, never by an asset reference.
+    editor::ExportStats stats;
+    Array<Guid> reachable;
+    REQUIRE(editor::CookReachable(*project, builders, Span<const Guid>(), /*cook*/ true, /*rebuild*/ false, stats,
+                                  reachable)
+                .IsOk());
+    const Guid classId = script::BehaviorClassId(sample.language, sample.file);
+    bool reached = false;
+    for (const Guid& id : reachable)
+    {
+        reached = reached || (id == classId);
+    }
+    CHECK(reached);
+    CHECK(stats.cooked >= 1u);
+    project.Reset();
+    NukeTree(projectDir.AsView());
+}
+#endif // HAS_PLUGIN_ANGELSCRIPT || HAS_PLUGIN_LUAU
+
 TEST_CASE("export: an asset the game uses whose source does not read stops the export")
 {
     pipeline::RegisterMeshAssets();

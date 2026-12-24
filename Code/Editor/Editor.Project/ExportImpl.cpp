@@ -505,8 +505,22 @@ namespace editor
         JobSystem jobs(editor::EditorRootAllocator()); // export tool root
         CookDriver driver(editor::EditorRootAllocator(), project.SourceDb(), project.CookedDb(),
                           builders, &sourcesMount, &cacheMount, &jobs);
-        driver.SetCode(project.ListCode());
-        CookPlan plan = driver.PlanFor(planRoots, rebuild);
+        // The code is a root of its own: it ships whole (ExportContent), and nothing in the content
+        // names its products (a behavior is named by its key), so a walk from the roots alone
+        // plans none of it and a clean cache would ship no code.
+        Array<pipeline::CodeRecord> code = project.ListCode();
+        Array<Guid> roots;
+        roots.Reserve(planRoots.Size() + code.Size());
+        for (const Guid& id : planRoots)
+        {
+            roots.PushBack(id);
+        }
+        for (const pipeline::CodeRecord& record : code)
+        {
+            roots.PushBack(record.id);
+        }
+        driver.SetCode(Move(code));
+        CookPlan plan = driver.PlanFor(Span<const Guid>(roots.Data(), roots.Size()), rebuild);
         outReachable = plan.reachable;
         if (plan.unreadable > 0)
         {
