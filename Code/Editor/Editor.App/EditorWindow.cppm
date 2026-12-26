@@ -372,6 +372,13 @@ export namespace editor::app
             if (m_host)
                 m_host->LayOutChanges();
         }
+        /// This frame's pointer to the hosted contents (the Game tabs, the viewports), before the
+        /// runs read it (see GuiHost::RouteContentInput).
+        void RouteContentInput()
+        {
+            if (m_host)
+                m_host->RouteContentInput();
+        }
         /// Draws the GUI into `frame`'s window (the main window or a floating panel's).
         void Render(foundation::graphics::FrameContext& frame)
         {

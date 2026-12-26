@@ -120,6 +120,8 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- Editor: a game in a Game tab sees each mouse move once. It read the pointer before the editor
+  routed it, so every move arrived again at the last frame's place and hover flickered at edges.
 - Export: a pruned export from a clean cache ships the project's scripts; no scene names a script,
   so the reachable cook left them out.
 - Editor: after Reload Plugins, the mesh, material, shader, particle effect and terrain pages keep

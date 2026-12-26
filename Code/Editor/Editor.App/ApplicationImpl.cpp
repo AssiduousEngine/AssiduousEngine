@@ -1549,6 +1549,13 @@ namespace editor::app
                 m_manager->Tick(); // the Samples tab's fetches and downloads, which go on while a project is open
         }
 
+        // The pointer to the Game tabs and viewports before the runs read it: their GUI pumps in
+        // BeginFrame, and the window's own routing comes after the runs, with the GUI.
+        {
+            PROFILE_SCOPE("Editor.ContentInput");
+            m_window.RouteContentInput();
+        }
+
         // The embedded runtime's frame first (fixed steps in BeginFrame, interpolation in Update):
         // pages then read fresh state. EndFrame closes after the scene bracket (OnRenderWindow).
         if (m_embeddedApp)

@@ -723,7 +723,12 @@ namespace
             if (input != nullptr && windowId != 0)
                 m_surface = MakeUnique<shell::InputSurface>(DefaultAllocator(), input, windowId, ContentFit{});
         }
-        void Place(Rectangle, Rectangle, Float2) override {}
+        // Its content is its node's pixels, one to one.
+        void Place(Rectangle pixels, Rectangle, Float2) override
+        {
+            if (m_surface)
+                m_surface->SetFit(ContentFit{pixels, Float2{pixels.width, pixels.height}});
+        }
         void Record(rhi::CommandEncoder&, i32) override {}
         shell::InputSurface* HostedSurface() override { return m_surface.Get(); }
 
@@ -762,6 +767,58 @@ TEST_CASE("gui.hosting: content whose node is not shown (a page behind another t
 
     bed.host->RemoveContent(second);
     bed.host->RemoveContent(first);
+}
+
+// The editor ticks its runs before its GUI, and a run's GUI reads the pointer as it begins. Routed
+// first, a hosted content reads where the pointer is this frame, where the frame's steps are, and
+// not where the last frame's routing left it (its GUI then saw every move twice, the second time
+// back where it had been).
+TEST_CASE("gui.hosting: content routed before the update reads this frame's pointer")
+{
+    DrivenShell shellDriven;
+    UniquePtr<graphics::GraphicsDevice> device = graphics::CreateNullGraphicsDevice(2).Value();
+    rhi::ShaderModuleHandle vs = MakeModule(*device->Raw());
+    rhi::ShaderModuleHandle fs = MakeModule(*device->Raw());
+    {
+        UniquePtr<graphics::RenderWindow> main = device->CreateRenderWindow(*shellDriven.MainWindow(), graphics::RenderWindowDesc{}).Value();
+        VgShaderSet shaders;
+        shaders.Vertex = vs;
+        shaders.Fragment = fs;
+        UniquePtr<GuiHost> host = MakeUnique<GuiHost>(DefaultAllocator(), DefaultAllocator(), *device, shellDriven, nullptr, shaders);
+        RefPtr<SceneRoot> root = MakeRef<SceneRoot>(DefaultAllocator(), host->ContextRef());
+        RefPtr<Panel> panel = MakeRef<Panel>(DefaultAllocator());
+        panel->EditLayoutStyle([](LayoutStyle& s) {
+            s.Width = LayoutLength::Px(200.0f);
+            s.Height = LayoutLength::Px(100.0f);
+        });
+        root->AddChild(panel.Get());
+        SurfaceContent content(*panel);
+        host->AttachWindow(*main, root);
+        host->AddContent(content);
+        DrivenMouse& mouse = shellDriven.input.mouse;
+        const u32 mainId = main->Window().Id();
+        shellDriven.input.hover = mainId;
+        mouse.window = mainId;
+        mouse.x = 50.0f;
+        mouse.y = 40.0f;
+        host->Update(1.0f / 60.0f);
+        device->AdvanceFrame();
+        shell::InputSurface* surface = content.HostedSurface();
+        REQUIRE(surface != nullptr);
+        CHECK(surface->ContentMouse() == Float2{50.0f, 40.0f});
+
+        // The next frame's move, read before the host's update: where the surface's mouse reads
+        // its position, and where the move step is.
+        mouse.x = 80.0f;
+        host->RouteContentInput();
+        CHECK(surface->ContentMouse() == Float2{80.0f, 40.0f});
+
+        host->RemoveContent(content);
+        host->DetachWindow(*main);
+        host.Reset();
+    }
+    device->Raw()->DestroyShaderModule(fs);
+    device->Raw()->DestroyShaderModule(vs);
 }
 
 // An application changes its GUI between the host's Update and the draw (the editor's pages run
