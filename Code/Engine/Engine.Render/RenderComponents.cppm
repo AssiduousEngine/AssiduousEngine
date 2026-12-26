@@ -24,6 +24,7 @@ import foundation.geometry;
 import foundation.materials;
 import foundation.rhi; // rhi::TextureView (a SpriteComponent references a texture to draw)
 import foundation.texture.resource; // texture::Texture (cooked product behind sprite and decal texture refs)
+import foundation.sprites;          // sprites::SpriteClipEvent (the events an animator passes)
 import foundation.sprites.resource; // sprites::SpriteAtlas (the frames a sprite draws)
 import foundation.render; // SkySnapshot, SkyMode (snapshot layer; render.subsystem depends on render)
 import foundation.script.facades; // script::Entity, Scene and CurrentRunResources (the SceneRender handle)
@@ -700,6 +701,80 @@ export namespace engine::render
     {
     public:
         DecalComponentManager() : scene::SerializableComponentManager<DecalComponent>(u8"decal") {}
+    };
+
+    // The entity events a sprite animator posts to its scene (Scene::PostEntityEvent), which an
+    // entity's listeners hear by name: a clip event it passed, with the event's name and the
+    // clip's, and a clip played once that ended, with the clip's name.
+    inline constexpr StringView kSpriteClipEvent = u8"spriteEvent";
+    inline constexpr StringView kSpriteFinishedEvent = u8"spriteFinished";
+
+    // Where a sprite animator is in its clip.
+    enum class SpriteAnimatorState : u8
+    {
+        Idle,    // nothing playing: never started, or stopped
+        Playing,
+        Ended,   // a clip played once reached its end and holds its last frame
+    };
+
+    // Plays a clip of its sprite's atlas: each frame the clip shows becomes the sprite's frame, the
+    // clip's events go to the entity as they pass, and a clip played once tells the entity it ended.
+    struct SpriteAnimatorComponent
+    {
+        String clip;        // the atlas clip played when the scene starts, and by Play without a name
+        f32 speed = 1.0f;   // how fast the clip runs: one as authored, two twice as fast
+        bool playOnStart = true;
+
+        // Runtime only, never saved.
+        String playing;     // the clip playing now, which Play may have changed
+        f32 time = 0.0f;    // seconds into the playing clip
+        SpriteAnimatorState state = SpriteAnimatorState::Idle;
+        bool started = false; // whether the start's play has been made
+    };
+
+    inline void Serialize(ISerializer& ar, SpriteAnimatorComponent& c)
+    {
+        foundation::core::Serialize(ar, "clip", c.clip);
+        foundation::core::Serialize(ar, "speed", c.speed);
+        foundation::core::Serialize(ar, "playOnStart", c.playOnStart);
+    }
+
+    // The pool of sprite animators, which plays each one's clip on its entity's sprite. A clip
+    // plays only while the scene simulates, so an editor's still scene keeps the frame its sprite
+    // was given. An animator waits while its sprite's atlas loads; one whose atlas has no clip of
+    // the name says so once and stops.
+    class SpriteAnimatorComponentManager final : public scene::SerializableComponentManager<SpriteAnimatorComponent>
+    {
+    public:
+        SpriteAnimatorComponentManager()
+            : scene::SerializableComponentManager<SpriteAnimatorComponent>(u8"spriteAnimator")
+        {
+        }
+
+        /// Plays `clip` of the sprite's atlas from its start, or the animator's own clip when none
+        /// is named. Playing the clip already playing starts it over.
+        void Play(scene::EntityHandle entity, StringView clip = {});
+        /// Stops where it is, the sprite keeping the frame it shows.
+        void Stop(scene::EntityHandle entity);
+        [[nodiscard]] bool IsPlaying(scene::EntityHandle entity) const
+        {
+            return StateOf(entity) == SpriteAnimatorState::Playing;
+        }
+        /// Whether a clip played once has reached its end.
+        [[nodiscard]] bool HasEnded(scene::EntityHandle entity) const { return StateOf(entity) == SpriteAnimatorState::Ended; }
+        /// The clip playing or last played; empty when none has.
+        [[nodiscard]] StringView PlayingClip(scene::EntityHandle entity) const;
+        [[nodiscard]] SpriteAnimatorState StateOf(scene::EntityHandle entity) const;
+
+        void OnSceneCreate(scene::Scene& scene) override { m_scene = &scene; }
+        void OnUpdate(scene::ScenePhase phase, f32 deltaTime) override;
+
+    private:
+        void Tick(SpriteComponentManager& sprites, SpriteAnimatorComponent& animator, scene::EntityHandle owner, f32 deltaTime);
+
+        scene::Scene* m_scene = nullptr;
+        Array<const foundation::sprites::SpriteClipEvent*> m_passed;
+        HashSet<String> m_warned; // the clip names already said to be missing
     };
     // Claims on something one per scene that several holders may want at once (the view's
     // camera, its fade), each a value. Of the claims held, the highest `order` wins (a sequence's

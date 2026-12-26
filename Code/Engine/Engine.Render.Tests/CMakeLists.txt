@@ -12,7 +12,8 @@ add_executable(Engine.Render.Tests
     FadeTests.cpp
     MeshSceneFeederTests.cpp
     MaterialTrackTests.cpp
-    SpriteAtlasExtractTests.cpp)
+    SpriteAtlasExtractTests.cpp
+    SpriteAnimatorTests.cpp)
 
 target_link_libraries(Engine.Render.Tests PRIVATE
     Engine::Render Foundation::Geometry.Resource Foundation::Materials.Resource Foundation::Scene.Resource

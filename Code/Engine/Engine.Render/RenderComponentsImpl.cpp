@@ -529,6 +529,18 @@ namespace engine::render
             .Property<&SpriteComponent::visible>("visible");
     }
 
+    REFLECT_VALUE(SpriteAnimatorComponent, "rtti::engine::render")
+    {
+        builder.Attribute("displayName", String(u8"Sprite Animator"))
+            .Attribute("category", String(u8"Rendering"))
+            .Attribute("description", String(u8"Plays a clip of the sprite's atlas, raising the clip's events and its end."))
+            .Apply(&foundation::script::ComponentMethods<SpriteAnimatorComponent>)
+            .Property<&SpriteAnimatorComponent::clip>("clip")
+            .Property<&SpriteAnimatorComponent::speed>("speed")
+            .Property<&SpriteAnimatorComponent::playOnStart>("playOnStart")
+            .PropAttribute("displayName", String(u8"Play on Start"));
+    }
+
     REFLECT_VALUE(DecalComponent, "rtti::engine::render")
     {
         builder.Attribute("displayName", String(u8"Decal"))
@@ -1002,6 +1014,7 @@ namespace engine::render
             RttiRegisterValue_CameraComponent();
             RttiRegisterValue_LightComponent();
             RttiRegisterValue_SpriteComponent();
+            RttiRegisterValue_SpriteAnimatorComponent();
             RttiRegisterValue_DecalComponent();
             RttiRegisterValue_ReflectionProbeComponent();
             RegisterRenderSequenceTracks(); // a sequence's camera cuts

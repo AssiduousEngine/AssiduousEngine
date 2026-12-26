@@ -17,6 +17,7 @@ target_sources(Engine.Render
         MeshSceneFeederImpl.cpp    # out-of-line MeshSceneFeeder defs (see MeshSceneFeeder.cppm)
         RenderSequenceImpl.cpp     # the camera cut track (see RenderSequence.cppm)
         MaterialTargetSourceImpl.cpp # the material track source (see MaterialTargetSource.cppm)
+        SpriteAnimatorImpl.cpp     # the sprite animator's controls and tick (see RenderComponents.cppm)
     PUBLIC
         FILE_SET render_subsystem_modules TYPE CXX_MODULES FILES
             RenderComponents.cppm
