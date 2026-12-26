@@ -9,6 +9,8 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Added
 
+- Scripting: `scene.sequences.playPath(path)` and `makePath(path)` play a sequence named by its
+  content path, as the project shows it.
 - Editor: the Assets panel browses the project's code as it is on disk, as it browses Content: a
   Code node first and a Plugins node for the project's own plugin packages, their folders in the
   tree and a folder's folders and files on the right, with the breadcrumb and the search. A file

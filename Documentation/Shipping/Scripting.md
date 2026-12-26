@@ -210,6 +210,10 @@ plays them:
   `make(sequence, finish)`) returns its play, not started; `bind(name, entity)` fills each part;
   `start()` starts it at time 0 with them filled. `play()` is `make` and `start` at once, for a
   sequence with no parts, since a part bound after the start misses time 0 (and is warned of).
+- `scene.sequences.playPath(path)` and `makePath(path)` (each with `finish` too) do the same for the
+  sequence at its content path (`"Cutscenes/Intro"`), as the project names it. A path that names no
+  sequence gives an ended play and is warned of once. An export that keeps only what scenes reach
+  ships a sequence named only by its path when it is flagged Always Export.
 - On the play: `bind(name, entity)` fills a name, during the play too (an actor spawned for the
   scene); `pause()`, `resume()` (also what lets a hold go), `seek(time)`, `setSpeed(speed)`,
   `stop()`, `time()`, `duration()`, `isPlaying()`, `isHeld()`, and `id()`. A play that has ended is

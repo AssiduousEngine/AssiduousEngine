@@ -246,3 +246,33 @@ TEST_CASE("sequences: a Luau behavior plays a sequence and hears its notices")
     CHECK(s.warnings.lines.IsEmpty()); // bound before it started: no part was found empty
 }
 #endif
+
+#if defined(HAS_PLUGIN_LUAU)
+// The same named by its content path, as the project shows it: a path that names no sequence gives
+// an ended play, numbered 0.
+TEST_CASE("sequences: a Luau behavior plays a sequence named by its path")
+{
+    SequenceScene s;
+    const scene::EntityHandle actor = s.scene.CreateEntity(u8"actor");
+    s.Attach(actor, u8"luau",
+             u8"Director = EntityBehavior.class()\n"
+             u8"function Director.new(entity) return setmetatable({ entity = entity }, Director) end\n"
+             u8"function Director:onStart()\n"
+             u8"    self.missing = self.entity.scene.sequences:playPath(\"nowhere\"):id()\n"
+             u8"    self.play = self.entity.scene.sequences:makePath(\"walk\")\n"
+             u8"    self.play:bind(\"Actor\", self.entity)\n"
+             u8"    self.play:start()\n"
+             u8"end\n"
+             u8"function Director:onSequenceEvent(notice)\n"
+             u8"    if notice.play == self.play:id() then self.entity:setName(notice.name .. \" \" .. notice.value) end\n"
+             u8"end\n"
+             u8"function Director:onSequenceFinished(notice)\n"
+             u8"    if notice.play == self.play:id() and self.missing == 0 then\n"
+             u8"        self.entity:setName(self.entity:name() .. \" done\")\n"
+             u8"    end\n"
+             u8"end\n");
+    s.Run();
+    CHECK(s.scene.GetEntityName(actor) == StringView(u8"cue gate done"));
+    CHECK(s.scene.GetLocalTransform(actor).position.x == doctest::Approx(10.0f));
+}
+#endif

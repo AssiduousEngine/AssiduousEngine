@@ -215,6 +215,12 @@ export namespace engine::sequence
         /// time 0 with them filled.
         [[nodiscard]] SequencePlayHandle make(Guid sequence) const;
         [[nodiscard]] SequencePlayHandle make(Guid sequence, String finish) const;
+        /// play and make of the sequence at content path `path` ("Cutscenes/Intro"), as the project
+        /// names it; an ended play when the path names no sequence, which is said once.
+        [[nodiscard]] SequencePlayHandle playPath(String path) const;
+        [[nodiscard]] SequencePlayHandle playPath(String path, String finish) const;
+        [[nodiscard]] SequencePlayHandle makePath(String path) const;
+        [[nodiscard]] SequencePlayHandle makePath(String path, String finish) const;
         void stopAll() const;
         /// The play `entity`'s sequence component is running, or an ended one when it runs none.
         [[nodiscard]] SequencePlayHandle of(foundation::script::Entity entity) const;

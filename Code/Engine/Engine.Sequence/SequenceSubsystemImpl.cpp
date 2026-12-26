@@ -513,6 +513,27 @@ namespace engine::sequence
         return handle;
     }
 
+    SequencePlayHandle SceneSequencesFacade::playPath(String path) const { return playPath(Move(path), String(u8"release")); }
+
+    SequencePlayHandle SceneSequencesFacade::playPath(String path, String finish) const
+    {
+        const SequencePlayHandle handle = makePath(Move(path), Move(finish));
+        (void)handle.start();
+        return handle;
+    }
+
+    SequencePlayHandle SceneSequencesFacade::makePath(String path) const { return makePath(Move(path), String(u8"release")); }
+
+    SequencePlayHandle SceneSequencesFacade::makePath(String path, String finish) const
+    {
+        foundation::resource::ResourceManager* resources = foundation::script::CurrentRunResources();
+        if (resources == nullptr || !resources->Find<foundation::sequence::SequenceResource>(path.AsView()))
+        {
+            return SequencePlayHandle{};
+        }
+        return make(resources->IdAt(path.AsView()), Move(finish));
+    }
+
     SequencePlayHandle SceneSequencesFacade::of(foundation::script::Entity entity) const
     {
         SequencePlayHandle handle;
@@ -578,6 +599,14 @@ namespace engine::sequence
             "make", {"sequence"});
         builder.Method<static_cast<SequencePlayHandle (SceneSequencesFacade::*)(Guid, String) const>(&SceneSequencesFacade::make)>(
             "make", {"sequence", "finish"});
+        builder.Method<static_cast<SequencePlayHandle (SceneSequencesFacade::*)(String) const>(&SceneSequencesFacade::playPath)>(
+            "playPath", {"path"});
+        builder.Method<static_cast<SequencePlayHandle (SceneSequencesFacade::*)(String, String) const>(&SceneSequencesFacade::playPath)>(
+            "playPath", {"path", "finish"});
+        builder.Method<static_cast<SequencePlayHandle (SceneSequencesFacade::*)(String) const>(&SceneSequencesFacade::makePath)>(
+            "makePath", {"path"});
+        builder.Method<static_cast<SequencePlayHandle (SceneSequencesFacade::*)(String, String) const>(&SceneSequencesFacade::makePath)>(
+            "makePath", {"path", "finish"});
         builder.Method<&SceneSequencesFacade::stopAll>("stopAll");
         builder.Method<&SceneSequencesFacade::of>("of", {"entity"});
     }
