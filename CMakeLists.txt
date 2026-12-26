@@ -507,6 +507,7 @@ add_subdirectory(Code/Foundation/PropertyAnimation.Resource) # cooked property-c
 add_subdirectory(Code/Foundation/Sequence) # cutscene timelines: tracks bound by name, holds, the play that runs them
 add_subdirectory(Code/Foundation/Sequence.Resource) # cooked sequence resource, its loader and the nested sequence track
 add_subdirectory(Code/Foundation/Sprites) # a sprite sheet's frames and clips, the clip clock, the cocos2d sheet reader
+add_subdirectory(Code/Foundation/Sprites.Resource) # the cooked sprite atlas, its factory and the runtime atlas holding its texture
 add_subdirectory(Code/Foundation/Animation.Resource)
 add_subdirectory(Code/Foundation/Physics)   # the physics interface a backend implements (world, backends, shapes); the physics and physics_jolt plugins hold the rest
 add_subdirectory(Code/Foundation/Audio.Codec) # audio containers with no device: probe, decode, WAV, peaks
@@ -867,6 +868,7 @@ if(OPTION_BUILD_TESTS)
     util_test_suite(Code/Foundation/Sequence.Tests                  Foundation::Sequence)
     util_test_suite(Code/Foundation/Sequence.Resource.Tests         Foundation::Sequence.Resource)
     util_test_suite(Code/Foundation/Sprites.Tests                   Foundation::Sprites)
+    util_test_suite(Code/Foundation/Sprites.Resource.Tests          Foundation::Sprites.Resource)
     util_test_suite(Code/Foundation/Audio.Codec.Tests               Foundation::Audio.Codec)
     util_test_suite(Code/Plugins/Audio/Audio.Foundation.Tests       Plugins::Audio.Foundation)
     util_test_suite(Code/Foundation/Content.Tests                   Foundation::Content)
