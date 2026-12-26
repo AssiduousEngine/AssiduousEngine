@@ -273,6 +273,51 @@ export namespace editor::mcp
         // === The sequence ===
 
         /// The kind a name gives: a registered kind's type name or the name the editor shows.
+
+        /// What a key holds besides a curve's number: a rotation (`value` as [x, y, z, w], or
+        /// `degrees` as {yaw, pitch, roll}) and the key's own fields by name (an event's name and
+        /// value). Each is refused on a channel whose keys hold no such thing.
+        [[nodiscard]] static Result<bool, String> KeyOwnValue(sequence::SequenceTrack& track, usize channel, usize index, const JsonValue& edit)
+        {
+            const JsonValue value = edit.Get(u8"value");
+            const JsonValue degrees = edit.Get(u8"degrees");
+            if (value.IsArray() || degrees.IsObject())
+            {
+                Quaternion rotation;
+                if (value.IsArray())
+                {
+                    if (value.Count() != 4)
+                        return Err(String(u8"key: a rotation `value` is [x, y, z, w]"));
+                    for (usize i = 0; i < 4; ++i)
+                        if (!value.At(i).IsNumber())
+                            return Err(String(u8"key: a rotation `value` is [x, y, z, w]"));
+                    rotation = Quaternion{static_cast<f32>(value.At(0).AsNumber()), static_cast<f32>(value.At(1).AsNumber()),
+                                          static_cast<f32>(value.At(2).AsNumber()), static_cast<f32>(value.At(3).AsNumber())};
+                }
+                else
+                {
+                    const auto angle = [&degrees](StringView name)
+                    { return DegreesToRadians(static_cast<f32>(degrees.Get(name).IsNumber() ? degrees.Get(name).AsNumber() : 0.0)); };
+                    rotation = FromYawPitchRoll(angle(u8"yaw"), angle(u8"pitch"), angle(u8"roll"));
+                }
+                if (!track.SetKeyRotation(channel, index, rotation))
+                    return Err(String(u8"key: this channel's keys hold no rotation"));
+            }
+            const JsonValue fields = edit.Get(u8"fields");
+            if (fields.IsObject())
+            {
+                const Instance key = track.KeyFields(channel, index);
+                if (key.IsEmpty())
+                    return Err(String(u8"key: this channel's keys have no fields (give `value`)"));
+                for (const String& name : fields.Keys())
+                {
+                    Result<bool, String> set = SetPath(key, name.AsView(), fields.Get(name));
+                    if (!set.HasValue())
+                        return Err(Format(u8"key: {}", set.Error()));
+                }
+            }
+            return true;
+        }
         [[nodiscard]] static const TypeInfo* FindKind(StringView name)
         {
             for (const TypeInfo* kind : sequence::SequenceTrackKinds())
@@ -324,10 +369,32 @@ export namespace editor::mcp
                 {
                     Array<f32> times;
                     track.GetKeyTimes(c, times);
-                    for (const f32 t : times)
+                    for (usize i = 0; i < times.Size(); ++i)
                     {
                         JsonValue k = JsonValue::MakeObject();
-                        k.Set(u8"time", JsonValue::MakeNumber(t));
+                        k.Set(u8"time", JsonValue::MakeNumber(times[i]));
+                        Quaternion rotation;
+                        if (track.TryGetKeyRotation(c, i, rotation))
+                        {
+                            JsonValue value = JsonValue::MakeArray();
+                            value.Add(JsonValue::MakeNumber(rotation.x));
+                            value.Add(JsonValue::MakeNumber(rotation.y));
+                            value.Add(JsonValue::MakeNumber(rotation.z));
+                            value.Add(JsonValue::MakeNumber(rotation.w));
+                            k.Set(u8"value", Move(value));
+                            f32 yaw = 0.0f;
+                            f32 pitch = 0.0f;
+                            f32 roll = 0.0f;
+                            ToYawPitchRoll(rotation, yaw, pitch, roll);
+                            JsonValue degrees = JsonValue::MakeObject();
+                            degrees.Set(u8"yaw", JsonValue::MakeNumber(RadiansToDegrees(yaw)));
+                            degrees.Set(u8"pitch", JsonValue::MakeNumber(RadiansToDegrees(pitch)));
+                            degrees.Set(u8"roll", JsonValue::MakeNumber(RadiansToDegrees(roll)));
+                            k.Set(u8"degrees", Move(degrees));
+                        }
+                        const Instance fields = track.KeyFields(c, i);
+                        if (!fields.IsEmpty())
+                            k.Set(u8"fields", FieldsJson(fields));
                         keys.Add(Move(k));
                     }
                 }
@@ -618,6 +685,9 @@ export namespace editor::mcp
                     }
                     curve->ApplyTangentModes();
                 }
+                Result<bool, String> own = KeyOwnValue(*track.Value(), channel.Value(), static_cast<usize>(index), edit);
+                if (!own.HasValue())
+                    return Err(Move(own.Error()));
                 result.Set(u8"key", JsonValue::MakeNumber(index));
                 return true;
             }
@@ -754,7 +824,7 @@ export namespace editor::mcp
                 u8"default: a part's component; settings: the scene's settings, no part; or a plugin's), target (a "
                 u8"component's type name, as LightComponent, or Transform; a settings id such as environment), property (a path), valueKind "
                 u8"(Float, Float3, Color, Quat; Transform's are known)}; "
-                u8"remove_track {track}; key {track, channel (name or index; omit for one), time, value? (a curve's), interpolation? (Constant, Linear, Cubic), tangent? (Auto, Smooth, Flat, Broken)}; "
+                u8"remove_track {track}; key {track, channel (name or index; omit for one), time, value? (a curve's number, or a rotation channel's [x, y, z, w]), degrees? (a rotation as {yaw, pitch, roll}), fields? (the key's own fields by name: an event's name and value), interpolation? (Constant, Linear, Cubic), tangent? (Auto, Smooth, Flat, Broken)}; "
                 u8"remove_key {track, channel, time}; section {track, start, length?, fields? (the section's fields by "
                 u8"name: clip, offset, speed...)}; remove_section {track, section}; marker {time, name?, hold?}; "
                 u8"remove_marker {marker}; set {track, path (a field's path from sequence_read, or part), value}. "

@@ -181,5 +181,30 @@ TEST_CASE("integration.mcp: an agent authors a cutscene with sequence_edit and r
     CHECK(keys.At(1).Get(u8"interpolation").AsString() == StringView(u8"Constant"));
     bad.Set(u8"edits", Edits(u8"[{\"op\":\"key\",\"track\":3,\"time\":1,\"tangent\":\"Wobbly\"}]"));
     CHECK(Call(server, u8"sequence_edit", bad).text.AsView().Contains(u8"Auto, Smooth, Flat"));
+
+    // A rotation keyed by its value or by degrees, read back both ways; an event named and given
+    // its value with its key; a rotation on a channel of numbers is refused.
+    JsonValue turned = JsonValue::MakeObject();
+    turned.Set(u8"guid", JsonValue::MakeString(guid));
+    turned.Set(u8"edits", Edits(u8"[{\"op\":\"add_track\",\"kind\":\"Property\",\"part\":\"Hero\",\"target\":\"Transform\",\"property\":\"rotation\"},"
+                                u8"{\"op\":\"key\",\"track\":4,\"time\":0,\"value\":[0,0,0,1]},"
+                                u8"{\"op\":\"key\",\"track\":4,\"time\":1,\"degrees\":{\"yaw\":90,\"pitch\":0,\"roll\":0}},"
+                                u8"{\"op\":\"key\",\"track\":2,\"time\":0.5,\"fields\":{\"name\":\"door\",\"value\":\"open\"}}]"));
+    const Answer turn = Call(server, u8"sequence_edit", turned);
+    INFO(turn.text.AsView());
+    REQUIRE_FALSE(turn.error);
+    const JsonValue rotations = turn.value.Get(u8"tracks").At(4).Get(u8"channels").At(0).Get(u8"keys");
+    REQUIRE(rotations.Count() == 2);
+    CHECK(rotations.At(1).Get(u8"degrees").Get(u8"yaw").AsNumber() == doctest::Approx(90.0).epsilon(1e-3));
+    CHECK(rotations.At(1).Get(u8"value").At(1).AsNumber() == doctest::Approx(0.70710678).epsilon(1e-4));
+    const JsonValue events = turn.value.Get(u8"tracks").At(2).Get(u8"channels").At(0).Get(u8"keys");
+    JsonValue door;
+    for (i64 i = 0; i < events.Count(); ++i)
+        if (events.At(i).Get(u8"fields").Get(u8"name").AsString() == StringView(u8"door"))
+            door = events.At(i);
+    REQUIRE(door.IsObject());
+    CHECK(door.Get(u8"fields").Get(u8"value").AsString() == StringView(u8"open"));
+    bad.Set(u8"edits", Edits(u8"[{\"op\":\"key\",\"track\":0,\"channel\":\"x\",\"time\":1,\"value\":[0,0,0,1]}]"));
+    CHECK(Call(server, u8"sequence_edit", bad).text.AsView().Contains(u8"hold no rotation"));
     (void)RemoveDirectoryRecursive(u8"mcp_sequence");
 }

@@ -320,7 +320,31 @@ namespace foundation::sequence
         return !IsRotation(property) && channel < KeyChannelCount() ? &property.channels[channel] : nullptr;
     }
 
+    bool PropertySequenceTrack::TryGetKeyRotation(usize channel, usize key, Quaternion& rotation) const
+    {
+        rotation = Quaternion::Identity;
+        if (!IsRotation(property) || channel != 0 || key >= property.quatKeys.Size())
+            return false;
+        rotation = property.quatKeys[key].value;
+        return true;
+    }
+
+    bool PropertySequenceTrack::SetKeyRotation(usize channel, usize key, Quaternion rotation)
+    {
+        if (!IsRotation(property) || channel != 0 || key >= property.quatKeys.Size())
+            return false;
+        property.quatKeys[key].value = Normalized(rotation);
+        return true;
+    }
+
     // === Editing an event track: one channel of events ===
+
+    Instance EventSequenceTrack::KeyFields(usize channel, usize key)
+    {
+        if (channel != 0 || key >= keys.Size())
+            return Instance{};
+        return Instance(&keys[key], &TypeOf<SequenceEventKey>());
+    }
 
     String EventSequenceTrack::KeyChannelName(usize channel) const
     {

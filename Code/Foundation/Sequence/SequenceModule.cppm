@@ -191,6 +191,32 @@ export namespace foundation::sequence
             (void)channel;
             return nullptr;
         }
+        /// The key `key` of `channel` as a reflected object whose fields describe it (an event's
+        /// name and value), for a tool or an inspector to read and set by name. Empty when a key is
+        /// only its time and its curve's value.
+        [[nodiscard]] virtual Instance KeyFields(usize channel, usize key)
+        {
+            (void)channel;
+            (void)key;
+            return Instance{};
+        }
+        /// The rotation a key holds, when its channel keys rotations a curve cannot (a property
+        /// track's Quaternion). False otherwise.
+        [[nodiscard]] virtual bool TryGetKeyRotation(usize channel, usize key, Quaternion& rotation) const
+        {
+            (void)channel;
+            (void)key;
+            rotation = Quaternion::Identity;
+            return false;
+        }
+        /// Sets the rotation `key` holds; false when its channel keys no rotations.
+        virtual bool SetKeyRotation(usize channel, usize key, Quaternion rotation)
+        {
+            (void)channel;
+            (void)key;
+            (void)rotation;
+            return false;
+        }
 
         [[nodiscard]] virtual usize SectionCount() const { return 0; }
         /// The section's span and what its bar says.
@@ -305,6 +331,8 @@ export namespace foundation::sequence
         void DeleteKeys(usize channel, Span<const usize> keys) override;
         i32 InsertKey(usize channel, f32 time) override;
         [[nodiscard]] Curve* KeyCurve(usize channel) override;
+        [[nodiscard]] bool TryGetKeyRotation(usize channel, usize key, Quaternion& rotation) const override;
+        bool SetKeyRotation(usize channel, usize key, Quaternion rotation) override;
     };
 
     /// A named event at a time, with a text value (a cue the game hears).
@@ -336,6 +364,7 @@ export namespace foundation::sequence
         void DeleteKeys(usize channel, Span<const usize> keys) override;
         /// A new event is named "event", with no value; the inspector names it.
         i32 InsertKey(usize channel, f32 time) override;
+        [[nodiscard]] Instance KeyFields(usize channel, usize key) override;
     };
 
     /// A track whose kind this build cannot make, its plugin not loaded: kept as it was read and
