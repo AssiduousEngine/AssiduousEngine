@@ -241,11 +241,25 @@ export namespace foundation::xml
                 SkipWhitespace(text);
             }
 
-            // Misc (comments, PIs) before the root element.
-            const XmlResult before = ParseMisc(text);
+            // Misc (comments, PIs) before the root element, and a document type declaration among them.
+            XmlResult before = ParseMisc(text);
             if (before != XmlResult::Ok)
             {
                 return before;
+            }
+            if (text.StartsWith(StringView(u8"<!DOCTYPE")))
+            {
+                const XmlResult doctype = SkipDocumentType(text);
+                if (doctype != XmlResult::Ok)
+                {
+                    return doctype;
+                }
+                SkipWhitespace(text);
+                before = ParseMisc(text);
+                if (before != XmlResult::Ok)
+                {
+                    return before;
+                }
             }
 
             if (text.IsEmpty() || !text.StartsWith(StringView(u8"<")))
@@ -286,6 +300,45 @@ export namespace foundation::xml
                 }
             }
             return XmlResult::Ok;
+        }
+
+        // Steps over a document type declaration, its internal subset included: a plist and an XHTML
+        // page open with one. Nothing in it is kept or applied, since no document read here declares
+        // entities or defaults its content depends on, so a write leaves it out. Quoted text and the
+        // bracketed subset may hold a '>' that does not end it.
+        static XmlResult SkipDocumentType(StringView& text)
+        {
+            utf8char quote = 0;
+            i32 depth = 0;
+            for (usize i = StringView(u8"<!DOCTYPE").Size(); i < text.Size(); ++i)
+            {
+                const utf8char c = text[i];
+                if (quote != 0)
+                {
+                    if (c == quote)
+                    {
+                        quote = 0;
+                    }
+                }
+                else if (c == u8'"' || c == u8'\'')
+                {
+                    quote = c;
+                }
+                else if (c == u8'[')
+                {
+                    ++depth;
+                }
+                else if (c == u8']')
+                {
+                    --depth;
+                }
+                else if (c == u8'>' && depth <= 0)
+                {
+                    Advance(text, i + 1);
+                    return XmlResult::Ok;
+                }
+            }
+            return XmlResult::UnexpectedEndOfFile;
         }
 
         // Parses leading comments and PIs until a non-misc token; returns Ok at that point.

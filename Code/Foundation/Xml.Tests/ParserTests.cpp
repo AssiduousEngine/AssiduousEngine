@@ -379,3 +379,24 @@ TEST_CASE("xml.parse: a root element limit keeps the leading elements and leaves
     XmlDocument whole(foundation::core::DefaultAllocator());
     CHECK(whole.Parse(u8"<root><a/><b/><payload><never") != XmlResult::Ok);
 }
+
+TEST_CASE("xml.parse: a document type declaration is stepped over")
+{
+    XmlDocument doc(foundation::core::DefaultAllocator());
+    REQUIRE(doc.Parse(u8"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                      u8"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+                      u8"\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                      u8"<plist version=\"1.0\"><dict/></plist>") == XmlResult::Ok);
+    CHECK(doc.RootElement()->TagName() == StringView(u8"plist"));
+
+    // An internal subset may hold a '>' that does not end the declaration, as may quoted text.
+    XmlDocument subset(foundation::core::DefaultAllocator());
+    REQUIRE(subset.Parse(u8"<!-- before --><!DOCTYPE note [<!ELEMENT note (#PCDATA)>"
+                         u8"<!ENTITY a \"x>y\">]><note>hi</note>") == XmlResult::Ok);
+    String text;
+    subset.RootElement()->GetTextContent(text);
+    CHECK(text == StringView(u8"hi"));
+
+    XmlDocument cut(foundation::core::DefaultAllocator());
+    CHECK(cut.Parse(u8"<!DOCTYPE note [<!ELEMENT") == XmlResult::UnexpectedEndOfFile);
+}
