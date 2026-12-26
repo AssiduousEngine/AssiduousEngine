@@ -582,6 +582,54 @@ export namespace foundation::resource
             return factory != nullptr ? factory->ProductType() : nullptr;
         }
 
+        // ---- by content path: the asset as the project names it ("Audio/Jump") ----
+        // The cook keeps the paths, so a path resolves in a player as in the editor. What a game
+        // names only by path is seen by no scene, so an export that keeps only what scenes reach
+        // drops it unless it is flagged Always Export.
+
+        /// The identity of the content at `path`; nil when there is nothing there.
+        [[nodiscard]] Guid IdAt(StringView path) const
+        {
+            const foundation::content::Instance* instance = m_database->GetInstance(path);
+            return instance != nullptr ? instance->Id() : Guid{};
+        }
+
+        /// Whether the content at `path` makes a T, its cooked form read by a factory of T's; false
+        /// when there is nothing there. Says nothing and builds nothing.
+        template <typename T>
+        [[nodiscard]] bool Makes(StringView path) const
+        {
+            const Guid id = IdAt(path);
+            const TypeInfo* product = id.IsNil() ? nullptr : ProductTypeOf(id);
+            return product != nullptr && product->id == T::StaticType().id;
+        }
+
+        /// Binds the content at `path` as a T, as Bind does by id. An empty proxy when there is
+        /// nothing there, it makes something else, or it would not build, each said once per path:
+        /// a caller never faults over content.
+        template <typename T>
+        [[nodiscard]] Proxy<T> Find(StringView path)
+        {
+            const Guid id = IdAt(path);
+            if (id.IsNil())
+            {
+                WarnPathOnce(path, u8"there is no content at this path", nullptr);
+                return {};
+            }
+            const TypeInfo* product = ProductTypeOf(id);
+            if (product == nullptr || product->id != T::StaticType().id)
+            {
+                WarnPathOnce(path, u8"it is not a", T::StaticType().name);
+                return {};
+            }
+            Proxy<T> proxy = Bind<T>(id);
+            if (!proxy)
+            {
+                WarnPathOnce(path, u8"it would not load, so it may be uncooked, as a", T::StaticType().name);
+            }
+            return proxy;
+        }
+
         /// Whether the factory registered to read records stored as (`typeNamespace`, `typeName`)
         /// declares them authored (IResourceFactory::ReadsAuthoredRecord); false when no factory
         /// reads them. What a LayeredContentDatabase this manager reads through asks before letting
@@ -899,6 +947,19 @@ export namespace foundation::resource
         }
 
     private:
+        // A Find that found nothing, said once per path. `typeName`, when given, ends the reason.
+        void WarnPathOnce(StringView path, StringView reason, const char* typeName)
+        {
+            String key(path);
+            if (m_warnedPaths.Find(key) != nullptr)
+                return;
+            m_warnedPaths.InsertOrAssign(Move(key), true);
+            if (typeName != nullptr)
+                LOG_WARNING(u8"Resource", u8"nothing found at '{}': {} {}", path, reason, typeName);
+            else
+                LOG_WARNING(u8"Resource", u8"nothing found at '{}': {}", path, reason);
+        }
+
         // Async-load records. CompletedDecode is the self-contained result a worker pushes and Pump
         // finalizes; it carries its own handle and factory, so finalize never has to touch the
         // pending map.
@@ -1374,6 +1435,7 @@ export namespace foundation::resource
         foundation::content::IContentDatabase* m_database;
         HashMap<TypeId, IResourceFactory*> m_factories;
         HashMap<Guid, RefPtr<ResourceHandle>> m_handles;
+        HashMap<String, bool> m_warnedPaths; // the content paths a Find warned about, each once
         HashMap<Guid, Array<Guid>> m_dependencies; // id -> resources it depends on
         HashMap<Guid, Array<Guid>> m_dependents;   // id -> resources that depend on it
         Array<Guid> m_buildStack;                  // ids currently building (auto-edge source)

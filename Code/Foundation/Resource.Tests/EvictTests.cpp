@@ -328,3 +328,31 @@ TEST_CASE("resource: taking out a factory the manager does not have does nothing
     manager.RemoveFactory(Plate::StaticType());
     CHECK(manager.FactoryCount() == 0u);
 }
+
+// A game names content by the path the project shows: the path finds the product its factory
+// makes, the same handle a bind by id gets, and a path that names nothing, or content of another
+// kind, finds an empty proxy rather than a fault. (Beside the evictions for this file's bed.)
+TEST_CASE("resource: a path finds what its content makes")
+{
+    Bed bed(u8"scratch_resource_find_by_path");
+    ResourceManager manager(DefaultAllocator(), *bed.db);
+    PlateFactory factory;
+    manager.AddFactory(&factory);
+    const Guid id = bed.Author(u8"plate", 4, 5);
+
+    CHECK(manager.IdAt(u8"plate") == id);
+    CHECK(manager.IdAt(u8"missing").IsNil());
+    CHECK(manager.Makes<Plate>(u8"plate"));
+    Proxy<Plate> found = manager.Find<Plate>(u8"plate");
+    REQUIRE(found);
+    CHECK(found->area == 20);
+    CHECK(found.Handle() == manager.Bind<Plate>(id).Handle());
+
+    // Nothing there.
+    CHECK_FALSE(manager.Makes<Plate>(u8"missing"));
+    CHECK_FALSE(manager.Find<Plate>(u8"missing"));
+
+    // Something else is made there.
+    CHECK_FALSE(manager.Makes<PlateRecord>(u8"plate"));
+    CHECK_FALSE(manager.Find<PlateRecord>(u8"plate"));
+}
