@@ -70,17 +70,39 @@ export namespace foundation::core
         // A name's GUID within `space` (RFC 9562's name-based form over SHA-256, version 8): the
         // same space and name give the same id on every machine, so a thing named by text (a
         // behavior's key) has an id without anyone storing one.
-        [[nodiscard]] static Guid FromName(const Guid& space, StringView name) noexcept
+        // The sixteen bytes of `id`, high word first: the RFC's byte order.
+        static void BigEndianBytes(const Guid& id, byte (&out)[16]) noexcept
         {
-            byte prefix[16];
             for (usize i = 0; i < 8; ++i)
             {
-                prefix[i] = static_cast<byte>(space.high >> (56 - 8 * i));
-                prefix[8 + i] = static_cast<byte>(space.low >> (56 - 8 * i));
+                out[i] = static_cast<byte>(id.high >> (56 - 8 * i));
+                out[8 + i] = static_cast<byte>(id.low >> (56 - 8 * i));
             }
+        }
+
+        [[nodiscard]] static Guid FromName(const Guid& space, StringView name) noexcept
+        {
+            return FromName(space,
+                Span<const byte>(reinterpret_cast<const byte*>(name.Data()), name.Size()));
+        }
+
+        // A guid named by another guid within `space`: the name is its sixteen bytes, high word
+        // first, so an id derived from two ids (a prefab member's from its instance's and its
+        // source's) is the same on every load.
+        [[nodiscard]] static Guid FromName(const Guid& space, const Guid& name) noexcept
+        {
+            byte bytes[16];
+            BigEndianBytes(name, bytes);
+            return FromName(space, Span<const byte>(bytes, 16));
+        }
+
+        [[nodiscard]] static Guid FromName(const Guid& space, Span<const byte> name) noexcept
+        {
+            byte prefix[16];
+            BigEndianBytes(space, prefix);
             Sha256 hash;
             hash.Update(Span<const byte>(prefix, 16));
-            hash.Update(Span<const byte>(reinterpret_cast<const byte*>(name.Data()), name.Size()));
+            hash.Update(name);
             const Sha256Digest digest = hash.Finish();
             u64 high = 0;
             u64 low = 0;

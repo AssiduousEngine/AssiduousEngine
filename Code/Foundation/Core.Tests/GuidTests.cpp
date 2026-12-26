@@ -64,6 +64,15 @@ TEST_CASE("guid: a name's guid is RFC 9562's SHA-256 form, the same for the same
     CHECK(((named.low >> 62) & 0x3) == 0x2);
 }
 
+TEST_CASE("guid: a guid named by a guid hashes its sixteen bytes high word first")
+{
+    // The same vector the C# engine's tests check.
+    const Guid space(StringView(u8"6ba7b811-9dad-11d1-80b4-00c04fd430c8"));
+    const Guid name(StringView(u8"0f8fad5b-d9cb-469f-a165-70867728950e"));
+    CHECK(Guid::FromName(space, name) == Guid(StringView(u8"55dfefbc-6978-8810-af45-652a7475ab36")));
+    CHECK(Guid::FromName(name, space) != Guid::FromName(space, name));
+}
+
 TEST_CASE("guid: ToChars / TryParse round-trip")
 {
     Random rng(2025);
