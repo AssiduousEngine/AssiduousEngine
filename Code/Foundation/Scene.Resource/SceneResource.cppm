@@ -1261,13 +1261,19 @@ export namespace foundation::scene
     /// resolver the records are skipped with a warning (entities absent).
     /// `nestedSceneDeltas` holds the scene's saved sub-records for this instance's nested children
     /// (matched by nestedRootSourceId == record rootLive): preserved guids and scene-level deltas.
+    ///
+    /// `instanceId` is the instance's own id (a scene record's root id). A member without a
+    /// preassigned id then takes one derived from it and the member's source id, so an instance
+    /// saved without its members' ids gives them the same ids on every load; the root takes the
+    /// instance id itself. The instance id is the preassigned root's when there is one. Nil, and
+    /// no preassigned root, mints fresh ids.
     EntityHandle
     SpawnPrefab(Scene& scene, IStream& payload, const Guid& prefabId,
                 EntityHandle parent = EntityHandle::Invalid(),
                 const HashMap<Guid, Guid>* preassigned = nullptr,
                 const PrefabPayloadResolver* resolver = nullptr,
                 const Array<const Scene::PendingPrefabInstance*>* nestedSceneDeltas = nullptr,
-                bool spawnNested = true);
+                bool spawnNested = true, const Guid& instanceId = Guid{});
 
     /// The prefab member owning `entityId`, if any: the instance state and the member's index
     /// (source id = state->sourceIds[index]). Inspector indicators and revert key on this.

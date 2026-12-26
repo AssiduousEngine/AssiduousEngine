@@ -372,6 +372,25 @@ TEST_CASE("integration.mcp: scene tools - validation counts prefab instances and
     JsonValue written = CallOk(server, u8"scene_write",
                                With(With(Obj(), u8"xml", levelXml.AsView()), u8"name", u8"authored"));
     CHECK(written.Get(u8"warnings").Count() == 1); // the write reports it too
+
+    // Written without their roots' ids, the instances are stored with ones, so the entities they
+    // spawn have the same ids at every load.
+    {
+        Guid writtenId;
+        REQUIRE(Guid::TryParse(written.Get(u8"guid").AsString().AsView(), writtenId));
+        auto* authored = session.project->SourceDb().GetInstance(writtenId);
+        REQUIRE(authored != nullptr);
+        scene::Scene stored(DefaultAllocator(), u8"stored");
+        engine::AddAllSceneManagers(stored);
+        REQUIRE(scene::LoadScene(*authored, stored).IsOk());
+        Array<Guid> roots;
+        stored.ForEachPendingPrefabInstance([&roots](scene::Scene::PendingPrefabInstance& pending)
+                                            { roots.PushBack(pending.rootLiveId); });
+        REQUIRE(roots.Size() == 2u);
+        CHECK(!roots[0].IsNil());
+        CHECK(!roots[1].IsNil());
+        CHECK(roots[0] != roots[1]);
+    }
 }
 
 TEST_CASE("integration.mcp: host_info reports pid, stamp, versions, and host state")

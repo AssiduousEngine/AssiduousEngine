@@ -98,6 +98,16 @@ namespace editor::mcp::detail
                                   static_cast<i32>(transcoded.Error()));
             return report;
         }
+        // A prefab instance written without its root's id gets one, stored with it: the root and
+        // its members take ids from it at every load, so what names them holds.
+        scratch.ForEachPendingPrefabInstance(
+            [&scratch](scene::Scene::PendingPrefabInstance& pending)
+            {
+                if (pending.rootLiveId.IsNil() && pending.ownerRootEntityId.IsNil())
+                {
+                    pending.rootLiveId = scratch.NewEntityId();
+                }
+            });
         if (sourceText != nullptr)
         {
             Result<String> text = scene::SceneSourceText(scratch, includeSettings);

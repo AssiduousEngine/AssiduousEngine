@@ -176,6 +176,9 @@ export namespace foundation::scene
 
         // Creates an entity with a fresh random Guid; starts as a root, active, identity transform.
         EntityHandle CreateEntity(StringView name = {});
+        // A fresh entity id no entity of the scene has, from the scene's generator: for what will
+        // be an entity when the scene next loads (a prefab instance's root a writer gave no id).
+        [[nodiscard]] Guid NewEntityId();
         // Creates an entity with a specific Guid (used when loading a scene from disk).
         EntityHandle CreateEntity(const Guid& id, StringView name = {});
 

@@ -25,6 +25,11 @@ namespace foundation::scene
 {
     EntityHandle Scene::CreateEntity(StringView name)
     {
+        return CreateEntityInternal(NewEntityId(), name);
+    }
+
+    Guid Scene::NewEntityId()
+    {
         // An id already in the scene is rolled again: the generator is not advanced past the
         // entities a load brings in, and a scene seeded with SeedIds repeats its sequence
         // (entities sharing a guid corrupt saves).
@@ -33,7 +38,7 @@ namespace foundation::scene
         {
             id = Guid::Generate(m_rng);
         }
-        return CreateEntityInternal(id, name);
+        return id;
     }
 
     EntityHandle Scene::CreateEntity(const Guid& id, StringView name)

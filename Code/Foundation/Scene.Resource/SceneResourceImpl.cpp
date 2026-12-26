@@ -1031,7 +1031,7 @@ namespace foundation::scene
                              EntityHandle parent, const HashMap<Guid, Guid>* preassigned,
                              const PrefabPayloadResolver* resolver,
                              const Array<const Scene::PendingPrefabInstance*>* nestedSceneDeltas,
-                             bool spawnNested)
+                             bool spawnNested, const Guid& instanceId)
     {
         detail::SceneStreamReader reader;
         Serializer* opened = reader.Open(payload);
@@ -1066,45 +1066,82 @@ namespace foundation::scene
         auto state = MakeUnique<Scene::PrefabInstanceState>(scene.Allocator());
         state->prefabId = prefabId;
 
+        // The entity records first: the instance's id is its root's, which a member's id derives from.
+        struct EntityRecord
+        {
+            Guid sourceId;
+            String name;
+            u8 active = 0;
+            Guid sourceParent;
+            Transform transform;
+        };
         u32 entityCount = 0;
         ar.Key("entities");
         ar.BeginArray(entityCount);
+        Array<EntityRecord> entities;
+        for (u32 i = 0; i < entityCount; ++i)
+        {
+            EntityRecord record;
+            detail::SerializeGuid(ar, "id", record.sourceId);
+            foundation::core::Serialize(ar, "name", record.name);
+            foundation::core::Serialize(ar, "active", record.active);
+            detail::SerializeGuid(ar, "parent", record.sourceParent);
+            detail::SerializeTransform(ar, record.transform);
+            entities.PushBack(static_cast<EntityRecord&&>(record));
+        }
+
+        // The instance's own id: the root's saved one, else the one the caller names. With neither,
+        // the spawn is a new instance and every id is fresh.
+        Guid instance = instanceId;
+        for (const EntityRecord& record : entities)
+        {
+            if (record.sourceParent == Guid{})
+            {
+                const Guid* saved =
+                    (preassigned != nullptr) ? preassigned->Find(record.sourceId) : nullptr;
+                if (saved != nullptr)
+                {
+                    instance = *saved;
+                }
+                break;
+            }
+        }
+
         HashMap<Guid, Guid> liveBySource;
         Array<Guid> sourceParents;
         EntityHandle firstRoot = EntityHandle::Invalid();
-        for (u32 i = 0; i < entityCount; ++i)
+        for (const EntityRecord& record : entities)
         {
-            Guid sourceId;
-            String ename;
-            u8 active = 0;
-            Guid sourceParent;
-            Transform t;
-            detail::SerializeGuid(ar, "id", sourceId);
-            foundation::core::Serialize(ar, "name", ename);
-            foundation::core::Serialize(ar, "active", active);
-            detail::SerializeGuid(ar, "parent", sourceParent);
-            detail::SerializeTransform(ar, t);
-
-            EntityHandle live;
-            const Guid* wanted = (preassigned != nullptr) ? preassigned->Find(sourceId) : nullptr;
-            if (wanted != nullptr && !scene.FindEntity(*wanted).IsAssigned())
+            // Its saved id, else the instance's for the root and one derived from the instance's
+            // for a member, else a fresh one; a fresh one too when the wanted id is taken.
+            const Guid* saved =
+                (preassigned != nullptr) ? preassigned->Find(record.sourceId) : nullptr;
+            Guid wanted = (saved != nullptr) ? *saved : Guid{};
+            if (wanted == Guid{} && instance != Guid{})
             {
-                live = scene.CreateEntity(*wanted, ename.AsView());
+                wanted = (record.sourceParent == Guid{} && !firstRoot.IsAssigned())
+                             ? instance
+                             : Guid::FromName(instance, record.sourceId);
+            }
+            EntityHandle live;
+            if (wanted != Guid{} && !scene.FindEntity(wanted).IsAssigned())
+            {
+                live = scene.CreateEntity(wanted, record.name.AsView());
             }
             else
             {
-                live = scene.CreateEntity(ename.AsView()); // fresh guid (collision-free mint)
+                live = scene.CreateEntity(record.name.AsView()); // fresh guid (collision-free mint)
             }
-            scene.SetActive(live, active != 0);
-            scene.SetLocalTransform(live, t);
+            scene.SetActive(live, record.active != 0);
+            scene.SetLocalTransform(live, record.transform);
 
             const Guid liveId = scene.GetEntityId(live);
-            liveBySource.InsertOrAssign(sourceId, liveId);
-            state->sourceIds.PushBack(sourceId);
+            liveBySource.InsertOrAssign(record.sourceId, liveId);
+            state->sourceIds.PushBack(record.sourceId);
             state->liveIds.PushBack(liveId);
-            state->baselineTransforms.PushBack(t);
-            sourceParents.PushBack(sourceParent);
-            if (sourceParent == Guid{} && !firstRoot.IsAssigned())
+            state->baselineTransforms.PushBack(record.transform);
+            sourceParents.PushBack(record.sourceParent);
+            if (record.sourceParent == Guid{} && !firstRoot.IsAssigned())
             {
                 firstRoot = live;
             }
@@ -1339,7 +1376,8 @@ namespace foundation::scene
 
             EntityHandle child = SpawnPrefab(scene, *childPayload, r.prefabId, recordParent,
                                              &childPreassigned, nullptr, nullptr,
-                                             /*spawnNested=*/false);
+                                             /*spawnNested=*/false,
+                                             Guid::FromName(rootGuid, r.rootLiveId));
             if (!child.IsAssigned())
             {
                 continue;
@@ -1779,8 +1817,8 @@ namespace foundation::scene
         (void)stream.Seek(0, SeekOrigin::Begin);
         EntityHandle parent =
             (parentId != Guid{}) ? scene.FindEntity(parentId) : EntityHandle::Invalid();
-        EntityHandle spawned =
-            SpawnPrefab(scene, stream, prefabId, parent, &preassigned, resolver, &subPtrs);
+        EntityHandle spawned = SpawnPrefab(scene, stream, prefabId, parent, &preassigned,
+                                           resolver, &subPtrs, true, rootEntityId);
         if (!spawned.IsAssigned())
         {
             return false;
@@ -1839,7 +1877,7 @@ namespace foundation::scene
                                       ? scene.FindEntity(p->parentEntityId)
                                       : EntityHandle::Invalid();
             EntityHandle root = SpawnPrefab(scene, *payload, p->prefabId, parent, &preassigned,
-                                            &resolver, &subPtrs);
+                                            &resolver, &subPtrs, true, p->rootLiveId);
             if (!root.IsAssigned())
             {
                 continue;
@@ -1878,8 +1916,8 @@ namespace foundation::scene
             EntityHandle parent = (p->parentEntityId != Guid{})
                                       ? scene.FindEntity(p->parentEntityId)
                                       : EntityHandle::Invalid();
-            EntityHandle root =
-                SpawnPrefab(scene, *payload, p->prefabId, parent, &preassigned, &resolver, nullptr);
+            EntityHandle root = SpawnPrefab(scene, *payload, p->prefabId, parent, &preassigned,
+                                            &resolver, nullptr, true, p->rootLiveId);
             if (!root.IsAssigned())
             {
                 continue;
@@ -2071,8 +2109,8 @@ namespace foundation::scene
 
             EntityHandle parent = (p.parentEntityId != Guid{}) ? scene.FindEntity(p.parentEntityId)
                                                                : EntityHandle::Invalid();
-            EntityHandle root =
-                SpawnPrefab(scene, stream, p.prefabId, parent, &preassigned, resolver, &subPtrs);
+            EntityHandle root = SpawnPrefab(scene, stream, p.prefabId, parent, &preassigned,
+                                            resolver, &subPtrs, true, p.rootLiveId);
             if (!root.IsAssigned())
             {
                 continue;
@@ -2108,7 +2146,8 @@ namespace foundation::scene
                                              ? scene.FindEntity(sub->parentEntityId)
                                              : EntityHandle::Invalid();
                 EntityHandle subRoot = SpawnPrefab(scene, *subPayload, sub->prefabId, subParent,
-                                                   &subPreassigned, resolver, nullptr);
+                                                   &subPreassigned, resolver, nullptr, true,
+                                                   sub->rootLiveId);
                 if (!subRoot.IsAssigned())
                 {
                     continue;

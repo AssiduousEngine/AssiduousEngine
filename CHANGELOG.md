@@ -125,6 +125,10 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- Scenes: a prefab instance's members keep their ids from load to load when the scene does not
+  name them (a scene a tool wrote, or a member the prefab gained since the save), so a sequence's
+  cast or anything else naming one of them still finds it. `scene_write` stores an id for an
+  instance written without one.
 - Editor: a game in a Game tab sees each mouse move once. It read the pointer before the editor
   routed it, so every move arrived again at the last frame's place and hover flickered at edges.
 - Export: a pruned export from a clean cache ships the project's scripts; no scene names a script,

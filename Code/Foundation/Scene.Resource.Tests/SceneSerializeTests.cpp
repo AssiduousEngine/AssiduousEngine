@@ -801,6 +801,86 @@ TEST_CASE("prefab: scenes save instances as ref+deltas and restore them (overrid
     CHECK(!loadedHealth->Has(lInst));                   // remove
 }
 
+TEST_CASE("prefab: an instance saved without its members gives them the same ids on every load")
+{
+    // A record that names its instance but not its members (a scene a tool wrote, or a member the
+    // prefab gained after the save) takes each member's id from the instance's, so what names a
+    // member holds without the scene being saved first.
+    Scene author(DefaultAllocator(), u8"author");
+    EntityHandle root = author.CreateEntity(u8"Cart");
+    EntityHandle barrel = author.CreateEntity(u8"Barrel");
+    author.SetParent(barrel, root);
+    MemoryStream payload;
+    REQUIRE(CapturePrefab(author, root, payload).IsOk());
+    const Guid barrelSource = author.GetEntityId(barrel);
+
+    Scene level(DefaultAllocator(), u8"level");
+    (void)payload.Seek(0, SeekOrigin::Begin);
+    const Guid prefabId{0x31, 0x32};
+    EntityHandle inst = SpawnPrefab(level, payload, prefabId);
+    REQUIRE(inst.IsAssigned());
+    const Guid instId = level.GetEntityId(inst);
+
+    // Saved, then its member map dropped from the parked record.
+    MemoryStream saved;
+    {
+        BinarySerializer w(saved, SerializeMode::Write);
+        SerializeScene(w, level);
+        REQUIRE(w.IsOk());
+    }
+    Scene parked(DefaultAllocator(), u8"parked");
+    (void)saved.Seek(0, SeekOrigin::Begin);
+    {
+        BinarySerializer r(saved, SerializeMode::Read);
+        SerializeScene(r, parked);
+        REQUIRE(r.IsOk());
+    }
+    parked.ForEachPendingPrefabInstance(
+        [](Scene::PendingPrefabInstance& pending)
+        {
+            pending.sourceIds.Clear();
+            pending.liveIds.Clear();
+        });
+    MemoryStream bare;
+    {
+        BinarySerializer w(bare, SerializeMode::Write);
+        SerializeScene(w, parked);
+        REQUIRE(w.IsOk());
+    }
+
+    const Span<const byte> payloadBytes = payload.Bytes();
+    auto loadBarrel = [&]() -> Guid
+    {
+        Scene loaded(DefaultAllocator(), u8"loaded");
+        (void)bare.Seek(0, SeekOrigin::Begin);
+        {
+            BinarySerializer r(bare, SerializeMode::Read);
+            SerializeScene(r, loaded);
+            REQUIRE(r.IsOk());
+        }
+        ResolveScenePrefabs(loaded,
+                            Function<UniquePtr<IStream>(const Guid&)>{
+                                [&payloadBytes, prefabId](const Guid& id) -> UniquePtr<IStream>
+                                {
+                                    if (id != prefabId)
+                                    {
+                                        return UniquePtr<IStream>{};
+                                    }
+                                    auto stream = MakeUnique<MemoryStream>(DefaultAllocator());
+                                    (void)stream->Write(payloadBytes.Data(), payloadBytes.Size());
+                                    (void)stream->Seek(0, SeekOrigin::Begin);
+                                    return UniquePtr<IStream>(stream.Release(), DefaultAllocator());
+                                }});
+        EntityHandle loadedRoot = loaded.FindEntity(instId);
+        REQUIRE(loadedRoot.IsAssigned()); // the root takes the instance's id
+        return loaded.GetEntityId(loaded.GetFirstChild(loadedRoot));
+    };
+
+    const Guid first = loadBarrel();
+    CHECK(loadBarrel() == first);
+    CHECK(first == Guid::FromName(instId, barrelSource));
+}
+
 TEST_CASE("prefab: an entity under a member is under it again once the instance respawns")
 {
     // Its parent is not in the stream's entities but respawns from the prefab, after them.
