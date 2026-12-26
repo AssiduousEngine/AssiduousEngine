@@ -4,9 +4,9 @@
 // The mesh scene's feeder against extraction: a scene is changed every way its meshes change (a
 // move, a parent's move, a write, a reflected write, a read-in, a component added or removed, an
 // entity destroyed, an ancestor hidden, a reparent under a hidden parent, a mesh shown and hidden,
-// a mesh resolved late, a fade), and after each the mesh scene is compared with a fresh extraction
+// a mesh resolved late, a fade, a shadow turned off), and after each the mesh scene is compared with a fresh extraction
 // of the same scene: every drawn mesh's object, at the same sphere and world, with the same mesh,
-// material, category and colour, and nothing more visible.
+// material, category, colour and shadow casting, and nothing more visible.
 
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
@@ -100,6 +100,7 @@ namespace
                 CHECK(Near(record.world.m[3][1], item.world.m[3][1]));
                 CHECK(Near(record.tint.r, item.color.r));
                 CHECK(Near(record.tint.g, item.color.g));
+                CHECK((retained.Casters()[object.index] != 0u) == item.castShadows);
             }
             // Nothing more visible than extraction draws.
             u32 visible = 0;
@@ -150,6 +151,10 @@ TEST_CASE("mesh scene feeder: the retained scene matches a fresh extraction afte
     CHECK_FALSE(w.retained.Batch(w.retained.BatchOf(w.feeder.ObjectOf(child))).alone);
     w.meshes->Edit(parent)->fade = 0.5f;
     w.Check("a fade puts it in the masked category");
+    w.meshes->Edit(loose)->castShadows = false;
+    w.Check("a shadow turned off takes it out of the casters");
+    w.meshes->Edit(loose)->castShadows = true;
+    w.Check("and back on");
 
     w.scene.SetActive(parent, false);
     w.Check("an ancestor hidden hides its subtree");

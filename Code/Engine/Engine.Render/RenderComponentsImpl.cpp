@@ -70,7 +70,8 @@ namespace engine::render
             .Attribute("category", String(u8"Rendering"))
             .Attribute("description",
                        String(u8"Draws a mesh with its materials at the entity's transform."))
-            .DataVersion(5) // v5: fade (v4: LOD knobs, v3: unified materials array)
+            .DataVersion(6) // v6: castShadows (v5: fade, v4: LOD knobs, v3: unified materials array)
+            .ReadsDataVersionsFrom(5)
             // Script: MeshComponent.of(entity) returns a re-resolving handle; `color` and `visible`
             // set live from a behavior. `mesh` and `materials` are resource refs, swapped through
             // SceneRender.setMesh and setMaterial, not this raw property.
@@ -83,6 +84,8 @@ namespace engine::render
             .PropAttribute("description",
                            String(u8"Fades the mesh out with a dither, 0 = solid, 1 = gone (a "
                                   u8"cutaway). Its shadow stays whole."))
+            .Property<&MeshComponent::castShadows>("castShadows")
+            .PropAttribute("description", String(u8"Whether the mesh casts a shadow."))
             .Property<&MeshComponent::lodBias>("lodBias")
             .PropAttribute("displayName", String(u8"LOD Bias"))
             .PropAttribute("description",
@@ -121,11 +124,14 @@ namespace engine::render
             .Property<&InstancedMeshComponent::materials>("materials")
             .Property<&InstancedMeshComponent::color>("color")
             .Property<&InstancedMeshComponent::visible>("visible")
+            .Property<&InstancedMeshComponent::castShadows>("castShadows")
+            .PropAttribute("description", String(u8"Whether the set's instances cast shadows."))
             .Property<&InstancedMeshComponent::poseAssignment>("poseAssignment")
             .PropAttribute("description",
                            String(u8"How an animated instance picks its phase: Hashed (scattered), Sequential "
                                   u8"(by its order), Explicit (its pose index), Unison (all in step)"));
-        builder.DataVersion(1); // v1: the materials list, poseAssignment, poseIndices, instanceClips
+        // v2: castShadows (v1: the materials list, poseAssignment, poseIndices, instanceClips)
+        builder.DataVersion(2).ReadsDataVersionsFrom(1);
     }
 
     REFLECT_VALUE(InstanceMemberComponent, "rtti::engine::render")

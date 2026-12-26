@@ -218,6 +218,10 @@ namespace engine::render
             {
                 differ(entity, u8"colour or fade differs");
             }
+            else if (description.castShadows != item.castShadows)
+            {
+                differ(entity, u8"shadow casting differs");
+            }
         }
         // Nothing drawn that extraction does not draw.
         u32 visible = 0;
@@ -309,6 +313,7 @@ namespace engine::render
         description.mesh = mesh;
         description.materials = Span<materials::Material* const>{m_slots.Data(), m_slots.Size()};
         description.fade = Clamp(component.fade, 0.0f, 1.0f);
+        description.castShadows = component.castShadows;
         description.category = MeshSlotCategory(m_slots[0], description.fade);
         description.skinned = skinned;
         description.overrides = Span<const MaterialPropertyOverride>{component.materialOverrides.Data(),

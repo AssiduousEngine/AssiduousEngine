@@ -66,6 +66,9 @@ export namespace engine::render
         // cutaway wall between the camera and the player. Only its camera pixels thin out; it still
         // casts its whole shadow, so the room behind a cut-away wall stays as dark as it was.
         f32 fade = 0.0f;
+        // Whether it casts a shadow (the sun's cascades and the local lights'). Off for what should
+        // light up but darken nothing: a ghost, a glow card, a mesh under the floor of a cutaway.
+        bool castShadows = true;
         // Material properties set for this mesh alone (runtime, not saved): its material in a slot
         // drawn with one of its own carrying them (a glow, a tint, a flash), the shared material
         // untouched. `materialOverrideVersion` changes with them, so the renderer re-applies.
@@ -181,6 +184,7 @@ export namespace engine::render
         // own tint; otherwise `color` covers all. Read at upload, so set it before SetInstances (which bumps version).
         Array<Color> tints;
         bool visible = true;
+        bool castShadows = true; // as a mesh's: off, no instance of the set casts a shadow
 
         // GPU-skinned crowds: a shared pose pool of `poseCount` skinning palettes (each `boneCount` matrices),
         // set per frame by the InstancedSkinningComponent companion (engine.animation). When posePool is
@@ -472,6 +476,11 @@ export namespace engine::render
         foundation::core::Serialize(ar, "fade", c.fade);
         foundation::core::Serialize(ar, "lodBias", c.lodBias);
         foundation::core::Serialize(ar, "forceLod", c.forceLod);
+        // Data version 6. An older record has no switch: its mesh casts, as every mesh did.
+        if (ar.Mode() == SerializeMode::Write || ar.Version() >= 6)
+        {
+            foundation::core::Serialize(ar, "castShadows", c.castShadows);
+        }
     }
 
     inline void ResolveResources(foundation::resource::ResourceManager& manager, MeshComponent& c)
@@ -591,6 +600,11 @@ export namespace engine::render
         c.poseAssignment = static_cast<PoseAssignment>(policy);
         foundation::core::Serialize(ar, "poseIndices", c.poseIndices);
         foundation::core::Serialize(ar, "instanceClips", c.instanceClips);
+        // Data version 2. An older record has no switch: its set casts, as every set did.
+        if (ar.Mode() == SerializeMode::Write || ar.Version() >= 2)
+        {
+            foundation::core::Serialize(ar, "castShadows", c.castShadows);
+        }
         // Read over a live set (an undo, a reload in place), its instances changed as SetInstances
         // changes them: the version says so, or the set would draw what it composed before.
         if (ar.Mode() == SerializeMode::Read)
