@@ -1240,38 +1240,16 @@ export namespace engine::audio
             RefPtr<SoundCue> cue;
         };
 
-        // Path to cooked product, sniffed by the instance's type name. Binding through the
-        // manager caches the product as component refs do.
-        [[nodiscard]] ResolvedPathContent
+        // The path's product, a cue where the content makes one and a clip otherwise, found through
+        // the manager, which says once what a path that finds nothing lacks.
+        [[nodiscard]] static ResolvedPathContent
         ResolveContentPath(foundation::resource::ResourceManager& resources, StringView path)
         {
             ResolvedPathContent result;
-            foundation::content::Instance* instance = resources.Database().GetInstance(path);
-            if (instance == nullptr)
-            {
-                WarnPathOnce(path, u8"no content at this path");
-                return result;
-            }
-            if (instance->TypeName() == u8"SoundCueSource")
-            {
-                result.cue = RefPtr<SoundCue>(resources.Bind<SoundCue>(instance->Id()).Get());
-                if (result.cue.Get() == nullptr)
-                {
-                    WarnPathOnce(path, u8"sound cue failed to load (uncooked?)");
-                }
-            }
-            else if (instance->TypeName() == u8"AudioClipSource")
-            {
-                result.clip = RefPtr<AudioClip>(resources.Bind<AudioClip>(instance->Id()).Get());
-                if (result.clip.Get() == nullptr)
-                {
-                    WarnPathOnce(path, u8"audio clip failed to load (uncooked?)");
-                }
-            }
+            if (resources.Makes<SoundCue>(path))
+                result.cue = RefPtr<SoundCue>(resources.Find<SoundCue>(path).Get());
             else
-            {
-                WarnPathOnce(path, u8"not an audio clip or sound cue");
-            }
+                result.clip = RefPtr<AudioClip>(resources.Find<AudioClip>(path).Get());
             return result;
         }
 

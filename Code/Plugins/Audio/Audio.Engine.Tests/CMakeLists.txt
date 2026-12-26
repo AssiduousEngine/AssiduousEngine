@@ -2,7 +2,8 @@ add_executable(Audio.Engine.Tests
     TestsMain.cpp
     AudioSceneTests.cpp
     RunAudioTests.cpp
-    SoundTrackTests.cpp)
+    SoundTrackTests.cpp
+    AudioPathTests.cpp)
 
 target_link_libraries(Audio.Engine.Tests PRIVATE
     Plugins::Audio.Engine Plugins::AudioMiniaudio.Foundation Foundation::Scene Foundation::Scene.Resource
