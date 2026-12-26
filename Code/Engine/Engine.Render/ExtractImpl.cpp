@@ -95,6 +95,7 @@ namespace engine::render
         rd.entityId = PackEntity(e);
         rd.scene = scene.Serial();
         rd.fade = Clamp(mc.fade, 0.0f, 1.0f);
+        rd.castShadows = mc.castShadows;
         rd.category = MeshSlotCategory(primary, rd.fade); // a fading mesh is out of the depth prepass
         rd.boneMatrices = skinned ? palette.current : nullptr;
         // Null reuses the current pose (no motion). A scene that is not simulating (the Game tab's
@@ -419,6 +420,7 @@ namespace engine::render
                 rd->entityId = PackEntity(e);
                 rd->scene = scene.Serial();
                 rd->category = CategoryForMaterial(primary);
+                rd->castShadows = c.castShadows;
                 rd->sortBatchKey = BatchKey(c.mesh.Get(), primary);
                 rd->posePool = c.posePool; // skinned crowds: shared pose pool (null means static)
                 rd->prevPosePool = c.prevPosePool;

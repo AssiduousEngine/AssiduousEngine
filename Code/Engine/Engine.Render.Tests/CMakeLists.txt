@@ -10,6 +10,7 @@ add_executable(Engine.Render.Tests
     ViewRayTests.cpp
     CameraCutTests.cpp
     FadeTests.cpp
+    CastShadowsTests.cpp
     MeshSceneFeederTests.cpp
     MaterialTrackTests.cpp)
 
