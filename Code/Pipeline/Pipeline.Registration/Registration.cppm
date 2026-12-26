@@ -62,8 +62,8 @@ export namespace pipeline
     // fails the test.
     /// The GUI's asset kinds (a document and a style sheet), when the GUI is built.
     inline constexpr usize kGuiAssetKinds = 2;
-    inline constexpr usize kBuilderCount = 23 + kGuiAssetKinds; // 23: particles, terrain, navigation, physics and audio became plugins
-    inline constexpr usize kImporterCount = 8; // code is files, not imported; the splatmap and mask importers are terrain's, the sound file importer audio's
+    inline constexpr usize kBuilderCount = 24 + kGuiAssetKinds; // 24: particles, terrain, navigation, physics and audio became plugins; the sprite atlas
+    inline constexpr usize kImporterCount = 9; // code is files, not imported; the splatmap and mask importers are terrain's, the sound file importer audio's; the sprite sheet's
     /// The creators every build has; the scripts add three per language with a cook on top.
     inline constexpr usize kCreatorCount = 23 + kGuiAssetKinds; // 23: particles, terrain, navigation, physics and audio became plugins; a native behavior needs none
 }

@@ -37,6 +37,7 @@ import foundation.input.resource;
 import input.pipeline;
 import modelimporter;
 import render.pipeline;
+import sprites.pipeline;
 import engine.render; // the render profiles' cooked records and products
 import foundation.vg.resource;
 import vg.pipeline;
@@ -82,6 +83,7 @@ namespace pipeline
         RegisterFontAsset(); // asset and FontResource product
         RegisterImageAsset();
         RegisterHeightfieldAsset();
+        RegisterSpriteAssets(); // the atlas asset, its cooked form and product
         foundation::heightfield::RegisterHeightfieldResourceTypes(); // Heightfield product and source
         RegisterMeshAssets();
         RegisterAnimationAssets();
@@ -122,6 +124,7 @@ namespace pipeline
         AddBuilder<FontAssetBuilder>(registry);
         AddBuilder<ImageAssetBuilder>(registry);
         AddBuilder<HeightfieldAssetBuilder>(registry);
+        AddBuilder<SpriteAtlasAssetBuilder>(registry);
         AddBuilder<StaticMeshAssetBuilder>(registry);
         AddBuilder<SkinnedMeshAssetBuilder>(registry);
         AddBuilder<SkeletonAssetBuilder>(registry);
@@ -159,6 +162,8 @@ namespace pipeline
         AddImporter<FontAssetImporter>(registry);
         AddImporter<ImageFileImporter>(registry);
         AddImporter<HeightfieldFileImporter>(registry);
+        registry.Register(UniquePtr<IFileImporter>(registry.Allocator().New<SpriteAtlasFileImporter>(registry.Allocator()),
+                                                   registry.Allocator()));
     }
 
     void AfterImport(IAllocator& allocator, foundation::content::Instance& primary,
