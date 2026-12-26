@@ -75,6 +75,7 @@ namespace particles
         static const bool once = []()
         {
             RttiRegisterValue_ParticleEffectComponent();
+            RegisterParticleSequenceTracks(); // a sequence's effects
             return true;
         }();
         (void)once;

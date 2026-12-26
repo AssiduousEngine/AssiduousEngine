@@ -13,3 +13,4 @@ export import :renderdata; // ParticleBillboardInstance, ParticleBillboardRender
 export import :renderer;   // ParticleRenderer (dedicated billboard Renderer)
 export import :components; // ParticleEffectComponent and manager (sim tick, IRenderDataProvider)
 export import :subsystem;  // ParticleSubsystem (injects manager, registers renderer and provider)
+export import :sequence;   // ParticleSequenceTrack (a sequence plays a part's effect)

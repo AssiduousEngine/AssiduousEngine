@@ -231,6 +231,33 @@ export namespace particles
         void OnSceneCreate(scene::Scene& scene) override { m_scene = &scene; }
         [[nodiscard]] bool IsSimulationOnly() const noexcept override { return false; }
 
+        /// Begins or resumes the entity's effect; before the effect attaches, it attaches playing.
+        void Play(scene::EntityHandle entity)
+        {
+            if (ParticleEffectInstance* i = Request(entity, ParticlePlayRequest::Play))
+            {
+                i->Play();
+            }
+        }
+        /// Stops emitting (live particles finish out); before the effect attaches, it attaches
+        /// stopped.
+        void Stop(scene::EntityHandle entity)
+        {
+            if (ParticleEffectInstance* i = Request(entity, ParticlePlayRequest::Stop))
+            {
+                i->Stop();
+            }
+        }
+        /// Empties the effect and begins emitting fresh (a one-shot fired again).
+        void Restart(scene::EntityHandle entity)
+        {
+            if (ParticleEffectInstance* i = Request(entity, ParticlePlayRequest::Play))
+            {
+                i->Reset();
+                i->Play();
+            }
+        }
+
         /// Plays the effect asset `effect` once at `position`, turned by `rotation`, on an entity of a
         /// pool this manager keeps: one that played the effect out is used again, so a game firing the
         /// same burst many times makes its entities once. The entity goes back to the pool when the
@@ -268,13 +295,7 @@ export namespace particles
             if (reused)
             {
                 m_scene->SetActive(entity, true);
-                ParticleEffectComponent& c = *Edit(entity);
-                c.playRequest = ParticlePlayRequest::Play;
-                if (c.instance)
-                {
-                    c.instance->Reset();
-                    c.instance->Play();
-                }
+                Restart(entity);
             }
             m_pooledPlaying.PushBack(Pooled{entity, effect});
             return entity;
@@ -433,6 +454,19 @@ export namespace particles
         }
 
     private:
+        // Records what the player asked for and hands back the instance to apply it to, null
+        // while no effect is attached.
+        [[nodiscard]] ParticleEffectInstance* Request(scene::EntityHandle entity, ParticlePlayRequest request)
+        {
+            ParticleEffectComponent* c = Edit(entity);
+            if (c == nullptr)
+            {
+                return nullptr;
+            }
+            c->playRequest = request;
+            return c->instance.Get();
+        }
+
         struct Pooled
         {
             scene::EntityHandle entity;
@@ -994,27 +1028,26 @@ export namespace particles
         // attaches playing.
         void play(foundation::script::Entity entity) const
         {
-            if (ParticleEffectInstance* i = Request(entity, ParticlePlayRequest::Play))
+            if (ParticleEffectComponentManager* manager = Manager())
             {
-                i->Play();
+                manager->Play(entity.Handle());
             }
         }
         // Stop emitting (live particles finish out). Before the effect attaches, it attaches
         // stopped.
         void stop(foundation::script::Entity entity) const
         {
-            if (ParticleEffectInstance* i = Request(entity, ParticlePlayRequest::Stop))
+            if (ParticleEffectComponentManager* manager = Manager())
             {
-                i->Stop();
+                manager->Stop(entity.Handle());
             }
         }
         // Reset to empty and begin emitting fresh (a one-shot re-trigger).
         void restart(foundation::script::Entity entity) const
         {
-            if (ParticleEffectInstance* i = Request(entity, ParticlePlayRequest::Play))
+            if (ParticleEffectComponentManager* manager = Manager())
             {
-                i->Reset();
-                i->Play();
+                manager->Restart(entity.Handle());
             }
         }
         // Pause or resume the whole simulation for this effect (freezes live particles too).
@@ -1082,32 +1115,19 @@ export namespace particles
         }
 
     private:
+        [[nodiscard]] ParticleEffectComponentManager* Manager() const
+        {
+            return scene != nullptr ? scene->GetSystem<ParticleEffectComponentManager>() : nullptr;
+        }
         [[nodiscard]] ParticleEffectComponent* Component(foundation::script::Entity entity) const
         {
-            if (scene == nullptr)
-            {
-                return nullptr;
-            }
-            auto* manager = scene->GetSystem<ParticleEffectComponentManager>();
+            ParticleEffectComponentManager* manager = Manager();
             return (manager != nullptr) ? manager->Edit(entity.Handle()) : nullptr;
         }
         [[nodiscard]] ParticleEffectInstance* Instance(foundation::script::Entity entity) const
         {
             ParticleEffectComponent* c = Component(entity);
             return (c != nullptr) ? c->instance.Get() : nullptr;
-        }
-        // Records what the player asked for and hands back the instance to apply it to, null
-        // while no effect is attached.
-        [[nodiscard]] ParticleEffectInstance* Request(foundation::script::Entity entity,
-                                                      ParticlePlayRequest request) const
-        {
-            ParticleEffectComponent* c = Component(entity);
-            if (c == nullptr)
-            {
-                return nullptr;
-            }
-            c->playRequest = request;
-            return c->instance.Get();
         }
     };
 

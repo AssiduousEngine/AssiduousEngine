@@ -21,6 +21,7 @@ import particles.engine;
 import engine.render; // CameraComponentManager (the primary camera the manager reads)
 import foundation.scene;
 import foundation.scene.resource;
+import foundation.sequence; // a sequence plays a part's effect
 import foundation.render; // ExtractedScene (what the manager extracts into)
 import foundation.geometry; // Primitives (a mesh for mesh particles)
 import foundation.script.facades; // script::Entity (what scene.particles takes)
@@ -810,4 +811,48 @@ TEST_CASE("particles: PlayAt plays an effect on a pooled entity used again once 
         CHECK_FALSE(manager->PlayAt(resources, StringView(u8"missing"), Float3{}).IsAssigned());
     }
     RemoveTree(dir);
+}
+
+TEST_CASE("particles: a particle track starts its part's effect as a section begins and stops it as it ends")
+{
+    particles::RegisterParticleEffectResource();
+    particles::RegisterParticleComponentReflection(); // the track kind with it
+    scene::Scene level{DefaultAllocator()};
+    auto* manager = level.AddSystem<particles::ParticleEffectComponentManager>();
+    const scene::EntityHandle chimney = level.CreateEntity(u8"Chimney");
+    particles::ParticleEffectComponent& c = manager->Add(chimney);
+    c.autoPlay = false;
+    RefPtr<particles::ParticleEffectResource> smoke = SteadyEffect();
+    c.effectAsset = smoke.Get();
+    level.Update(0.1f);
+    REQUIRE(c.instance.Get() != nullptr);
+    CHECK(Alive(c) == 0);
+
+    foundation::sequence::Sequence sequence;
+    sequence.bindings.PushBack(foundation::sequence::SequenceBinding{String(u8"Chimney")});
+    RefPtr<particles::ParticleSequenceTrack> track = MakeRef<particles::ParticleSequenceTrack>(DefaultAllocator());
+    track->binding = 0;
+    CHECK(track->AddSection(0.5f) == 0);
+    sequence.tracks.PushBack(track);
+    sequence.duration = 3.0f;
+
+    foundation::sequence::SequencePlay play(DefaultAllocator(), level, sequence);
+    REQUIRE(play.Bind(u8"Chimney", chimney));
+    play.Play();
+    play.Advance(0.25f);
+    level.Update(0.1f);
+    CHECK(Alive(*manager->Get(chimney)) == 0);
+
+    play.Advance(0.5f);
+    level.Update(0.1f);
+    CHECK(Alive(*manager->Get(chimney)) > 0);
+
+    // Past the section's end it stops emitting; what is alive finishes out.
+    play.Advance(1.0f);
+    level.Update(0.1f);
+    const i32 left = Alive(*manager->Get(chimney));
+    level.Update(0.1f);
+    level.Update(0.1f);
+    CHECK(Alive(*manager->Get(chimney)) == left);
+    CHECK(left > 0);
 }
