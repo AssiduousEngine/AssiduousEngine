@@ -749,3 +749,65 @@ TEST_CASE("particles: a one-shot keeps its transient entity until its last parti
     quiet.effectAsset = res.Get();
     CHECK_FALSE(playback->IsPlaying(held));
 }
+
+// A game fires the same burst many times: PlayAt plays it on an entity of the manager's pool,
+// which goes back, inactive, once the burst has played out, and is used again for the next.
+TEST_CASE("particles: PlayAt plays an effect on a pooled entity used again once it has played out")
+{
+    const StringView dir = u8"scratch_pfx_play_at";
+    RemoveTree(dir);
+    (void)CreateDirectory(dir);
+    {
+        foundation::vfs::NativeFileSystem mount(dir, foundation::core::DefaultAllocator());
+        particles::RegisterParticleEffectResource();
+        foundation::content::ContentDatabase db(foundation::core::DefaultAllocator(), mount, BinarySerializerFactory(), u8".rasset");
+        Guid sparkId;
+        {
+            particles::ParticleEffectResource spark;
+            particles::ParticleSystem& sys = spark.Effect().AddSystem(16);
+            sys.emitter.mode = particles::EmissionMode::Burst;
+            sys.emitter.burstCount = 8;
+            sys.emitter.burstCycles = 1;
+            sys.emitter.duration = 0.5f;
+            sys.emitter.looping = false;
+            sys.AddInitializer<particles::LifetimeInitializer>().lifetime = particles::RangeFloat{0.5f, 0.5f};
+            foundation::content::Instance* inst =
+                db.RootGroup()->CreateInstance(u8"spark", particles::ParticleEffectResource::StaticType());
+            REQUIRE(inst != nullptr);
+            REQUIRE(inst->WriteObject(spark).IsOk());
+            sparkId = inst->Id();
+        }
+        resource::ResourceManager resources(DefaultAllocator(), db);
+        particles::ParticleEffectFactory factory;
+        resources.AddFactory(&factory);
+
+        scene::Scene level{DefaultAllocator()};
+        auto* manager = level.AddSystem<particles::ParticleEffectComponentManager>();
+
+        const scene::EntityHandle first = manager->PlayAt(resources, StringView(u8"spark"), Float3{1.0f, 2.0f, 3.0f});
+        REQUIRE(first.IsAssigned());
+        const scene::EntityHandle second = manager->PlayAt(resources, sparkId, Float3{0.0f, 0.0f, 0.0f});
+        REQUIRE(second.IsAssigned());
+        CHECK(second != first);
+        level.Update(0.1f);
+        CHECK(level.GetWorldPosition(first).y == doctest::Approx(2.0f));
+        CHECK(manager->IsPlaying(first));
+        CHECK(manager->PooledIdleCount(sparkId) == 0u);
+
+        for (int i = 0; i < 8; ++i)
+            level.Update(0.25f);
+        CHECK(manager->PooledIdleCount(sparkId) == 2u);
+        CHECK_FALSE(level.IsActive(first));
+
+        const scene::EntityHandle third = manager->PlayAt(resources, sparkId, Float3{0.0f, 5.0f, 0.0f});
+        CHECK((third == first || third == second));
+        CHECK(level.IsActive(third));
+        CHECK(manager->PooledIdleCount(sparkId) == 1u);
+        level.Update(0.1f);
+        CHECK(level.GetWorldPosition(third).y == doctest::Approx(5.0f));
+        CHECK(manager->IsPlaying(third));
+
+        CHECK_FALSE(manager->PlayAt(resources, StringView(u8"missing"), Float3{}).IsAssigned());
+    }
+    RemoveTree(dir);
+}

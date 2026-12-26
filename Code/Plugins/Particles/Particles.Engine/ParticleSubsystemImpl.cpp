@@ -62,6 +62,11 @@ namespace particles
         builder.Method<&SceneParticlesFacade::pause>("pause", {"entity", "paused"});
         builder.Method<&SceneParticlesFacade::isPlaying>("isPlaying", {"entity"});
         builder.Method<&SceneParticlesFacade::setEffect>("setEffect", {"entity", "resourceId"});
+        builder.Method<static_cast<foundation::script::Entity (SceneParticlesFacade::*)(Guid, Float3) const>(
+            &SceneParticlesFacade::playAt)>("playAt", {"effect", "position"});
+        builder.Method<static_cast<foundation::script::Entity (SceneParticlesFacade::*)(Guid, Float3, Quaternion) const>(
+            &SceneParticlesFacade::playAt)>("playAt", {"effect", "position", "rotation"});
+        builder.Method<&SceneParticlesFacade::playAtPath>("playAtPath", {"path", "position"});
         builder.Constructor(); // some backends only materialize constructible foreign classes
     }
 

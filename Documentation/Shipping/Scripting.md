@@ -141,7 +141,9 @@ What acts on a whole scene is a property of the scene: `scene.physics.rayCast(fr
 - `scene.audio` - play, stop and pause sources, swap their clips, ease their volume and pitch.
 - `scene.render` - swap meshes and materials, a mesh's own material values, camera targets, the
   light at a point, the world ray under a point on the view and the entity drawn there.
-- `scene.particles` - play, stop and swap effects (with the particles plugin enabled).
+- `scene.particles` - play, stop and swap effects (with the particles plugin enabled), and fire one
+  where it happens: `playAt(effect, position[, rotation])` or `playAtPath(path, position)` plays an
+  effect once on an entity the scene keeps in a pool and uses again once the effect has played out.
 - `scene.splines` - a spline's length, its points, a point along it, the point nearest.
 - `scene.behaviors` - the scene's script time, messages to behaviors, a behavior added to an entity.
 - `scene.debugDraw` - lines, arrows, spheres, boxes and text, cleared each frame: draw them every

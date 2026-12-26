@@ -231,6 +231,72 @@ export namespace particles
         void OnSceneCreate(scene::Scene& scene) override { m_scene = &scene; }
         [[nodiscard]] bool IsSimulationOnly() const noexcept override { return false; }
 
+        /// Plays the effect asset `effect` once at `position`, turned by `rotation`, on an entity of a
+        /// pool this manager keeps: one that played the effect out is used again, so a game firing the
+        /// same burst many times makes its entities once. The entity goes back to the pool when the
+        /// effect has played out, so a looping one plays until it is stopped. That entity is the
+        /// pool's: move it while it plays, but do not keep it or destroy it. Invalid outside a scene.
+        scene::EntityHandle PlayAt(foundation::resource::ResourceManager& resources, const Guid& effect,
+                                   Float3 position, Quaternion rotation = Quaternion::Identity)
+        {
+            if (m_scene == nullptr || effect.IsNil())
+            {
+                return scene::EntityHandle{};
+            }
+            scene::EntityHandle entity{};
+            if (Array<scene::EntityHandle>* idle = m_pooledIdle.Find(effect))
+            {
+                while (!idle->IsEmpty() && !entity.IsAssigned())
+                {
+                    const scene::EntityHandle candidate = idle->Back();
+                    idle->PopBack();
+                    if (m_scene->IsValid(candidate) && Get(candidate) != nullptr)
+                    {
+                        entity = candidate;
+                    }
+                }
+            }
+            const bool reused = entity.IsAssigned();
+            if (!reused)
+            {
+                entity = m_scene->CreateEntity(u8"Particle Effect");
+                ParticleEffectComponent& c = Add(entity);
+                c.effectAsset.SetId(effect);
+                c.effectAsset.Bind(resources);
+            }
+            m_scene->SetLocalTransform(entity, Transform{position, rotation, Float3::One});
+            if (reused)
+            {
+                m_scene->SetActive(entity, true);
+                ParticleEffectComponent& c = *Edit(entity);
+                c.playRequest = ParticlePlayRequest::Play;
+                if (c.instance)
+                {
+                    c.instance->Reset();
+                    c.instance->Play();
+                }
+            }
+            m_pooledPlaying.PushBack(Pooled{entity, effect});
+            return entity;
+        }
+        /// PlayAt the effect at content path `path` ("Effects/Spark"). Invalid when the path names
+        /// no particle effect, which the resource manager says once.
+        scene::EntityHandle PlayAt(foundation::resource::ResourceManager& resources, StringView path,
+                                   Float3 position, Quaternion rotation = Quaternion::Identity)
+        {
+            if (!resources.Find<ParticleEffectResource>(path))
+            {
+                return scene::EntityHandle{};
+            }
+            return PlayAt(resources, resources.IdAt(path), position, rotation);
+        }
+        /// How many entities PlayAt keeps waiting to play `effect` again.
+        [[nodiscard]] usize PooledIdleCount(const Guid& effect) const
+        {
+            const Array<scene::EntityHandle>* idle = m_pooledIdle.Find(effect);
+            return idle != nullptr ? idle->Size() : 0u;
+        }
+
         // The dispatch id of the ParticleRenderer (set by the ParticleSubsystem after it registers it).
         void SetBillboardRendererId(u16 id) noexcept { m_billboardRendererId = id; }
         /// The mesh renderer's registration id, for the instanced-mesh sets (never assume 0).
@@ -282,6 +348,7 @@ export namespace particles
                     c.instance->rotation = m_scene->GetWorldRotation(owner);
                     c.instance->Update(deltaTime, m_cameraPos);
                 });
+            ReturnPlayedOut();
         }
 
         // render::IRenderDataProvider: pack each visible billboard system's live particles into a
@@ -366,6 +433,39 @@ export namespace particles
         }
 
     private:
+        struct Pooled
+        {
+            scene::EntityHandle entity;
+            Guid effect;
+        };
+
+        // PlayAt's entities whose effect has played out go back to the pool, inactive; one
+        // destroyed from outside is forgotten.
+        void ReturnPlayedOut()
+        {
+            for (usize i = m_pooledPlaying.Size(); i-- > 0;)
+            {
+                const Pooled pooled = m_pooledPlaying[i];
+                if (!m_scene->IsValid(pooled.entity) || Get(pooled.entity) == nullptr)
+                {
+                    m_pooledPlaying.RemoveAtSwap(i);
+                    continue;
+                }
+                if (IsPlaying(pooled.entity))
+                {
+                    continue;
+                }
+                m_scene->SetActive(pooled.entity, false);
+                Array<scene::EntityHandle>* idle = m_pooledIdle.Find(pooled.effect);
+                if (idle == nullptr)
+                {
+                    idle = &m_pooledIdle.InsertOrAssign(pooled.effect, Array<scene::EntityHandle>{});
+                }
+                idle->PushBack(pooled.entity);
+                m_pooledPlaying.RemoveAtSwap(i);
+            }
+        }
+
         // Map a render mode to the shader's orientation mode (0 camera / 1 camera-about-Y / 2 world-XY).
         [[nodiscard]] static f32 OrientationMode(ParticleRenderMode m) noexcept
         {
@@ -855,6 +955,8 @@ export namespace particles
         static constexpr i32 kLightParticleCap = 200;
 
         scene::Scene* m_scene = nullptr;
+        Array<Pooled> m_pooledPlaying;                            // PlayAt's entities still playing
+        HashMap<Guid, Array<scene::EntityHandle>> m_pooledIdle; // per effect, those played out, inactive
         Float3 m_cameraPos{0.0f, 0.0f, 0.0f};
         Float4x4 m_emitterWorld =
             Float4x4::Identity(); // current component's emitter transform (Local space)
@@ -941,6 +1043,36 @@ export namespace particles
                     c->effectAsset.Bind(*resources);
                 }
             }
+        }
+
+        // Plays the effect `effect` once at `position` on an entity the scene's particles keep in a
+        // pool and use again once it has played out: move it while it plays, never keep it. An
+        // invalid entity when there is no effect to play.
+        [[nodiscard]] foundation::script::Entity playAt(Guid effect, Float3 position) const
+        {
+            return playAt(effect, position, Quaternion::Identity);
+        }
+        [[nodiscard]] foundation::script::Entity playAt(Guid effect, Float3 position, Quaternion rotation) const
+        {
+            auto* manager = scene != nullptr ? scene->GetSystem<ParticleEffectComponentManager>() : nullptr;
+            auto* resources = foundation::script::CurrentRunResources();
+            if (manager == nullptr || resources == nullptr)
+            {
+                return foundation::script::Entity{};
+            }
+            return foundation::script::WrapEntity(scene.Get(), manager->PlayAt(*resources, effect, position, rotation));
+        }
+        // The same for the effect at content path `path` ("Effects/Spark"), as the project names it;
+        // a path that names no effect is warned of once.
+        [[nodiscard]] foundation::script::Entity playAtPath(String path, Float3 position) const
+        {
+            auto* manager = scene != nullptr ? scene->GetSystem<ParticleEffectComponentManager>() : nullptr;
+            auto* resources = foundation::script::CurrentRunResources();
+            if (manager == nullptr || resources == nullptr)
+            {
+                return foundation::script::Entity{};
+            }
+            return foundation::script::WrapEntity(scene.Get(), manager->PlayAt(*resources, path.AsView(), position));
         }
 
         // The scene's own, read by scripts as a property of the scene (ExtendScene).

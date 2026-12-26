@@ -11,6 +11,9 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 - Scripting: `scene.sequences.playPath(path)` and `makePath(path)` play a sequence named by its
   content path, as the project shows it.
+- Scripting: `scene.particles.playAt(effect, position)` and `playAtPath(path, position)` fire an
+  effect once where it happens, on an entity the scene keeps in a pool and uses again once the
+  effect has played out.
 - Editor: the Assets panel browses the project's code as it is on disk, as it browses Content: a
   Code node first and a Plugins node for the project's own plugin packages, their folders in the
   tree and a folder's folders and files on the right, with the breadcrumb and the search. A file
