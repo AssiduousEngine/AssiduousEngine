@@ -1062,3 +1062,160 @@ TEST_CASE("sequence: the kept track is not a kind the editor offers")
     for (const TypeInfo* kind : SequenceTrackKinds())
         CHECK(kind != &KeptSequenceTrack::StaticType());
 }
+
+// The kinds that move a part without keying a property: show and hide it, turn it toward another
+// part, shake it on top of what else moves it.
+
+TEST_CASE("sequence motion: a show/hide track hides then shows its part, and a restore brings back what it was")
+{
+    Stage stage;
+    Sequence sequence;
+    sequence.bindings.PushBack(SequenceBinding{String(u8"Mentor")});
+    RefPtr<ShowHideSequenceTrack> track = MakeRef<ShowHideSequenceTrack>(DefaultAllocator());
+    track->binding = 0;
+    CHECK(track->InsertKey(0, 0.5f) == 0);
+    CHECK(track->InsertKey(0, 1.0f) == 1);
+    CHECK_FALSE(track->keys[0].shown); // the first key hides
+    CHECK(track->keys[1].shown);       // the next flips it back
+    sequence.tracks.PushBack(track);
+    sequence.duration = 1.5f;
+
+    {
+        SequencePlay play(DefaultAllocator(), stage.world, sequence);
+        play.finish = SequenceFinish::Restore;
+        (void)play.Bind(u8"Mentor", stage.mentor);
+        play.Play();
+        CHECK(stage.world.IsActive(stage.mentor)); // before the first key, as it was
+        play.Advance(0.6f);
+        CHECK_FALSE(stage.world.IsActive(stage.mentor));
+        play.Advance(0.6f);
+        CHECK(stage.world.IsActive(stage.mentor));
+    }
+
+    track->keys[1].shown = false;
+    SequencePlay again(DefaultAllocator(), stage.world, sequence);
+    again.finish = SequenceFinish::Restore;
+    (void)again.Bind(u8"Mentor", stage.mentor);
+    again.Play();
+    again.Advance(1.2f);
+    CHECK_FALSE(stage.world.IsActive(stage.mentor));
+    again.Advance(1.0f);
+    CHECK(again.IsFinished());
+    CHECK(stage.world.IsActive(stage.mentor)); // restored
+}
+
+TEST_CASE("sequence motion: a look-at track turns its part to face another part during its sections")
+{
+    Stage stage;
+    stage.world.SetLocalPosition(stage.lamp, Float3{10.0f, 0.0f, 0.0f});
+    stage.world.UpdateTransforms();
+    Sequence sequence;
+    sequence.bindings.PushBack(SequenceBinding{String(u8"Mentor")});
+    sequence.bindings.PushBack(SequenceBinding{String(u8"Lamp")});
+    RefPtr<LookAtSequenceTrack> track = MakeRef<LookAtSequenceTrack>(DefaultAllocator());
+    track->binding = 0;
+    track->sections.PushBack(LookAtSection{0.5f, 1.0f, String(u8"Lamp")});
+    sequence.tracks.PushBack(track);
+    sequence.duration = 2.0f;
+
+    SequencePlay play(DefaultAllocator(), stage.world, sequence);
+    play.finish = SequenceFinish::Restore;
+    (void)play.Bind(u8"Mentor", stage.mentor);
+    (void)play.Bind(u8"Lamp", stage.lamp);
+    play.Play();
+    CHECK(stage.world.GetLocalTransform(stage.mentor).rotation.w == doctest::Approx(1.0f));
+    play.Advance(1.0f);
+
+    // Its forward, minus Z, now points along plus X, at the lamp.
+    const Float3 forward = RotateVector(stage.world.GetLocalTransform(stage.mentor).rotation, Float3{0.0f, 0.0f, -1.0f});
+    CHECK(forward.x == doctest::Approx(1.0f).epsilon(1e-4));
+    CHECK(Abs(forward.z) < 1e-4f);
+
+    play.Advance(2.0f);
+    CHECK(stage.world.GetLocalTransform(stage.mentor).rotation.w == doctest::Approx(1.0f));
+    CHECK(LookAtSequenceTrack::Facing(Float3::Zero).w == doctest::Approx(1.0f));
+}
+
+TEST_CASE("sequence motion: a shake trembles its part on top of what else moves it and leaves nothing behind")
+{
+    Stage stage;
+    Sequence sequence;
+    sequence.bindings.PushBack(SequenceBinding{String(u8"Mentor")});
+    RefPtr<ShakeSequenceTrack> track = MakeRef<ShakeSequenceTrack>(DefaultAllocator());
+    track->binding = 0;
+    CHECK(track->AddSection(0.0f) == 0);
+    track->sections[0].duration = 1.0f;
+    track->sections[0].amplitude = Float3{0.5f, 0.5f, 0.0f};
+    sequence.tracks.PushBack(track);
+    sequence.duration = 1.0f;
+
+    stage.world.SetLocalPosition(stage.mentor, Float3{3.0f, 0.0f, 0.0f});
+    SequencePlay play(DefaultAllocator(), stage.world, sequence);
+    (void)play.Bind(u8"Mentor", stage.mentor);
+    play.Play();
+    play.Advance(0.13f);
+    const Float3 shaken = stage.world.GetLocalTransform(stage.mentor).position;
+    CHECK_FALSE(shaken == Float3(3.0f, 0.0f, 0.0f));
+    CHECK(Abs(shaken.x - 3.0f) <= 0.5f);
+
+    // Something else places the part between frames: the shake goes on top of the new place.
+    stage.world.SetLocalPosition(stage.mentor, Float3{7.0f, 0.0f, 0.0f});
+    play.Advance(0.1f);
+    CHECK(Abs(stage.world.GetLocalTransform(stage.mentor).position.x - 7.0f) <= 0.5f);
+
+    play.Advance(1.0f);
+    CHECK(play.IsFinished());
+    const Transform left = stage.world.GetLocalTransform(stage.mentor);
+    CHECK(Length(left.position - Float3{7.0f, 0.0f, 0.0f}) < 1e-5f);
+    CHECK(Abs(Dot(left.rotation, Quaternion::Identity)) > 1.0f - 1e-6f);
+}
+
+TEST_CASE("sequence motion: the motion kinds read back what they wrote")
+{
+    EnsureRegistered();
+    Sequence sequence;
+    sequence.bindings.PushBack(SequenceBinding{String(u8"Mentor")});
+    RefPtr<ShowHideSequenceTrack> shown = MakeRef<ShowHideSequenceTrack>(DefaultAllocator());
+    shown->binding = 0;
+    shown->keys.PushBack(ShowHideKey{0.25f, false});
+    RefPtr<LookAtSequenceTrack> look = MakeRef<LookAtSequenceTrack>(DefaultAllocator());
+    look->binding = 0;
+    look->sections.PushBack(LookAtSection{0.5f, 2.0f, String(u8"Lamp")});
+    RefPtr<ShakeSequenceTrack> shake = MakeRef<ShakeSequenceTrack>(DefaultAllocator());
+    shake->binding = 0;
+    ShakeSection section;
+    section.start = 1.0f;
+    section.duration = 0.75f;
+    section.frequency = 9.0f;
+    section.amplitude = Float3{1.0f, 2.0f, 3.0f};
+    shake->sections.PushBack(section);
+    sequence.tracks.PushBack(shown);
+    sequence.tracks.PushBack(look);
+    sequence.tracks.PushBack(shake);
+
+    MemoryStream stream;
+    {
+        BinarySerializer writer(stream, SerializeMode::Write);
+        SerializeSequence(writer, sequence);
+    }
+    (void)stream.Seek(0, SeekOrigin::Begin);
+    Sequence read;
+    {
+        BinarySerializer reader(stream, SerializeMode::Read);
+        SerializeSequence(reader, read);
+    }
+    REQUIRE(read.tracks.Size() == 3u);
+    auto* readShown = Cast<ShowHideSequenceTrack>(read.tracks[0].Get());
+    REQUIRE(readShown != nullptr);
+    REQUIRE(readShown->keys.Size() == 1u);
+    CHECK_FALSE(readShown->keys[0].shown);
+    auto* readLook = Cast<LookAtSequenceTrack>(read.tracks[1].Get());
+    REQUIRE(readLook != nullptr);
+    REQUIRE(readLook->sections.Size() == 1u);
+    CHECK(readLook->sections[0].target.AsView() == StringView(u8"Lamp"));
+    auto* readShake = Cast<ShakeSequenceTrack>(read.tracks[2].Get());
+    REQUIRE(readShake != nullptr);
+    REQUIRE(readShake->sections.Size() == 1u);
+    CHECK(readShake->sections[0].frequency == doctest::Approx(9.0f));
+    CHECK(readShake->sections[0].amplitude == Float3(1.0f, 2.0f, 3.0f));
+}

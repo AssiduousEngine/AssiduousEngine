@@ -367,6 +367,116 @@ export namespace foundation::sequence
         [[nodiscard]] Instance KeyFields(usize channel, usize key) override;
     };
 
+    /// Where the motion kinds play among the others: after the property tracks, so a look or a shake
+    /// lands on the place and turn the keys set; before the camera cuts.
+    inline constexpr i32 kShowHideTrackOrder = 100;
+    inline constexpr i32 kLookAtTrackOrder = 200;
+    inline constexpr i32 kShakeTrackOrder = 300;
+
+    /// The entity shown or hidden from a time on.
+    struct ShowHideKey
+    {
+        f32 time = 0.0f;
+        bool shown = true;
+    };
+
+    /// Shows or hides its part (the entity's active flag) from each key's time on; before the first
+    /// key the entity is as it was. A restoring finish puts back what it was.
+    class ShowHideSequenceTrack final : public SequenceTrack
+    {
+        RTTI_OBJECT(ShowHideSequenceTrack, SequenceTrack)
+    public:
+        Array<ShowHideKey> keys; // by time
+
+        [[nodiscard]] f32 Duration() const noexcept override { return keys.IsEmpty() ? 0.0f : keys[keys.Size() - 1].time; }
+        [[nodiscard]] i32 Order() const noexcept override { return kShowHideTrackOrder; }
+        [[nodiscard]] UniquePtr<SequenceTrackRunner> Begin(const SequenceTrackContext& context) const override;
+        void Serialize(ISerializer& ar) override;
+
+        [[nodiscard]] usize KeyChannelCount() const override { return 1; }
+        [[nodiscard]] String KeyChannelName(usize channel) const override;
+        void GetKeyTimes(usize channel, Array<f32>& out) const override;
+        void MoveKeys(usize channel, Span<const usize> keys, f32 delta, Array<usize>& moved) override;
+        void DeleteKeys(usize channel, Span<const usize> keys) override;
+        /// A new key flips what the keys say at its time, the first hiding, so keying twice hides
+        /// then shows.
+        i32 InsertKey(usize channel, f32 time) override;
+        [[nodiscard]] Instance KeyFields(usize channel, usize key) override;
+
+        /// What the keys say at `time`: -1 before the first, else 0 hidden or 1 shown.
+        [[nodiscard]] i32 ShownAt(f32 time) const noexcept;
+    };
+
+    /// A span in which a look-at track's part faces another part.
+    struct LookAtSection
+    {
+        f32 start = 0.0f;
+        f32 duration = 1.0f;
+        String target; // the part looked at, by its name in the sequence
+    };
+
+    /// Turns its part to face another part of the sequence for each section: the entity's forward,
+    /// minus Z as a camera looks, toward the target's place, upright. Between sections the turn the
+    /// other tracks gave it stands; a restoring finish puts back the turn it had.
+    class LookAtSequenceTrack final : public SequenceTrack
+    {
+        RTTI_OBJECT(LookAtSequenceTrack, SequenceTrack)
+    public:
+        Array<LookAtSection> sections; // by start
+
+        [[nodiscard]] f32 Duration() const noexcept override;
+        [[nodiscard]] i32 Order() const noexcept override { return kLookAtTrackOrder; }
+        [[nodiscard]] UniquePtr<SequenceTrackRunner> Begin(const SequenceTrackContext& context) const override;
+        void Serialize(ISerializer& ar) override;
+
+        [[nodiscard]] usize SectionCount() const override { return sections.Size(); }
+        void GetSection(usize index, f32& start, f32& length, String& label) const override;
+        void SetSection(usize index, f32 start, f32 length) override;
+        void RemoveSection(usize index) override;
+        i32 AddSection(f32 time) override;
+
+        /// The section running at `time`, its end included; null between sections.
+        [[nodiscard]] const LookAtSection* SectionAt(f32 time) const noexcept;
+        /// The turn whose forward (minus Z) points along `direction`, upright: yaw about Y, then
+        /// pitch about X. Identity for no direction.
+        [[nodiscard]] static Quaternion Facing(Float3 direction) noexcept;
+    };
+
+    /// A span of a shake: how far and how fast its part trembles.
+    struct ShakeSection
+    {
+        f32 start = 0.0f;
+        f32 duration = 0.5f;
+        Float3 amplitude{0.1f, 0.1f, 0.0f};      // the largest move along each axis, in the parent's units
+        Float3 rotationDegrees{1.0f, 1.0f, 0.5f}; // the largest turn about each axis
+        f32 frequency = 18.0f;                    // trembles a second
+    };
+
+    /// Shakes its part (a camera, most often) for each section: a tremble on top of the place and
+    /// turn everything else gave it, strongest at the section's start and gone by its end. The
+    /// shake is taken off before the next one goes on, unless something else moved the part in
+    /// between, so a behavior or a keyed track keeps driving it underneath.
+    class ShakeSequenceTrack final : public SequenceTrack
+    {
+        RTTI_OBJECT(ShakeSequenceTrack, SequenceTrack)
+    public:
+        Array<ShakeSection> sections; // by start
+
+        [[nodiscard]] f32 Duration() const noexcept override;
+        [[nodiscard]] i32 Order() const noexcept override { return kShakeTrackOrder; }
+        [[nodiscard]] UniquePtr<SequenceTrackRunner> Begin(const SequenceTrackContext& context) const override;
+        void Serialize(ISerializer& ar) override;
+
+        [[nodiscard]] usize SectionCount() const override { return sections.Size(); }
+        void GetSection(usize index, f32& start, f32& length, String& label) const override;
+        void SetSection(usize index, f32 start, f32 length) override;
+        void RemoveSection(usize index) override;
+        i32 AddSection(f32 time) override;
+
+        /// The tremble at `time`: a move and a turn, none outside every section.
+        void ShakeAt(f32 time, Float3& move, Quaternion& turn) const noexcept;
+    };
+
     /// A track whose kind this build cannot make, its plugin not loaded: kept as it was read and
     /// written back unchanged, so the sequence loses nothing. It plays nothing. A sequence read
     /// again once its plugin is loaded has the track as its own kind.

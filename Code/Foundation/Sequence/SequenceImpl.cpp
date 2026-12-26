@@ -1019,6 +1019,8 @@ namespace foundation::sequence
 
     // ---- registration ---------------------------------------------------------------------------
 
+    void RegisterMotionSequenceTracks(); // MotionTracksImpl.cpp
+
     void RegisterSequenceTypes()
     {
         static const bool once = []()
@@ -1029,6 +1031,7 @@ namespace foundation::sequence
             RegisterArrayType<SequenceEventKey>(); // an event track's keys (the inspector)
             RegisterSequenceTrack<PropertySequenceTrack>();
             RegisterSequenceTrack<EventSequenceTrack>();
+            RegisterMotionSequenceTracks();
             RegisterSequenceTrack<KeptSequenceTrack>(); // read back from its own form
             return true;
         }();
