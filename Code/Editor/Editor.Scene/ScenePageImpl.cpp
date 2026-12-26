@@ -478,7 +478,7 @@ namespace editor
                                             [self](const Guid& picked)
                                             {
                                                 if (!picked.IsNil())
-                                                    self->m_sequence->RequestEditSequence(picked, {});
+                                                    self->m_sequence->RequestEditSequence(picked, self->CastFor(picked, Guid{}).AsSpan());
                                             });
             };
         m_sequence->RequestNewSequence = [self]() { self->AskAboutSequence([self]() { self->NewSequence(); }); };
@@ -489,7 +489,7 @@ namespace editor
                                                                         if (instance.TypeName() != StringView(u8"SequenceAsset") || !self->IsOnScreen())
                                                                             return false;
                                                                         self->SetSequencePanelShown(true);
-                                                                        self->m_sequence->RequestEditSequence(instance.Id(), {});
+                                                                        self->m_sequence->RequestEditSequence(instance.Id(), self->CastFor(instance.Id(), Guid{}).AsSpan());
                                                                         return true;
                                                                     });
         m_sequencePane->GetParent()->RemoveChild(m_sequencePane.Get()); // hidden until shown
@@ -574,15 +574,34 @@ namespace editor
         if (!m_sequence)
             return;
         SetSequencePanelShown(true);
-        // The owner's sequence component gives the cast: each part's entity, or the owner itself.
+        if (!sequence.IsNil())
+        {
+            const Array<SequencePanelCast> cast = CastFor(sequence, owner);
+            m_sequence->RequestEditSequence(sequence, cast.AsSpan());
+        }
+    }
+
+    Array<SequencePanelCast> SceneEditorPage::CastFor(const Guid& sequence, const Guid& owner) const
+    {
         Array<SequencePanelCast> cast;
         auto* components = m_scene != nullptr ? m_scene->GetSystem<engine::sequence::SequenceComponentManager>() : nullptr;
-        const scene::EntityHandle handle = owner.IsNil() || m_scene == nullptr ? scene::EntityHandle{} : m_scene->FindEntity(owner);
-        if (const engine::sequence::SequenceComponent* component = components != nullptr && handle.IsAssigned() ? components->Get(handle) : nullptr)
+        if (components == nullptr)
+            return cast;
+        scene::EntityHandle handle = owner.IsNil() ? scene::EntityHandle{} : m_scene->FindEntity(owner);
+        if (!handle.IsAssigned())
+            components->ForEach(
+                [&](const engine::sequence::SequenceComponent& candidate, scene::EntityHandle entity)
+                {
+                    if (!handle.IsAssigned() && candidate.sequence.id == sequence)
+                        handle = entity;
+                });
+        if (const engine::sequence::SequenceComponent* component = handle.IsAssigned() ? components->Get(handle) : nullptr)
+        {
+            const Guid self = m_scene->GetEntityId(handle);
             for (const engine::sequence::SequenceCastEntry& entry : component->cast)
-                cast.PushBack(SequencePanelCast{entry.name, entry.self ? owner : entry.entity.id});
-        if (!sequence.IsNil())
-            m_sequence->RequestEditSequence(sequence, cast.AsSpan());
+                cast.PushBack(SequencePanelCast{entry.name, entry.self ? self : entry.entity.id});
+        }
+        return cast;
     }
 
     Result<bool, String> SceneEditorPage::PreviewSequence(const Guid& sequence, Span<const String> parts, Span<const Guid> entities, f32 time)

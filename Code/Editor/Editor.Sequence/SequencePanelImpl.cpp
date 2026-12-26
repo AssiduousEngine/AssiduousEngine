@@ -135,6 +135,7 @@ namespace editor
         m_name = Find<gui::Label>(u8"seq-name");
         m_trackName = Find<gui::Label>(u8"seq-track-name");
         m_dirty = Find<gui::Node>(u8"seq-dirty");
+        m_unfilled = Find<gui::Label>(u8"seq-unfilled");
         m_empty = Find<gui::Node>(u8"seq-empty");
         m_body = Find<gui::Node>(u8"seq-body");
         m_length = Find<gui::NumberField>(u8"seq-length");
@@ -221,6 +222,7 @@ namespace editor
         if (!m_document.Load(sequenceId))
             return false;
         m_preview.ClearCast();
+        FillUnfilledByName();
         m_transport.Stop();
         m_moving = true;
         m_axis->SetPlayhead(0.0f);
@@ -246,7 +248,9 @@ namespace editor
                 (void)self->LoadSequence(sequenceId);
             for (const SequencePanelCast& part : parts)
                 self->m_preview.Bind(part.name.AsView(), part.entity);
+            self->FillUnfilledByName();
             self->Pose();
+            self->ShowBar();
         };
         if (GuardUnsaved && m_document.IsDirty() && sequenceId != m_document.SequenceId())
             GuardUnsaved(Move(open));
@@ -293,6 +297,43 @@ namespace editor
         m_preview.Bind(name, entity);
         Pose();
         ShowBar();
+    }
+
+    void SequencePanel::UnfilledParts(Array<String>& outParts) const
+    {
+        outParts.Clear();
+        if (!m_document.HasSequence())
+            return;
+        for (const sequence::SequenceBinding& binding : m_document.Sequence().bindings)
+        {
+            const Guid entity = m_preview.BoundEntity(binding.name.AsView());
+            if (entity.IsNil() || !m_scene->FindEntity(entity).IsAssigned())
+                outParts.PushBack(binding.name);
+        }
+    }
+
+    // A part nothing filled takes the scene's one entity of its name, which is how a game that
+    // binds by name casts it. Two of that name fill nothing: which one is meant is the user's to say.
+    void SequencePanel::FillUnfilledByName()
+    {
+        Array<String> unfilled;
+        UnfilledParts(unfilled);
+        for (const String& name : unfilled)
+        {
+            Guid only;
+            u32 found = 0;
+            m_scene->ForEachEntity(
+                [&](scene::EntityHandle entity)
+                {
+                    if (m_scene->GetEntityName(entity) == name.AsView())
+                    {
+                        only = m_scene->GetEntityId(entity);
+                        ++found;
+                    }
+                });
+            if (found == 1)
+                m_preview.Bind(name.AsView(), only);
+        }
     }
 
     i32 SequencePanel::AddPartForSelected()
@@ -684,6 +725,16 @@ namespace editor
             m_name->SetText(open ? m_document.Name() : StringView(u8"No sequence"));
         if (m_dirty != nullptr)
             m_dirty->SetDisplayed(m_document.IsDirty());
+        if (m_unfilled != nullptr)
+        {
+            Array<String> unfilled;
+            UnfilledParts(unfilled);
+            m_unfilled->SetDisplayed(!unfilled.IsEmpty());
+            String text;
+            for (const String& name : unfilled)
+                text = text.IsEmpty() ? Format(u8"No entity: {}", name) : Format(u8"{}, {}", text, name);
+            m_unfilled->SetText(text.AsView());
+        }
         if (m_empty != nullptr)
             m_empty->SetDisplayed(!open);
         if (m_body != nullptr)

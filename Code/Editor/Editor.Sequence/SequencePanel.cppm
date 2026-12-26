@@ -106,6 +106,8 @@ export namespace editor
         /// Adds a part named for the selected entity and fills it with it; its index, or -1.
         i32 AddPartForSelected();
         [[nodiscard]] Guid CastEntity(StringView name) const { return m_preview.BoundEntity(name); }
+        /// The sequence's parts no entity of the scene fills, in the sequence's order.
+        void UnfilledParts(Array<String>& outParts) const;
 
         // === The tracks ===
         /// What Track offers: every registered kind (for the chosen part when the kind needs one)
@@ -153,6 +155,7 @@ export namespace editor
         void Changed();
         void Pose();
         void ShowBar();
+        void FillUnfilledByName();
         void ShowCurves();
         void ShowInspector();
         void OpenCastMenu();
@@ -186,6 +189,7 @@ export namespace editor
         foundation::gui::Label* m_name = nullptr;
         foundation::gui::Label* m_trackName = nullptr;
         foundation::gui::Node* m_dirty = nullptr;
+        foundation::gui::Label* m_unfilled = nullptr;
         foundation::gui::NumberField* m_length = nullptr;
         foundation::gui::Node* m_empty = nullptr;
         foundation::gui::Node* m_body = nullptr;

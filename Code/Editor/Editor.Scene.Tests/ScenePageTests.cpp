@@ -272,6 +272,14 @@ TEST_CASE("scene page: the sequence panel beside the animation panel, cast from 
     CHECK(panel->Document().SequenceId() == asset->Id());
     CHECK(panel->CastEntity(u8"Hero") == bed.crate);
 
+    // Opened another way (the picker, the browser, sequence_preview without a cast), the sequence
+    // takes the cast of the scene's component that plays it.
+    page->ScenePtr()->GetSystem<engine::sequence::SequenceComponentManager>()->Edit(page->ScenePtr()->FindEntity(bed.crate))->sequence.SetId(asset->Id());
+    REQUIRE(panel->LoadSequence(asset->Id()));
+    CHECK(panel->CastEntity(u8"Hero").IsNil());
+    page->EditSequence(asset->Id(), Guid{});
+    CHECK(panel->CastEntity(u8"Hero") == bed.crate);
+
     // A part and a track pose the crate at x 5; the sequence has unsaved work, the scene's own
     // history none of it.
     page->EditContext().EntitySelection().Set(Span<const Guid>(&bed.crate, 1u));

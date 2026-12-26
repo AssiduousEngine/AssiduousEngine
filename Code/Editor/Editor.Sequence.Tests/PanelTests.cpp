@@ -148,6 +148,43 @@ TEST_CASE("sequence panel: a part cast from the selection; Track offers the kind
     CHECK(bed.Sequence().tracks.IsEmpty());
 }
 
+TEST_CASE("sequence panel: an unfilled part takes the one entity of its name; the bar names those left")
+{
+    Bed bed;
+    REQUIRE(bed.panel->LoadSequence(bed.sequence));
+    auto* unfilled = app::FindById<gui::Label>(*bed.panel->Content(), u8"seq-unfilled");
+    REQUIRE(unfilled != nullptr);
+    CHECK_FALSE(unfilled->IsDisplayed());
+
+    const scene::EntityHandle twin = bed.sc.CreateEntity(u8"Twin");
+    (void)bed.sc.CreateEntity(u8"Twin");
+    bed.panel->Document().Edit(u8"parts",
+                               [](sequence::Sequence& s)
+                               {
+                                   s.bindings.PushBack(sequence::SequenceBinding{String(u8"Hero")});
+                                   s.bindings.PushBack(sequence::SequenceBinding{String(u8"Mentor")});
+                                   s.bindings.PushBack(sequence::SequenceBinding{String(u8"Twin")});
+                               });
+
+    bed.panel->RequestEditSequence(bed.sequence, {});
+    CHECK(bed.panel->CastEntity(u8"Hero") == bed.sc.GetEntityId(bed.hero));
+    Array<String> parts;
+    bed.panel->UnfilledParts(parts);
+    REQUIRE(parts.Size() == 2u);
+    CHECK(parts[0].AsView() == StringView(u8"Mentor"));
+    CHECK(parts[1].AsView() == StringView(u8"Twin"));
+    CHECK(unfilled->IsDisplayed());
+    CHECK(unfilled->GetText() == StringView(u8"No entity: Mentor, Twin"));
+
+    const Guid twinId = bed.sc.GetEntityId(twin);
+    bed.panel->SelectedEntity = [twinId]() { return twinId; };
+    bed.panel->CastSelected(u8"Twin");
+    bed.panel->UnfilledParts(parts);
+    REQUIRE(parts.Size() == 1u);
+    CHECK(parts[0].AsView() == StringView(u8"Mentor"));
+    CHECK(unfilled->GetText() == StringView(u8"No entity: Mentor"));
+}
+
 TEST_CASE("sequence panel: the preview poses the scene at the playhead and puts it back; it stands down while simulating")
 {
     Bed bed;

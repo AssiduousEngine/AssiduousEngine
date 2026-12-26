@@ -209,6 +209,10 @@ export namespace editor
         [[nodiscard]] Status SaveSceneFrom(foundation::scene::Scene& source, foundation::content::Instance& instance);
         void Confirm(StringView title, StringView text, StringView verb, Function<void()> yes);
         void Later(Function<void()> work);
+        // The cast a sequence component gives `sequence`: each part's entity, or the component's
+        // own entity. The component on `owner` when one is named, otherwise the first in the scene
+        // that plays `sequence`, so the panel shows the scene's cast however the sequence opened.
+        [[nodiscard]] Array<SequencePanelCast> CastFor(const Guid& sequence, const Guid& owner) const;
         void BuildAnimationPanel(EditorContext& context);
         // The page's prompt for the panel's unsaved clip: Save, Discard (as saved) or Cancel.
         void AskAboutClip(Function<void()> proceed);
