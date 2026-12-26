@@ -487,7 +487,9 @@ export namespace foundation::render
     struct SpriteRenderData : RenderData
     {
         Float2 size = Float2{1.0f, 1.0f};               // world-unit width and height
+        Float2 offset = Float2{0.0f, 0.0f};             // the quad's centre from worldCenter, along its right and up
         Float4 uvRect = Float4{0.0f, 0.0f, 1.0f, 1.0f}; // atlas sub-rect (u, v, w, h)
+        bool uvRotated = false;                         // the sheet holds the picture turned a quarter clockwise
         Color tint = Color{1.0f, 1.0f, 1.0f, 1.0f};
         u32 orientation =
             0; // 0 camera-facing, 1 about world Y, 2 world XY, 3 entity-oriented

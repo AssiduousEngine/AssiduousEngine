@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026-Present Robert Campbell
+
+// A sprite drawing a frame of an atlas, the pivot a sprite stands on, and a sprite saved before the
+// atlas reading as the centred texture it was.
+
+#include <doctest/doctest.h>
+#include "Core/Prelude.h"
+#include "Core/Reflection/Reflect.h"
+
+import foundation.core;
+import foundation.scene;
+import foundation.render;
+import foundation.rhi;
+import foundation.texture.resource;
+import foundation.sprites;
+import foundation.sprites.resource;
+import foundation.resource;
+import engine.render;
+
+using namespace foundation::core;
+using namespace engine::render;
+using namespace foundation::render;
+namespace rhi = foundation::rhi;
+namespace scene = foundation::scene;
+namespace sprites = foundation::sprites;
+
+namespace
+{
+    bool Near(f32 a, f32 b) { return Abs(a - b) < 1e-5f; }
+}
+
+TEST_CASE("sprite: a sprite draws its atlas frame standing on its pivot")
+{
+    // The sheet's texture with no device: extraction only passes its view along. The sheet's size
+    // is left to the texture; a 32 by 48 picture trimmed to 20 by 30, stored turned.
+    const rhi::TextureViewHandle sheetView{7, 1};
+    RefPtr<foundation::texture::Texture> sheet = MakeRef<foundation::texture::Texture>(DefaultAllocator());
+    sheet->Adopt(nullptr, rhi::TextureHandle{}, sheetView, rhi::SamplerHandle{}, 128, 64, rhi::TextureFormat::RGBA8Unorm);
+    sprites::SpriteAtlasSource source;
+    source.pixelsPerUnit = 16.0f;
+    source.frames.PushBack(sprites::SpriteFrame{String(u8"idle_0.png"), 36, 2, 20, 30, Float2{1.0f, -4.0f}, 32, 48, true});
+    RefPtr<sprites::SpriteAtlas> atlas = MakeRef<sprites::SpriteAtlas>(DefaultAllocator());
+    atlas->Adopt(source);
+    atlas->TextureRef() = sheet;
+
+    scene::Scene scene(DefaultAllocator(), u8"world");
+    auto* manager = scene.AddSystem<SpriteComponentManager>();
+    const scene::EntityHandle hero = scene.CreateEntity(u8"Hero");
+    SpriteComponent& sprite = manager->Add(hero);
+    sprite.atlas = atlas;
+    sprite.frame = String(u8"idle_0.png");
+    sprite.pivot = Float2{0.5f, 0.0f};
+    scene.UpdateTransforms();
+
+    {
+        ExtractedScene out{DefaultAllocator()};
+        ExtractSpritesInto(scene, out, 1);
+        REQUIRE(out.Items().Size() == 1u);
+        const auto* data = static_cast<const SpriteRenderData*>(out.Items()[0]);
+        CHECK(data->texture == sheetView);
+        CHECK(Near(data->size.x, 20.0f / 16.0f));
+        CHECK(Near(data->size.y, 30.0f / 16.0f));
+        CHECK(Near(data->offset.x, 1.0f / 16.0f));
+        CHECK(Near(data->offset.y, 20.0f / 16.0f));
+        CHECK(Near(data->uvRect.x, 36.0f / 128.0f));
+        CHECK(Near(data->uvRect.y, 2.0f / 64.0f));
+        CHECK(Near(data->uvRect.z, 30.0f / 128.0f));
+        CHECK(Near(data->uvRect.w, 20.0f / 64.0f));
+        CHECK(data->uvRotated);
+    }
+
+    // A frame the atlas does not have draws nothing, as an unset texture does.
+    manager->Edit(hero)->frame = String(u8"missing");
+    {
+        ExtractedScene out{DefaultAllocator()};
+        ExtractSpritesInto(scene, out, 1);
+        CHECK(out.Items().Size() == 0u);
+    }
+}
+
+TEST_CASE("sprite: a whole texture stands on its pivot too")
+{
+    scene::Scene scene(DefaultAllocator(), u8"world");
+    SpriteComponent& sprite = scene.AddSystem<SpriteComponentManager>()->Add(scene.CreateEntity(u8"Sign"));
+    sprite.texture = rhi::TextureViewHandle{1, 1};
+    sprite.size = Float2{2.0f, 4.0f};
+    sprite.pivot = Float2{0.0f, 0.0f};
+    scene.UpdateTransforms();
+
+    ExtractedScene out{DefaultAllocator()};
+    ExtractSpritesInto(scene, out, 1);
+    REQUIRE(out.Items().Size() == 1u);
+    const auto* data = static_cast<const SpriteRenderData*>(out.Items()[0]);
+    CHECK(Near(data->size.x, 2.0f));
+    CHECK(Near(data->size.y, 4.0f));
+    CHECK(Near(data->offset.x, 1.0f));
+    CHECK(Near(data->offset.y, 2.0f));
+    CHECK_FALSE(data->uvRotated);
+}
+
+TEST_CASE("sprite: a v0 sprite record reads as a centred texture")
+{
+    RegisterRenderComponentReflection();
+    const TypeInfo& type = TypeOf<SpriteComponent>();
+    CHECK(type.dataVersion == 1u);
+    CHECK(type.minReadDataVersion == 0u);
+    // A v0 record's fields, then a value past them, which reading the record must not consume.
+    MemoryStream blob;
+    {
+        BinarySerializer writer(blob, SerializeMode::Write);
+        foundation::resource::Ref<foundation::texture::Texture> texture;
+        Float2 size{2.0f, 3.0f};
+        Float4 uvRect{0.0f, 0.0f, 0.5f, 0.5f};
+        Color tint{1.0f, 1.0f, 1.0f, 1.0f};
+        u32 orientation = 2;
+        bool additive = true;
+        bool visible = true;
+        u32 trailing = 77;
+        foundation::core::Serialize(writer, "texture", texture);
+        foundation::core::Serialize(writer, "size", size);
+        foundation::core::Serialize(writer, "uvRect", uvRect);
+        foundation::core::Serialize(writer, "tint", tint);
+        foundation::core::Serialize(writer, "orientation", orientation);
+        foundation::core::Serialize(writer, "additive", additive);
+        foundation::core::Serialize(writer, "visible", visible);
+        foundation::core::Serialize(writer, "trailing", trailing);
+        REQUIRE(writer.IsOk());
+    }
+    REQUIRE(blob.Seek(0, SeekOrigin::Begin) == 0);
+    BinarySerializer reader(blob, SerializeMode::Read);
+    const SerializedDataVersion chain[] = {{type.id, 0}};
+    reader.PushVersionScope(chain, 1);
+    SpriteComponent sprite;
+    Serialize(reader, sprite);
+    reader.PopVersionScope();
+    CHECK(reader.IsOk()); // no atlas, frame or pivot asked of a v0 record
+    CHECK(sprite.orientation == SpriteOrientation::WorldAligned);
+    CHECK(sprite.additive);
+    CHECK(sprite.atlas.id.IsNil());
+    CHECK(sprite.frame.IsEmpty());
+    CHECK(Near(sprite.pivot.x, 0.5f));
+    CHECK(Near(sprite.pivot.y, 0.5f));
+    u32 after = 0;
+    foundation::core::Serialize(reader, "trailing", after);
+    CHECK(after == 77u);
+}

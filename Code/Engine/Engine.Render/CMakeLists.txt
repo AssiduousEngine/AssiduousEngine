@@ -7,7 +7,7 @@ target_link_libraries(Engine.Render
            Foundation::Geometry Foundation::Materials Foundation::Shaders Foundation::Shaders.System
            Foundation::Texture.Resource Foundation::Resource Foundation::Script.Facades
            Foundation::Materials.PipelineCache Foundation::Profiler Engine::Domain Foundation::Geometry.Resource Foundation::Model.Resource Foundation::Materials.Resource Foundation::Image.Resource Foundation::Shaders.Resource Foundation::Policy
-           Foundation::Sequence Foundation::PropertyAnimation)
+           Foundation::Sequence Foundation::PropertyAnimation Foundation::Sprites Foundation::Sprites.Resource)
 
 target_sources(Engine.Render
     PRIVATE

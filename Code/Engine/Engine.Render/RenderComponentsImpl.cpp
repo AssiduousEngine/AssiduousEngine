@@ -513,10 +513,15 @@ namespace engine::render
             .Attribute("category", String(u8"Rendering"))
             .Attribute("description",
                        String(u8"Draws a textured billboard at the entity, facing the camera or "
-                              u8"fixed in the world."))
+                              u8"fixed in the world: a whole texture, or a frame of a sprite atlas."))
+            .DataVersion(1) // v1: atlas, frame and pivot
+            .ReadsDataVersionsFrom(0)
             .Apply(&foundation::script::ComponentMethods<SpriteComponent>)
             .Property<&SpriteComponent::textureAsset>("texture")
+            .Property<&SpriteComponent::atlas>("atlas")
+            .Property<&SpriteComponent::frame>("frame")
             .Property<&SpriteComponent::size>("size")
+            .Property<&SpriteComponent::pivot>("pivot")
             .Property<&SpriteComponent::uvRect>("uvRect")
             .Property<&SpriteComponent::tint>("tint")
             .Property<&SpriteComponent::orientation>("orientation")

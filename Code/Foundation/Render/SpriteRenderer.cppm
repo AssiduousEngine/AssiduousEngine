@@ -52,23 +52,27 @@ export namespace foundation::render
         f32 width;
         f32 height;
         f32 orientation; // the orientation mode's ordinal, as a float (the shader rounds it)
-        f32 _pad0, _pad1;
+        Float2 offset;   // the quad's centre from position, along its right and up, in world units
         Float4 tint;
         Float4 uvRect;    // xy uv min, zw uv size
         Float3 axisRight; // the entity's right (EntityOriented)
         f32 _pad2;
         Float3 axisUp; // the entity's up (EntityOriented)
         f32 _pad3;
+        f32 uvRotated; // one when the sheet holds the frame turned a quarter clockwise, else nought
+        f32 _pad4, _pad5, _pad6;
     };
-    static_assert(sizeof(SpriteInstance) == 96);
+    static_assert(sizeof(SpriteInstance) == 112);
     static_assert(offsetof(SpriteInstance, position) == 0);
     static_assert(offsetof(SpriteInstance, width) == 12);
     static_assert(offsetof(SpriteInstance, height) == 16);
     static_assert(offsetof(SpriteInstance, orientation) == 20);
+    static_assert(offsetof(SpriteInstance, offset) == 24);
     static_assert(offsetof(SpriteInstance, tint) == 32);
     static_assert(offsetof(SpriteInstance, uvRect) == 48);
     static_assert(offsetof(SpriteInstance, axisRight) == 64);
     static_assert(offsetof(SpriteInstance, axisUp) == 80);
+    static_assert(offsetof(SpriteInstance, uvRotated) == 96);
 
     class SpriteRenderer final : public Renderer
     {

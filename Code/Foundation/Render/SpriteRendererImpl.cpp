@@ -163,14 +163,17 @@ namespace foundation::render
                     si.width = s->size.x;
                     si.height = s->size.y;
                     si.orientation = static_cast<f32>(s->orientation);
-                    si._pad0 = 0.0f;
-                    si._pad1 = 0.0f;
+                    si.offset = s->offset;
                     si.tint = Float4{s->tint.r, s->tint.g, s->tint.b, s->tint.a};
                     si.uvRect = s->uvRect;
                     si.axisRight = s->axisRight;
                     si._pad2 = 0.0f;
                     si.axisUp = s->axisUp;
                     si._pad3 = 0.0f;
+                    si.uvRotated = s->uvRotated ? 1.0f : 0.0f;
+                    si._pad4 = 0.0f;
+                    si._pad5 = 0.0f;
+                    si._pad6 = 0.0f;
                 }
                 rhi::RenderPipelineHandle pso = EnsurePipeline(ctx.colorFormat, head->additive);
                 rhi::BindGroupHandle texBg = EnsureTextureBindGroup(head->texture);
@@ -299,16 +302,17 @@ namespace foundation::render
             return {};
         }
 
-        // Six float4s, each carrying SpriteInstance's named fields at its offset asserts.
+        // Seven float4s, each carrying SpriteInstance's named fields at its offset asserts.
         const rhi::VertexAttribute attrs[] = {
             {rhi::VertexFormat::Float32x4, 0, 0},  {rhi::VertexFormat::Float32x4, 16, 1},
             {rhi::VertexFormat::Float32x4, 32, 2}, {rhi::VertexFormat::Float32x4, 48, 3},
             {rhi::VertexFormat::Float32x4, 64, 4}, {rhi::VertexFormat::Float32x4, 80, 5},
+            {rhi::VertexFormat::Float32x4, 96, 6},
         };
         rhi::VertexBufferLayout vbl{};
         vbl.stride = sizeof(SpriteInstance);
         vbl.stepMode = rhi::VertexStepMode::Instance;
-        vbl.attributes = Span<const rhi::VertexAttribute>{attrs, 6};
+        vbl.attributes = Span<const rhi::VertexAttribute>{attrs, 7};
 
         rhi::ColorTargetState target{};
         target.format = colorFormat;

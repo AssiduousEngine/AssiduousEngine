@@ -27,6 +27,7 @@ import foundation.materials.resource;
 import foundation.texture.resource;
 import foundation.image.resource;
 import foundation.shaders.resource;
+import foundation.sprites.resource;
 
 import foundation.core;
 import foundation.rhi;
@@ -1307,6 +1308,7 @@ namespace engine::render
             &foundation::texture::kTextureResourceModule,
             &foundation::image::kImageResourceModule,
             &foundation::shaders::kShadersResourceModule,
+            &foundation::sprites::kSpriteResourceModule,
             &kRenderProfileResourceModule};
         static const engine::DomainModule kModule{
             .id = u8"render",

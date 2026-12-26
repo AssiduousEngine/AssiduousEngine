@@ -24,6 +24,8 @@ import foundation.rhi;       // TextureView (sprite and decal texture views)
 import foundation.materials; // BlendMode (category mapping)
 import foundation.geometry;  // StaticMesh::bounds (world bounding sphere for shadow-caster culling)
 import foundation.texture.resource; // texture::Texture (cooked product behind sprite/decal refs)
+import foundation.sprites;          // SpriteFrameQuad (an atlas frame's quad)
+import foundation.sprites.resource; // SpriteAtlas (the frames a sprite draws)
 import :components;
 
 using namespace foundation::core;
@@ -472,13 +474,34 @@ namespace engine::render
                 {
                     return;
                 }
-                // Runtime view override wins; otherwise the cooked texture product behind the ref.
-                rhi::TextureViewHandle view = sc.texture;
-                if (!view.IsValid())
+                // An atlas frame when one is named; else the runtime view override, else the cooked
+                // texture product behind the ref.
+                foundation::sprites::SpriteFrameQuad quad;
+                quad.size = sc.size;
+                quad.offset = foundation::sprites::SpriteFrameQuad::PivotOffset(sc.size, sc.pivot);
+                quad.uvRect = sc.uvRect;
+                rhi::TextureViewHandle view{};
+                const foundation::sprites::SpriteAtlas* atlas = sc.frame.IsEmpty() ? nullptr : sc.atlas.Get();
+                const foundation::sprites::SpriteFrame* frame =
+                    atlas != nullptr ? atlas->FindFrame(sc.frame.AsView()) : nullptr;
+                if (frame != nullptr)
                 {
-                    if (texture::Texture* t = sc.textureAsset.Get())
+                    if (texture::Texture* t = atlas->Texture())
                     {
                         view = t->View();
+                    }
+                    quad = foundation::sprites::SpriteFrameQuad::Of(*frame, atlas->SheetWidth(), atlas->SheetHeight(),
+                                                                    atlas->PixelsPerUnit(), sc.pivot, sc.size);
+                }
+                else
+                {
+                    view = sc.texture;
+                    if (!view.IsValid())
+                    {
+                        if (texture::Texture* t = sc.textureAsset.Get())
+                        {
+                            view = t->View();
+                        }
                     }
                 }
                 if (!view.IsValid())
@@ -494,11 +517,14 @@ namespace engine::render
                     sc.postTonemap ? RenderCategories::WorldUI : RenderCategories::Transparent;
                 rd->rendererId = spriteRendererId;
                 rd->worldCenter = TransformPoint(Float3{0, 0, 0}, scene.GetWorldMatrix(e));
-                // Bounding-sphere radius for view-frustum culling: half the billboard's diagonal. size is in
-                // world units (the sprite renderer sizes the quad directly), so entity scale isn't folded in.
-                rd->worldRadius = 0.5f * Length(sc.size);
-                rd->size = sc.size;
-                rd->uvRect = sc.uvRect;
+                // Bounding-sphere radius for view-frustum culling: half the billboard's diagonal and its
+                // offset from the entity. size is in world units (the sprite renderer sizes the quad
+                // directly), so entity scale isn't folded in.
+                rd->worldRadius = 0.5f * Length(quad.size) + Length(quad.offset);
+                rd->size = quad.size;
+                rd->offset = quad.offset;
+                rd->uvRect = quad.uvRect;
+                rd->uvRotated = quad.rotated;
                 rd->tint = ToLinear(sc.tint);
                 rd->orientation = static_cast<u32>(sc.orientation);
                 rd->additive = sc.additive;

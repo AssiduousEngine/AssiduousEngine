@@ -24,6 +24,7 @@ import foundation.geometry;
 import foundation.materials;
 import foundation.rhi; // rhi::TextureView (a SpriteComponent references a texture to draw)
 import foundation.texture.resource; // texture::Texture (cooked product behind sprite and decal texture refs)
+import foundation.sprites.resource; // sprites::SpriteAtlas (the frames a sprite draws)
 import foundation.render; // SkySnapshot, SkyMode (snapshot layer; render.subsystem depends on render)
 import foundation.script.facades; // script::Entity, Scene and CurrentRunResources (the SceneRender handle)
 
@@ -395,14 +396,24 @@ export namespace engine::render
         EntityOriented = 3, // the entity's world right and up axes: turns with it (signs, panels)
     };
 
+    // A textured billboard drawn at the entity: a whole texture sized in world units, or a named
+    // frame of a sprite atlas, sized by the atlas's pixels per unit. The pivot is the point of the
+    // picture that sits on the entity.
     struct SpriteComponent
     {
         rhi::TextureViewHandle texture{}; // runtime override (samples, procedural content); wins over textureAsset
         foundation::resource::Ref<texture::Texture>
-            textureAsset;                 // cooked texture (editor picker, serialized)
-        Float2 size = Float2{1.0f, 1.0f}; // world-unit width and height
+            textureAsset; // cooked texture (editor picker, serialized)
+        // A sprite atlas: with a frame named, the frame is drawn instead of the texture.
+        foundation::resource::Ref<foundation::sprites::SpriteAtlas> atlas;
+        String frame;                     // the atlas frame drawn, which a sprite animator sets as its clip plays
+        Float2 size = Float2{1.0f, 1.0f}; // world-unit width and height; for an atlas frame, a scale on its own size
+        // The point of the picture on the entity, from (0, 0) its bottom left to (1, 1) its top
+        // right: (0.5, 0) stands a character on its feet. For an atlas frame, a point of the frame
+        // before trimming, so every frame of a clip keeps it in place.
+        Float2 pivot = Float2{0.5f, 0.5f};
         Float4 uvRect = Float4{0.0f, 0.0f, 1.0f,
-                               1.0f}; // atlas sub-rect (u, v, w, h); the whole texture by default
+                               1.0f}; // the texture's sub-rect (u, v, w, h); the whole texture by default, an atlas frame sets its own
         Color tint = Color{1.0f, 1.0f, 1.0f, 1.0f};
         SpriteOrientation orientation = SpriteOrientation::CameraFacing;
         bool additive = false;    // false: alpha over; true: additive (glow)
@@ -651,10 +662,17 @@ export namespace engine::render
         c.orientation = static_cast<SpriteOrientation>(orientation);
         foundation::core::Serialize(ar, "additive", c.additive);
         foundation::core::Serialize(ar, "visible", c.visible);
+        if (ar.Mode() == SerializeMode::Write || ar.Version() >= 1) // v0 records read as a centred texture
+        {
+            foundation::core::Serialize(ar, "atlas", c.atlas);
+            foundation::core::Serialize(ar, "frame", c.frame);
+            foundation::core::Serialize(ar, "pivot", c.pivot);
+        }
     }
     inline void ResolveResources(foundation::resource::ResourceManager& manager, SpriteComponent& c)
     {
         c.textureAsset.Bind(manager);
+        c.atlas.Bind(manager);
     }
 
     inline void Serialize(ISerializer& ar, DecalComponent& c)
