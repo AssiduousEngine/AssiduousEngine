@@ -1,7 +1,7 @@
 # Integration.Mcp - golden MCP tool-call flows as an agent makes them (create, open and inspect a
 # project, and more), crossing foundation.mcp, editor.mcp, editor.core and VFS/content.
 
-add_executable(Integration.Mcp TestsMain.cpp McpProjectFlowTests.cpp McpSceneFlowTests.cpp McpAssetUsesTests.cpp McpLogToolsTests.cpp McpScriptValidateTests.cpp McpShaderValidateTests.cpp McpGuiValidateTests.cpp McpExportTests.cpp McpFullFlowTests.cpp McpPluginToolsTests.cpp McpSceneReferenceTests.cpp McpSequenceTests.cpp McpSaveTests.cpp SampleProjectTests.cpp McpCSharpFlowTests.cpp)
+add_executable(Integration.Mcp TestsMain.cpp McpProjectFlowTests.cpp McpSceneFlowTests.cpp McpAssetUsesTests.cpp McpLogToolsTests.cpp McpScriptValidateTests.cpp McpShaderValidateTests.cpp McpGuiValidateTests.cpp McpExportTests.cpp McpFullFlowTests.cpp McpPluginToolsTests.cpp McpSceneReferenceTests.cpp McpSequenceTests.cpp McpSpriteAtlasTests.cpp McpSaveTests.cpp SampleProjectTests.cpp McpCSharpFlowTests.cpp)
 target_link_libraries(Integration.Mcp PRIVATE Foundation::VFS
     Editor::Mcp Foundation::Mcp.Reflection Foundation::Mcp Foundation::Json Foundation::Content
     Foundation::Scene Foundation::Scene.Resource Foundation::Net.Replication Engine::Composition
@@ -9,6 +9,7 @@ target_link_libraries(Integration.Mcp PRIVATE Foundation::VFS
     Pipeline::Registration Pipeline::Core Pipeline::Importer
     Foundation::Mcp.Script $<TARGET_NAME_IF_EXISTS:Plugins::AngelScript.Foundation> $<TARGET_NAME_IF_EXISTS:Plugins::AngelScript.Pipeline> $<TARGET_NAME_IF_EXISTS:Plugins::Luau.Foundation> $<TARGET_NAME_IF_EXISTS:Plugins::Luau.Pipeline> $<TARGET_NAME_IF_EXISTS:Plugins::CSharp.Pipeline>
     Engine::Behavior Foundation::Run # the C# flow runs its cooked behaviour in a headless scene
+    Foundation::Image Foundation::Image.IO # a sprite sheet's texture, written for the import
     Foundation::Core doctest::doctest)
 # The official plugins, as the MCP host links them: the sample projects enable particles.
 util_link_plugins(Integration.Mcp ROLE mcp PLUGINS ${UTIL_HOST_PLUGINS})

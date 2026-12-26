@@ -40,6 +40,7 @@ export import :script_create;
 export import :project_export;
 export import :scene_reference;
 export import :sequence_tools;
+export import :sprite_atlas_tools;
 export import :save_tools;
 
 import foundation.core;
@@ -1040,7 +1041,7 @@ export namespace editor::mcp
     // The number of tools RegisterEngineTools registers. Adding an engine tool means bumping
     // this by hand, so a lost registration fails the test loudly. host_info and the stdio host's
     // project_create and project_open are not counted: each host registers its own.
-    inline constexpr usize kEngineToolCount = 47;
+    inline constexpr usize kEngineToolCount = 49;
 
     // Every *.md in `docsDir` as a read-only `docs://<FileName>` resource: the curated,
     // distribution-facing docs set (internal design and process docs are never exposed).
@@ -1142,6 +1143,7 @@ export namespace editor::mcp
         RegisterScriptCreateTool(server, session);
         RegisterProjectExportTool(server, session, operations);
         SequenceTools::Register(server, session); // sequence_read, sequence_edit
+        SpriteAtlasTools::Register(server, session); // sprite_atlas_read, sprite_atlas_edit
         RegisterSaveTools(server, session);       // save_list, save_read, save_write, save_delete
     }
 }

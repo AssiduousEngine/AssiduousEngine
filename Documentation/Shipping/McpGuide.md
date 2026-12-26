@@ -361,6 +361,17 @@ result gives the index it made, so a later edit in the same list can name it. On
 shader's values in `uniformDefaults` and each effect group (Wind; see **Shaders**) apart, in
 `effects`: the effect's `name`, its `flag`, its parameters' `propertyNames`, types, offsets and
 sizes, and their `values` bytes.
+A sprite atlas (type `SpriteAtlasAsset`, `asset_import` of a cocos2d `.plist`, which brings its
+texture in beside it) has tools of its own too, since its frames are in the sheet and only its
+clips are authored: `sprite_atlas_read` gives its `texture`, `pixelsPerUnit`, the sheet's `frames`
+(name, rectangle, untrimmed size, trim `offset`, `rotated`; `framePrefix` narrows them) and its
+`clips`. `sprite_atlas_edit` takes `clips`, each a `name` with its `frames` by name or a
+`framePrefix` (every frame starting with it, ordered by the number its name ends in: `run_2` before
+`run_10`), `secondsPerFrame`, `loop` and `events` ({`frame`, `name`}); a clip of an existing name
+replaces it. `removeClips` names clips to remove and `pixelsPerUnit` sets the scale. A clip naming a
+frame the sheet does not have refuses the call and nothing is written. A `SpriteComponent` draws a
+frame by its `atlas` and `frame`, standing on its `pivot`; a `SpriteAnimatorComponent` plays its
+`clip`, posting `spriteEvent` and `spriteFinished` to the entity.
 The engine GUI's assets are linked text, as scripts are:
 `asset_create` with `GUI Document` (`.xml` markup) or `GUI Style Sheet` (`.css`), or
 `asset_import` of such a file, each validated by its cook (what the loader or parser dropped is a
