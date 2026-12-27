@@ -29,6 +29,7 @@ import :pass_builder;
 import :barrier_solver;
 import :profiler;
 import :transient_pool;
+import :transient_buffer_pool;
 
 using namespace foundation::core;
 namespace core = foundation::core;
@@ -50,7 +51,10 @@ export namespace foundation::rendergraph
         {
             if (device != nullptr)
             {
-                m_texturePool = MakeUnique<TransientTexturePool>((*m_allocator), *device);
+                m_texturePool =
+                    MakeUnique<TransientTexturePool>((*m_allocator), (*m_allocator), *device);
+                m_bufferPool =
+                    MakeUnique<TransientBufferPool>((*m_allocator), (*m_allocator), *device);
             }
             const i32 slots = config.frameBufferCount > 0 ? config.frameBufferCount : 1;
             for (i32 i = 0; i < slots; ++i)
@@ -78,6 +82,14 @@ export namespace foundation::rendergraph
                 {
                     (*m_allocator).Delete(res);
                 }
+            }
+            for (RenderGraphPass* pass : m_freePasses)
+            {
+                (*m_allocator).Delete(pass);
+            }
+            for (RenderGraphResource* res : m_freeResources)
+            {
+                (*m_allocator).Delete(res);
             }
         }
 
@@ -271,6 +283,10 @@ export namespace foundation::rendergraph
             {
                 m_texturePool->EndFrame();
             }
+            if (m_bufferPool.Get() != nullptr)
+            {
+                m_bufferPool->EndFrame();
+            }
         }
 
         // Clear passes but keep persistent resource state (multi-view rendering).
@@ -285,8 +301,7 @@ export namespace foundation::rendergraph
         // --- resource creation ---
         RGHandle CreateTransient(StringView name, RGTextureDesc desc)
         {
-            RenderGraphResource* res = (*m_allocator).New<RenderGraphResource>(
-                *m_allocator, name, RGResourceType::Texture, RGResourceLifetime::Transient);
+            RenderGraphResource* res = NewResource(name, RGResourceType::Texture, RGResourceLifetime::Transient);
             desc.Resolve(m_outputWidth, m_outputHeight);
             res->textureDesc = desc;
             return AddResource(res);
@@ -294,16 +309,14 @@ export namespace foundation::rendergraph
 
         RGHandle CreateTransientBuffer(StringView name, RGBufferDesc desc)
         {
-            RenderGraphResource* res = (*m_allocator).New<RenderGraphResource>(
-                *m_allocator, name, RGResourceType::Buffer, RGResourceLifetime::Transient);
+            RenderGraphResource* res = NewResource(name, RGResourceType::Buffer, RGResourceLifetime::Transient);
             res->bufferDesc = desc;
             return AddResource(res);
         }
 
         RGHandle RegisterPersistent(StringView name, rhi::TextureHandle texture, rhi::TextureViewHandle view)
         {
-            RenderGraphResource* res = (*m_allocator).New<RenderGraphResource>(
-                *m_allocator, name, RGResourceType::Texture, RGResourceLifetime::Persistent);
+            RenderGraphResource* res = NewResource(name, RGResourceType::Texture, RGResourceLifetime::Persistent);
             Attach(*res, texture, view);
             res->persistentData = MakeUnique<PersistentResource>((*m_allocator), texture, view);
             return AddResource(res);
@@ -312,8 +325,7 @@ export namespace foundation::rendergraph
         RGHandle RegisterPersistentPingPong(StringView name, rhi::TextureHandle tex0, rhi::TextureHandle tex1,
                                             rhi::TextureViewHandle view0, rhi::TextureViewHandle view1)
         {
-            RenderGraphResource* res = (*m_allocator).New<RenderGraphResource>(
-                *m_allocator, name, RGResourceType::Texture, RGResourceLifetime::Persistent);
+            RenderGraphResource* res = NewResource(name, RGResourceType::Texture, RGResourceLifetime::Persistent);
             Attach(*res, tex0, view0);
             res->persistentData =
                 MakeUnique<PersistentResource>((*m_allocator), tex0, tex1, view0, view1);
@@ -324,8 +336,7 @@ export namespace foundation::rendergraph
                               Optional<rhi::ResourceState> finalState = {},
                               Optional<rhi::ResourceState> currentState = {})
         {
-            RenderGraphResource* res = (*m_allocator).New<RenderGraphResource>(
-                *m_allocator, name, RGResourceType::Texture, RGResourceLifetime::Imported);
+            RenderGraphResource* res = NewResource(name, RGResourceType::Texture, RGResourceLifetime::Imported);
             Attach(*res, texture, view);
             res->finalState = finalState;
             res->lastKnownState = currentState.HasValue() ? currentState.Value() : rhi::ResourceState::Undefined;
@@ -338,8 +349,7 @@ export namespace foundation::rendergraph
                               Optional<rhi::ResourceState> finalState = {},
                               Optional<rhi::ResourceState> currentState = {})
         {
-            RenderGraphResource* res = (*m_allocator).New<RenderGraphResource>(
-                *m_allocator, name, RGResourceType::Texture, RGResourceLifetime::Imported);
+            RenderGraphResource* res = NewResource(name, RGResourceType::Texture, RGResourceLifetime::Imported);
             Attach(*res, texture, view);
             res->depthOnlyView = depthOnlyView;
             res->finalState = finalState;
@@ -349,8 +359,7 @@ export namespace foundation::rendergraph
 
         RGHandle ImportBuffer(StringView name, rhi::BufferHandle buffer)
         {
-            RenderGraphResource* res = (*m_allocator).New<RenderGraphResource>(
-                *m_allocator, name, RGResourceType::Buffer, RGResourceLifetime::Imported);
+            RenderGraphResource* res = NewResource(name, RGResourceType::Buffer, RGResourceLifetime::Imported);
             res->buffer = buffer;
             return AddResource(res);
         }
@@ -604,10 +613,34 @@ export namespace foundation::rendergraph
             return handle;
         }
 
+        // A record for a new resource: one a reset let go, begun again, or a fresh one.
+        RenderGraphResource* NewResource(StringView name, RGResourceType type,
+                                         RGResourceLifetime lifetime)
+        {
+            if (m_freeResources.IsEmpty())
+            {
+                return (*m_allocator).New<RenderGraphResource>(*m_allocator, name, type, lifetime);
+            }
+            RenderGraphResource* res = m_freeResources.Back();
+            m_freeResources.PopBack();
+            res->Begin(name, type, lifetime);
+            return res;
+        }
+
         template <typename Setup>
         PassHandle AddPassOfType(StringView name, RGPassType type, Setup&& setup)
         {
-            RenderGraphPass* pass = (*m_allocator).New<RenderGraphPass>(*m_allocator, name, type);
+            RenderGraphPass* pass = nullptr;
+            if (!m_freePasses.IsEmpty())
+            {
+                pass = m_freePasses.Back();
+                m_freePasses.PopBack();
+                pass->Begin(name, type);
+            }
+            else
+            {
+                pass = (*m_allocator).New<RenderGraphPass>(*m_allocator, name, type);
+            }
             PassBuilder builder(*pass);
             setup(builder);
             const u32 idx = static_cast<u32>(m_passes.Size());
@@ -619,7 +652,8 @@ export namespace foundation::rendergraph
         {
             for (RenderGraphPass* p : m_passes)
             {
-                (*m_allocator).Delete(p);
+                p->Release();
+                m_freePasses.PushBack(p);
             }
             m_passes.Clear();
             m_executionOrder.Clear();
@@ -637,7 +671,8 @@ export namespace foundation::rendergraph
                 if (res->lifetime != RGResourceLifetime::Persistent)
                 {
                     (void)m_handles.Free(res->handle);
-                    (*m_allocator).Delete(res);
+                    res->persistentData.Reset();
+                    m_freeResources.PushBack(res);
                     m_resources[i] = nullptr;
                 }
                 else
@@ -1084,6 +1119,12 @@ export namespace foundation::rendergraph
                 }
                 else if (res->resourceType == RGResourceType::Buffer && m_device != nullptr)
                 {
+                    if (m_bufferPool.Get() != nullptr &&
+                        m_bufferPool->TryAcquire(res->bufferDesc, res->buffer))
+                    {
+                        res->lastKnownState = rhi::ResourceState::Undefined;
+                        continue;
+                    }
                     (void)res->AllocateBuffer(*m_device);
                 }
             }
@@ -1143,9 +1184,16 @@ export namespace foundation::rendergraph
                 }
                 else if (res->resourceType == RGResourceType::Buffer && res->buffer.IsValid())
                 {
-                    DeferredDeletion d{};
-                    d.buffer = res->buffer;
-                    deletions.PushBack(d);
+                    if (m_bufferPool.Get() != nullptr)
+                    {
+                        m_bufferPool->ReturnToPool(res->bufferDesc, res->buffer);
+                    }
+                    else
+                    {
+                        DeferredDeletion d{};
+                        d.buffer = res->buffer;
+                        deletions.PushBack(d);
+                    }
                     res->buffer = {};
                 }
             }
@@ -1261,7 +1309,8 @@ export namespace foundation::rendergraph
             // A bundle pass records its bundles now (encoder in recording state, before the pass
             // begins); the graph then begins with secondary contents and replays them. Done before
             // building the pass desc so the encoder is still recording.
-            Array<rhi::RenderBundle*> bundles;
+            Array<rhi::RenderBundle*>& bundles = m_bundles;
+            bundles.Clear();
             if (hasBundles)
             {
                 pass.bundleCallback(encoder, bundles);
@@ -1364,6 +1413,7 @@ export namespace foundation::rendergraph
                 {
                     rp->ExecuteBundles(
                         Span<rhi::RenderBundle* const>{bundles.Data(), bundles.Size()});
+                    bundles.Clear(); // the pass's owner keeps them, not this list
                 }
             }
             else
@@ -1418,6 +1468,12 @@ export namespace foundation::rendergraph
         ProfileNames m_profileNames{*m_allocator};
         BarrierSolver m_barrierSolver;
         UniquePtr<TransientTexturePool> m_texturePool;
+        UniquePtr<TransientBufferPool> m_bufferPool;
+        // The records of the passes and resources a reset lets go, for the next frame's: a graph is
+        // declared anew every frame, and records made anew each time were allocated every frame.
+        Array<RenderGraphPass*> m_freePasses{*m_allocator};
+        Array<RenderGraphResource*> m_freeResources{*m_allocator};
+        Array<rhi::RenderBundle*> m_bundles{*m_allocator}; // a bundle pass's, while it records
         Array<Array<DeferredDeletion>> m_deferredDeletions;
         Array<rhi::TextureViewHandle> m_subresourceViews;
         i32 m_frameIndex = 0;

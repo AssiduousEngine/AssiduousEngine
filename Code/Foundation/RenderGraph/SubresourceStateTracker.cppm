@@ -34,6 +34,15 @@ export namespace foundation::rendergraph
         {
         }
 
+        // Makes this tracker a new one, as the constructor would, keeping its storage's capacity.
+        void Begin(u32 mipCount, u32 layerCount, rhi::ResourceState initialState)
+        {
+            m_mipCount = Max(mipCount, 1u);
+            m_layerCount = Max(layerCount, 1u);
+            m_uniformState = initialState;
+            m_states.Clear();
+        }
+
         [[nodiscard]] u32 MipCount() const noexcept { return m_mipCount; }
         [[nodiscard]] u32 LayerCount() const noexcept { return m_layerCount; }
         [[nodiscard]] bool IsUniform() const noexcept { return m_states.IsEmpty(); }

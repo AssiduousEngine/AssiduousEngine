@@ -32,10 +32,17 @@ export namespace foundation::rendergraph
         // Its trackers and tables come from `allocator`, the graph's.
         explicit BarrierSolver(IAllocator& allocator)
             : m_allocator(&allocator), m_resourceStates(allocator), m_textureStates(allocator),
-              m_textureBarriers(allocator), m_bufferBarriers(allocator)
+              m_textureBarriers(allocator), m_bufferBarriers(allocator), m_freeTrackers(allocator)
         {
         }
-        ~BarrierSolver() { ClearTrackers(); }
+        ~BarrierSolver()
+        {
+            ClearTrackers();
+            for (SubresourceStateTracker* tracker : m_freeTrackers)
+            {
+                m_allocator->Delete(tracker);
+            }
+        }
 
         BarrierSolver(const BarrierSolver&) = delete;
         BarrierSolver& operator=(const BarrierSolver&) = delete;
@@ -98,8 +105,7 @@ export namespace foundation::rendergraph
                         const u32 mipCount = res->TotalMipLevels();
                         const u32 layerCount = res->TotalArrayLayers();
                         SubresourceStateTracker* tracker =
-                            m_allocator->New<SubresourceStateTracker>(*m_allocator, mipCount,
-                                                                      layerCount, initialState);
+                            NewTracker(mipCount, layerCount, initialState);
 
                         if (res->lifetime == RGResourceLifetime::Persistent &&
                             res->persistentData.Get() != nullptr &&
@@ -336,6 +342,7 @@ export namespace foundation::rendergraph
             return rhi::ResourceState::Undefined;
         }
 
+        // Borrowed, and only until the next Reset, which uses the tracker again for another texture.
         [[nodiscard]] SubresourceStateTracker* GetTextureTracker(rhi::TextureHandle texture)
         {
             if (!texture.IsValid())
@@ -452,13 +459,31 @@ export namespace foundation::rendergraph
             encoder.Barrier(group);
         }
 
+        // Keeps the trackers for the next frame's textures: one made anew per texture per frame was
+        // allocated every frame.
         void ClearTrackers()
         {
             for (auto& entry : m_textureStates)
             {
-                m_allocator->Delete(entry.value);
+                m_freeTrackers.PushBack(entry.value);
             }
             m_textureStates.Clear();
+        }
+
+        // A tracker for a texture this frame: one the last frame let go, begun again, or a fresh
+        // one.
+        SubresourceStateTracker* NewTracker(u32 mipCount, u32 layerCount,
+                                            rhi::ResourceState initialState)
+        {
+            if (m_freeTrackers.IsEmpty())
+            {
+                return m_allocator->New<SubresourceStateTracker>(*m_allocator, mipCount,
+                                                                 layerCount, initialState);
+            }
+            SubresourceStateTracker* tracker = m_freeTrackers.Back();
+            m_freeTrackers.PopBack();
+            tracker->Begin(mipCount, layerCount, initialState);
+            return tracker;
         }
 
         IAllocator* m_allocator;
@@ -466,5 +491,6 @@ export namespace foundation::rendergraph
         HashMap<rhi::TextureHandle, SubresourceStateTracker*> m_textureStates;
         Array<rhi::TextureBarrier> m_textureBarriers;
         Array<rhi::BufferBarrier> m_bufferBarriers;
+        Array<SubresourceStateTracker*> m_freeTrackers;
     };
 }

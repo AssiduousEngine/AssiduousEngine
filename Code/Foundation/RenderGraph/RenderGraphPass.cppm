@@ -38,6 +38,41 @@ export namespace foundation::rendergraph
         // members are synthesized in this module and usable by importers; GCC's
         // module support otherwise reports the implicit destructor as deleted.
         ~RenderGraphPass() = default;
+
+        // Makes this record a new pass, as the constructor would, keeping its name's and lists'
+        // capacity: the graph keeps its pass records between frames.
+        void Begin(StringView passName, RGPassType passType)
+        {
+            name.Clear();
+            name.Append(passName);
+            type = passType;
+            queueType = rhi::QueueType::Graphics;
+            accesses.Clear();
+            colorTargets.Clear();
+            depthTarget.Reset();
+            dependencies.Clear();
+            hasViewport = false;
+            viewportX = 0;
+            viewportY = 0;
+            viewportW = 0;
+            viewportH = 0;
+            isCulled = false;
+            neverCull = false;
+            hasSideEffects = false;
+            executionOrder = -1;
+            Release();
+        }
+
+        // Lets go of what the frame's pass held (its callbacks capture the frame's state) while the
+        // record waits to be used again.
+        void Release()
+        {
+            condition = {};
+            executeCallback = {};
+            bundleCallback = {};
+            computeCallback = {};
+            copyCallback = {};
+        }
         RenderGraphPass(RenderGraphPass&&) = default;
         RenderGraphPass& operator=(RenderGraphPass&&) = default;
         RenderGraphPass(const RenderGraphPass&) = delete;

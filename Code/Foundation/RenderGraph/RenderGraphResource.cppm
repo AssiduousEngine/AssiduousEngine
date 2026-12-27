@@ -163,6 +163,31 @@ export namespace foundation::rendergraph
             return 1;
         }
 
+        // Makes this record a new resource, as the constructor would, keeping its name's capacity:
+        // the graph keeps the records of the resources a reset lets go.
+        void Begin(StringView resourceName, RGResourceType type, RGResourceLifetime life)
+        {
+            name.Clear();
+            name.Append(resourceName);
+            resourceType = type;
+            lifetime = life;
+            handle = RGHandle{};
+            ResetTracking();
+            textureDesc = RGTextureDesc{};
+            texture = {};
+            textureView = {};
+            depthOnlyView = {};
+            textureMipCount = 1;
+            textureLayerCount = 1;
+            textureGeneration = 0;
+            bufferDesc = RGBufferDesc{};
+            buffer = {};
+            lastKnownState = rhi::ResourceState::Undefined;
+            finalState.Reset();
+            readableAfterWrite = false;
+            persistentData.Reset();
+        }
+
         void ResetTracking()
         {
             refCount = 0;

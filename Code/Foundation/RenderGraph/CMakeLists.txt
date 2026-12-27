@@ -17,6 +17,7 @@ target_sources(RenderGraph
             BarrierSolver.cppm
             PassBuilder.cppm
             TransientTexturePool.cppm
+            TransientBufferPool.cppm
             RenderGraph.cppm
             GraphProfiler.cppm
             GraphValidator.cppm

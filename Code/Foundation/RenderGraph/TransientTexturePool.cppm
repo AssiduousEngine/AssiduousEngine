@@ -24,7 +24,10 @@ export namespace foundation::rendergraph
     class TransientTexturePool
     {
     public:
-        explicit TransientTexturePool(rhi::Device& device) noexcept : m_device(&device) {}
+        TransientTexturePool(IAllocator& allocator, rhi::Device& device) noexcept
+            : m_device(&device), m_pool(allocator)
+        {
+        }
         ~TransientTexturePool() { DestroyAll(); }
 
         TransientTexturePool(const TransientTexturePool&) = delete;
