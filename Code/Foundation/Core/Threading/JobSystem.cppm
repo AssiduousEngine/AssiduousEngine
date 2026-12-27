@@ -9,10 +9,11 @@
 // dependent stages, and fibers don't translate to WASM (Asyncify-only).
 //
 // The key property is caller participation: a thread that Waits (on a Counter, a
-// ParallelFor, or all jobs) runs jobs itself instead of blocking. That keeps the calling
-// thread busy and is WASM-safe, since the main thread never blocks indefinitely on a
-// condition variable; it works, then returns. It also gives a correct single-threaded
-// fallback when the worker count is 0 (the caller runs everything).
+// ParallelFor, or all jobs) runs jobs itself while there are any. When none is left to run and
+// the rest is running on other threads, it sleeps until a job is scheduled or what it waits on
+// is done, rather than spinning: a spinning waiter holds a core the workers it waits on need.
+// The web build has no workers, so its caller runs everything and never sleeps. A worker count
+// of 0 is the same single-threaded fallback anywhere.
 //
 // For WASM the worker pool is also pre-sized at construction, so no thread spawns mid-run.
 
@@ -20,15 +21,6 @@ module;
 #include "Core/Prelude.h"
 #include <atomic>
 #include <type_traits>
-// sys::ThreadYield instead of <thread>. That header is only reachable here for a single
-// std::this_thread::yield() call, but on MSVC it drags <stop_token> into this partition's
-// global module fragment, and cl then cannot re-materialize foundation.core when another module
-// imports it:
-//   stop_token(248): fatal error C1116: unrecoverable error importing module 'foundation.core'.
-//   Specialization of 'std::_Stop_callback_base::_Do_attach' with arguments 'false'
-// The engine already owns a thread backend, so using it costs nothing and keeps the STL's
-// threading headers out of the interface entirely.
-#include "Core/Threading/ThreadBackend.h"
 
 export module foundation.core:job_system;
 
@@ -47,6 +39,7 @@ import :format;
 export namespace foundation::core
 {
     class Counter;
+    class JobSystem;
 
     // Called around every job any JobSystem runs, and every task a TaskPool runs, on the thread
     // running it: how a profiler shows a worker's work without Core knowing the profiler. A job
@@ -95,8 +88,17 @@ export namespace foundation::core
     private:
         friend class JobSystem;
         std::atomic<i32> m_count{0};
-        Mutex m_lock;                           // guards m_continuations
+        // A Wait asleep on this counter, linked from the waiting thread's stack: the counter
+        // wakes its pool when it reaches 0, whichever pool ran its last job.
+        struct Waiter
+        {
+            JobSystem* pool = nullptr;
+            Waiter* next = nullptr;
+        };
+
+        Mutex m_lock;                           // guards m_continuations and m_waiters
         Array<detail::JobItem> m_continuations; // jobs to schedule when m_count hits 0
+        Waiter* m_waiters = nullptr;
     };
 
     class JobSystem
@@ -149,6 +151,13 @@ export namespace foundation::core
         // non-worker (external / caller-participating) thread. Size per-worker scratch (e.g.
         // the renderer's per-worker frame arenas) by this and index with CurrentSlot().
         [[nodiscard]] u32 SlotCount() const noexcept { return m_workerCount + 1; }
+
+        // How many times a thread waiting on this pool (Wait, WaitForAll, ParallelFor) went to
+        // sleep because the rest of its work was running elsewhere.
+        [[nodiscard]] u64 WaitSleepCount() const noexcept
+        {
+            return m_waitSleeps.load(std::memory_order_relaxed);
+        }
 
         // The slot of the calling thread: [0, WorkerCount()) for a worker, or WorkerCount()
         // for any non-worker thread. Stable for the duration of a job/body invocation, so it
@@ -240,11 +249,43 @@ export namespace foundation::core
         // Runs jobs until `counter` reaches 0. The calling thread is a worker for the duration.
         void Wait(Counter& counter)
         {
+            Counter::Waiter self{this, nullptr};
+            bool linked = false;
             while (counter.Value() != 0)
             {
-                if (!RunOneJob())
+                const u64 generation = m_generation.load(std::memory_order_seq_cst);
+                if (RunOneJob())
                 {
-                    YieldThread();
+                    continue;
+                }
+
+                {
+                    ScopedLock lock(counter.m_lock);
+                    if (counter.m_count.load(std::memory_order_acquire) == 0)
+                    {
+                        break;
+                    }
+                    if (!linked)
+                    {
+                        self.next = counter.m_waiters;
+                        counter.m_waiters = &self;
+                        linked = true;
+                    }
+                }
+                SleepWaiter(generation);
+            }
+            if (linked)
+            {
+                // Reaching 0 unlinks every waiter; this one only when it left before that.
+                ScopedLock lock(counter.m_lock);
+                for (Counter::Waiter** link = &counter.m_waiters; *link != nullptr;
+                     link = &(*link)->next)
+                {
+                    if (*link == &self)
+                    {
+                        *link = self.next;
+                        break;
+                    }
                 }
             }
             // Lifetime fence: the thread that drove the count to 0 decremented it while holding
@@ -262,10 +303,16 @@ export namespace foundation::core
         {
             while (m_pending.load(std::memory_order_acquire) != 0)
             {
-                if (!RunOneJob())
+                const u64 generation = m_generation.load(std::memory_order_seq_cst);
+                if (RunOneJob())
                 {
-                    YieldThread();
+                    continue;
                 }
+                if (m_pending.load(std::memory_order_acquire) == 0)
+                {
+                    return;
+                }
+                SleepWaiter(generation);
             }
         }
 
@@ -302,6 +349,7 @@ export namespace foundation::core
                     ScopedLock lock(m_externalMutex);
                     m_external.PushBack(job);
                 }
+                WakeWaiters();
                 return;
             }
 
@@ -326,6 +374,38 @@ export namespace foundation::core
                 ScopedLock lock(m_idleMutex);
             }
             m_jobAvailable.NotifyOne();
+            WakeWaiters();
+        }
+
+        // Wakes every waiting caller of this pool to look again (a job was scheduled, a counter
+        // it waits on reached 0, or every job ended). The generation is raised before the
+        // sleepers are read, and a sleeper is counted before it reads the generation, both
+        // sequentially consistent: either this sees the sleeper or the sleeper sees the change.
+        void WakeWaiters()
+        {
+            m_generation.fetch_add(1, std::memory_order_seq_cst);
+            if (m_sleepingWaiters.load(std::memory_order_seq_cst) == 0)
+            {
+                return;
+            }
+            {
+                ScopedLock lock(m_idleMutex); // the sleeper is inside its Wait, not before it
+            }
+            m_progress.NotifyAll();
+        }
+
+        // Sleeps until the generation moves on from `generation`, read before the caller last
+        // looked for work.
+        void SleepWaiter(u64 generation)
+        {
+            ScopedLock lock(m_idleMutex);
+            m_sleepingWaiters.fetch_add(1, std::memory_order_seq_cst);
+            m_waitSleeps.fetch_add(1, std::memory_order_relaxed);
+            while (m_generation.load(std::memory_order_seq_cst) == generation)
+            {
+                m_progress.Wait(m_idleMutex);
+            }
+            m_sleepingWaiters.fetch_sub(1, std::memory_order_seq_cst);
         }
 
         // Try to run one job (own deque LIFO, else steal FIFO from others / external).
@@ -417,6 +497,14 @@ export namespace foundation::core
                     {
                         last = true;
                         ready = Move(signal->m_continuations);
+                        // Woken under the lock: a waiter's link lives on its stack, and it
+                        // cannot return (its unlink and the fence take this lock) until here.
+                        for (Counter::Waiter* waiter = signal->m_waiters; waiter != nullptr;
+                             waiter = waiter->next)
+                        {
+                            waiter->pool->WakeWaiters();
+                        }
+                        signal->m_waiters = nullptr;
                     }
                 }
                 if (last)
@@ -428,7 +516,10 @@ export namespace foundation::core
                 }
             }
 
-            m_pending.fetch_sub(1, std::memory_order_acq_rel);
+            if (m_pending.fetch_sub(1, std::memory_order_acq_rel) == 1)
+            {
+                WakeWaiters(); // a WaitForAll
+            }
         }
 
         void WorkerLoop(u32 index)
@@ -480,8 +571,6 @@ export namespace foundation::core
             return !m_external.IsEmpty();
         }
 
-        static void YieldThread() noexcept { sys::ThreadYield(); }
-
         // Which pool the calling thread works for, and its index there (none: no pool's worker).
         struct WorkerIdentity
         {
@@ -509,6 +598,10 @@ export namespace foundation::core
         Array<Thread> m_workers;
         Mutex m_idleMutex; // guards sleep/wake decision
         ConditionVariable m_jobAvailable;
+        ConditionVariable m_progress; // waiting callers (Wait, WaitForAll), not workers
+        std::atomic<u64> m_generation{0};
+        std::atomic<u32> m_sleepingWaiters{0};
+        std::atomic<u64> m_waitSleeps{0};
         std::atomic<i64> m_pending{0};
         std::atomic<u32> m_nextExternal{0};
         bool m_stop = false;

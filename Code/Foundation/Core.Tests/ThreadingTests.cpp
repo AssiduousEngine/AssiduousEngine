@@ -597,3 +597,61 @@ TEST_CASE("threading: JobSystem runs every job submitted before it is destroyed"
         REQUIRE(ran.load() == 4);
     }
 }
+
+#if !PLATFORM_WEB
+TEST_CASE("threading: a Wait whose job runs on a worker sleeps until it ends")
+{
+    // A waiter with nothing left to run held a core spinning while the workers it waited on
+    // needed one.
+    JobSystem jobs(DefaultAllocator(), 2);
+    Atomic<i32> started{0};
+    Atomic<i32> ran{0};
+    Counter done(1);
+    jobs.Submit(
+        [&]()
+        {
+            started.store(1);
+            SleepMilliseconds(200);
+            ran.fetch_add(1);
+        },
+        &done);
+    while (started.load() == 0)
+    {
+        SleepMilliseconds(1);
+    }
+
+    const u64 before = jobs.WaitSleepCount();
+    jobs.Wait(done);
+    CHECK(ran.load() == 1);
+    const u64 sleeps = jobs.WaitSleepCount() - before;
+    CHECK(sleeps >= 1u);
+    CHECK(sleeps <= 8u); // woken by the job's end, not on a timer
+}
+
+TEST_CASE("threading: a Wait on one pool returns when another pool's job ends its counter")
+{
+    JobSystem runner(DefaultAllocator(), 1);
+    JobSystem waiter(DefaultAllocator(), 1);
+    Counter done(1);
+    runner.Submit([]() { SleepMilliseconds(200); }, &done);
+    waiter.Wait(done);
+    CHECK(done.Value() == 0);
+}
+
+TEST_CASE("threading: WaitForAll sleeps while the last jobs run, and returns when they end")
+{
+    JobSystem jobs(DefaultAllocator(), 2);
+    Atomic<i32> ran{0};
+    for (int i = 0; i < 4; ++i)
+    {
+        jobs.Submit(
+            [&ran]()
+            {
+                SleepMilliseconds(50);
+                ran.fetch_add(1);
+            });
+    }
+    jobs.WaitForAll();
+    CHECK(ran.load() == 4);
+}
+#endif // !PLATFORM_WEB
