@@ -35,8 +35,9 @@ TEST_CASE("sprite: a sprite draws its atlas frame standing on its pivot")
     // The sheet's texture with no device: extraction only passes its view along. The sheet's size
     // is left to the texture; a 32 by 48 picture trimmed to 20 by 30, stored turned.
     const rhi::TextureViewHandle sheetView{7, 1};
+    const rhi::SamplerHandle sheetSampler{9, 1};
     RefPtr<foundation::texture::Texture> sheet = MakeRef<foundation::texture::Texture>(DefaultAllocator());
-    sheet->Adopt(nullptr, rhi::TextureHandle{}, sheetView, rhi::SamplerHandle{}, 128, 64, rhi::TextureFormat::RGBA8Unorm);
+    sheet->Adopt(nullptr, rhi::TextureHandle{}, sheetView, sheetSampler, 128, 64, rhi::TextureFormat::RGBA8Unorm);
     sprites::SpriteAtlasSource source;
     source.pixelsPerUnit = 16.0f;
     source.frames.PushBack(sprites::SpriteFrame{String(u8"idle_0.png"), 36, 2, 20, 30, Float2{1.0f, -4.0f}, 32, 48, true});
@@ -59,6 +60,7 @@ TEST_CASE("sprite: a sprite draws its atlas frame standing on its pivot")
         REQUIRE(out.Items().Size() == 1u);
         const auto* data = static_cast<const SpriteRenderData*>(out.Items()[0]);
         CHECK(data->texture == sheetView);
+        CHECK(data->sampler == sheetSampler); // the sheet's own sampling
         CHECK(Near(data->size.x, 20.0f / 16.0f));
         CHECK(Near(data->size.y, 30.0f / 16.0f));
         CHECK(Near(data->offset.x, 1.0f / 16.0f));
@@ -97,13 +99,14 @@ TEST_CASE("sprite: a whole texture stands on its pivot too")
     CHECK(Near(data->offset.x, 1.0f));
     CHECK(Near(data->offset.y, 2.0f));
     CHECK_FALSE(data->uvRotated);
+    CHECK_FALSE(data->sampler.IsValid()); // a raw view has no asset to say how it samples
 }
 
 TEST_CASE("sprite: a v0 sprite record reads as a centred texture")
 {
     RegisterRenderComponentReflection();
     const TypeInfo& type = TypeOf<SpriteComponent>();
-    CHECK(type.dataVersion == 1u);
+    CHECK(type.dataVersion == 2u);
     CHECK(type.minReadDataVersion == 0u);
     // A v0 record's fields, then a value past them, which reading the record must not consume.
     MemoryStream blob;
@@ -141,6 +144,52 @@ TEST_CASE("sprite: a v0 sprite record reads as a centred texture")
     CHECK(sprite.frame.IsEmpty());
     CHECK(Near(sprite.pivot.x, 0.5f));
     CHECK(Near(sprite.pivot.y, 0.5f));
+    u32 after = 0;
+    foundation::core::Serialize(reader, "trailing", after);
+    CHECK(after == 77u);
+}
+
+TEST_CASE("sprite: a v1 sprite record reads as drawn before the tone map")
+{
+    RegisterRenderComponentReflection();
+    const TypeInfo& type = TypeOf<SpriteComponent>();
+    MemoryStream blob;
+    {
+        BinarySerializer writer(blob, SerializeMode::Write);
+        foundation::resource::Ref<foundation::texture::Texture> texture;
+        Float2 size{2.0f, 3.0f};
+        Float4 uvRect{0.0f, 0.0f, 1.0f, 1.0f};
+        Color tint{1.0f, 1.0f, 1.0f, 1.0f};
+        u32 orientation = 0;
+        bool additive = false;
+        bool visible = true;
+        foundation::resource::Ref<sprites::SpriteAtlas> atlas;
+        String frame(u8"idle_1.png");
+        Float2 pivot{0.5f, 0.0f};
+        u32 trailing = 77;
+        foundation::core::Serialize(writer, "texture", texture);
+        foundation::core::Serialize(writer, "size", size);
+        foundation::core::Serialize(writer, "uvRect", uvRect);
+        foundation::core::Serialize(writer, "tint", tint);
+        foundation::core::Serialize(writer, "orientation", orientation);
+        foundation::core::Serialize(writer, "additive", additive);
+        foundation::core::Serialize(writer, "visible", visible);
+        foundation::core::Serialize(writer, "atlas", atlas);
+        foundation::core::Serialize(writer, "frame", frame);
+        foundation::core::Serialize(writer, "pivot", pivot);
+        foundation::core::Serialize(writer, "trailing", trailing);
+        REQUIRE(writer.IsOk());
+    }
+    REQUIRE(blob.Seek(0, SeekOrigin::Begin) == 0);
+    BinarySerializer reader(blob, SerializeMode::Read);
+    const SerializedDataVersion chain[] = {{type.id, 1}};
+    reader.PushVersionScope(chain, 1);
+    SpriteComponent sprite;
+    Serialize(reader, sprite);
+    reader.PopVersionScope();
+    CHECK(reader.IsOk());
+    CHECK(sprite.frame == StringView(u8"idle_1.png"));
+    CHECK_FALSE(sprite.postTonemap);
     u32 after = 0;
     foundation::core::Serialize(reader, "trailing", after);
     CHECK(after == 77u);

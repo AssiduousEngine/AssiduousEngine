@@ -481,6 +481,7 @@ namespace engine::render
                 quad.offset = foundation::sprites::SpriteFrameQuad::PivotOffset(sc.size, sc.pivot);
                 quad.uvRect = sc.uvRect;
                 rhi::TextureViewHandle view{};
+                rhi::SamplerHandle sampler{};
                 const foundation::sprites::SpriteAtlas* atlas = sc.frame.IsEmpty() ? nullptr : sc.atlas.Get();
                 const foundation::sprites::SpriteFrame* frame =
                     atlas != nullptr ? atlas->FindFrame(sc.frame.AsView()) : nullptr;
@@ -489,18 +490,20 @@ namespace engine::render
                     if (texture::Texture* t = atlas->Texture())
                     {
                         view = t->View();
+                        sampler = t->Sampler();
                     }
                     quad = foundation::sprites::SpriteFrameQuad::Of(*frame, atlas->SheetWidth(), atlas->SheetHeight(),
                                                                     atlas->PixelsPerUnit(), sc.pivot, sc.size);
                 }
                 else
                 {
-                    view = sc.texture;
+                    view = sc.texture; // a raw view has no asset to say how it samples
                     if (!view.IsValid())
                     {
                         if (texture::Texture* t = sc.textureAsset.Get())
                         {
                             view = t->View();
+                            sampler = t->Sampler();
                         }
                     }
                 }
@@ -538,6 +541,7 @@ namespace engine::render
                     rd->axisUp = Normalized(Float3{world.m[1][0], world.m[1][1], world.m[1][2]});
                 }
                 rd->texture = view;
+                rd->sampler = sampler;
             });
     }
 

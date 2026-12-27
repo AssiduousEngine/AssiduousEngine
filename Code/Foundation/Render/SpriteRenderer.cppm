@@ -115,7 +115,7 @@ export namespace foundation::render
         // while a frame in flight uses it.
         rhi::BindGroupHandle EnsureViewBindGroup();
 
-        rhi::BindGroupHandle EnsureTextureBindGroup(rhi::TextureViewHandle tex);
+        rhi::BindGroupHandle EnsureTextureBindGroup(rhi::TextureViewHandle tex, rhi::SamplerHandle sampler);
 
         rhi::RenderPipelineHandle EnsurePipeline(rhi::TextureFormat colorFormat, bool additive);
 
@@ -146,10 +146,24 @@ export namespace foundation::render
         u32 m_viewBgGen = 0xFFFFFFFFu; // generation the view bind group was built for
         Array<Pipelines> m_pipelines; // one entry per (format, additive) seen
         rhi::TextureFormat m_depthFormat = rhi::TextureFormat::Depth32Float;
-        // Cached per-texture bind groups, keyed by view handle: a view made where a destroyed one
-        // was has another handle, so a group built for the old view is never handed back.
-        // A destroyed view's group goes when the next group is made (DropGroupsOfDestroyedViews).
-        HashMap<rhi::TextureViewHandle, rhi::BindGroupHandle> m_texBindGroups;
+        // Cached per-texture bind groups, keyed by the view's handle and the sampler's: a view made
+        // where a destroyed one was has another handle, so a group built for the old view is never
+        // handed back. A texture destroys its view and its sampler together, so a destroyed view's
+        // group goes when the next group is made (DropGroupsOfDestroyedViews).
+        struct TextureKey
+        {
+            rhi::TextureViewHandle view{};
+            rhi::SamplerHandle sampler{};
+            [[nodiscard]] bool operator==(const TextureKey&) const noexcept = default;
+        };
+        struct TextureKeyHash
+        {
+            [[nodiscard]] u64 operator()(const TextureKey& key) const noexcept
+            {
+                return HashInteger(key.view.Key()) * 31u + HashInteger(key.sampler.Key());
+            }
+        };
+        HashMap<TextureKey, rhi::BindGroupHandle, TextureKeyHash> m_texBindGroups;
     };
 
 } // namespace foundation::render

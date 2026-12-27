@@ -514,7 +514,7 @@ namespace engine::render
             .Attribute("description",
                        String(u8"Draws a textured billboard at the entity, facing the camera or "
                               u8"fixed in the world: a whole texture, or a frame of a sprite atlas."))
-            .DataVersion(1) // v1: atlas, frame and pivot
+            .DataVersion(2) // v2: postTonemap (v1: atlas, frame and pivot)
             .ReadsDataVersionsFrom(0)
             .Apply(&foundation::script::ComponentMethods<SpriteComponent>)
             .Property<&SpriteComponent::textureAsset>("texture")
@@ -526,6 +526,11 @@ namespace engine::render
             .Property<&SpriteComponent::tint>("tint")
             .Property<&SpriteComponent::orientation>("orientation")
             .Property<&SpriteComponent::additive>("additive")
+            .Property<&SpriteComponent::postTonemap>("postTonemap")
+            .PropAttribute("displayName", String(u8"Post Tonemap"))
+            .PropAttribute("description",
+                           String(u8"Draws the sprite after tone mapping, in its authored colours. It is still "
+                                  u8"hidden behind the scene, but sorted only with other Post Tonemap sprites."))
             .Property<&SpriteComponent::visible>("visible");
     }
 

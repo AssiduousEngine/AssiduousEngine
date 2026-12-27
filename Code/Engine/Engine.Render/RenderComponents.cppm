@@ -418,7 +418,9 @@ export namespace engine::render
         Color tint = Color{1.0f, 1.0f, 1.0f, 1.0f};
         SpriteOrientation orientation = SpriteOrientation::CameraFacing;
         bool additive = false;    // false: alpha over; true: additive (glow)
-        bool postTonemap = false; // draw after tonemap (world UI: authored colors intact)
+        // Drawn after tonemap, in its authored colours (world UI, pixel art). Still hidden behind the
+        // scene, but sorted only among the other sprites drawn after it.
+        bool postTonemap = false;
         bool visible = true;
     };
 
@@ -668,6 +670,10 @@ export namespace engine::render
             foundation::core::Serialize(ar, "atlas", c.atlas);
             foundation::core::Serialize(ar, "frame", c.frame);
             foundation::core::Serialize(ar, "pivot", c.pivot);
+        }
+        if (ar.Mode() == SerializeMode::Write || ar.Version() >= 2) // older records draw before tonemap
+        {
+            foundation::core::Serialize(ar, "postTonemap", c.postTonemap);
         }
     }
     inline void ResolveResources(foundation::resource::ResourceManager& manager, SpriteComponent& c)

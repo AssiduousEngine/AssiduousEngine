@@ -498,6 +498,9 @@ export namespace foundation::render
         Float3 axisRight = Float3{1.0f, 0.0f, 0.0f}; // EntityOriented: world right axis
         Float3 axisUp = Float3{0.0f, 1.0f, 0.0f};    // EntityOriented: world up axis
         rhi::TextureViewHandle texture{};
+        // The texture's own sampler, as its asset sets it up (nearest for pixel art). Invalid, for a
+        // raw view with none, samples with the renderer's linear one.
+        rhi::SamplerHandle sampler{};
     };
     static_assert(std::is_trivially_destructible_v<SpriteRenderData>);
 

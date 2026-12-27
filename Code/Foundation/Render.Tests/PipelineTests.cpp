@@ -472,6 +472,62 @@ TEST_CASE("SpriteRenderer draws every run of a view, however many the view resol
     h.device.DestroyTexture(texture);
 }
 
+TEST_CASE("SpriteRenderer: a sprite samples with its texture's own sampler")
+{
+    // Nearest for pixel art, as the sheet's asset sets it up; sprites of one texture but different
+    // samplers draw apart, and one with none takes the renderer's.
+    RenderHarness h;
+    if (!h.Init(64, 64))
+    {
+        return;
+    }
+    shaders::ShaderSystem shaderSystem(*h.compiler, h.device);
+    WireEngineShaders(shaderSystem);
+    rhi::TextureDesc td{};
+    td.format = rhi::TextureFormat::RGBA8Unorm;
+    td.width = 4;
+    td.height = 4;
+    td.usage = rhi::TextureUsage::Sampled;
+    rhi::TextureHandle texture{};
+    REQUIRE(h.device.CreateTexture(td, texture).IsOk());
+    rhi::TextureViewDesc vd{};
+    vd.format = rhi::TextureFormat::RGBA8Unorm;
+    rhi::TextureViewHandle view{};
+    REQUIRE(h.device.CreateTextureView(texture, vd, view).IsOk());
+    rhi::SamplerDesc sd{};
+    sd.minFilter = rhi::FilterMode::Nearest;
+    sd.magFilter = rhi::FilterMode::Nearest;
+    rhi::SamplerHandle nearest{};
+    REQUIRE(h.device.CreateSampler(sd, nearest).IsOk());
+
+    {
+        SpriteRenderer sprites(h.device, shaderSystem, /*framesInFlight*/ 2);
+        REQUIRE(sprites.Initialize().IsOk());
+        SpriteRenderData sprite[3]{};
+        for (SpriteRenderData& s : sprite)
+        {
+            s.texture = view;
+            s.category = RenderCategories::Transparent;
+        }
+        sprite[0].sampler = nearest;
+        sprite[1].sampler = nearest;
+        const DrawItem items[] = {{0, &sprite[0]}, {0, &sprite[1]}, {0, &sprite[2]}};
+        RenderRecordContext ctx{};
+        Array<ResolvedDraw> out;
+        sprites.PrepareFrame(3, 0);
+        sprites.Resolve(ctx, Span<const DrawItem>{items, 3}, out);
+        sprites.FinishFrame();
+        // The two nearest sprites draw as one run, the third apart, each with its own group.
+        REQUIRE(out.Size() == 2u);
+        CHECK(out[0].instanceCount == 2u);
+        CHECK(out[1].instanceCount == 1u);
+        CHECK(out[0].drawSet != out[1].drawSet);
+    }
+    h.device.DestroySampler(nearest);
+    h.device.DestroyTextureView(view);
+    h.device.DestroyTexture(texture);
+}
+
 TEST_CASE("MeshRenderer: a frame publishes the bytes it wrote for the GPU while the profiler records")
 {
     // The rings are mapped memory the device's counters never see; a measurement reads these.

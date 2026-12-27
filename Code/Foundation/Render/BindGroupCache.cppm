@@ -61,27 +61,37 @@ export namespace foundation::render
 
     // Destroys the groups of `groups` whose view its owner has destroyed, and drops their entries.
     // A group binds its view for good, so once the view goes, nothing can ask for the group again.
-    inline void DropGroupsOfDestroyedViews(rhi::Device& device,
-                                           HashMap<rhi::TextureViewHandle, rhi::BindGroupHandle>& groups)
+    // As below, for groups keyed by more than their view (a view and a sampler): `viewOf` names the
+    // view a key binds.
+    template <typename Key, typename Hasher, typename ViewOf>
+    void DropGroupsOfDestroyedViews(rhi::Device& device, HashMap<Key, rhi::BindGroupHandle, Hasher>& groups,
+                                    ViewOf viewOf)
     {
         for (;;)
         {
-            rhi::TextureViewHandle gone{};
+            const Key* gone = nullptr;
             for (auto& kv : groups)
             {
-                if (!device.IsLive(kv.key))
+                if (!device.IsLive(viewOf(kv.key)))
                 {
-                    gone = kv.key;
+                    gone = &kv.key;
                     break;
                 }
             }
-            if (!gone.IsValid())
+            if (gone == nullptr)
             {
                 return;
             }
-            device.DestroyBindGroup(*groups.Find(gone));
-            groups.Remove(gone);
+            const Key key = *gone;
+            device.DestroyBindGroup(*groups.Find(key));
+            groups.Remove(key);
         }
+    }
+
+    inline void DropGroupsOfDestroyedViews(rhi::Device& device,
+                                           HashMap<rhi::TextureViewHandle, rhi::BindGroupHandle>& groups)
+    {
+        DropGroupsOfDestroyedViews(device, groups, [](rhi::TextureViewHandle view) { return view; });
     }
 
     // A pass's per-view state, one entry for each (view, frame in flight): a frame's views each get

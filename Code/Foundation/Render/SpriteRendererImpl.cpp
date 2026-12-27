@@ -144,7 +144,7 @@ namespace foundation::render
             while (j < items.Size())
             {
                 const auto* nd = static_cast<const SpriteRenderData*>(items[j].data);
-                if (nd->texture != head->texture || nd->additive != head->additive)
+                if (nd->texture != head->texture || nd->sampler != head->sampler || nd->additive != head->additive)
                 {
                     break;
                 }
@@ -176,7 +176,7 @@ namespace foundation::render
                     si._pad6 = 0.0f;
                 }
                 rhi::RenderPipelineHandle pso = EnsurePipeline(ctx.colorFormat, head->additive);
-                rhi::BindGroupHandle texBg = EnsureTextureBindGroup(head->texture);
+                rhi::BindGroupHandle texBg = EnsureTextureBindGroup(head->texture, head->sampler);
                 if (pso.IsValid() && texBg.IsValid())
                 {
                     ResolvedDraw d{};
@@ -234,19 +234,20 @@ namespace foundation::render
         return m_viewBg;
     }
 
-    rhi::BindGroupHandle SpriteRenderer::EnsureTextureBindGroup(rhi::TextureViewHandle tex)
+    rhi::BindGroupHandle SpriteRenderer::EnsureTextureBindGroup(rhi::TextureViewHandle tex, rhi::SamplerHandle sampler)
     {
         if (!tex.IsValid())
         {
             return {};
         }
-        if (rhi::BindGroupHandle* found = m_texBindGroups.Find(tex))
+        const TextureKey key{tex, sampler};
+        if (rhi::BindGroupHandle* found = m_texBindGroups.Find(key))
         {
             return *found;
         }
         rhi::BindGroupEntry ent[] = {
             rhi::BindGroupEntry::TextureEntry(tex),
-            rhi::BindGroupEntry::SamplerEntry(m_sampler),
+            rhi::BindGroupEntry::SamplerEntry(sampler.IsValid() ? sampler : m_sampler),
         };
         rhi::BindGroupDesc bgd{};
         bgd.layout = m_texLayout;
@@ -256,8 +257,8 @@ namespace foundation::render
         {
             return {};
         }
-        DropGroupsOfDestroyedViews(*m_device, m_texBindGroups);
-        m_texBindGroups.InsertOrAssign(tex, bg);
+        DropGroupsOfDestroyedViews(*m_device, m_texBindGroups, [](const TextureKey& k) { return k.view; });
+        m_texBindGroups.InsertOrAssign(key, bg);
         return bg;
     }
 

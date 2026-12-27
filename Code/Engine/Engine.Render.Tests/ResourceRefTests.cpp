@@ -195,6 +195,7 @@ TEST_CASE("resource-ref: sprite + decal texture refs round-trip by guid")
         sc.atlas.SetId(decalTex);
         sc.frame = String(u8"walk_3.png");
         sc.pivot = Float2{0.5f, 0.0f};
+        sc.postTonemap = true;
         DecalComponent& dc = scene.GetSystem<DecalComponentManager>()->Add(e);
         dc.textureAsset.SetId(decalTex);
         dc.fadeEnd = 0.5f;
@@ -224,6 +225,7 @@ TEST_CASE("resource-ref: sprite + decal texture refs round-trip by guid")
     CHECK(sc->atlas.id == decalTex);
     CHECK(sc->frame.AsView() == StringView(u8"walk_3.png"));
     CHECK(sc->pivot.y == doctest::Approx(0.0f));
+    CHECK(sc->postTonemap);
     CHECK(!sc->texture.IsValid()); // the raw view override is runtime-only
 
     const DecalComponent* dc = nullptr;
