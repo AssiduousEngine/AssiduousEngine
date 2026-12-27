@@ -43,7 +43,10 @@ export namespace foundation::rendergraph
         // The allocator (required; the owner decides) backs passes, resources,
         // the transient texture pool, and the GPU profiler.
         RenderGraph(IAllocator& allocator, rhi::Device* device, RenderGraphConfig config = {})
-            : m_allocator(&allocator), m_device(device), m_config(config), m_handles(allocator)
+            : m_allocator(&allocator), m_device(device), m_config(config), m_resources(allocator),
+              m_handles(allocator), m_passes(allocator), m_executionOrder(allocator),
+              m_finalAfter(allocator), m_barrierSolver(allocator), m_deferredDeletions(allocator),
+              m_subresourceViews(allocator)
         {
             if (device != nullptr)
             {
@@ -52,7 +55,7 @@ export namespace foundation::rendergraph
             const i32 slots = config.frameBufferCount > 0 ? config.frameBufferCount : 1;
             for (i32 i = 0; i < slots; ++i)
             {
-                m_deferredDeletions.PushBack(Array<DeferredDeletion>{});
+                m_deferredDeletions.PushBack(Array<DeferredDeletion>(*m_allocator));
             }
         }
 
@@ -283,7 +286,7 @@ export namespace foundation::rendergraph
         RGHandle CreateTransient(StringView name, RGTextureDesc desc)
         {
             RenderGraphResource* res = (*m_allocator).New<RenderGraphResource>(
-                name, RGResourceType::Texture, RGResourceLifetime::Transient);
+                *m_allocator, name, RGResourceType::Texture, RGResourceLifetime::Transient);
             desc.Resolve(m_outputWidth, m_outputHeight);
             res->textureDesc = desc;
             return AddResource(res);
@@ -292,7 +295,7 @@ export namespace foundation::rendergraph
         RGHandle CreateTransientBuffer(StringView name, RGBufferDesc desc)
         {
             RenderGraphResource* res = (*m_allocator).New<RenderGraphResource>(
-                name, RGResourceType::Buffer, RGResourceLifetime::Transient);
+                *m_allocator, name, RGResourceType::Buffer, RGResourceLifetime::Transient);
             res->bufferDesc = desc;
             return AddResource(res);
         }
@@ -300,7 +303,7 @@ export namespace foundation::rendergraph
         RGHandle RegisterPersistent(StringView name, rhi::TextureHandle texture, rhi::TextureViewHandle view)
         {
             RenderGraphResource* res = (*m_allocator).New<RenderGraphResource>(
-                name, RGResourceType::Texture, RGResourceLifetime::Persistent);
+                *m_allocator, name, RGResourceType::Texture, RGResourceLifetime::Persistent);
             Attach(*res, texture, view);
             res->persistentData = MakeUnique<PersistentResource>((*m_allocator), texture, view);
             return AddResource(res);
@@ -310,7 +313,7 @@ export namespace foundation::rendergraph
                                             rhi::TextureViewHandle view0, rhi::TextureViewHandle view1)
         {
             RenderGraphResource* res = (*m_allocator).New<RenderGraphResource>(
-                name, RGResourceType::Texture, RGResourceLifetime::Persistent);
+                *m_allocator, name, RGResourceType::Texture, RGResourceLifetime::Persistent);
             Attach(*res, tex0, view0);
             res->persistentData =
                 MakeUnique<PersistentResource>((*m_allocator), tex0, tex1, view0, view1);
@@ -322,7 +325,7 @@ export namespace foundation::rendergraph
                               Optional<rhi::ResourceState> currentState = {})
         {
             RenderGraphResource* res = (*m_allocator).New<RenderGraphResource>(
-                name, RGResourceType::Texture, RGResourceLifetime::Imported);
+                *m_allocator, name, RGResourceType::Texture, RGResourceLifetime::Imported);
             Attach(*res, texture, view);
             res->finalState = finalState;
             res->lastKnownState = currentState.HasValue() ? currentState.Value() : rhi::ResourceState::Undefined;
@@ -336,7 +339,7 @@ export namespace foundation::rendergraph
                               Optional<rhi::ResourceState> currentState = {})
         {
             RenderGraphResource* res = (*m_allocator).New<RenderGraphResource>(
-                name, RGResourceType::Texture, RGResourceLifetime::Imported);
+                *m_allocator, name, RGResourceType::Texture, RGResourceLifetime::Imported);
             Attach(*res, texture, view);
             res->depthOnlyView = depthOnlyView;
             res->finalState = finalState;
@@ -347,7 +350,7 @@ export namespace foundation::rendergraph
         RGHandle ImportBuffer(StringView name, rhi::BufferHandle buffer)
         {
             RenderGraphResource* res = (*m_allocator).New<RenderGraphResource>(
-                name, RGResourceType::Buffer, RGResourceLifetime::Imported);
+                *m_allocator, name, RGResourceType::Buffer, RGResourceLifetime::Imported);
             res->buffer = buffer;
             return AddResource(res);
         }
@@ -604,7 +607,7 @@ export namespace foundation::rendergraph
         template <typename Setup>
         PassHandle AddPassOfType(StringView name, RGPassType type, Setup&& setup)
         {
-            RenderGraphPass* pass = (*m_allocator).New<RenderGraphPass>(name, type);
+            RenderGraphPass* pass = (*m_allocator).New<RenderGraphPass>(*m_allocator, name, type);
             PassBuilder builder(*pass);
             setup(builder);
             const u32 idx = static_cast<u32>(m_passes.Size());

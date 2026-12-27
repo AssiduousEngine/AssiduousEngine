@@ -16,7 +16,7 @@ namespace rhi = foundation::rhi;
 
 TEST_CASE("rg.builder: ReadTexture adds an access")
 {
-    RenderGraphPass pass(u8"Test", RGPassType::Render);
+    RenderGraphPass pass(DefaultAllocator(), u8"Test", RGPassType::Render);
     PassBuilder builder(pass);
     const RGHandle handle{0, 1};
     builder.ReadTexture(handle);
@@ -29,7 +29,7 @@ TEST_CASE("rg.builder: ReadTexture adds an access")
 
 TEST_CASE("rg.builder: ReadTexture with subresource")
 {
-    RenderGraphPass pass(u8"Test", RGPassType::Render);
+    RenderGraphPass pass(DefaultAllocator(), u8"Test", RGPassType::Render);
     PassBuilder builder(pass);
     builder.ReadTexture(RGHandle{0, 1}, RGSubresourceRange{0, 1, 2, 1});
 
@@ -39,7 +39,7 @@ TEST_CASE("rg.builder: ReadTexture with subresource")
 
 TEST_CASE("rg.builder: SetColorTarget adds access + attachment")
 {
-    RenderGraphPass pass(u8"Test", RGPassType::Render);
+    RenderGraphPass pass(DefaultAllocator(), u8"Test", RGPassType::Render);
     PassBuilder builder(pass);
     const RGHandle handle{0, 1};
     builder.SetColorTarget(0, handle, rhi::LoadOp::Clear, rhi::StoreOp::Store);
@@ -53,7 +53,7 @@ TEST_CASE("rg.builder: SetColorTarget adds access + attachment")
 
 TEST_CASE("rg.builder: SetDepthTarget adds access + attachment")
 {
-    RenderGraphPass pass(u8"Test", RGPassType::Render);
+    RenderGraphPass pass(DefaultAllocator(), u8"Test", RGPassType::Render);
     PassBuilder builder(pass);
     const RGHandle handle{0, 1};
     builder.SetDepthTarget(handle, rhi::LoadOp::Clear, rhi::StoreOp::Store, rhi::depth::ClearValue());
@@ -67,7 +67,7 @@ TEST_CASE("rg.builder: SetDepthTarget adds access + attachment")
 
 TEST_CASE("rg.builder: SetDepthTarget stencil ops default to DontCare")
 {
-    RenderGraphPass pass(u8"Test", RGPassType::Render);
+    RenderGraphPass pass(DefaultAllocator(), u8"Test", RGPassType::Render);
     PassBuilder builder(pass);
     builder.SetDepthTarget(RGHandle{0, 1});
 
@@ -80,7 +80,7 @@ TEST_CASE("rg.builder: SetDepthTarget carries explicit stencil ops + clear")
 {
     // The scene-overlay pass shape: depth unused, stencil cleared to 0 for
     // stencil-then-cover UI fills.
-    RenderGraphPass pass(u8"Test", RGPassType::Render);
+    RenderGraphPass pass(DefaultAllocator(), u8"Test", RGPassType::Render);
     PassBuilder builder(pass);
     builder.SetDepthTarget(RGHandle{0, 1}, rhi::LoadOp::Clear, rhi::StoreOp::DontCare, 1.0f, {},
                            rhi::LoadOp::Clear, rhi::StoreOp::DontCare, 0);
@@ -99,7 +99,7 @@ TEST_CASE("rg.builder: write-only depth (StoreOp::DontCare) still records the ac
     // still count as a write access: the access keeps the transient referenced (allocated) and
     // drives its layout transition. Without it the resource ref-counts to zero and
     // ExecuteRenderPass silently drops the whole pass.
-    RenderGraphPass pass(u8"Test", RGPassType::Render);
+    RenderGraphPass pass(DefaultAllocator(), u8"Test", RGPassType::Render);
     PassBuilder builder(pass);
     builder.SetDepthTarget(RGHandle{0, 1}, rhi::LoadOp::Clear, rhi::StoreOp::DontCare, 1.0f, {},
                            rhi::LoadOp::Clear, rhi::StoreOp::DontCare, 0);
@@ -110,7 +110,7 @@ TEST_CASE("rg.builder: write-only depth (StoreOp::DontCare) still records the ac
 
 TEST_CASE("rg.builder: ReadDepth sets read-only")
 {
-    RenderGraphPass pass(u8"Test", RGPassType::Render);
+    RenderGraphPass pass(DefaultAllocator(), u8"Test", RGPassType::Render);
     PassBuilder builder(pass);
     builder.ReadDepth(RGHandle{0, 1});
 
@@ -122,7 +122,7 @@ TEST_CASE("rg.builder: ReadDepth sets read-only")
 
 TEST_CASE("rg.builder: SampleDepth reads without an attachment")
 {
-    RenderGraphPass pass(u8"Test", RGPassType::Render);
+    RenderGraphPass pass(DefaultAllocator(), u8"Test", RGPassType::Render);
     PassBuilder builder(pass);
     builder.SampleDepth(RGHandle{0, 1});
 
@@ -137,7 +137,7 @@ TEST_CASE("rg.builder: SampleDepth reads without an attachment")
 
 TEST_CASE("rg.builder: SampleDepth with subresource")
 {
-    RenderGraphPass pass(u8"Test", RGPassType::Render);
+    RenderGraphPass pass(DefaultAllocator(), u8"Test", RGPassType::Render);
     PassBuilder builder(pass);
     builder.SampleDepth(RGHandle{0, 1}, RGSubresourceRange{0, 1, 3, 2});
 
@@ -149,13 +149,13 @@ TEST_CASE("rg.builder: SampleDepth with subresource")
 TEST_CASE("rg.builder: NeverCull / HasSideEffects flags")
 {
     {
-        RenderGraphPass pass(u8"Test", RGPassType::Render);
+        RenderGraphPass pass(DefaultAllocator(), u8"Test", RGPassType::Render);
         PassBuilder(pass).NeverCull();
         CHECK(pass.neverCull);
         CHECK(pass.ShouldSurviveCulling());
     }
     {
-        RenderGraphPass pass(u8"Test", RGPassType::Render);
+        RenderGraphPass pass(DefaultAllocator(), u8"Test", RGPassType::Render);
         PassBuilder(pass).HasSideEffects();
         CHECK(pass.hasSideEffects);
         CHECK(pass.ShouldSurviveCulling());
@@ -164,7 +164,7 @@ TEST_CASE("rg.builder: NeverCull / HasSideEffects flags")
 
 TEST_CASE("rg.builder: EnableIf stores a runtime condition")
 {
-    RenderGraphPass pass(u8"Test", RGPassType::Render);
+    RenderGraphPass pass(DefaultAllocator(), u8"Test", RGPassType::Render);
     PassBuilder(pass).EnableIf([]() { return true; });
     REQUIRE(static_cast<bool>(pass.condition));
     CHECK(pass.condition());
@@ -173,13 +173,13 @@ TEST_CASE("rg.builder: EnableIf stores a runtime condition")
 TEST_CASE("rg.builder: storage + copy accesses")
 {
     {
-        RenderGraphPass pass(u8"Test", RGPassType::Compute);
+        RenderGraphPass pass(DefaultAllocator(), u8"Test", RGPassType::Compute);
         PassBuilder(pass).WriteStorage(RGHandle{0, 1});
         REQUIRE(pass.accesses.Size() == 1u);
         CHECK(pass.accesses[0].type == RGAccessType::WriteStorage);
     }
     {
-        RenderGraphPass pass(u8"Test", RGPassType::Compute);
+        RenderGraphPass pass(DefaultAllocator(), u8"Test", RGPassType::Compute);
         PassBuilder(pass).ReadWriteStorage(RGHandle{0, 1});
         REQUIRE(pass.accesses.Size() == 1u);
         CHECK(pass.accesses[0].type == RGAccessType::ReadWriteStorage);
@@ -187,7 +187,7 @@ TEST_CASE("rg.builder: storage + copy accesses")
         CHECK(pass.accesses[0].IsWrite());
     }
     {
-        RenderGraphPass pass(u8"Test", RGPassType::Copy);
+        RenderGraphPass pass(DefaultAllocator(), u8"Test", RGPassType::Copy);
         PassBuilder(pass).CopySrc(RGHandle{0, 1}).CopyDst(RGHandle{1, 1});
         REQUIRE(pass.accesses.Size() == 2u);
         CHECK(pass.accesses[0].type == RGAccessType::ReadCopySrc);
@@ -197,7 +197,7 @@ TEST_CASE("rg.builder: storage + copy accesses")
 
 TEST_CASE("rg.builder: fluent chaining")
 {
-    RenderGraphPass pass(u8"Test", RGPassType::Render);
+    RenderGraphPass pass(DefaultAllocator(), u8"Test", RGPassType::Render);
     PassBuilder(pass)
         .ReadTexture(RGHandle{2, 1})
         .SetColorTarget(0, RGHandle{0, 1}, rhi::LoadOp::Clear, rhi::StoreOp::Store)
@@ -212,7 +212,7 @@ TEST_CASE("rg.builder: fluent chaining")
 
 TEST_CASE("rg.builder: GetInputs folds LoadOp into a read")
 {
-    RenderGraphPass pass(u8"Test", RGPassType::Render);
+    RenderGraphPass pass(DefaultAllocator(), u8"Test", RGPassType::Render);
     const RGHandle handle{0, 1};
     PassBuilder(pass).SetColorTarget(0, handle, rhi::LoadOp::Load, rhi::StoreOp::Store);
 

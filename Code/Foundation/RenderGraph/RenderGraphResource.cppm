@@ -27,8 +27,10 @@ export namespace foundation::rendergraph
     class RenderGraphResource
     {
     public:
-        RenderGraphResource(StringView resourceName, RGResourceType type, RGResourceLifetime life)
-            : name(resourceName), resourceType(type), lifetime(life)
+        // Its name comes from `allocator`, the graph's.
+        RenderGraphResource(IAllocator& allocator, StringView resourceName, RGResourceType type,
+                            RGResourceLifetime life)
+            : name(resourceName, allocator), resourceType(type), lifetime(life)
         {
         }
 

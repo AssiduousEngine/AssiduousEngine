@@ -29,7 +29,12 @@ export namespace foundation::rendergraph
     class BarrierSolver
     {
     public:
-        BarrierSolver() = default;
+        // Its trackers and tables come from `allocator`, the graph's.
+        explicit BarrierSolver(IAllocator& allocator)
+            : m_allocator(&allocator), m_resourceStates(allocator), m_textureStates(allocator),
+              m_textureBarriers(allocator), m_bufferBarriers(allocator)
+        {
+        }
         ~BarrierSolver() { ClearTrackers(); }
 
         BarrierSolver(const BarrierSolver&) = delete;
@@ -93,8 +98,8 @@ export namespace foundation::rendergraph
                         const u32 mipCount = res->TotalMipLevels();
                         const u32 layerCount = res->TotalArrayLayers();
                         SubresourceStateTracker* tracker =
-                            DefaultAllocator().New<SubresourceStateTracker>(mipCount, layerCount,
-                                                                            initialState);
+                            m_allocator->New<SubresourceStateTracker>(*m_allocator, mipCount,
+                                                                      layerCount, initialState);
 
                         if (res->lifetime == RGResourceLifetime::Persistent &&
                             res->persistentData.Get() != nullptr &&
@@ -451,11 +456,12 @@ export namespace foundation::rendergraph
         {
             for (auto& entry : m_textureStates)
             {
-                DefaultAllocator().Delete(entry.value);
+                m_allocator->Delete(entry.value);
             }
             m_textureStates.Clear();
         }
 
+        IAllocator* m_allocator;
         HashMap<i32, rhi::ResourceState> m_resourceStates;
         HashMap<rhi::TextureHandle, SubresourceStateTracker*> m_textureStates;
         Array<rhi::TextureBarrier> m_textureBarriers;

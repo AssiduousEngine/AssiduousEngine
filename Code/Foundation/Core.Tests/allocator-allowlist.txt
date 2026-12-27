@@ -57,7 +57,6 @@ Code/Plugins/Physics/Physics.Foundation/PhysicsResource.cppm
 Code/Foundation/Profiler.Capture/ProfilerCaptureImpl.cpp
 Code/Foundation/Profiler/ProfilerImpl.cpp
 Code/Foundation/PropertyAnimation.Resource/PropertyAnimationResource.cppm
-Code/Foundation/RenderGraph/BarrierSolver.cppm
 Code/Foundation/Render/IBLSystemImpl.cpp
 Code/Foundation/Render/PipelineImpl.cpp
 Code/Foundation/RHI.DX12/DxBackend.cppm

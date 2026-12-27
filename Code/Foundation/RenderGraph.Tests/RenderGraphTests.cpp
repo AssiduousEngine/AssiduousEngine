@@ -41,7 +41,7 @@ TEST_CASE("rg.persistent: ping-pong swap")
 
 TEST_CASE("rg.resource: tracking + totals from descriptor")
 {
-    RenderGraphResource res(u8"gbuffer", RGResourceType::Texture, RGResourceLifetime::Transient);
+    RenderGraphResource res(DefaultAllocator(), u8"gbuffer", RGResourceType::Texture, RGResourceLifetime::Transient);
     res.textureDesc.mipLevelCount = 4;
     res.textureDesc.arrayLayerCount = 6;
 
@@ -60,7 +60,7 @@ TEST_CASE("rg.resource: tracking + totals from descriptor")
 TEST_CASE("rg.state_tracker: uniform fast path, divergence, collapse")
 {
     using RS = rhi::ResourceState;
-    SubresourceStateTracker t(4, 2, RS::Undefined);
+    SubresourceStateTracker t(DefaultAllocator(), 4, 2, RS::Undefined);
     CHECK(t.IsUniform());
     CHECK(t.GetState(0, 0) == RS::Undefined);
 
@@ -79,11 +79,32 @@ TEST_CASE("rg.state_tracker: uniform fast path, divergence, collapse")
     t.SetAll(RS::ShaderRead);
     CHECK(t.IsUniform());
 
-    SubresourceStateTracker restored(4, 2, RS::Undefined);
+    SubresourceStateTracker restored(DefaultAllocator(), 4, 2, RS::Undefined);
     restored.InitFromStates(snapshot, RS::Undefined);
     CHECK_FALSE(restored.IsUniform());
     CHECK(restored.GetState(0, 0) == RS::RenderTarget);
 
     restored.SetState(0, 1, 0, 1, RS::ShaderRead);
     CHECK(restored.IsUniform());
+}
+
+TEST_CASE("rg.allocator: a pass, a resource and a state tracker draw from the allocator they are given")
+{
+    // What the graph makes comes from the graph's allocator, so its owner sees and bounds it.
+    using RS = rhi::ResourceState;
+    TrackingAllocator tracking(DefaultAllocator());
+    {
+        RenderGraphPass pass(tracking, u8"A pass whose name is longer than a short string holds",
+                             RGPassType::Render);
+        pass.accesses.PushBack(RGResourceAccess{});
+        pass.colorTargets.PushBack(RGColorTarget{});
+        pass.dependencies.PushBack(PassHandle::Invalid());
+        RenderGraphResource resource(tracking,
+                                     u8"A resource whose name is longer than a short string holds",
+                                     RGResourceType::Texture, RGResourceLifetime::Transient);
+        SubresourceStateTracker tracker(tracking, 4, 2, RS::Undefined);
+        tracker.SetState(0, 1, 0, 1, RS::RenderTarget); // diverged: per subresource storage
+        CHECK(tracking.TotalAllocations() >= 6u);
+    }
+    CHECK(tracking.LiveAllocations() == 0u);
 }

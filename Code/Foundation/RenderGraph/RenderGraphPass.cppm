@@ -27,7 +27,10 @@ export namespace foundation::rendergraph
     class RenderGraphPass
     {
     public:
-        RenderGraphPass(StringView passName, RGPassType passType) : name(passName), type(passType)
+        // Its name and lists come from `allocator`, the graph's.
+        RenderGraphPass(IAllocator& allocator, StringView passName, RGPassType passType)
+            : name(passName, allocator), type(passType), accesses(allocator),
+              colorTargets(allocator), dependencies(allocator)
         {
         }
 

@@ -106,26 +106,26 @@ namespace
 
 TEST_CASE("barriers: same texture via two handles emits one transition")
 {
-    BarrierSolver solver;
+    BarrierSolver solver(DefaultAllocator());
     MockEncoder encoder;
     TestTexture shadow = MakeTexture();
 
-    RenderGraphResource res0(u8"ShadowWrite", RGResourceType::Texture,
+    RenderGraphResource res0(DefaultAllocator(), u8"ShadowWrite", RGResourceType::Texture,
                              RGResourceLifetime::Imported);
     Use(res0, shadow);
-    RenderGraphResource res1(u8"ShadowRead", RGResourceType::Texture, RGResourceLifetime::Imported);
+    RenderGraphResource res1(DefaultAllocator(), u8"ShadowRead", RGResourceType::Texture, RGResourceLifetime::Imported);
     Use(res1, shadow); // same GPU texture
     RenderGraphResource* resources[] = {&res0, &res1};
     const Span<RenderGraphResource* const> span(resources, 2);
 
     solver.Reset(span);
 
-    RenderGraphPass writePass(u8"ShadowPass", RGPassType::Render);
+    RenderGraphPass writePass(DefaultAllocator(), u8"ShadowPass", RGPassType::Render);
     writePass.accesses.PushBack(Access(0, AT::WriteDepthTarget));
     solver.EmitBarriers(writePass, span, encoder);
     encoder.textureBarriers.Clear();
 
-    RenderGraphPass readPass(u8"ForwardPass", RGPassType::Render);
+    RenderGraphPass readPass(DefaultAllocator(), u8"ForwardPass", RGPassType::Render);
     readPass.accesses.PushBack(Access(1, AT::ReadTexture));
     solver.EmitBarriers(readPass, span, encoder);
 
@@ -137,22 +137,22 @@ TEST_CASE("barriers: same texture via two handles emits one transition")
 
 TEST_CASE("barriers: single handle read-after-write")
 {
-    BarrierSolver solver;
+    BarrierSolver solver(DefaultAllocator());
     MockEncoder encoder;
     TestTexture tex = MakeTexture();
 
-    RenderGraphResource res(u8"Color", RGResourceType::Texture, RGResourceLifetime::Transient);
+    RenderGraphResource res(DefaultAllocator(), u8"Color", RGResourceType::Texture, RGResourceLifetime::Transient);
     Use(res, tex);
     RenderGraphResource* resources[] = {&res};
     const Span<RenderGraphResource* const> span(resources, 1);
     solver.Reset(span);
 
-    RenderGraphPass writePass(u8"Writer", RGPassType::Render);
+    RenderGraphPass writePass(DefaultAllocator(), u8"Writer", RGPassType::Render);
     writePass.accesses.PushBack(Access(0, AT::WriteColorTarget));
     solver.EmitBarriers(writePass, span, encoder);
     encoder.textureBarriers.Clear();
 
-    RenderGraphPass readPass(u8"Reader", RGPassType::Render);
+    RenderGraphPass readPass(DefaultAllocator(), u8"Reader", RGPassType::Render);
     readPass.accesses.PushBack(Access(0, AT::ReadTexture));
     solver.EmitBarriers(readPass, span, encoder);
 
@@ -163,22 +163,22 @@ TEST_CASE("barriers: single handle read-after-write")
 
 TEST_CASE("barriers: compute write then render read")
 {
-    BarrierSolver solver;
+    BarrierSolver solver(DefaultAllocator());
     MockEncoder encoder;
     TestTexture tex = MakeTexture();
 
-    RenderGraphResource res(u8"Volume", RGResourceType::Texture, RGResourceLifetime::Imported);
+    RenderGraphResource res(DefaultAllocator(), u8"Volume", RGResourceType::Texture, RGResourceLifetime::Imported);
     Use(res, tex);
     RenderGraphResource* resources[] = {&res};
     const Span<RenderGraphResource* const> span(resources, 1);
     solver.Reset(span);
 
-    RenderGraphPass computePass(u8"Compute", RGPassType::Compute);
+    RenderGraphPass computePass(DefaultAllocator(), u8"Compute", RGPassType::Compute);
     computePass.accesses.PushBack(Access(0, AT::WriteStorage));
     solver.EmitBarriers(computePass, span, encoder);
     encoder.textureBarriers.Clear();
 
-    RenderGraphPass renderPass(u8"Render", RGPassType::Render);
+    RenderGraphPass renderPass(DefaultAllocator(), u8"Render", RGPassType::Render);
     renderPass.accesses.PushBack(Access(0, AT::ReadTexture));
     solver.EmitBarriers(renderPass, span, encoder);
 
@@ -189,18 +189,18 @@ TEST_CASE("barriers: compute write then render read")
 
 TEST_CASE("barriers: final transition uses texture-keyed state")
 {
-    BarrierSolver solver;
+    BarrierSolver solver(DefaultAllocator());
     MockEncoder encoder;
     TestTexture tex = MakeTexture();
 
-    RenderGraphResource res(u8"Backbuffer", RGResourceType::Texture, RGResourceLifetime::Imported);
+    RenderGraphResource res(DefaultAllocator(), u8"Backbuffer", RGResourceType::Texture, RGResourceLifetime::Imported);
     Use(res, tex);
     res.finalState = RS::Present;
     RenderGraphResource* resources[] = {&res};
     const Span<RenderGraphResource* const> span(resources, 1);
     solver.Reset(span);
 
-    RenderGraphPass pass(u8"FinalBlit", RGPassType::Render);
+    RenderGraphPass pass(DefaultAllocator(), u8"FinalBlit", RGPassType::Render);
     pass.accesses.PushBack(Access(0, AT::WriteColorTarget));
     solver.EmitBarriers(pass, span, encoder);
     encoder.textureBarriers.Clear();
@@ -214,18 +214,18 @@ TEST_CASE("barriers: final transition uses texture-keyed state")
 
 TEST_CASE("barriers: none when already in the correct state")
 {
-    BarrierSolver solver;
+    BarrierSolver solver(DefaultAllocator());
     MockEncoder encoder;
     TestTexture tex = MakeTexture();
 
-    RenderGraphResource res(u8"Tex", RGResourceType::Texture, RGResourceLifetime::Imported);
+    RenderGraphResource res(DefaultAllocator(), u8"Tex", RGResourceType::Texture, RGResourceLifetime::Imported);
     Use(res, tex);
     res.lastKnownState = RS::ShaderRead;
     RenderGraphResource* resources[] = {&res};
     const Span<RenderGraphResource* const> span(resources, 1);
     solver.Reset(span);
 
-    RenderGraphPass pass(u8"Reader", RGPassType::Render);
+    RenderGraphPass pass(DefaultAllocator(), u8"Reader", RGPassType::Render);
     pass.accesses.PushBack(Access(0, AT::ReadTexture));
     solver.EmitBarriers(pass, span, encoder);
 
@@ -234,18 +234,18 @@ TEST_CASE("barriers: none when already in the correct state")
 
 TEST_CASE("barriers: per-layer writes emit individual barriers")
 {
-    BarrierSolver solver;
+    BarrierSolver solver(DefaultAllocator());
     MockEncoder encoder;
     TestTexture tex = MakeTexture(1, 4); // 4 cascades
 
-    RenderGraphResource res(u8"ShadowArray", RGResourceType::Texture, RGResourceLifetime::Imported);
+    RenderGraphResource res(DefaultAllocator(), u8"ShadowArray", RGResourceType::Texture, RGResourceLifetime::Imported);
     Use(res, tex);
     res.lastKnownState = RS::ShaderRead;
     RenderGraphResource* resources[] = {&res};
     const Span<RenderGraphResource* const> span(resources, 1);
     solver.Reset(span);
 
-    RenderGraphPass pass0(u8"Cascade0", RGPassType::Render);
+    RenderGraphPass pass0(DefaultAllocator(), u8"Cascade0", RGPassType::Render);
     pass0.accesses.PushBack(Access(0, AT::WriteDepthTarget, RGSubresourceRange{0, 1, 0, 1}));
     solver.EmitBarriers(pass0, span, encoder);
     REQUIRE(encoder.textureBarriers.Size() == 1u);
@@ -255,7 +255,7 @@ TEST_CASE("barriers: per-layer writes emit individual barriers")
     CHECK(encoder.textureBarriers[0].arrayLayerCount == 1u);
     encoder.textureBarriers.Clear();
 
-    RenderGraphPass pass2(u8"Cascade2", RGPassType::Render);
+    RenderGraphPass pass2(DefaultAllocator(), u8"Cascade2", RGPassType::Render);
     pass2.accesses.PushBack(Access(0, AT::WriteDepthTarget, RGSubresourceRange{0, 1, 2, 1}));
     solver.EmitBarriers(pass2, span, encoder);
     REQUIRE(encoder.textureBarriers.Size() == 1u);
@@ -265,23 +265,23 @@ TEST_CASE("barriers: per-layer writes emit individual barriers")
 
 TEST_CASE("barriers: non-uniform whole-resource read emits per-subresource")
 {
-    BarrierSolver solver;
+    BarrierSolver solver(DefaultAllocator());
     MockEncoder encoder;
     TestTexture tex = MakeTexture(1, 2);
 
-    RenderGraphResource res(u8"Tex", RGResourceType::Texture, RGResourceLifetime::Imported);
+    RenderGraphResource res(DefaultAllocator(), u8"Tex", RGResourceType::Texture, RGResourceLifetime::Imported);
     Use(res, tex);
     res.lastKnownState = RS::ShaderRead;
     RenderGraphResource* resources[] = {&res};
     const Span<RenderGraphResource* const> span(resources, 1);
     solver.Reset(span);
 
-    RenderGraphPass writePass(u8"Writer", RGPassType::Render);
+    RenderGraphPass writePass(DefaultAllocator(), u8"Writer", RGPassType::Render);
     writePass.accesses.PushBack(Access(0, AT::WriteColorTarget, RGSubresourceRange{0, 1, 0, 1}));
     solver.EmitBarriers(writePass, span, encoder);
     encoder.textureBarriers.Clear();
 
-    RenderGraphPass readPass(u8"Reader", RGPassType::Render);
+    RenderGraphPass readPass(DefaultAllocator(), u8"Reader", RGPassType::Render);
     readPass.accesses.PushBack(Access(0, AT::ReadTexture));
     solver.EmitBarriers(readPass, span, encoder);
 
@@ -293,28 +293,28 @@ TEST_CASE("barriers: non-uniform whole-resource read emits per-subresource")
 
 TEST_CASE("barriers: all layers written collapses to uniform")
 {
-    BarrierSolver solver;
+    BarrierSolver solver(DefaultAllocator());
     MockEncoder encoder;
     TestTexture tex = MakeTexture(1, 2);
 
-    RenderGraphResource res(u8"Tex", RGResourceType::Texture, RGResourceLifetime::Imported);
+    RenderGraphResource res(DefaultAllocator(), u8"Tex", RGResourceType::Texture, RGResourceLifetime::Imported);
     Use(res, tex);
     res.lastKnownState = RS::ShaderRead;
     RenderGraphResource* resources[] = {&res};
     const Span<RenderGraphResource* const> span(resources, 1);
     solver.Reset(span);
 
-    RenderGraphPass p0(u8"W0", RGPassType::Render);
+    RenderGraphPass p0(DefaultAllocator(), u8"W0", RGPassType::Render);
     p0.accesses.PushBack(Access(0, AT::WriteColorTarget, RGSubresourceRange{0, 1, 0, 1}));
     solver.EmitBarriers(p0, span, encoder);
     encoder.textureBarriers.Clear();
 
-    RenderGraphPass p1(u8"W1", RGPassType::Render);
+    RenderGraphPass p1(DefaultAllocator(), u8"W1", RGPassType::Render);
     p1.accesses.PushBack(Access(0, AT::WriteColorTarget, RGSubresourceRange{0, 1, 1, 1}));
     solver.EmitBarriers(p1, span, encoder);
     encoder.textureBarriers.Clear();
 
-    RenderGraphPass readPass(u8"Read", RGPassType::Render);
+    RenderGraphPass readPass(DefaultAllocator(), u8"Read", RGPassType::Render);
     readPass.accesses.PushBack(Access(0, AT::ReadTexture));
     solver.EmitBarriers(readPass, span, encoder);
 
@@ -331,11 +331,11 @@ TEST_CASE("barriers: SampleDepth on a written cascade array reads as DepthStenci
     // forward pass samples the whole array. SampleDepthStencil must transition it to
     // DepthStencilRead (DEPTH_STENCIL_READ_ONLY_OPTIMAL), the layout a depth sampler needs,
     // not ShaderRead. After all layers are written uniform, the read is a whole-resource barrier.
-    BarrierSolver solver;
+    BarrierSolver solver(DefaultAllocator());
     MockEncoder encoder;
     TestTexture tex = MakeTexture(1, 4); // 4 cascades
 
-    RenderGraphResource res(u8"ShadowArray", RGResourceType::Texture, RGResourceLifetime::Imported);
+    RenderGraphResource res(DefaultAllocator(), u8"ShadowArray", RGResourceType::Texture, RGResourceLifetime::Imported);
     Use(res, tex);
     res.lastKnownState = RS::DepthStencilRead;
     RenderGraphResource* resources[] = {&res};
@@ -344,14 +344,14 @@ TEST_CASE("barriers: SampleDepth on a written cascade array reads as DepthStenci
 
     for (u32 layer = 0; layer < 4; ++layer)
     {
-        RenderGraphPass cascade(u8"Cascade", RGPassType::Render);
+        RenderGraphPass cascade(DefaultAllocator(), u8"Cascade", RGPassType::Render);
         cascade.accesses.PushBack(
             Access(0, AT::WriteDepthTarget, RGSubresourceRange{0, 1, layer, 1}));
         solver.EmitBarriers(cascade, span, encoder);
     }
     encoder.textureBarriers.Clear();
 
-    RenderGraphPass forward(u8"Forward", RGPassType::Render);
+    RenderGraphPass forward(DefaultAllocator(), u8"Forward", RGPassType::Render);
     forward.accesses.PushBack(Access(0, AT::SampleDepthStencil));
     solver.EmitBarriers(forward, span, encoder);
 
@@ -363,23 +363,23 @@ TEST_CASE("barriers: SampleDepth on a written cascade array reads as DepthStenci
 
 TEST_CASE("barriers: per-mip different states")
 {
-    BarrierSolver solver;
+    BarrierSolver solver(DefaultAllocator());
     MockEncoder encoder;
     TestTexture tex = MakeTexture(4, 1);
 
-    RenderGraphResource res(u8"Tex", RGResourceType::Texture, RGResourceLifetime::Imported);
+    RenderGraphResource res(DefaultAllocator(), u8"Tex", RGResourceType::Texture, RGResourceLifetime::Imported);
     Use(res, tex);
     res.lastKnownState = RS::Undefined;
     RenderGraphResource* resources[] = {&res};
     const Span<RenderGraphResource* const> span(resources, 1);
     solver.Reset(span);
 
-    RenderGraphPass p0(u8"WriteMip0", RGPassType::Render);
+    RenderGraphPass p0(DefaultAllocator(), u8"WriteMip0", RGPassType::Render);
     p0.accesses.PushBack(Access(0, AT::WriteColorTarget, RGSubresourceRange{0, 1, 0, 1}));
     solver.EmitBarriers(p0, span, encoder);
     encoder.textureBarriers.Clear();
 
-    RenderGraphPass p1(u8"WriteMip1", RGPassType::Render);
+    RenderGraphPass p1(DefaultAllocator(), u8"WriteMip1", RGPassType::Render);
     p1.accesses.PushBack(Access(0, AT::WriteColorTarget, RGSubresourceRange{1, 1, 0, 1}));
     solver.EmitBarriers(p1, span, encoder);
 
@@ -392,11 +392,11 @@ TEST_CASE("barriers: per-mip different states")
 
 TEST_CASE("barriers: readable-after-write is subresource aware")
 {
-    BarrierSolver solver;
+    BarrierSolver solver(DefaultAllocator());
     MockEncoder encoder;
     TestTexture tex = MakeTexture(1, 4);
 
-    RenderGraphResource res(u8"Tex", RGResourceType::Texture, RGResourceLifetime::Imported);
+    RenderGraphResource res(DefaultAllocator(), u8"Tex", RGResourceType::Texture, RGResourceLifetime::Imported);
     Use(res, tex);
     res.lastKnownState = RS::ShaderRead;
     res.readableAfterWrite = true;
@@ -404,7 +404,7 @@ TEST_CASE("barriers: readable-after-write is subresource aware")
     const Span<RenderGraphResource* const> span(resources, 1);
     solver.Reset(span);
 
-    RenderGraphPass writePass(u8"Writer", RGPassType::Render);
+    RenderGraphPass writePass(DefaultAllocator(), u8"Writer", RGPassType::Render);
     writePass.accesses.PushBack(Access(0, AT::WriteDepthTarget, RGSubresourceRange{0, 1, 1, 1}));
     solver.EmitBarriers(writePass, span, encoder);
     encoder.textureBarriers.Clear();
@@ -420,11 +420,11 @@ TEST_CASE("barriers: readable-after-write is subresource aware")
 
 TEST_CASE("barriers: final transition non-uniform emits per-subresource")
 {
-    BarrierSolver solver;
+    BarrierSolver solver(DefaultAllocator());
     MockEncoder encoder;
     TestTexture tex = MakeTexture(1, 2);
 
-    RenderGraphResource res(u8"Swapchain", RGResourceType::Texture, RGResourceLifetime::Imported);
+    RenderGraphResource res(DefaultAllocator(), u8"Swapchain", RGResourceType::Texture, RGResourceLifetime::Imported);
     Use(res, tex);
     res.lastKnownState = RS::Undefined;
     res.finalState = RS::Present;
@@ -432,7 +432,7 @@ TEST_CASE("barriers: final transition non-uniform emits per-subresource")
     const Span<RenderGraphResource* const> span(resources, 1);
     solver.Reset(span);
 
-    RenderGraphPass writePass(u8"Blit", RGPassType::Render);
+    RenderGraphPass writePass(DefaultAllocator(), u8"Blit", RGPassType::Render);
     writePass.accesses.PushBack(Access(0, AT::WriteColorTarget, RGSubresourceRange{0, 1, 0, 1}));
     solver.EmitBarriers(writePass, span, encoder);
     encoder.textureBarriers.Clear();
@@ -459,23 +459,23 @@ TEST_CASE("barriers: final transition non-uniform emits per-subresource")
 
 TEST_CASE("barriers: non-overlapping subresource access emits no false barrier")
 {
-    BarrierSolver solver;
+    BarrierSolver solver(DefaultAllocator());
     MockEncoder encoder;
     TestTexture tex = MakeTexture(1, 4);
 
-    RenderGraphResource res(u8"Array", RGResourceType::Texture, RGResourceLifetime::Imported);
+    RenderGraphResource res(DefaultAllocator(), u8"Array", RGResourceType::Texture, RGResourceLifetime::Imported);
     Use(res, tex);
     res.lastKnownState = RS::ShaderRead;
     RenderGraphResource* resources[] = {&res};
     const Span<RenderGraphResource* const> span(resources, 1);
     solver.Reset(span);
 
-    RenderGraphPass writePass(u8"WriteLayer0", RGPassType::Render);
+    RenderGraphPass writePass(DefaultAllocator(), u8"WriteLayer0", RGPassType::Render);
     writePass.accesses.PushBack(Access(0, AT::WriteColorTarget, RGSubresourceRange{0, 1, 0, 1}));
     solver.EmitBarriers(writePass, span, encoder);
     encoder.textureBarriers.Clear();
 
-    RenderGraphPass readPass(u8"ReadLayer2", RGPassType::Render);
+    RenderGraphPass readPass(DefaultAllocator(), u8"ReadLayer2", RGPassType::Render);
     readPass.accesses.PushBack(Access(0, AT::ReadTexture, RGSubresourceRange{0, 1, 2, 1}));
     solver.EmitBarriers(readPass, span, encoder);
 
@@ -484,11 +484,11 @@ TEST_CASE("barriers: non-overlapping subresource access emits no false barrier")
 
 TEST_CASE("barriers: persistent resource preserves per-subresource state")
 {
-    BarrierSolver solver;
+    BarrierSolver solver(DefaultAllocator());
     MockEncoder encoder;
     TestTexture tex = MakeTexture(1, 2);
 
-    RenderGraphResource res(u8"Persistent", RGResourceType::Texture,
+    RenderGraphResource res(DefaultAllocator(), u8"Persistent", RGResourceType::Texture,
                             RGResourceLifetime::Persistent);
     Use(res, tex);
     res.persistentData = MakeUnique<PersistentResource>(DefaultAllocator(), tex.handle,
@@ -499,7 +499,7 @@ TEST_CASE("barriers: persistent resource preserves per-subresource state")
     const Span<RenderGraphResource* const> span(resources, 1);
     solver.Reset(span);
 
-    RenderGraphPass writePass(u8"Writer", RGPassType::Render);
+    RenderGraphPass writePass(DefaultAllocator(), u8"Writer", RGPassType::Render);
     writePass.accesses.PushBack(Access(0, AT::WriteColorTarget, RGSubresourceRange{0, 1, 0, 1}));
     solver.EmitBarriers(writePass, span, encoder);
 
@@ -510,18 +510,18 @@ TEST_CASE("barriers: persistent resource preserves per-subresource state")
 
 TEST_CASE("barriers: transient first access emits Undefined -> RenderTarget")
 {
-    BarrierSolver solver;
+    BarrierSolver solver(DefaultAllocator());
     MockEncoder encoder;
     TestTexture tex = MakeTexture();
 
-    RenderGraphResource res(u8"PipelineOutput", RGResourceType::Texture,
+    RenderGraphResource res(DefaultAllocator(), u8"PipelineOutput", RGResourceType::Texture,
                             RGResourceLifetime::Transient);
     Use(res, tex);
     RenderGraphResource* resources[] = {&res};
     const Span<RenderGraphResource* const> span(resources, 1);
     solver.Reset(span);
 
-    RenderGraphPass writePass(u8"ForwardOpaque", RGPassType::Render);
+    RenderGraphPass writePass(DefaultAllocator(), u8"ForwardOpaque", RGPassType::Render);
     writePass.accesses.PushBack(Access(0, AT::WriteColorTarget));
     solver.EmitBarriers(writePass, span, encoder);
 
@@ -532,25 +532,25 @@ TEST_CASE("barriers: transient first access emits Undefined -> RenderTarget")
 
 TEST_CASE("barriers: transient reused across frames starts from Undefined")
 {
-    BarrierSolver solver;
+    BarrierSolver solver(DefaultAllocator());
     MockEncoder encoder;
     TestTexture tex = MakeTexture(); // same pooled texture both frames
 
     // Frame 1
     {
-        RenderGraphResource res(u8"PipelineOutput", RGResourceType::Texture,
+        RenderGraphResource res(DefaultAllocator(), u8"PipelineOutput", RGResourceType::Texture,
                                 RGResourceLifetime::Transient);
         Use(res, tex);
         RenderGraphResource* resources[] = {&res};
         const Span<RenderGraphResource* const> span(resources, 1);
         solver.Reset(span);
 
-        RenderGraphPass writePass(u8"ForwardOpaque", RGPassType::Render);
+        RenderGraphPass writePass(DefaultAllocator(), u8"ForwardOpaque", RGPassType::Render);
         writePass.accesses.PushBack(Access(0, AT::WriteColorTarget));
         solver.EmitBarriers(writePass, span, encoder);
         encoder.textureBarriers.Clear();
 
-        RenderGraphPass readPass(u8"PostProcess", RGPassType::Render);
+        RenderGraphPass readPass(DefaultAllocator(), u8"PostProcess", RGPassType::Render);
         readPass.accesses.PushBack(Access(0, AT::ReadTexture));
         solver.EmitBarriers(readPass, span, encoder);
         REQUIRE(encoder.textureBarriers.Size() == 1u);
@@ -561,14 +561,14 @@ TEST_CASE("barriers: transient reused across frames starts from Undefined")
 
     // Frame 2: same texture, fresh resource: must restart from Undefined.
     {
-        RenderGraphResource res(u8"PipelineOutput", RGResourceType::Texture,
+        RenderGraphResource res(DefaultAllocator(), u8"PipelineOutput", RGResourceType::Texture,
                                 RGResourceLifetime::Transient);
         Use(res, tex);
         RenderGraphResource* resources[] = {&res};
         const Span<RenderGraphResource* const> span(resources, 1);
         solver.Reset(span);
 
-        RenderGraphPass writePass(u8"ForwardOpaque", RGPassType::Render);
+        RenderGraphPass writePass(DefaultAllocator(), u8"ForwardOpaque", RGPassType::Render);
         writePass.accesses.PushBack(Access(0, AT::WriteColorTarget));
         solver.EmitBarriers(writePass, span, encoder);
 

@@ -26,9 +26,11 @@ export namespace foundation::rendergraph
     class SubresourceStateTracker
     {
     public:
-        SubresourceStateTracker(u32 mipCount, u32 layerCount, rhi::ResourceState initialState)
+        // The per subresource states, when they diverge, come from `allocator`.
+        SubresourceStateTracker(IAllocator& allocator, u32 mipCount, u32 layerCount,
+                                rhi::ResourceState initialState)
             : m_mipCount(Max(mipCount, 1u)), m_layerCount(Max(layerCount, 1u)),
-              m_uniformState(initialState)
+              m_uniformState(initialState), m_states(allocator)
         {
         }
 
