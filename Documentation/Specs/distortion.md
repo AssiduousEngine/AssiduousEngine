@@ -59,15 +59,18 @@ MCP tools. It costs nothing when no such surface is on screen.
 ### The design: an offset layer, applied once
 
 Distortion surfaces do not each read the scene. Each writes **how far to move the picture**, a
-two component screen offset, into a view sized **offset image** (format RG16Float, cleared to
-zero, additive blending). One full screen **apply pass** then reads the lit image at each pixel's
+two component screen offset, into a view sized **offset image** (format RGBA16Float, cleared to
+zero). The offsets in red and green blend additively; alpha holds the surface's own depth, kept
+by a Max blend, so each pixel keeps the nearest distorting surface's depth (reverse Z); blue is
+unused. One full screen **apply pass** then reads the lit image at each pixel's
 position plus its offset, and writes the result as the new lit image.
 
 Why this and not each surface reading a copy of the scene:
 
 - Overlapping distortions add, in any order, so they need no sort against each other.
 - One copy and one full screen pass per view, however many surfaces there are.
-- Sprites, particles and meshes all draw into it the same way: a draw that writes two numbers.
+- Sprites, particles and meshes all draw into it the same way: a draw that writes its offset
+  and its own depth.
 - It is what Unreal does (a distortion accumulation pass, then an apply pass), and it covers
   every effect the request lists except tinted glass and water, which are part B.
 
@@ -85,9 +88,15 @@ item in its draw list has that affinity. No distortion on screen, no passes, no 
 
 **Depth.** The offset pass tests the scene depth (read only, no write), so a distortion behind a
 wall writes nothing. The apply pass guards against **foreground leaking**: when the offset sample
-lands on a point nearer the camera than the pixel being bent, it uses the pixel's own colour
-instead. Without that, a pillar in front of a heat haze would smear into it. The apply reads the
-resolved depth, which the frame already has after the MSAA resolve.
+lands on a point in front of the distorting surface, it uses the pixel's own colour instead.
+Without that, a pillar in front of a heat haze would smear into it. The surface's depth is the
+offset image's alpha where the sample lands, or, where no distortion covers that point, at the
+pixel itself. The test is against the surface, not against what the pixel shows: a ring lying on
+a floor that slopes toward the camera pushes the picture onto floor nearer than the pixel's own
+but still behind the ring, which a test against the pixel would refuse, flattening the ring. A
+half float keeps the depth to about one part in two thousand, so the scene must be nearer than
+the surface by more than that to count as in front. The apply reads the resolved depth, which the
+frame already has after the MSAA resolve.
 
 **Known limit.** Blended things are not in the depth, so a transparent sprite IN FRONT of a
 distortion is bent too. Unreal accepts the same limit. A game that needs a blended thing to stay
@@ -168,8 +177,9 @@ Each phase lands green, in C# first, then C++, then the port notes.
   the apply pass, declared only when an item has the affinity, on both the tone mapped path and
   the path without it; the foreground guard; a debug view showing the offset image. Tests: no
   passes declared without a distortion item (a graph test counting passes), a pixel probe that
-  bends a checker behind a test draw by a known offset, and the foreground guard probe (a near
-  quad in front stays sharp).
+  bends a checker behind a test draw by a known offset, and the foreground guard probes (a near
+  quad in front stays sharp; a surface nearer than the pixel but behind the distortion still
+  bends).
 - **D1: sprites.** `SpriteBlend`, the `distortion` struct, the data version bump and its reader,
   the sprite renderer drawing Distortion sprites into the offset pass with the three shapes. Tests:
   extract puts a Distortion sprite in the Distortion category; an older record's `additive`
