@@ -359,6 +359,58 @@ namespace foundation::render
             });
     }
 
+    bool ForwardPass::HasDistortion(const RenderView& view) noexcept
+    {
+        for (const DrawItem& it : view.DrawList())
+        {
+            if (Categories().Affinity(it.data->category) == PassAffinity::Distortion)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    rendergraph::RGHandle ForwardPass::DeclareDistortion(
+        const RenderView& view, const RendererRegistry& registry, rendergraph::RenderGraph& graph,
+        u32 frameIndex, u32 viewIndex, rendergraph::RGHandle depth, const Float4x4& drawViewProj,
+        const Float4x4& prevViewProj)
+    {
+        if (view.Width() == 0 || view.Height() == 0 || !HasDistortion(view))
+        {
+            return {};
+        }
+        const rendergraph::RGHandle offsets = graph.CreateTransient(
+            u8"distortion.offsets",
+            rendergraph::RGTextureDesc(kDistortionOffsetFormat, view.Width(), view.Height()));
+        graph.AddRenderPass(
+            u8"distortion",
+            [this, &view, &registry, &graph, depth, offsets, frameIndex, viewIndex, drawViewProj,
+             prevViewProj](rendergraph::PassBuilder& b)
+            {
+                b.SetColorTarget(0, offsets, rhi::LoadOp::Clear, rhi::StoreOp::Store,
+                                 rhi::ClearColor{0.0f, 0.0f, 0.0f, 0.0f});
+                b.SetReadOnlyDepthTarget(depth);
+                b.SetViewport(view.ViewportX(), view.ViewportY(), view.ViewportWidth(),
+                              view.ViewportHeight());
+                b.NeverCull();
+                // The depth is a read only target here, as in the transparent pass, so a soft
+                // particle that distorts fades against it there too.
+                b.SetBundleExecute(
+                    [this, &view, &registry, &graph, depth, frameIndex, viewIndex, drawViewProj,
+                     prevViewProj](rhi::CommandEncoder& enc, Array<rhi::RenderBundle*>& out)
+                    {
+                        ResolveAndEmit(view, registry, enc, frameIndex, viewIndex,
+                                       kDistortionOffsetFormat, drawViewProj, prevViewProj,
+                                       Float2{0.0f, 0.0f}, Float2{0.0f, 0.0f},
+                                       PassAffinity::Distortion, ClusterBinding{}, ShadowBinding{},
+                                       IblBinding{}, out, graph.GetTextureView(depth),
+                                       /*probesEnabled*/ false, 0, 0);
+                    });
+            });
+        return offsets;
+    }
+
     RenderRecordContext CameraRecordContext(const RenderView& view, f32 frameTime,
                                             f32 prevFrameTime) noexcept
     {
@@ -2589,6 +2641,19 @@ namespace foundation::render
                         *v, *m_registry, m_graph, m_frameIndex, viewIndex, sceneColor, postDepth,
                         m_tonemap->HdrFormat(), unjitteredVP, prevViewProj, jitter, prevJitter,
                         cluster, shadow, ibl, probeRange.base, probeRange.count);
+                    // The distortion AFTER the blended work, which it bends with everything
+                    // behind it, and before bloom and the tone map, which then see the bent
+                    // picture. Nothing is declared when the view has nothing that distorts.
+                    if (m_distortion != nullptr)
+                    {
+                        const rendergraph::RGHandle offsets = m_pass.DeclareDistortion(
+                            *v, *m_registry, m_graph, m_frameIndex, viewIndex, postDepth,
+                            unjitteredVP, prevViewProj);
+                        sceneColor = m_distortion->DeclareApply(
+                            m_graph, sceneColor, offsets, postDepth, v->Width(), v->Height(),
+                            v->ViewportX(), v->ViewportY(), v->ViewportWidth(),
+                            v->ViewportHeight(), m_frameIndex, viewIndex);
+                    }
                     // Bloom pyramid over the resolved scene, composited by the tonemap.
                     rendergraph::RGHandle bloomH{};
                     if (m_bloom != nullptr && post.bloomEnabled && post.bloomIntensity > 0.0f)
@@ -2672,7 +2737,9 @@ namespace foundation::render
                 }
                 else
                 {
-                    // No tonemap: forward writes the LDR target directly.
+                    // No tonemap: forward writes the LDR target directly. This path is the
+                    // fallback for a tone map that failed to start, and it draws no distortion:
+                    // the bend reads the image it would write, which here is the target itself.
                     m_pass.DeclarePass(*v, *m_registry, m_graph, m_frameIndex, viewIndex, colorH,
                                        depth, clearColor, v->TargetFormat(), normalT, velocityT,
                                        materialT, albedoT, prevViewProj, jitter, prevJitter, cluster,

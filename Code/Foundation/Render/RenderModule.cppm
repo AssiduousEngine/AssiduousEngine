@@ -42,6 +42,7 @@ export import :picking;
 export import :ssr;
 export import :ssgi;
 export import :fxaa;
+export import :distortion;
 export import :debug_blit;
 export import :exposure;
 export import :decal_pass;

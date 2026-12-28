@@ -555,6 +555,10 @@ namespace
         FIELD(render::GpuFxaaPush, edgeThresholdMin, "EdgeThresholdMin"),
         FIELD(render::GpuFxaaPush, linearInput, "LinearInput"),
     };
+    const FieldRow kDistortionApplyPush[] = {
+        FIELD(render::GpuDistortionApplyPush, viewportMin, "ViewportMin"),
+        FIELD(render::GpuDistortionApplyPush, viewportMax, "ViewportMax"),
+    };
     const FieldRow kExposurePush[] = {
         FIELD(render::GpuExposurePush, uvScale, "UvScale"),
         FIELD(render::GpuExposurePush, uvOffset, "UvOffset"),
@@ -725,6 +729,7 @@ namespace
         {u8"ssr_resolve", ShaderStage::Fragment, ShaderFlags::None, u8"type.ConstantBuffer.SsrResolvePush", Span<const FieldRow>(kSsrResolvePush)},
         {u8"tonemap", ShaderStage::Fragment, ShaderFlags::None, u8"type.ConstantBuffer.TonemapPush", Span<const FieldRow>(kTonemapPush)},
         {u8"fxaa", ShaderStage::Fragment, ShaderFlags::None, u8"type.ConstantBuffer.FxaaPush", Span<const FieldRow>(kFxaaPush)},
+        {u8"distortion_apply", ShaderStage::Fragment, ShaderFlags::None, u8"type.ConstantBuffer.DistortionApplyPush", Span<const FieldRow>(kDistortionApplyPush)},
         {u8"exposure_measure", ShaderStage::Fragment, ShaderFlags::None, u8"type.ConstantBuffer.ExposurePush", Span<const FieldRow>(kExposurePush)},
         {u8"debug_blit", ShaderStage::Fragment, ShaderFlags::None, u8"type.ConstantBuffer.DebugBlitPush", Span<const FieldRow>(kDebugBlitPush)},
         {u8"debug_geom", ShaderStage::Vertex, ShaderFlags::None, u8"type.ConstantBuffer.GeomPush", Span<const FieldRow>(kDebugGeomPush)},

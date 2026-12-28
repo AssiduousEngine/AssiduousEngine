@@ -58,6 +58,7 @@ target_sources(Render
             SsrPass.cppm
         SsgiPass.cppm
             FxaaPass.cppm
+            DistortionPass.cppm
         DebugBlitPass.cppm ExposurePass.cppm
             DecalPass.cppm
             Debug/DebugFont.cppm

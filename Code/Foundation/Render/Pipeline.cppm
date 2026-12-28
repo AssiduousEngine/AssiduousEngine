@@ -41,6 +41,7 @@ import :ssgi;
 import :picking;
 import :msaa_resolve;
 import :fxaa;
+import :distortion;
 import :debug_blit;
 import :exposure;
 import :debug_draw;
@@ -662,6 +663,26 @@ export namespace foundation::render
                                   rhi::TextureFormat colorFormat, const Float4x4& drawViewProj,
                                   const Float4x4& prevViewProj);
 
+        // The format of the offset image a distortion draws into: in red and green how far to
+        // move the picture, in the image's own texture coordinates, added together; in alpha the
+        // depth of the nearest surface that distorts there, kept by a Max blend (reverse Z, so the
+        // larger is nearer), which the apply tests the scene against. Blue is unused. A distortion
+        // draw blends with BlendState::AdditiveMaxAlpha and writes its own depth into alpha.
+        static constexpr rhi::TextureFormat kDistortionOffsetFormat = rhi::TextureFormat::RGBA16Float;
+
+        // The distortion draws: each writes how far to move the picture behind it into a fresh
+        // offset image, cleared to no offset, the depth read only so a distortion behind a wall
+        // writes nothing. Answers the image, or an invalid handle when the view has no distortion
+        // draw, in which case nothing is declared at all: no image, no pass.
+        rendergraph::RGHandle DeclareDistortion(const RenderView& view, const RendererRegistry& registry,
+                                                rendergraph::RenderGraph& graph, u32 frameIndex,
+                                                u32 viewIndex, rendergraph::RGHandle depth,
+                                                const Float4x4& drawViewProj,
+                                                const Float4x4& prevViewProj);
+
+        // Whether the view draws anything that distorts.
+        [[nodiscard]] static bool HasDistortion(const RenderView& view) noexcept;
+
     private:
         // The bundle-pass body: resolve the view's draws (single-threaded) then emit them into render
         // bundles appended to `out`, serially below the threshold, otherwise fanned out across the job
@@ -854,6 +875,10 @@ export namespace foundation::render
         // Per-frame decal pass (borrowed); null means no decals. Declared per view after sky, before AO.
         void SetDecal(DecalPass* pass) noexcept { m_decalPass = pass; }
 
+        // The pass that bends the lit image by the view's distortion draws (borrowed); null leaves
+        // those draws out.
+        void SetDistortion(DistortionPass* pass) noexcept { m_distortion = pass; }
+
         // Screen-space reflections (borrowed pass); null means no SSR. Declared per view after sky and decals,
         // before AO and TAA (so TAA stabilizes the march). Set once per frame before End.
         void SetSsr(SsrPass* pass) noexcept { m_ssr = pass; }
@@ -1004,6 +1029,7 @@ export namespace foundation::render
         AoPass* m_ao = nullptr;   // borrowed; ambient occlusion (GTAO or SSAO) from the G-buffer
         FxaaPass* m_fxaa = nullptr;       // borrowed; TAA-off fallback AA (after tonemap)
         DecalPass* m_decalPass = nullptr; // borrowed; per-view screen-space decal pass
+        DistortionPass* m_distortion = nullptr; // borrowed; bends the lit image (after transparent)
         SsrPass* m_ssr = nullptr; // borrowed; screen-space reflections (after sky and decals, before TAA)
         SsgiPass* m_ssgi = nullptr; // borrowed; screen-space GI bounce (before SSR, so reflections see it)
         MsaaResolvePass* m_msaaResolve =

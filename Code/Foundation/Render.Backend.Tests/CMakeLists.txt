@@ -19,7 +19,7 @@ add_executable(Render.Backend.Tests
     EmissiveProbeTests.cpp SubmeshShaderProbeTests.cpp ViewFormatProbeTests.cpp
     ScaledViewProbeTests.cpp ColorProbeTests.cpp DebugGridProbeTests.cpp ShadowControlProbeTests.cpp
     ScreenSpaceProbeTests.cpp StaticShadowTileProbeTests.cpp AmbientShProbeTests.cpp TaaProbeTests.cpp OrthographicProbeTests.cpp SsgiTemporalProbeTests.cpp
-    GpuProfileProbeTests.cpp TonemapProbeTests.cpp)
+    GpuProfileProbeTests.cpp TonemapProbeTests.cpp DistortionProbeTests.cpp)
 
 target_link_libraries(Render.Backend.Tests PRIVATE
     Foundation::Render Foundation::Materials.PipelineCache Foundation::RHI.TestSupport

@@ -71,8 +71,10 @@ export namespace foundation::render
         inline constexpr RenderCategory GUI = 7;
         inline constexpr RenderCategory Particle = 8;
         inline constexpr RenderCategory WorldUI = 9; // after tonemap, depth-tested (world panels)
+        // Writes screen offsets rather than colour, sorted back to front like the blended work.
+        inline constexpr RenderCategory Distortion = 10;
     }
-    inline constexpr u16 kBuiltinCategoryCount = 10;
+    inline constexpr u16 kBuiltinCategoryCount = 11;
     inline constexpr u16 kMaxCategories = 64; // registry table size (room for extensions)
 
     // How a category's draws are depth-ordered (packed into the sort key). FrontToBack for opaque
@@ -91,7 +93,10 @@ export namespace foundation::render
         Opaque,
         Blended,
         PostTonemap,
-        None
+        None,
+        // Draws how far to move the picture behind it into the view's offset image, after the
+        // blended pass; one full screen pass then bends the lit image by it.
+        Distortion
     };
 
     // A dynamic registry of render categories: categories carry a name and sort and pass metadata and
@@ -105,7 +110,7 @@ export namespace foundation::render
     public:
         CategoryRegistry()
         {
-            // Built-ins, in id order (0..8) so the ids match the RenderCategories:: constants.
+            // Built-ins, in id order (0..10) so the ids match the RenderCategories:: constants.
             Register(u8"Opaque", SortMode::FrontToBack, PassAffinity::Opaque);
             Register(u8"Masked", SortMode::FrontToBack, PassAffinity::Opaque);
             Register(u8"Transparent", SortMode::BackToFront, PassAffinity::Blended);
@@ -119,6 +124,7 @@ export namespace foundation::render
             // World-space UI: drawn after tonemap, depth-tested against the scene, so the
             // panel keeps its authored colors (matching the screen tier) yet still occludes.
             Register(u8"WorldUI", SortMode::BackToFront, PassAffinity::PostTonemap);
+            Register(u8"Distortion", SortMode::BackToFront, PassAffinity::Distortion);
         }
 
         // Register a category by name (idempotent: returns the existing id if the name is taken).

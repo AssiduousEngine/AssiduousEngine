@@ -455,6 +455,7 @@ export namespace engine::render
         Array<DebugResourceInfo> m_debugResourceSnapshot; // last frame's graph textures
         UniquePtr<ExposurePass> m_exposurePass;
         UniquePtr<DecalPass> m_decalPass;
+        UniquePtr<DistortionPass> m_distortionPass;
         UniquePtr<DebugDrawPass> m_debugPass;
         debug::DebugDraw m_debugGlobal;                         // global gizmos (all views)
         debug::DebugDraw m_debugScreen;                         // whole-window HUD (drawn once)

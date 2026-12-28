@@ -496,6 +496,7 @@ namespace engine::render
         m_frame->SetDebug(m_debugPass.Get(), &m_debugGlobal, &m_debugScreen);
         m_frame->SetSceneOverlays(&m_sceneOverlays.Items());
         m_frame->SetDecal(m_decalPass.Get());
+        m_frame->SetDistortion(m_distortionPass.Get());
         m_frame->SetSsr(m_ssrPass.Get());
         m_frame->SetSsgi(m_ssgiPass.Get());
         m_frame->SetSsrParams(m_ssrEnabled, m_ssrParams);
@@ -1156,6 +1157,14 @@ namespace engine::render
         {
         }
 
+        // Distortion (bends the lit image by what distorts in a view). Optional.
+        m_distortionPass =
+            MakeUnique<DistortionPass>(m_allocator, *m_device, *m_shaders, m_framesInFlight);
+        if (!m_distortionPass->Initialize().IsOk())
+        {
+            m_distortionPass.Reset();
+        }
+
         // Debug draw (per-view gizmos and screen text). Optional.
         m_debugPass =
             MakeUnique<DebugDrawPass>(m_allocator, *m_device, *m_shaders, m_framesInFlight);
@@ -1237,6 +1246,7 @@ namespace engine::render
         m_ssgiPass.Reset();       // before the ShaderSystem it borrows (with SSR)
         m_fxaaPass.Reset();       // before the ShaderSystem it borrows
         m_decalPass.Reset();      // before the ShaderSystem it borrows
+        m_distortionPass.Reset(); // before the ShaderSystem it borrows
         m_debugPass.Reset();      // before the ShaderSystem it borrows
         m_debugBlitPass.Reset();  // before the ShaderSystem it borrows (with the debug pass)
         m_probeSystem.Reset();    // probe textures and buffers (before the ShaderSystem it borrows)

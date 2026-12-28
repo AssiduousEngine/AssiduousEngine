@@ -3456,3 +3456,164 @@ TEST_CASE("RenderFrame: a posed caster drawn from a mesh scene redraws the cache
     }
     CHECK(frame.MovingShadowCasterCount(&scene) == 1u);
 }
+
+// The distortion layer's place in a view's graph: declared only when the view draws something
+// that distorts, between the blended work and the tone map, and its draws handed the offset
+// image's format. What the passes draw is the backend probes' to answer.
+namespace
+{
+    // Records the colour format its distortion draws were asked for, drawing nothing.
+    class OffsetRecorder final : public Renderer
+    {
+    public:
+        [[nodiscard]] Span<const RenderCategory> SupportedCategories() const override
+        {
+            static const RenderCategory kCats[] = {RenderCategories::Distortion};
+            return Span<const RenderCategory>{kCats, 1};
+        }
+        void Resolve(const RenderRecordContext& ctx, Span<const DrawItem>, Array<ResolvedDraw>&) override
+        {
+            resolved = true;
+            colorFormat = ctx.colorFormat;
+        }
+        bool resolved = false;
+        rhi::TextureFormat colorFormat = rhi::TextureFormat::Undefined;
+    };
+
+    // A frame with a mesh renderer, the offset recorder, a tone map and, when asked, the
+    // distortion pass; one cube, and a distortion item when asked. Answers each pass's index in
+    // the frame's graph, or -1.
+    struct DistortionFrame
+    {
+        RenderHarness h;
+        Optional<shaders::ShaderSystem> shaderSystem;
+        Optional<materials::PipelineStateCache> psoCache;
+        materials::MaterialSystem materialSystem;
+        Optional<MeshRenderer> meshRenderer;
+        Optional<TonemapPass> tonemap;
+        Optional<DistortionPass> distortion;
+        Optional<RenderFrame> frame;
+        OffsetRecorder offsets;
+        RendererRegistry registry;
+        RefPtr<geometry::StaticMesh> cube;
+        RefPtr<materials::Material> material;
+
+        bool Init(bool withDistortionPass)
+        {
+            if (!h.Init(128, 128))
+            {
+                return false;
+            }
+            shaderSystem.Emplace(*h.compiler, h.device);
+            WireEngineShaders(*shaderSystem);
+            psoCache.Emplace(*shaderSystem, h.device);
+            REQUIRE(materialSystem.Initialize(h.device).IsOk());
+            meshRenderer.Emplace(DefaultAllocator(), h.device, *shaderSystem, *psoCache,
+                                 materialSystem, /*framesInFlight*/ 2);
+            REQUIRE(meshRenderer->Initialize().IsOk());
+            registry.Register(&*meshRenderer);
+            registry.Register(&offsets);
+            tonemap.Emplace(h.device, *shaderSystem, /*framesInFlight*/ 2);
+            REQUIRE(tonemap->Initialize().IsOk());
+            frame.Emplace(DefaultAllocator(), h.device, registry, /*framesInFlight*/ 2,
+                          /*clusters*/ nullptr, &*tonemap);
+            if (withDistortionPass)
+            {
+                distortion.Emplace(h.device, *shaderSystem, /*framesInFlight*/ 2);
+                REQUIRE(distortion->Initialize().IsOk());
+                frame->SetDistortion(&*distortion);
+            }
+            cube = geometry::Primitives::Cube(DefaultAllocator(), 1.0f);
+            material = materials::MaterialBuilder(u8"lit").Shader(u8"forward").Build();
+            return true;
+        }
+
+        void Render(bool withDistortionItem)
+        {
+            ExtractedScene scene{DefaultAllocator()};
+            MeshRenderData* rd = scene.Add<MeshRenderData>();
+            rd->world = Float4x4::Identity();
+            rd->mesh = cube.Get();
+            rd->material = material.Get();
+            rd->category = RenderCategories::Opaque;
+            rd->worldRadius = 1.0f;
+            if (withDistortionItem)
+            {
+                RenderData* item = scene.Add<RenderData>();
+                item->category = RenderCategories::Distortion;
+                item->rendererId = offsets.RendererId();
+                item->worldRadius = 1.0f;
+            }
+            ViewCamera camera;
+            camera.view = Float4x4::LookAtRH(Float3{0, 0, 5}, Float3{0, 0, 0}, Float3{0, 1, 0});
+            camera.projection = Float4x4::PerspectiveFovRH(1.0472f, 1.0f, 0.1f, 100.0f);
+            frame->Begin(*h.encoder, 0);
+            frame->AddView(scene, camera, ViewSettings{}, h.colorView,
+                           rhi::TextureFormat::BGRA8Unorm, 128, 128);
+            frame->End();
+        }
+
+        [[nodiscard]] i32 Index(StringView name) const
+        {
+            i32 index = 0;
+            for (const foundation::rendergraph::RenderGraphPass* pass : frame->Graph().Passes())
+            {
+                if (pass != nullptr && pass->name == name)
+                {
+                    return index;
+                }
+                ++index;
+            }
+            return -1;
+        }
+    };
+}
+
+TEST_CASE("distortion: a view with nothing that distorts declares no distortion")
+{
+    DistortionFrame f;
+    if (!f.Init(/*withDistortionPass*/ true))
+    {
+        MESSAGE("DXC/Null unavailable; skipping");
+        return;
+    }
+    f.Render(/*withDistortionItem*/ false);
+    CHECK(f.Index(u8"transparent") >= 0);
+    CHECK(f.Index(u8"distortion") == -1);
+    CHECK(f.Index(u8"distortion.apply") == -1);
+    CHECK_FALSE(f.offsets.resolved);
+}
+
+TEST_CASE("distortion: a distortion draw is declared between the blended work and the tone map")
+{
+    DistortionFrame f;
+    if (!f.Init(/*withDistortionPass*/ true))
+    {
+        MESSAGE("DXC/Null unavailable; skipping");
+        return;
+    }
+    f.Render(/*withDistortionItem*/ true);
+    const i32 transparent = f.Index(u8"transparent");
+    const i32 distortion = f.Index(u8"distortion");
+    const i32 apply = f.Index(u8"distortion.apply");
+    const i32 tonemap = f.Index(u8"tonemap");
+    CHECK(transparent >= 0);
+    CHECK(distortion > transparent);
+    CHECK(apply > distortion);
+    CHECK(tonemap > apply);
+    CHECK(f.offsets.resolved);
+    CHECK(f.offsets.colorFormat == ForwardPass::kDistortionOffsetFormat);
+}
+
+TEST_CASE("distortion: without the apply pass a distortion draw is left out")
+{
+    DistortionFrame f;
+    if (!f.Init(/*withDistortionPass*/ false))
+    {
+        MESSAGE("DXC/Null unavailable; skipping");
+        return;
+    }
+    f.Render(/*withDistortionItem*/ true);
+    CHECK(f.Index(u8"distortion") == -1);
+    CHECK_FALSE(f.offsets.resolved);
+}

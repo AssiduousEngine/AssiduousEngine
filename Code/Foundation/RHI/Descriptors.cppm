@@ -342,6 +342,13 @@ export namespace foundation::rhi
             return {{BlendFactor::SrcAlpha, BlendFactor::One, BlendOperation::Add},
                     {BlendFactor::One, BlendFactor::One, BlendOperation::Add}};
         }
+        // Colour adds and alpha keeps the larger: what a distortion's offsets need, which sum in
+        // any order while the alpha keeps the nearest drawing surface's reverse Z depth.
+        static constexpr BlendState AdditiveMaxAlpha()
+        {
+            return {{BlendFactor::One, BlendFactor::One, BlendOperation::Add},
+                    {BlendFactor::One, BlendFactor::One, BlendOperation::Max}};
+        }
         // Multiply: src * dst.
         static constexpr BlendState Multiply()
         {

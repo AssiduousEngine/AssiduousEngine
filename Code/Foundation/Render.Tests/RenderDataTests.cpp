@@ -896,3 +896,17 @@ TEST_CASE("ExtractedScene's index: bounds and sort inputs by item, the kind list
     CHECK(scene.ItemBounds().IsEmpty());
     CHECK(scene.SkinnedMeshItems().IsEmpty());
 }
+
+TEST_CASE("CategoryRegistry: the built-ins keep their ids, sorts and passes")
+{
+    CategoryRegistry registry;
+    CHECK(registry.Count() == kBuiltinCategoryCount);
+    CHECK(registry.Name(RenderCategories::Opaque) == u8"Opaque");
+    CHECK(registry.Name(RenderCategories::WorldUI) == u8"WorldUI");
+    CHECK(registry.Affinity(RenderCategories::WorldUI) == PassAffinity::PostTonemap);
+
+    // Distortion is drawn back to front, as the blended work is, into a pass of its own.
+    CHECK(registry.Name(RenderCategories::Distortion) == u8"Distortion");
+    CHECK(registry.Sort(RenderCategories::Distortion) == SortMode::BackToFront);
+    CHECK(registry.Affinity(RenderCategories::Distortion) == PassAffinity::Distortion);
+}
