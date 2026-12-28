@@ -7,7 +7,8 @@
 // forward pass), but with a richer per-instance record and vertex shader: per-particle rotation and
 // a velocity-stretched billboard mode. Each DrawItem is a ParticleBillboardRenderData batch (N
 // instances), so a whole system draws as one instanced call and the particle count never reaches
-// the draw-list sort. Registered with RenderSubsystem through RegisterRenderer (rides Transparent).
+// the draw-list sort. Registered with RenderSubsystem through RegisterRenderer (rides Transparent,
+// and Distortion for a system that distorts: its draws write how far to move the picture behind).
 
 module;
 #include "Core/Prelude.h"
@@ -67,6 +68,9 @@ export namespace particles
               m_trailRing(device, framesInFlight, sizeof(TrailVertex),
                           rhi::BufferUsage::Vertex | rhi::BufferUsage::CopyDst,
                           u8"particle.trailverts"),
+              m_trailDistortionRing(device, framesInFlight, sizeof(TrailDistortion),
+                                    rhi::BufferUsage::Vertex | rhi::BufferUsage::CopyDst,
+                                    u8"particle.traildistortion"),
               m_viewRing(device, framesInFlight, kViewSlotSize, kMinViews, u8"particle.view")
         {
         }
@@ -230,8 +234,9 @@ export namespace particles
 
         [[nodiscard]] Span<const render::RenderCategory> SupportedCategories() const override
         {
-            static const render::RenderCategory cats[] = {render::RenderCategories::Transparent};
-            return Span<const render::RenderCategory>{cats, 1};
+            static const render::RenderCategory cats[] = {render::RenderCategories::Transparent,
+                                                          render::RenderCategories::Distortion};
+            return Span<const render::RenderCategory>{cats, 2};
         }
 
         void PrepareFrame(u32 maxDraws, u32 frameIndex) override
@@ -248,11 +253,14 @@ export namespace particles
             m_instanceRing.Reserve(want == 0 ? 1u : want);
             const u32 twant = ((m_maxTrailVertsSeen + chunk - 1u) / chunk) * chunk;
             m_trailRing.Reserve(twant == 0 ? 1u : twant);
+            m_trailDistortionRing.Reserve(Max(m_maxDistortingTrailsSeen, 1u));
             m_instanceRing.BeginFrame(frameIndex);
             m_trailRing.BeginFrame(frameIndex);
+            m_trailDistortionRing.BeginFrame(frameIndex);
             (void)m_viewRing.BeginFrame(frameIndex); // a slot per view, grown to the views a frame has
             m_frameInstances = 0; // sum of instances allocated this frame (all systems/views)
             m_frameTrailVerts = 0;
+            m_frameDistortingTrails = 0;
 
             // Last frame's scene-depth bind groups: the device keeps them while that frame runs.
             for (rhi::BindGroupHandle& group : m_depthGroups)
@@ -311,11 +319,16 @@ export namespace particles
             {
                 u32 instances = 0;
                 u32 trailVerts = 0;
+                u32 distortingTrails = 0;
                 for (const render::DrawItem& item : items)
                 {
                     const auto* b = static_cast<const ParticleRenderDataBase*>(item.data);
                     if (b->particleKind == 1)
-                        trailVerts += Min(static_cast<const ParticleTrailRenderData*>(b)->vertexCount, kTrailMaxIndices);
+                    {
+                        const auto* trail = static_cast<const ParticleTrailRenderData*>(b);
+                        trailVerts += Min(trail->vertexCount, kTrailMaxIndices);
+                        distortingTrails += (trail->blend == ParticleBlendMode::Distortion) ? 1u : 0u;
+                    }
                     else
                         instances += static_cast<const ParticleBillboardRenderData*>(b)->count;
                 }
@@ -324,6 +337,8 @@ export namespace particles
                     (void)m_instanceRing.MakeRoom(((instances + chunk - 1u) / chunk) * chunk);
                 if (trailVerts > 0)
                     (void)m_trailRing.MakeRoom(((trailVerts + chunk - 1u) / chunk) * chunk);
+                if (distortingTrails > 0)
+                    (void)m_trailDistortionRing.MakeRoom(distortingTrails);
             }
 
             // Walk the items; dispatch each by kind (both ride the particle rendererId). Trails draw one at
@@ -376,6 +391,10 @@ export namespace particles
                                 MemCopy(dst + off, b->instances,
                                         static_cast<usize>(b->count) *
                                             sizeof(ParticleBillboardInstance));
+                                if (b->blend == ParticleBlendMode::Distortion)
+                                {
+                                    FillDistortion(dst + off, b->count, b->distortion, ctx.timeSeconds);
+                                }
                                 off += b->count;
                             }
                         }
@@ -410,8 +429,10 @@ export namespace particles
             m_maxInstancesSeen =
                 Max(m_maxInstancesSeen, m_frameInstances); // sized to the frame's sum
             m_maxTrailVertsSeen = Max(m_maxTrailVertsSeen, m_frameTrailVerts);
+            m_maxDistortingTrailsSeen = Max(m_maxDistortingTrailsSeen, m_frameDistortingTrails);
             m_instanceRing.EndFrame();
             m_trailRing.EndFrame();
+            m_trailDistortionRing.EndFrame();
             m_viewRing.EndFrame();
         }
 
@@ -515,6 +536,10 @@ export namespace particles
                 return rhi::BlendState::PremultipliedAlpha();
             case ParticleBlendMode::Multiply:
                 return rhi::BlendState::Multiply();
+            // Offsets add, so overlapping distortions sum in any order; the alpha keeps the
+            // nearest one's depth.
+            case ParticleBlendMode::Distortion:
+                return rhi::BlendState::AdditiveMaxAlpha();
             case ParticleBlendMode::Alpha:
             default:
                 return rhi::BlendState::AlphaBlend();
@@ -522,14 +547,48 @@ export namespace particles
         }
 
         // The pixel shader a blend mode draws with: multiply has its own, which leaves the scene
-        // alone where the particle is clear (the Multiply blend multiplies by whatever it outputs).
+        // alone where the particle is clear (the Multiply blend multiplies by whatever it outputs),
+        // and distortion has its own, which writes an offset rather than a colour.
         static const char8_t* PixelShaderFor(bool trail, ParticleBlendMode mode)
         {
-            if (mode == ParticleBlendMode::Multiply)
+            switch (mode)
             {
+            case ParticleBlendMode::Multiply:
                 return trail ? u8"particletrail_multiply" : u8"particle_multiply";
+            case ParticleBlendMode::Distortion:
+                return trail ? u8"particletrail_distortion" : u8"particle_distortion";
+            default:
+                return trail ? u8"particletrail" : u8"particle";
+            }
+        }
+
+        // The vertex stage a blend mode draws with: distortion's hands its pixel shader what it
+        // needs to measure an offset on the screen.
+        static const char8_t* VertexShaderFor(bool trail, ParticleBlendMode mode)
+        {
+            if (mode == ParticleBlendMode::Distortion)
+            {
+                return trail ? u8"particletrail_distortion" : u8"particle_distortion";
             }
             return trail ? u8"particletrail" : u8"particle";
+        }
+
+        // Writes a system's distortion into its instances as they go up, each system's own, so
+        // distorting systems sharing a texture still draw together.
+        static void FillDistortion(ParticleBillboardInstance* run, u32 count,
+                                   const foundation::materials::Distortion& distortion, f32 seconds)
+        {
+            const f32 shape = static_cast<f32>(distortion.shape);
+            const Float2 slid = distortion.SlidAt(seconds);
+            for (u32 n = 0; n < count; ++n)
+            {
+                ParticleBillboardInstance& instance = run[n];
+                instance.distortionShape = shape;
+                instance.distortionScroll = slid;
+                instance.distortionStrength = distortion.strength;
+                instance.distortionRadius = distortion.radius;
+                instance.distortionWidth = distortion.width;
+            }
         }
 
         static const char8_t* BlendLabel(ParticleBlendMode mode)
@@ -542,6 +601,8 @@ export namespace particles
                 return u8"particle.premultiplied";
             case ParticleBlendMode::Multiply:
                 return u8"particle.multiply";
+            case ParticleBlendMode::Distortion:
+                return u8"particle.distortion";
             case ParticleBlendMode::Alpha:
             default:
                 return u8"particle.alpha";
@@ -551,9 +612,10 @@ export namespace particles
         rhi::RenderPipelineHandle EnsurePipeline(rhi::TextureFormat colorFormat, ParticleBlendMode mode)
         {
             Pipelines& p = m_billboard[static_cast<u32>(mode)];
+            const char8_t* vertexShader = VertexShaderFor(false, mode);
             const char8_t* pixelShader = PixelShaderFor(false, mode);
             // A hot reload of either stage rebuilds.
-            const u64 shaderVersion = m_shaders->Version(u8"particle") + m_shaders->Version(pixelShader);
+            const u64 shaderVersion = m_shaders->Version(vertexShader) + m_shaders->Version(pixelShader);
             if (p.pso.IsValid() && p.format == colorFormat && p.shaderVersion == shaderVersion)
             {
                 return p.pso;
@@ -565,7 +627,7 @@ export namespace particles
             }
 
             rhi::ShaderModuleHandle vs = m_shaders->GetVariant(
-                u8"particle", shaders::ShaderStage::Vertex, shaders::ShaderFlags::None);
+                vertexShader, shaders::ShaderStage::Vertex, shaders::ShaderFlags::None);
             rhi::ShaderModuleHandle ps = m_shaders->GetVariant(
                 pixelShader, shaders::ShaderStage::Fragment, shaders::ShaderFlags::None);
             if (!vs.IsValid() || !ps.IsValid())
@@ -579,17 +641,18 @@ export namespace particles
                 return {};
             }
 
-            // Six float4s, each carrying four of ParticleBillboardInstance's named fields (its offset
-            // asserts); particle.vs.hlsl unpacks them by name.
+            // Seven float4s, each carrying four of ParticleBillboardInstance's named fields (its
+            // offset asserts); particle_common.hlsli unpacks them by name.
             const rhi::VertexAttribute attrs[] = {
                 {rhi::VertexFormat::Float32x4, 0, 0},  {rhi::VertexFormat::Float32x4, 16, 1},
                 {rhi::VertexFormat::Float32x4, 32, 2}, {rhi::VertexFormat::Float32x4, 48, 3},
                 {rhi::VertexFormat::Float32x4, 64, 4}, {rhi::VertexFormat::Float32x4, 80, 5},
+                {rhi::VertexFormat::Float32x4, 96, 6},
             };
             rhi::VertexBufferLayout vbl{};
             vbl.stride = sizeof(ParticleBillboardInstance);
             vbl.stepMode = rhi::VertexStepMode::Instance;
-            vbl.attributes = Span<const rhi::VertexAttribute>{attrs, 6};
+            vbl.attributes = Span<const rhi::VertexAttribute>{attrs, 7};
 
             rhi::ColorTargetState target{};
             target.format = colorFormat;
@@ -674,6 +737,24 @@ export namespace particles
             d.indexFormat = rhi::IndexFormat::UInt32;
             d.indexCount = count;
             d.instanceCount = 1;
+
+            // A distorting ribbon's settings ride a second stream at the instance rate, read once
+            // by its single instance.
+            if (b->blend == ParticleBlendMode::Distortion)
+            {
+                ++m_frameDistortingTrails;
+                const render::DynamicUniformRing::Range settings = m_trailDistortionRing.AllocateRange(1);
+                if (!settings.ok)
+                {
+                    return;
+                }
+                TrailDistortion distortion{};
+                distortion.strength = b->distortion.strength;
+                distortion.slid = b->distortion.SlidAt(ctx.timeSeconds);
+                MemCopy(settings.ptr, &distortion, sizeof(distortion));
+                d.vertexBuffer1 = m_trailDistortionRing.Buffer();
+                d.vertexOffset1 = settings.byteOffset;
+            }
             out.PushBack(d);
         }
 
@@ -681,10 +762,11 @@ export namespace particles
                                                  ParticleBlendMode mode)
         {
             Pipelines& p = m_trail[static_cast<u32>(mode)];
+            const char8_t* vertexShader = VertexShaderFor(true, mode);
             const char8_t* pixelShader = PixelShaderFor(true, mode);
             // A hot reload of either stage rebuilds.
             const u64 shaderVersion =
-                m_shaders->Version(u8"particletrail") + m_shaders->Version(pixelShader);
+                m_shaders->Version(vertexShader) + m_shaders->Version(pixelShader);
             if (p.pso.IsValid() && p.format == colorFormat && p.shaderVersion == shaderVersion)
             {
                 return p.pso;
@@ -696,7 +778,7 @@ export namespace particles
             }
 
             rhi::ShaderModuleHandle vs = m_shaders->GetVariant(
-                u8"particletrail", shaders::ShaderStage::Vertex, shaders::ShaderFlags::None);
+                vertexShader, shaders::ShaderStage::Vertex, shaders::ShaderFlags::None);
             rhi::ShaderModuleHandle ps = m_shaders->GetVariant(
                 pixelShader, shaders::ShaderStage::Fragment, shaders::ShaderFlags::None);
             if (!vs.IsValid() || !ps.IsValid())
@@ -709,10 +791,16 @@ export namespace particles
                 {rhi::VertexFormat::Float32x2, 12, 1}, // texcoord
                 {rhi::VertexFormat::Float32x4, 20, 2}, // color
             };
-            rhi::VertexBufferLayout vbl{};
-            vbl.stride = sizeof(TrailVertex);
-            vbl.stepMode = rhi::VertexStepMode::Vertex;
-            vbl.attributes = Span<const rhi::VertexAttribute>{attrs, 3};
+            rhi::VertexBufferLayout buffers[2]{};
+            buffers[0].stride = sizeof(TrailVertex);
+            buffers[0].stepMode = rhi::VertexStepMode::Vertex;
+            buffers[0].attributes = Span<const rhi::VertexAttribute>{attrs, 3};
+            // A distorting ribbon's settings, at the instance rate (TrailDistortion).
+            const rhi::VertexAttribute distortionAttrs[] = {{rhi::VertexFormat::Float32x4, 0, 3}};
+            buffers[1].stride = sizeof(TrailDistortion);
+            buffers[1].stepMode = rhi::VertexStepMode::Instance;
+            buffers[1].attributes = Span<const rhi::VertexAttribute>{distortionAttrs, 1};
+            const usize bufferCount = (mode == ParticleBlendMode::Distortion) ? 2 : 1;
 
             rhi::ColorTargetState target{};
             target.format = colorFormat;
@@ -730,7 +818,7 @@ export namespace particles
             rhi::RenderPipelineDesc pd{};
             pd.layout = m_trailPipelineLayout;
             pd.vertex.shader = rhi::StageOf(vs, rhi::ShaderStage::Vertex);
-            pd.vertex.buffers = Span<const rhi::VertexBufferLayout>{&vbl, 1};
+            pd.vertex.buffers = Span<const rhi::VertexBufferLayout>{buffers, bufferCount};
             pd.fragment = frag;
             pd.depthStencil = ds;
             pd.primitive.topology = rhi::PrimitiveTopology::TriangleList;
@@ -846,6 +934,7 @@ export namespace particles
         shaders::ShaderSystem* m_shaders;
         render::DynamicUniformRing m_instanceRing;
         render::DynamicUniformRing m_trailRing; // trail ribbon vertices (per-frame)
+        render::DynamicUniformRing m_trailDistortionRing; // a distorting ribbon's settings (per-frame)
         render::ViewUniformRing m_viewRing;
         rhi::BindGroupLayoutHandle m_viewLayout{};
         rhi::BindGroupLayoutHandle m_texLayout{};
@@ -863,15 +952,19 @@ export namespace particles
         // Keyed by view handle, as SpriteRenderer's (a new view never takes an old one's handle).
         // A destroyed view's group goes when the next group is made (DropGroupsOfDestroyedViews).
         HashMap<rhi::TextureViewHandle, rhi::BindGroupHandle> m_texBindGroups;
-        Pipelines
-            m_billboard[4]; // one per ParticleBlendMode (Alpha/Additive/Premultiplied/Multiply)
+        // One per ParticleBlendMode. The enum carries no count of its own, so this is the single
+        // place that has to grow when a mode is added.
+        static constexpr u32 kBlendModeCount = 5;
+        Pipelines m_billboard[kBlendModeCount];
         rhi::BufferHandle m_trailIndexBuffer{}; // identity indices [0,1,2,...] for trail draws
         rhi::PipelineLayoutHandle m_trailPipelineLayout{}; // view + texture (no depth set)
-        Pipelines m_trail[4]; // trail ribbon PSOs, one per blend mode
+        Pipelines m_trail[kBlendModeCount]; // trail ribbon PSOs, one per blend mode
         rhi::TextureFormat m_depthFormat = rhi::TextureFormat::Undefined;
         u32 m_maxInstancesSeen = 0;  // sizes the instance ring (see PrepareFrame)
         u32 m_frameInstances = 0;    // running sum of instances this frame
         u32 m_frameTrailVerts = 0;   // running sum of trail verts this frame
         u32 m_maxTrailVertsSeen = 0; // sizes the trail vertex ring
+        u32 m_frameDistortingTrails = 0;   // distorting ribbons drawn this frame
+        u32 m_maxDistortingTrailsSeen = 0; // sizes the trail distortion ring
     };
 }

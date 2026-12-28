@@ -439,12 +439,13 @@ export namespace particles
                         {
                             continue;
                         }
-                        rd->category = render::RenderCategories::Transparent;
+                        rd->category = CategoryOf(*sys);
                         rd->rendererId = billboardRendererId;
                         rd->instances = scratch.Data();
                         rd->count = static_cast<u32>(alive);
                         rd->texture = SystemTextureView(c, s);
                         rd->blend = sys->blendMode;
+                        rd->distortion = DistortionOf(*sys);
                         const Float3 center = (boundsMin + boundsMax) * 0.5f;
                         rd->worldCenter = center;
                         rd->worldRadius =
@@ -454,6 +455,24 @@ export namespace particles
         }
 
     private:
+        // A distorting system draws offsets, not colour, in a category of its own.
+        [[nodiscard]] static render::RenderCategory CategoryOf(const ParticleSystem& sys) noexcept
+        {
+            return (sys.blendMode == ParticleBlendMode::Distortion) ? render::RenderCategories::Distortion
+                                                                    : render::RenderCategories::Transparent;
+        }
+
+        [[nodiscard]] static materials::Distortion DistortionOf(const ParticleSystem& sys) noexcept
+        {
+            materials::Distortion d{};
+            d.shape = sys.distortionShape;
+            d.strength = sys.distortionStrength;
+            d.scroll = sys.distortionScroll;
+            d.radius = sys.distortionRadius;
+            d.width = sys.distortionWidth;
+            return d;
+        }
+
         // Records what the player asked for and hands back the instance to apply it to, null
         // while no effect is attached.
         [[nodiscard]] ParticleEffectInstance* Request(scene::EntityHandle entity, ParticlePlayRequest request)
@@ -554,7 +573,13 @@ export namespace particles
                 o.mode = modeF;
                 o.softDistance = softDist;
                 o.depthBias = sys.depthBias;
-                o.pad0 = o.pad1 = o.pad2 = 0.0f;
+                // The renderer fills the distortion for a distorting system's draw.
+                o.distortionShape = 0.0f;
+                o.distortionScroll = Float2{0.0f, 0.0f};
+                o.distortionStrength = 0.0f;
+                o.distortionRadius = 0.0f;
+                o.distortionWidth = 0.0f;
+                o.pad0 = 0.0f;
                 o.color = (cols != nullptr) ? ParticleColorToLinear((*cols)[i])
                                             : Float4{1.0f, 1.0f, 1.0f, 1.0f};
                 const f32 lifeRatio = (ages != nullptr && lifes != nullptr && (*lifes)[i] > 0.0f)
@@ -906,13 +931,14 @@ export namespace particles
             {
                 return;
             }
-            rd->category = render::RenderCategories::Transparent;
+            rd->category = CategoryOf(sys);
             rd->rendererId =
                 m_billboardRendererId; // trails ride the same particle rendererId (told apart by particleKind)
             rd->vertices = verts.Data();
             rd->vertexCount = static_cast<u32>(verts.Size());
             rd->texture = SystemTextureView(c, systemIndex);
             rd->blend = sys.blendMode;
+            rd->distortion = DistortionOf(sys);
             const Float3 center = (bmin + bmax) * 0.5f;
             rd->worldCenter = center;
             rd->worldRadius = Length(bmax - center) + t.widthStart * m_sizeScale;

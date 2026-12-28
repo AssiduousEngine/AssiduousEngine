@@ -20,6 +20,7 @@ import foundation.texture;
 import foundation.texture.resource;
 import particles.foundation;
 import particles.pipeline;
+import foundation.materials;
 
 using namespace foundation::core;
 using namespace pipeline;
@@ -290,6 +291,13 @@ namespace
         StringBuilder older;
         older.Append(u8"<u32 name=\"version\">").AppendUInt(version).Append(u8"</u32>");
         String out = ReplaceOnce(text, current.View(), older.View());
+        if (version < 10)
+        {
+            const StringView fields[] = {u8"distortionShape", u8"distortionStrength", u8"distortionScroll",
+                                         u8"distortionRadius", u8"distortionWidth"};
+            for (const StringView field : fields)
+                out = WithoutField(out, field);
+        }
         if (version < 9)
             out = WithoutField(out, u8"textureMode");
         if (version < 8)
@@ -357,6 +365,76 @@ TEST_CASE("particles.pipeline: a start delay persists, and a version 2 asset has
         CHECK(readOld->Effect().GetSystem(0)->trail.maxPoints == 23);
     }
     (void)RemoveDirectoryRecursive(u8"scratch_pfx_delay_db");
+}
+
+// A system's distortion settings persist through the asset's text; the same asset as version 9
+// wrote it reads with the defaults, and nothing after them shifts.
+TEST_CASE("particles.pipeline: a system's distortion persists, and a version 9 asset has the defaults")
+{
+    RegisterParticleEffectAsset();
+    (void)RemoveDirectoryRecursive(u8"scratch_pfx_distortion_db");
+    (void)CreateDirectory(u8"scratch_pfx_distortion_db");
+    {
+        NativeFileSystem mount(u8"scratch_pfx_distortion_db", DefaultAllocator());
+        foundation::content::ContentDatabase db(DefaultAllocator(), mount, foundation::xml::XmlSerializerFactory(), u8".xasset");
+        auto* inst = db.RootGroup()->CreateInstance(u8"Haze", ParticleEffectAsset::StaticType());
+        REQUIRE(inst != nullptr);
+        ParticleEffectAsset asset;
+        ParticleSystem& haze = asset.Effect().AddSystem(16);
+        haze.blendMode = ParticleBlendMode::Distortion;
+        haze.distortionShape = foundation::materials::DistortionShape::Ring;
+        haze.distortionStrength = -0.3f;
+        haze.distortionScroll = Float2{0.25f, 0.5f};
+        haze.distortionRadius = 0.6f;
+        haze.distortionWidth = 0.15f;
+        haze.emitter.spawnRate = 7.0f;
+        REQUIRE(inst->WriteObject(asset).IsOk());
+
+        String file = inst->Path();
+        file.Append(u8".xasset");
+        const String path = PathJoin(u8"scratch_pfx_distortion_db", file.AsView());
+        Result<Array<byte>> bytes = ReadFile(path.AsView());
+        REQUIRE(bytes.HasValue());
+        const String text(StringView(reinterpret_cast<const utf8char*>(bytes.Value().Data()), bytes.Value().Size()));
+
+        auto readText = [&](const String& from) -> RefPtr<ISerializable>
+        {
+            MemoryStream stream;
+            (void)stream.Write(from.CStr(), from.Size());
+            (void)stream.Seek(0, SeekOrigin::Begin);
+            Result<RefPtr<ISerializable>, String> read = inst->ReadObjectFrom(stream);
+            if (!read.HasValue())
+                MESSAGE(doctest::String(reinterpret_cast<const char*>(read.Error().CStr())));
+            REQUIRE(read.HasValue());
+            return read.Value();
+        };
+        auto systemOf = [](const RefPtr<ISerializable>& object) -> const ParticleSystem&
+        {
+            auto* effect = Cast<ParticleEffectAsset>(object.Get());
+            REQUIRE(effect != nullptr);
+            REQUIRE(effect->Effect().SystemCount() == 1);
+            return *effect->Effect().GetSystem(0);
+        };
+
+        const RefPtr<ISerializable> same = readText(text);
+        const ParticleSystem& read = systemOf(same);
+        CHECK(read.blendMode == ParticleBlendMode::Distortion);
+        CHECK(read.distortionShape == foundation::materials::DistortionShape::Ring);
+        CHECK(read.distortionStrength == doctest::Approx(-0.3f));
+        CHECK(read.distortionScroll.x == doctest::Approx(0.25f));
+        CHECK(read.distortionScroll.y == doctest::Approx(0.5f));
+        CHECK(read.distortionRadius == doctest::Approx(0.6f));
+        CHECK(read.distortionWidth == doctest::Approx(0.15f));
+
+        const String olderText = AsVersion(text, 9);
+        CHECK_FALSE(olderText.AsView().Contains(u8"distortionShape"));
+        const RefPtr<ISerializable> old = readText(olderText);
+        const ParticleSystem& older = systemOf(old);
+        CHECK(older.distortionShape == foundation::materials::DistortionShape::Texture);
+        CHECK(older.distortionStrength == doctest::Approx(0.1f));
+        CHECK(older.emitter.spawnRate == doctest::Approx(7.0f));
+    }
+    (void)RemoveDirectoryRecursive(u8"scratch_pfx_distortion_db");
 }
 
 // A system's offset, depth bias, flipbook random start, sub-emitter every and trail texture mode

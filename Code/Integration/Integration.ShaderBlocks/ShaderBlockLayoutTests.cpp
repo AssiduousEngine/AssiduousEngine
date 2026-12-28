@@ -742,6 +742,11 @@ namespace
         {u8"particletrail", ShaderStage::Vertex, ShaderFlags::None, u8"type.ParticleView", Span<const FieldRow>(kParticleView)},
         // Multiply's own pixel shader, the shading shared with the others through particle_ps.hlsli.
         {u8"particle_multiply", ShaderStage::Fragment, ShaderFlags::None, u8"type.ParticleView", Span<const FieldRow>(kParticleView)},
+        // The distorting billboard and ribbon, which read the view through their own stages.
+        {u8"particle_distortion", ShaderStage::Vertex, ShaderFlags::None, u8"type.ParticleView", Span<const FieldRow>(kParticleView)},
+        {u8"particle_distortion", ShaderStage::Fragment, ShaderFlags::None, u8"type.ParticleView", Span<const FieldRow>(kParticleView)},
+        {u8"particletrail_distortion", ShaderStage::Vertex, ShaderFlags::None, u8"type.ParticleView", Span<const FieldRow>(kParticleView)},
+        {u8"sprite_distortion", ShaderStage::Vertex, ShaderFlags::None, u8"type.SpriteView", Span<const FieldRow>(kSpriteView)},
         {u8"terrain", ShaderStage::Fragment, ShaderFlags::None, u8"type.TerrainView", Span<const FieldRow>(kTerrainView)},
         {u8"terrain", ShaderStage::Vertex, ShaderFlags::None, u8"type.TerrainView", Span<const FieldRow>(kTerrainView, kTerrainVertexViewMembers)},
         {u8"terrain_depth", ShaderStage::Vertex, ShaderFlags::None, u8"type.TerrainView", Span<const FieldRow>(kTerrainView, kTerrainDepthViewMembers)},
@@ -847,6 +852,9 @@ TEST_CASE("shader blocks: every engine block matches its C++ mirror, member by m
 
     // The multiply trail's pixel shader has no block to check; it cooks.
     CHECK(corpus.pack.Find(u8"particletrail_multiply", ShaderStage::Fragment, ShaderFlags::None,
+                           shaders::CookedShaderFormat::SpirV) != nullptr);
+    // Nor has the distorting trail's.
+    CHECK(corpus.pack.Find(u8"particletrail_distortion", ShaderStage::Fragment, ShaderFlags::None,
                            shaders::CookedShaderFormat::SpirV) != nullptr);
 }
 

@@ -13,6 +13,7 @@
 #include "Core/Reflection/Reflect.h"
 
 import foundation.core;
+import foundation.materials;
 import foundation.vfs;
 import foundation.content;
 import foundation.resource;
@@ -463,6 +464,60 @@ TEST_CASE("particles: a trail lays its texture along its length when stretched")
             CHECK(least == 0.0f);
             CHECK(most == 1.0f);
         }
+    }
+}
+
+// A distorting system's billboards and ribbons draw in the Distortion category, carrying its
+// distortion settings.
+TEST_CASE("particles: a distorting system draws in the Distortion category with its settings")
+{
+    particles::RegisterParticleEffectResource();
+    const particles::ParticleRenderMode modes[] = {particles::ParticleRenderMode::Billboard,
+                                                   particles::ParticleRenderMode::Trail};
+    for (const particles::ParticleRenderMode mode : modes)
+    {
+        scene::Scene sceneObj{DefaultAllocator()};
+        auto* manager = sceneObj.AddSystem<particles::ParticleEffectComponentManager>();
+
+        RefPtr<particles::ParticleEffectResource> res =
+            MakeRef<particles::ParticleEffectResource>(DefaultAllocator());
+        particles::ParticleSystem& sys = res->Effect().AddSystem(4);
+        sys.renderMode = mode;
+        sys.AddInitializer<particles::LifetimeInitializer>().lifetime = particles::RangeFloat{10.0f, 10.0f};
+        sys.AddInitializer<particles::VelocityInitializer>().baseVelocity = Float3{4.0f, 0.0f, 0.0f};
+        sys.emitter.mode = particles::EmissionMode::Burst;
+        sys.emitter.burstCount = 1;
+        sys.trail.enabled = true;
+        sys.blendMode = particles::ParticleBlendMode::Distortion;
+        sys.distortionShape = foundation::materials::DistortionShape::Swirl;
+        sys.distortionStrength = 0.4f;
+        sys.distortionScroll = Float2{0.5f, 0.0f};
+        sys.distortionRadius = 0.3f;
+        sys.distortionWidth = 0.2f;
+
+        const scene::EntityHandle e = sceneObj.CreateEntity(u8"Haze");
+        sceneObj.SetLocalPosition(e, Float3{0.0f, 0.0f, -10.0f});
+        manager->Add(e).effectAsset = res.Get();
+        for (i32 step = 0; step < 8; ++step)
+        {
+            sceneObj.Update(0.05f);
+        }
+
+        foundation::render::ExtractedScene snapshot{DefaultAllocator()};
+        manager->ExtractRenderData(snapshot);
+        REQUIRE(snapshot.Items().Size() == 1u);
+        const auto* data = static_cast<const particles::ParticleRenderDataBase*>(snapshot.Items()[0]);
+        CHECK(data->category == foundation::render::RenderCategories::Distortion);
+        const foundation::materials::Distortion distortion =
+            (mode == particles::ParticleRenderMode::Trail)
+                ? static_cast<const particles::ParticleTrailRenderData*>(data)->distortion
+                : static_cast<const particles::ParticleBillboardRenderData*>(data)->distortion;
+        CHECK(distortion.shape == foundation::materials::DistortionShape::Swirl);
+        CHECK(distortion.strength == doctest::Approx(0.4f));
+        CHECK(distortion.scroll.x == doctest::Approx(0.5f));
+        CHECK(distortion.scroll.y == doctest::Approx(0.0f));
+        CHECK(distortion.radius == doctest::Approx(0.3f));
+        CHECK(distortion.width == doctest::Approx(0.2f));
     }
 }
 

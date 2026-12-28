@@ -51,6 +51,7 @@ namespace particles
         builder.Value("Additive", ParticleBlendMode::Additive);
         builder.Value("Premultiplied", ParticleBlendMode::Premultiplied);
         builder.Value("Multiply", ParticleBlendMode::Multiply);
+        builder.Value("Distortion", ParticleBlendMode::Distortion);
     }
     REFLECT_ENUM(ParticleRenderMode, "rtti::particles")
     {
@@ -197,6 +198,24 @@ namespace particles
             .Property<&ParticleSystem::offset>("offset")
             .PropAttribute("description", String(u8"Where it emits from, relative to its entity"))
             .Property<&ParticleSystem::blendMode>("blendMode")
+            .Property<&ParticleSystem::distortionShape>("distortionShape")
+            .PropAttribute("description", String(u8"Where the offset comes from; a trail reads its texture"))
+            .PropAttribute("visibleWhen", String(u8"blendMode=4"))
+            .Property<&ParticleSystem::distortionStrength>("distortionStrength")
+            .PropAttribute("range", Float4{-2.0f, 2.0f, 0.01f, 0.0f})
+            .PropAttribute("description", String(u8"How far the picture behind moves, in world units on the particle"))
+            .PropAttribute("visibleWhen", String(u8"blendMode=4"))
+            .Property<&ParticleSystem::distortionScroll>("distortionScroll")
+            .PropAttribute("description", String(u8"Texture coordinates per second the offset map slides by"))
+            .PropAttribute("visibleWhen", String(u8"blendMode=4"))
+            .Property<&ParticleSystem::distortionRadius>("distortionRadius")
+            .PropAttribute("displayName", String(u8"Ring Radius"))
+            .PropAttribute("range", Float4{0.0f, 1.0f, 0.01f, 0.0f})
+            .PropAttribute("visibleWhen", String(u8"blendMode=4"))
+            .Property<&ParticleSystem::distortionWidth>("distortionWidth")
+            .PropAttribute("displayName", String(u8"Ring Width"))
+            .PropAttribute("range", Float4{0.01f, 1.0f, 0.01f, 0.0f})
+            .PropAttribute("visibleWhen", String(u8"blendMode=4"))
             .Property<&ParticleSystem::renderMode>("renderMode")
             .AccessorProperty<&ParticleSystem::MaxParticles, &ParticleSystem::SetMaxParticles>("maxParticles")
             .PropAttribute("range", Float4{1.0f, 1000000.0f, 1.0f, 0.0f})
@@ -273,6 +292,8 @@ namespace particles
             return;
         }
         registered = true;
+        // The material enums a system holds (its distortion shape).
+        foundation::materials::RegisterMaterialsTypeReflection();
         RttiRegisterEnum_SimulationMode();
         RttiRegisterEnum_ParticleSpace();
         RttiRegisterEnum_ParticleBlendMode();

@@ -222,6 +222,14 @@ export namespace particles
         core::Serialize(ar, "lodStart", sys->lodStartDistance);
         core::Serialize(ar, "lodCull", sys->lodCullDistance);
         core::Serialize(ar, "lodMinRate", sys->lodMinRate);
+        if (layout >= 10)
+        {
+            core::Serialize(ar, "distortionShape", sys->distortionShape);
+            core::Serialize(ar, "distortionStrength", sys->distortionStrength);
+            core::Serialize(ar, "distortionScroll", sys->distortionScroll);
+            core::Serialize(ar, "distortionRadius", sys->distortionRadius);
+            core::Serialize(ar, "distortionWidth", sys->distortionWidth);
+        }
 
         ar.Key("emitter");
         ar.BeginObject();
@@ -431,8 +439,9 @@ export namespace particles
     // system owns its sub-emitters; there are no effect-level links. v3: each system its stretch
     // scale. v4: each emitter its start delay. v5: each system its offset. v6: each system its
     // depth bias. v7: the lifetime colour curves scale the start colour. v8: a flipbook's random
-    // start. v9: a sub-emitter's every. v10: a trail's texture mode. Each bump cooks effects again.
-    RTTI_DEFINE_OBJECT_VERSIONED(ParticleEffectResource, "rtti::particles", 10)
+    // start. v9: a sub-emitter's every. v10: a trail's texture mode. v11: each system its
+    // distortion settings. Each bump cooks effects again.
+    RTTI_DEFINE_OBJECT_VERSIONED(ParticleEffectResource, "rtti::particles", 11)
 }
 
 export namespace particles

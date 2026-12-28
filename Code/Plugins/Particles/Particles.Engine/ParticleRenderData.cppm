@@ -19,6 +19,7 @@ import foundation.core;
 import foundation.rhi;
 import foundation.render;    // RenderData base, RenderCategories
 import particles.foundation; // ParticleBlendMode
+import foundation.materials;  // Distortion
 
 using namespace foundation::core;
 namespace rhi = foundation::rhi;
@@ -34,9 +35,9 @@ export namespace particles
         return Float4{l.r, l.g, l.b, l.a};
     }
 
-    // One packed billboard instance (96 bytes). The vertex layout reads it as six float4s at
-    // locations 0 to 5 (ParticleRenderer's billboard pipeline); particle.vs.hlsl unpacks each into
-    // the fields named here, so the offsets below are the shader's contract.
+    // One packed billboard instance (112 bytes). The vertex layout reads it as seven float4s at
+    // locations 0 to 6 (ParticleRenderer's billboard pipeline); particle_common.hlsli unpacks each
+    // into the fields named here, so the offsets below are the shader's contract.
     struct ParticleBillboardInstance
     {
         Float3 position;  // world centre
@@ -50,11 +51,16 @@ export namespace particles
         Float3 velocity;  // world velocity
         f32 stretch;      // the stretch scale (0 = plain billboard)
         f32 depthBias;    // how far toward the camera its depth is tested, in world units (0 = where it is)
+        // The distortion's shape's ordinal, as a float (the shader rounds it). The distortion
+        // fields are the renderer's to fill, for a distorting system's draw alone.
+        f32 distortionShape;
+        Float2 distortionScroll; // how far the offset map has slid, kept within one repeat
+        f32 distortionStrength;
+        f32 distortionRadius;
+        f32 distortionWidth;
         f32 pad0;
-        f32 pad1;
-        f32 pad2;
     };
-    static_assert(sizeof(ParticleBillboardInstance) == 96);
+    static_assert(sizeof(ParticleBillboardInstance) == 112);
     static_assert(offsetof(ParticleBillboardInstance, position) == 0);
     static_assert(offsetof(ParticleBillboardInstance, width) == 12);
     static_assert(offsetof(ParticleBillboardInstance, height) == 16);
@@ -66,6 +72,11 @@ export namespace particles
     static_assert(offsetof(ParticleBillboardInstance, velocity) == 64);
     static_assert(offsetof(ParticleBillboardInstance, stretch) == 76);
     static_assert(offsetof(ParticleBillboardInstance, depthBias) == 80);
+    static_assert(offsetof(ParticleBillboardInstance, distortionShape) == 84);
+    static_assert(offsetof(ParticleBillboardInstance, distortionScroll) == 88);
+    static_assert(offsetof(ParticleBillboardInstance, distortionStrength) == 96);
+    static_assert(offsetof(ParticleBillboardInstance, distortionRadius) == 100);
+    static_assert(offsetof(ParticleBillboardInstance, distortionWidth) == 104);
 
     // Both particle render-data kinds ride the one particle rendererId; this tells them apart in Resolve.
     struct ParticleRenderDataBase : foundation::render::RenderData
@@ -74,13 +85,15 @@ export namespace particles
     };
 
     // Batched billboard draw for one system (or texture/blend group). `instances` is borrowed and
-    // valid for the frame (owned by the component manager's scratch). Rides the Transparent category.
+    // valid for the frame (owned by the component manager's scratch). Rides the Transparent
+    // category, or the Distortion one when it distorts.
     struct ParticleBillboardRenderData : ParticleRenderDataBase
     {
         const ParticleBillboardInstance* instances = nullptr;
         u32 count = 0;
         rhi::TextureViewHandle texture{};
         ParticleBlendMode blend = ParticleBlendMode::Alpha; // selects the renderer's blend PSO
+        foundation::materials::Distortion distortion{};     // how a Distortion blend system moves the picture behind it
     };
     static_assert(std::is_trivially_destructible_v<ParticleBillboardRenderData>);
 
@@ -103,6 +116,20 @@ export namespace particles
         u32 vertexCount = 0;
         rhi::TextureViewHandle texture{};
         ParticleBlendMode blend = ParticleBlendMode::Alpha;
+        // How a Distortion blend ribbon moves the picture behind it: its texture as an offset map.
+        foundation::materials::Distortion distortion{};
     };
     static_assert(std::is_trivially_destructible_v<ParticleTrailRenderData>);
+
+    // A distorting ribbon's settings, one per draw, read through the draw's second vertex stream
+    // at the instance rate of its single instance: what particletrail_distortion.vs.hlsl takes at
+    // TEXCOORD3.
+    struct TrailDistortion
+    {
+        f32 strength = 0.0f;
+        Float2 slid{0.0f, 0.0f}; // how far the offset map has slid, kept within one repeat
+        f32 pad0 = 0.0f;
+    };
+    static_assert(sizeof(TrailDistortion) == 16);
+    static_assert(offsetof(TrailDistortion, slid) == 4);
 }

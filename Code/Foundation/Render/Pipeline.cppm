@@ -221,7 +221,7 @@ export namespace foundation::render
         rhi::BufferHandle vertexBuffer0{};
         u64 vertexOffset0 = 0;
         rhi::BufferHandle vertexBuffer1{};
-        u64 vertexOffset1 = 0; // optional: the skin stream (skinned)
+        u64 vertexOffset1 = 0; // optional: the skin stream (skinned), or a draw's own settings read at the instance rate
         rhi::BufferHandle indexBuffer{};
         u64 indexOffset = 0;
         rhi::IndexFormat indexFormat = rhi::IndexFormat::UInt32;

@@ -212,6 +212,18 @@ export namespace particles
         Float3 offset{0.0f, 0.0f, 0.0f};
         ParticleBlendMode blendMode = ParticleBlendMode::Alpha;
         ParticleRenderMode renderMode = ParticleRenderMode::Billboard;
+        // Where a distorting system's offset comes from. A trail reads its texture as an offset
+        // map whatever this says: a ribbon has no centre for a ring or a swirl.
+        foundation::materials::DistortionShape distortionShape = foundation::materials::DistortionShape::Texture;
+        // How far the picture behind moves, in world units on the particle, at the shape's
+        // strongest; each particle's alpha scales it.
+        f32 distortionStrength = 0.1f;
+        // Texture coordinates per second the offset map slides by.
+        Float2 distortionScroll{0.0f, 0.0f};
+        // The ring's centre line, from the particle's centre (0) to its edge (1).
+        f32 distortionRadius = 0.5f;
+        // The ring's width either side of its centre line.
+        f32 distortionWidth = 0.25f;
         // Billboard atlas or flipbook sheet, bound where the effect loads (its factory, the editor's
         // preview); the cook sets it from the texture an asset names. None = untextured (the
         // renderer's soft-dot default).

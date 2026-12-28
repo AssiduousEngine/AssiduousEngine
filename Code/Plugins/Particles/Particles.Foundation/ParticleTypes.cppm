@@ -49,7 +49,10 @@ export namespace particles
         Alpha,
         Additive,
         Premultiplied,
-        Multiply
+        Multiply,
+        // Draws no colour: it moves the picture behind it, as the system's distortion settings
+        // say, faded by each particle's alpha.
+        Distortion
     };
 
     // How a system's particles are rendered: a tag the render extractor branches on, not a
@@ -676,8 +679,8 @@ export namespace particles
     // KeepOlderCurveColours). 7: a flipbook's random start (older ones start every particle
     // alike). 8: a sub-emitter's every, for the interval and distance triggers. A cooked product
     // is always written and read in this one. 9: a trail's texture mode (older trails keep the
-    // column).
-    inline constexpr u32 kParticleEffectLayout = 9;
+    // column). 10: each system its distortion settings (older ones have the defaults).
+    inline constexpr u32 kParticleEffectLayout = 10;
 
     // In the effect's `layout`: textureMode from 9.
     inline void Serialize(ISerializer& ar, TrailSettings& t, u32 layout = kParticleEffectLayout)

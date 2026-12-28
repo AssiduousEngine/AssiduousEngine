@@ -101,8 +101,9 @@ export namespace particles
         // v12: a flipbook's random start (data version 8).
         // v13: a sub-emitter's every (data version 9).
         // v14: a trail's texture mode (data version 10).
+        // v15: each system its distortion settings (data version 11).
         // Each bump makes stale products re-cook in the new format (the strict reader needs the new keys).
-        [[nodiscard]] u32 Version() const override { return 14; }
+        [[nodiscard]] u32 Version() const override { return 15; }
         // What each system draws with is a runtime reference (the factory binds it at load): its
         // texture, its mesh and its materials, by id, or a texture by its edit-time path. Declared
         // so a cook of the effect cooks them too (otherwise a scene's first cook would reach the
