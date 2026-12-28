@@ -493,6 +493,9 @@ export namespace foundation::render
         Color tint = Color{1.0f, 1.0f, 1.0f, 1.0f};
         u32 orientation =
             0; // 0 camera-facing, 1 about world Y, 2 world XY, 3 entity-oriented
+        // A turn about the quad's normal, radians, counter clockwise as seen from the front, applied
+        // after the orientation sets the quad's right and up.
+        f32 roll = 0.0f;
         bool additive = false;    // blend: false for alpha over, true for additive
         bool postTonemap = false; // WorldUI category: after tonemap, authored colors intact
         Float3 axisRight = Float3{1.0f, 0.0f, 0.0f}; // EntityOriented: world right axis

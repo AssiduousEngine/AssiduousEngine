@@ -60,7 +60,8 @@ export namespace foundation::render
         Float3 axisUp; // the entity's up (EntityOriented)
         f32 _pad3;
         f32 uvRotated; // one when the sheet holds the frame turned a quarter clockwise, else nought
-        f32 _pad4, _pad5, _pad6;
+        f32 roll; // the quad's turn about its normal, radians, counter clockwise from the front
+        f32 _pad5, _pad6;
     };
     static_assert(sizeof(SpriteInstance) == 112);
     static_assert(offsetof(SpriteInstance, position) == 0);
@@ -73,6 +74,7 @@ export namespace foundation::render
     static_assert(offsetof(SpriteInstance, axisRight) == 64);
     static_assert(offsetof(SpriteInstance, axisUp) == 80);
     static_assert(offsetof(SpriteInstance, uvRotated) == 96);
+    static_assert(offsetof(SpriteInstance, roll) == 100);
 
     class SpriteRenderer final : public Renderer
     {

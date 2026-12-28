@@ -171,7 +171,7 @@ namespace foundation::render
                     si.axisUp = s->axisUp;
                     si._pad3 = 0.0f;
                     si.uvRotated = s->uvRotated ? 1.0f : 0.0f;
-                    si._pad4 = 0.0f;
+                    si.roll = s->roll;
                     si._pad5 = 0.0f;
                     si._pad6 = 0.0f;
                 }

@@ -2,7 +2,7 @@
 // Copyright (c) 2026-Present Robert Campbell
 
 // A sprite drawing a frame of an atlas, the pivot a sprite stands on, and a sprite saved before the
-// atlas reading as the centred texture it was.
+// atlas reading as the centred texture it was, and the roll that turns a sprite about its facing.
 
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
@@ -106,7 +106,7 @@ TEST_CASE("sprite: a v0 sprite record reads as a centred texture")
 {
     RegisterRenderComponentReflection();
     const TypeInfo& type = TypeOf<SpriteComponent>();
-    CHECK(type.dataVersion == 2u);
+    CHECK(type.dataVersion == 3u);
     CHECK(type.minReadDataVersion == 0u);
     // A v0 record's fields, then a value past them, which reading the record must not consume.
     MemoryStream blob;
@@ -193,4 +193,104 @@ TEST_CASE("sprite: a v1 sprite record reads as drawn before the tone map")
     u32 after = 0;
     foundation::core::Serialize(reader, "trailing", after);
     CHECK(after == 77u);
+}
+
+TEST_CASE("sprite: a roll reaches the draw with the sprite's orientation")
+{
+    scene::Scene scene(DefaultAllocator(), u8"world");
+    SpriteComponentManager* sprites = scene.AddSystem<SpriteComponentManager>();
+    const scene::EntityHandle entity = scene.CreateEntity(u8"Spark");
+    SpriteComponent& sprite = sprites->Add(entity);
+    sprite.texture = rhi::TextureViewHandle{1, 1};
+    sprite.size = Float2{2.0f, 1.0f};
+    scene.UpdateTransforms();
+
+    f32 unturnedRadius = 0.0f;
+    {
+        ExtractedScene out{DefaultAllocator()};
+        ExtractSpritesInto(scene, out, 1);
+        REQUIRE(out.Items().Size() == 1u);
+        const auto* data = static_cast<const SpriteRenderData*>(out.Items()[0]);
+        CHECK(data->roll == 0.0f);
+        unturnedRadius = data->worldRadius;
+    }
+
+    // A turn about the quad's centre stays inside the circle its diagonal draws, so the culling
+    // radius is the same.
+    sprites->Edit(entity)->roll = 0.75f;
+    ExtractedScene out{DefaultAllocator()};
+    ExtractSpritesInto(scene, out, 1);
+    REQUIRE(out.Items().Size() == 1u);
+    const auto* data = static_cast<const SpriteRenderData*>(out.Items()[0]);
+    CHECK(Near(data->roll, 0.75f));
+    CHECK(data->orientation == static_cast<u32>(SpriteOrientation::CameraFacing));
+    CHECK(Near(data->worldRadius, unturnedRadius));
+}
+
+TEST_CASE("sprite: a v2 sprite record reads as unturned, and the current version keeps its roll")
+{
+    RegisterRenderComponentReflection();
+    const TypeInfo& type = TypeOf<SpriteComponent>();
+    MemoryStream blob;
+    {
+        BinarySerializer writer(blob, SerializeMode::Write);
+        foundation::resource::Ref<foundation::texture::Texture> texture;
+        Float2 size{2.0f, 3.0f};
+        Float4 uvRect{0.0f, 0.0f, 1.0f, 1.0f};
+        Color tint{1.0f, 1.0f, 1.0f, 1.0f};
+        u32 orientation = 0;
+        bool additive = false;
+        bool visible = true;
+        foundation::resource::Ref<sprites::SpriteAtlas> atlas;
+        String frame;
+        Float2 pivot{0.5f, 0.5f};
+        bool postTonemap = true;
+        u32 trailing = 77;
+        foundation::core::Serialize(writer, "texture", texture);
+        foundation::core::Serialize(writer, "size", size);
+        foundation::core::Serialize(writer, "uvRect", uvRect);
+        foundation::core::Serialize(writer, "tint", tint);
+        foundation::core::Serialize(writer, "orientation", orientation);
+        foundation::core::Serialize(writer, "additive", additive);
+        foundation::core::Serialize(writer, "visible", visible);
+        foundation::core::Serialize(writer, "atlas", atlas);
+        foundation::core::Serialize(writer, "frame", frame);
+        foundation::core::Serialize(writer, "pivot", pivot);
+        foundation::core::Serialize(writer, "postTonemap", postTonemap);
+        foundation::core::Serialize(writer, "trailing", trailing);
+        REQUIRE(writer.IsOk());
+    }
+    REQUIRE(blob.Seek(0, SeekOrigin::Begin) == 0);
+    {
+        BinarySerializer reader(blob, SerializeMode::Read);
+        const SerializedDataVersion chain[] = {{type.id, 2}};
+        reader.PushVersionScope(chain, 1);
+        SpriteComponent sprite;
+        Serialize(reader, sprite);
+        u32 after = 0;
+        foundation::core::Serialize(reader, "trailing", after);
+        reader.PopVersionScope();
+        CHECK(reader.IsOk());
+        CHECK(sprite.postTonemap);
+        CHECK(sprite.roll == 0.0f);
+        CHECK(after == 77u);
+    }
+
+    MemoryStream current;
+    {
+        BinarySerializer writer(current, SerializeMode::Write);
+        SpriteComponent turned;
+        turned.roll = -0.5f;
+        Serialize(writer, turned);
+        REQUIRE(writer.IsOk());
+    }
+    REQUIRE(current.Seek(0, SeekOrigin::Begin) == 0);
+    BinarySerializer reader(current, SerializeMode::Read);
+    const SerializedDataVersion chain[] = {{type.id, 3}};
+    reader.PushVersionScope(chain, 1);
+    SpriteComponent read;
+    Serialize(reader, read);
+    reader.PopVersionScope();
+    CHECK(reader.IsOk());
+    CHECK(Near(read.roll, -0.5f));
 }

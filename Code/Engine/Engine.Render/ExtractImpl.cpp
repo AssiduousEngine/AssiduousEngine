@@ -532,6 +532,7 @@ namespace engine::render
                 rd->uvRotated = quad.rotated;
                 rd->tint = ToLinear(sc.tint);
                 rd->orientation = static_cast<u32>(sc.orientation);
+                rd->roll = sc.roll;
                 rd->additive = sc.additive;
                 rd->postTonemap = sc.postTonemap;
                 if (sc.orientation == SpriteOrientation::EntityOriented)

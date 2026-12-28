@@ -421,6 +421,10 @@ export namespace engine::render
                                1.0f}; // the texture's sub-rect (u, v, w, h); the whole texture by default, an atlas frame sets its own
         Color tint = Color{1.0f, 1.0f, 1.0f, 1.0f};
         SpriteOrientation orientation = SpriteOrientation::CameraFacing;
+        // A turn of the picture about the quad's normal, in radians, counter clockwise as seen from
+        // the front. Every orientation takes it, so a camera facing sprite turns while it still
+        // faces the camera.
+        f32 roll = 0.0f;
         bool additive = false;    // false: alpha over; true: additive (glow)
         // Drawn after tonemap, in its authored colours (world UI, pixel art). Still hidden behind the
         // scene, but sorted only among the other sprites drawn after it.
@@ -688,6 +692,10 @@ export namespace engine::render
         if (ar.Mode() == SerializeMode::Write || ar.Version() >= 2) // older records draw before tonemap
         {
             foundation::core::Serialize(ar, "postTonemap", c.postTonemap);
+        }
+        if (ar.Mode() == SerializeMode::Write || ar.Version() >= 3) // older records are unturned
+        {
+            foundation::core::Serialize(ar, "roll", c.roll);
         }
     }
     inline void ResolveResources(foundation::resource::ResourceManager& manager, SpriteComponent& c)

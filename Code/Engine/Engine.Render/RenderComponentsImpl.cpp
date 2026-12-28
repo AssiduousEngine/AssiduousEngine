@@ -520,7 +520,7 @@ namespace engine::render
             .Attribute("description",
                        String(u8"Draws a textured billboard at the entity, facing the camera or "
                               u8"fixed in the world: a whole texture, or a frame of a sprite atlas."))
-            .DataVersion(2) // v2: postTonemap (v1: atlas, frame and pivot)
+            .DataVersion(3) // v3: roll (v2: postTonemap; v1: atlas, frame and pivot)
             .ReadsDataVersionsFrom(0)
             .Apply(&foundation::script::ComponentMethods<SpriteComponent>)
             .Property<&SpriteComponent::textureAsset>("texture")
@@ -531,6 +531,11 @@ namespace engine::render
             .Property<&SpriteComponent::uvRect>("uvRect")
             .Property<&SpriteComponent::tint>("tint")
             .Property<&SpriteComponent::orientation>("orientation")
+            .Property<&SpriteComponent::roll>("roll")
+            .PropAttribute("range", Float4{-3.15f, 3.15f, 0.01f, 0.0f})
+            .PropAttribute("description",
+                           String(u8"Turns the picture about its own facing, in radians, counter clockwise as "
+                                  u8"seen from the front."))
             .Property<&SpriteComponent::additive>("additive")
             .Property<&SpriteComponent::postTonemap>("postTonemap")
             .PropAttribute("displayName", String(u8"Post Tonemap"))
