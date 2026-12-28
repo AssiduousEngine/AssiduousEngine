@@ -775,6 +775,13 @@ SSGI (one diffuse bounce, temporal), auto-exposure and a grading LUT; how a scen
 `post-processing-config.md`. A skinned mesh culls by its pose's bounds, and crowds draw skinned
 through `MultiMeshRenderData` from a shared pool of pose palettes.
 
+Distortion bends the HDR picture before the tone map: the Distortion category (sprites, particles
+and meshes with the Distortion blend, back to front) sums its offsets into an RGBA16Float image,
+and the apply pass moves the scene's colour by them, guarded by depth, ahead of bloom and the tone
+map. Whatever is drawn after the tone map (a sprite's `postTonemap`) is not bent: that category
+keeps its authored colours out of the HDR chain, distortion included. A sprite that should shimmer
+draws before the tone map.
+
 ---
 
 ## 13. Phasing (each milestone shippable + tested on Null RHI, verified on Vulkan via Sandbox)
