@@ -5,7 +5,7 @@
 	<string name="source">Textures/Tiles.png</string>
 	<array name="dataVersions" count="1">
 		<u64 name="type">18429015988889570204</u64>
-		<u32 name="version">3</u32>
+		<u32 name="version">4</u32>
 	</array>
 	<object name="payload">
 		<string name="fileName">Textures/Tiles.png</string>
@@ -23,5 +23,7 @@
 		<bool name="generateMipmaps">true</bool>
 		<f32 name="anisotropy">16</f32>
 		<string name="sourceHint"/>
+		<bool name="preserveAlphaCoverage">false</bool>
+		<f32 name="alphaCoverageReference">0.5</f32>
 	</object>
 </root>
