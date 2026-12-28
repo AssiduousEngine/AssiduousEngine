@@ -175,6 +175,9 @@ namespace
             settings.post.fxaaEnabled = cfg.fxaa;
             settings.post.ssrEnabled = cfg.ssr;
             settings.post.aoMode = cfg.aoMode;
+            // At full strength, so the occlusion the split side is compared by stands well clear of
+            // the rounding to bytes.
+            settings.post.aoStrength = 1.0f;
             settings.post.needsMotion = cfg.taa || cfg.ssr; // TAA and (temporal) SSR read motion vectors
             settings.post.msaaSamples = static_cast<u8>(cfg.samples);
             if (cfg.rightHalf)
