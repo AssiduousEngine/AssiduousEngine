@@ -8,7 +8,9 @@
 /// rect, tint, orientation) fed as instance-stepped vertex attributes. Sprites register for the
 /// Transparent category and interleave with transparent meshes by depth (per-item renderer
 /// dispatch), sharing the blended forward pass: alpha or additive blend, depth-test LessEqual against
-/// the scene depth, no depth write, cull none.
+/// the scene depth, no depth write, cull none. A sprite whose blend is a distortion registers for
+/// the Distortion category instead and draws, with its own shaders, how far to move the picture
+/// behind it into the view's offset image.
 ///
 /// Batching: within a resolved run, consecutive sprites sharing (texture, blend mode) fuse into one
 /// instanced draw. Non-indexed geometry isn't expressible through ResolvedDraw/EmitDraw (it always
@@ -94,13 +96,43 @@ namespace foundation::render
             m_device->Unmap(m_indexBuffer);
         }
 
-        return Status{};
+        return CreateWhiteTexture() ? Status{} : Status{ErrorCode::Unknown};
+    }
+
+    bool SpriteRenderer::CreateWhiteTexture()
+    {
+        rhi::TextureDesc td{};
+        td.format = rhi::TextureFormat::RGBA8Unorm;
+        td.width = 1;
+        td.height = 1;
+        td.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::CopyDst;
+        td.label = u8"sprite.white";
+        if (!m_device->CreateTexture(td, m_whiteTexture).IsOk())
+        {
+            return false;
+        }
+        rhi::Queue* queue = m_device->GetQueue(rhi::QueueType::Graphics);
+        rhi::TransferBatch* batch = nullptr;
+        if (queue == nullptr || !queue->CreateTransferBatch(batch).IsOk() || batch == nullptr)
+        {
+            return false;
+        }
+        const u8 pixel[4] = {255, 255, 255, 255};
+        rhi::TextureDataLayout layout{};
+        layout.bytesPerRow = 4;
+        layout.rowsPerImage = 1;
+        batch->WriteTexture(m_whiteTexture, Span<const u8>{pixel, sizeof(pixel)}, layout, rhi::Extent3D{1, 1, 1});
+        const bool submitted = batch->Submit().IsOk();
+        queue->DestroyTransferBatch(batch);
+        rhi::TextureViewDesc vd{};
+        vd.format = rhi::TextureFormat::RGBA8Unorm;
+        return submitted && m_device->CreateTextureView(m_whiteTexture, vd, m_whiteView).IsOk();
     }
 
     Span<const RenderCategory> SpriteRenderer::SupportedCategories() const
     {
-        static const RenderCategory cats[] = {RenderCategories::Transparent};
-        return Span<const RenderCategory>{cats, 1};
+        static const RenderCategory cats[] = {RenderCategories::Transparent, RenderCategories::Distortion};
+        return Span<const RenderCategory>{cats, 2};
     }
 
     void SpriteRenderer::PrepareFrame(u32 maxDraws, u32 frameIndex)
@@ -135,7 +167,9 @@ namespace foundation::render
             return;
         }
 
-        // Fuse consecutive sprites sharing (texture, blend) into one instanced draw.
+        // Fuse consecutive sprites sharing (texture, blend) into one instanced draw. A distorting
+        // sprite draws into the view's offset image and nothing else, so it never shares a run
+        // with a coloured one.
         usize i = 0;
         while (i < items.Size())
         {
@@ -144,7 +178,8 @@ namespace foundation::render
             while (j < items.Size())
             {
                 const auto* nd = static_cast<const SpriteRenderData*>(items[j].data);
-                if (nd->texture != head->texture || nd->sampler != head->sampler || nd->additive != head->additive)
+                if (nd->texture != head->texture || nd->sampler != head->sampler || nd->additive != head->additive ||
+                    nd->category != head->category)
                 {
                     break;
                 }
@@ -174,9 +209,18 @@ namespace foundation::render
                     si.roll = s->roll;
                     si._pad5 = 0.0f;
                     si._pad6 = 0.0f;
+                    si.distortionShape = static_cast<f32>(s->distortion.shape);
+                    si.distortionStrength = s->distortion.strength;
+                    si.distortionScroll = s->distortion.SlidAt(ctx.timeSeconds);
+                    si.distortionRadius = s->distortion.radius;
+                    si.distortionWidth = s->distortion.width;
+                    si._pad7 = 0.0f;
+                    si._pad8 = 0.0f;
                 }
-                rhi::RenderPipelineHandle pso = EnsurePipeline(ctx.colorFormat, head->additive);
-                rhi::BindGroupHandle texBg = EnsureTextureBindGroup(head->texture, head->sampler);
+                const bool distorts = head->category == RenderCategories::Distortion;
+                rhi::RenderPipelineHandle pso = EnsurePipeline(ctx.colorFormat, head->additive, distorts);
+                const rhi::TextureViewHandle texture = head->texture.IsValid() ? head->texture : m_whiteView;
+                rhi::BindGroupHandle texBg = EnsureTextureBindGroup(texture, head->sampler);
                 if (pso.IsValid() && texBg.IsValid())
                 {
                     ResolvedDraw d{};
@@ -263,13 +307,17 @@ namespace foundation::render
     }
 
     rhi::RenderPipelineHandle SpriteRenderer::EnsurePipeline(rhi::TextureFormat colorFormat,
-                                                        bool additive)
+                                                        bool additive, bool distorts)
     {
-        const u64 shaderVersion = m_shaders->Version(u8"sprite"); // hot reload rebuilds
+        // A distorting sprite has its own pixel shader, which writes an offset rather than a
+        // colour, and its own vertex stage, which hands that shader what it needs.
+        const StringView shaderName = distorts ? StringView(u8"sprite_distortion") : StringView(u8"sprite");
+        const u64 shaderVersion = m_shaders->Version(shaderName); // hot reload rebuilds
         Pipelines* entry = nullptr;
         for (Pipelines& candidate : m_pipelines)
         {
-            if (candidate.format == colorFormat && candidate.additive == additive)
+            if (candidate.format == colorFormat && candidate.additive == additive &&
+                candidate.distorts == distorts)
             {
                 entry = &candidate;
                 break;
@@ -280,6 +328,7 @@ namespace foundation::render
             Pipelines fresh;
             fresh.format = colorFormat;
             fresh.additive = additive;
+            fresh.distorts = distorts;
             m_pipelines.PushBack(fresh);
             entry = &m_pipelines[m_pipelines.Size() - 1];
         }
@@ -294,26 +343,27 @@ namespace foundation::render
             p.pso = {};
         }
 
-        rhi::ShaderModuleHandle vs = m_shaders->GetVariant(u8"sprite", shaders::ShaderStage::Vertex,
+        rhi::ShaderModuleHandle vs = m_shaders->GetVariant(shaderName, shaders::ShaderStage::Vertex,
                                                       shaders::ShaderFlags::None);
-        rhi::ShaderModuleHandle ps = m_shaders->GetVariant(u8"sprite", shaders::ShaderStage::Fragment,
+        rhi::ShaderModuleHandle ps = m_shaders->GetVariant(shaderName, shaders::ShaderStage::Fragment,
                                                       shaders::ShaderFlags::None);
         if (!vs.IsValid() || !ps.IsValid())
         {
             return {};
         }
 
-        // Seven float4s, each carrying SpriteInstance's named fields at its offset asserts.
+        // Nine float4s, each carrying SpriteInstance's named fields at its offset asserts.
         const rhi::VertexAttribute attrs[] = {
             {rhi::VertexFormat::Float32x4, 0, 0},  {rhi::VertexFormat::Float32x4, 16, 1},
             {rhi::VertexFormat::Float32x4, 32, 2}, {rhi::VertexFormat::Float32x4, 48, 3},
             {rhi::VertexFormat::Float32x4, 64, 4}, {rhi::VertexFormat::Float32x4, 80, 5},
-            {rhi::VertexFormat::Float32x4, 96, 6},
+            {rhi::VertexFormat::Float32x4, 96, 6}, {rhi::VertexFormat::Float32x4, 112, 7},
+            {rhi::VertexFormat::Float32x4, 128, 8},
         };
         rhi::VertexBufferLayout vbl{};
         vbl.stride = sizeof(SpriteInstance);
         vbl.stepMode = rhi::VertexStepMode::Instance;
-        vbl.attributes = Span<const rhi::VertexAttribute>{attrs, 7};
+        vbl.attributes = Span<const rhi::VertexAttribute>{attrs, 9};
 
         rhi::ColorTargetState target{};
         target.format = colorFormat;
@@ -323,7 +373,11 @@ namespace foundation::render
         const rhi::BlendState addBlend{
             {rhi::BlendFactor::SrcAlpha, rhi::BlendFactor::One, rhi::BlendOperation::Add},
             {rhi::BlendFactor::One, rhi::BlendFactor::One, rhi::BlendOperation::Add}};
-        target.blend = additive ? addBlend : rhi::BlendState::AlphaBlend();
+        // Distortion offsets ADD, so overlapping distortions sum in any order; the alpha keeps the
+        // nearest one's depth.
+        target.blend = distorts   ? rhi::BlendState::AdditiveMaxAlpha()
+                       : additive ? addBlend
+                                  : rhi::BlendState::AlphaBlend();
 
         rhi::FragmentState frag{};
         frag.shader = rhi::StageOf(ps, rhi::ShaderStage::Fragment);
@@ -343,7 +397,7 @@ namespace foundation::render
         pd.depthStencil = ds;
         pd.primitive.topology = rhi::PrimitiveTopology::TriangleList;
         pd.primitive.cullMode = rhi::CullMode::None;
-        pd.label = additive ? u8"sprite.additive" : u8"sprite.alpha";
+        pd.label = distorts ? u8"sprite.distortion" : additive ? u8"sprite.additive" : u8"sprite.alpha";
         rhi::RenderPipelineHandle pso{};
         if (!m_device->CreateRenderPipeline(pd, pso).IsOk())
         {
@@ -387,6 +441,16 @@ namespace foundation::render
         {
             m_device->DestroySampler(m_sampler);
             m_sampler = {};
+        }
+        if (m_whiteView.IsValid())
+        {
+            m_device->DestroyTextureView(m_whiteView);
+            m_whiteView = {};
+        }
+        if (m_whiteTexture.IsValid())
+        {
+            m_device->DestroyTexture(m_whiteTexture);
+            m_whiteTexture = {};
         }
         if (m_pipelineLayout.IsValid())
         {

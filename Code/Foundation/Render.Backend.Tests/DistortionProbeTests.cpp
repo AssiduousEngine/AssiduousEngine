@@ -6,8 +6,9 @@
 //
 // The scene is a wall split red on the left and green on the right, seen straight on. A test
 // renderer draws one distortion plane across the whole view, a unit in front of the wall, writing
-// a rightward offset of a quarter of the image and its own depth. Only horizontal offsets are
-// used, so the answer does not depend on which way a backend stores its rows. Vulkan.
+// a rightward offset of a quarter of the image and its own depth; or sprites distort it, with
+// their three shapes. Only horizontal offsets are used, so the answer does not depend on which way
+// a backend stores its rows. Vulkan.
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
 import foundation.core;
@@ -158,18 +159,28 @@ namespace
         rhi::BufferHandle m_indices{};
     };
 
-    rhi::TextureHandle MakeWhiteTexture(rhi::Device& device, rhi::TextureViewHandle& view)
+    // A 2 x 2 texture of one colour, red and green as given, blue full with both full, else
+    // nought, and alpha full. The caller destroys both.
+    rhi::TextureHandle MakeTexture(rhi::Device& device, rhi::TextureFormat format, u8 red, u8 green,
+                                   rhi::TextureViewHandle& view)
     {
         rhi::TextureDesc td{};
-        td.format = rhi::TextureFormat::RGBA8UnormSrgb;
+        td.format = format;
         td.width = 2;
         td.height = 2;
         td.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::CopyDst;
         td.label = u8"probe.white";
         rhi::TextureHandle texture{};
         REQUIRE(device.CreateTexture(td, texture).IsOk());
+        const u8 blue = (red == 255 && green == 255) ? 255 : 0;
         u8 pixels[2 * 2 * 4];
-        MemSet(pixels, 255, sizeof(pixels));
+        for (u32 i = 0; i < 4; ++i)
+        {
+            pixels[i * 4 + 0] = red;
+            pixels[i * 4 + 1] = green;
+            pixels[i * 4 + 2] = blue;
+            pixels[i * 4 + 3] = 255;
+        }
         rhi::Queue* queue = device.GetQueue(rhi::QueueType::Graphics);
         rhi::TransferBatch* batch = nullptr;
         REQUIRE(queue->CreateTransferBatch(batch).IsOk());
@@ -180,16 +191,26 @@ namespace
         REQUIRE(batch->Submit().IsOk());
         queue->DestroyTransferBatch(batch);
         rhi::TextureViewDesc vd{};
-        vd.format = rhi::TextureFormat::RGBA8UnormSrgb;
+        vd.format = format;
         REQUIRE(device.CreateTextureView(texture, vd, view).IsOk());
         return texture;
     }
+
+    // Sprites a unit in front of the wall, facing the camera.
+    enum class SpriteDraw
+    {
+        None,
+        OffsetMap,
+        Ring,
+        Swirl,
+    };
 
     struct Probe
     {
         bool plane = false;       // the offset renderer's plane over the whole view
         bool nearQuad = false;    // a blue quad in front of the plane, over where the offset lands
         bool greenNearer = false; // the green half half a unit nearer, still behind the plane
+        SpriteDraw sprite = SpriteDraw::None;
     };
 
     // Renders the scene twice into a fresh sRGB target and answers the probe pixel's bytes.
@@ -221,9 +242,12 @@ namespace
                               viewProj.m[3][3];
             OffsetRenderer offsetRenderer(device, shaderSystem, clipZ / clipW);
 
+            SpriteRenderer spriteRenderer(device, shaderSystem, 2);
+            REQUIRE(spriteRenderer.Initialize().IsOk());
             RendererRegistry registry;
             registry.Register(&meshRenderer);
             registry.Register(&offsetRenderer);
+            registry.Register(&spriteRenderer);
             TonemapPass tonemap(device, shaderSystem, 2);
             REQUIRE(tonemap.Initialize().IsOk());
             DistortionPass distortion(device, shaderSystem, 2);
@@ -232,7 +256,12 @@ namespace
             frame.SetDistortion(&distortion);
 
             rhi::TextureViewHandle whiteView{};
-            rhi::TextureHandle white = MakeWhiteTexture(device, whiteView);
+            rhi::TextureHandle white =
+                MakeTexture(device, rhi::TextureFormat::RGBA8UnormSrgb, 255, 255, whiteView);
+            // An offset map pointing right: red full, green at the half that means nothing.
+            rhi::TextureViewHandle rightwardView{};
+            rhi::TextureHandle rightward =
+                MakeTexture(device, rhi::TextureFormat::RGBA8Unorm, 255, 128, rightwardView);
             const auto unlit = [&](StringView name, Float4 colour)
             {
                 RefPtr<materials::Material> material = materials::CreateUnlit(name, colour);
@@ -272,6 +301,41 @@ namespace
                 plane->rendererId = offsetRenderer.RendererId();
                 plane->worldCenter = Float3{0.0f, 0.0f, 1.0f};
                 plane->worldRadius = 10.0f;
+            }
+
+            // The probe's point on the sprites' plane: at four units from the camera, the view's half
+            // width is 4 tan 30 degrees, and the probe is 0.22 of it left of the middle.
+            constexpr f32 kProbeWorldX = -0.508f;
+            const auto addSprite = [&](Float3 at, f32 size, materials::DistortionShape shape,
+                                       rhi::TextureViewHandle picture)
+            {
+                SpriteRenderData* sprite = scene.Add<SpriteRenderData>();
+                sprite->worldCenter = at;
+                sprite->worldRadius = size;
+                sprite->size = Float2{size, size};
+                sprite->category = RenderCategories::Distortion;
+                sprite->rendererId = spriteRenderer.RendererId();
+                sprite->texture = picture;
+                sprite->distortion.shape = shape;
+                sprite->distortion.strength = 1.15f;
+                sprite->distortion.radius = 0.5f;
+                sprite->distortion.width = 0.25f;
+            };
+            // 1.15 units at four units from the camera is a quarter of this view.
+            switch (probe.sprite)
+            {
+            case SpriteDraw::OffsetMap:
+                addSprite(Float3{0.0f, 0.0f, 1.0f}, 10.0f, materials::DistortionShape::Texture, rightwardView);
+                break;
+            // Four units across, so the probe, one unit from the centre, sits halfway out.
+            case SpriteDraw::Ring:
+                addSprite(Float3{kProbeWorldX - 1.0f, 0.0f, 1.0f}, 4.0f, materials::DistortionShape::Ring, {});
+                break;
+            case SpriteDraw::Swirl:
+                addSprite(Float3{kProbeWorldX, 1.0f, 1.0f}, 4.0f, materials::DistortionShape::Swirl, {});
+                break;
+            case SpriteDraw::None:
+                break;
             }
 
             ViewCamera camera;
@@ -334,6 +398,8 @@ namespace
             device.DestroyTexture(target);
             device.DestroyTextureView(whiteView);
             device.DestroyTexture(white);
+            device.DestroyTextureView(rightwardView);
+            device.DestroyTexture(rightward);
         }
         host.Shutdown();
         return pixel;
@@ -409,6 +475,52 @@ TEST_CASE("distortion probe: an offset landing on something nearer but behind th
             probe.greenNearer = true;
             const FixedArray<u8, 4> bent = Render(device, probe);
             INFO("distorted ", static_cast<u32>(bent[0]), ", ", static_cast<u32>(bent[1]));
+            CHECK((bent[1] > 100 && bent[0] < 50)); // green
+        });
+}
+
+TEST_CASE("distortion probe: a sprite reading its picture as an offset map moves the picture")
+{
+    // A camera facing sprite whose offset map points right moves the picture by its strength in
+    // world units on the sprite, from the red half onto the green.
+    OnVulkan(
+        [](rhi::Device& device)
+        {
+            Probe probe;
+            probe.sprite = SpriteDraw::OffsetMap;
+            const FixedArray<u8, 4> bent = Render(device, probe);
+            INFO("distorted ", static_cast<u32>(bent[0]), ", ", static_cast<u32>(bent[1]));
+            CHECK((bent[1] > 100 && bent[0] < 50)); // green
+        });
+}
+
+TEST_CASE("distortion probe: a ring pushes the picture away from its centre")
+{
+    // A ring sprite whose centre is left of the probe, with the probe on its ring, pushes the
+    // probe's picture outward, to the right, onto the green half.
+    OnVulkan(
+        [](rhi::Device& device)
+        {
+            Probe probe;
+            probe.sprite = SpriteDraw::Ring;
+            const FixedArray<u8, 4> bent = Render(device, probe);
+            INFO("pushed out ", static_cast<u32>(bent[0]), ", ", static_cast<u32>(bent[1]));
+            CHECK((bent[1] > 100 && bent[0] < 50)); // green
+        });
+}
+
+TEST_CASE("distortion probe: a swirl turns the picture about its centre")
+{
+    // A swirl whose centre is straight above the probe turns the probe's picture counter
+    // clockwise about it, which below the centre is to the right, onto the green half. Read with
+    // up and down swapped, it would turn left and stay red.
+    OnVulkan(
+        [](rhi::Device& device)
+        {
+            Probe probe;
+            probe.sprite = SpriteDraw::Swirl;
+            const FixedArray<u8, 4> bent = Render(device, probe);
+            INFO("turned ", static_cast<u32>(bent[0]), ", ", static_cast<u32>(bent[1]));
             CHECK((bent[1] > 100 && bent[0] < 50)); // green
         });
 }

@@ -503,6 +503,9 @@ export namespace foundation::render
         // after the orientation sets the quad's right and up.
         f32 roll = 0.0f;
         bool additive = false;    // blend: false for alpha over, true for additive
+        // How a sprite in the Distortion category moves the picture behind it; that category draws
+        // offsets into the view's distortion image and no colour.
+        materials::Distortion distortion{};
         bool postTonemap = false; // WorldUI category: after tonemap, authored colors intact
         Float3 axisRight = Float3{1.0f, 0.0f, 0.0f}; // EntityOriented: world right axis
         Float3 axisUp = Float3{0.0f, 1.0f, 0.0f};    // EntityOriented: world up axis

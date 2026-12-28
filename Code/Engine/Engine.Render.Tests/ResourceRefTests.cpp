@@ -191,7 +191,7 @@ TEST_CASE("resource-ref: sprite + decal texture refs round-trip by guid")
         SpriteComponent& sc = scene.GetSystem<SpriteComponentManager>()->Add(e);
         sc.textureAsset.SetId(spriteTex);
         sc.size = Float2{2.0f, 3.0f};
-        sc.additive = true;
+        sc.blend = SpriteBlend::Additive;
         sc.atlas.SetId(decalTex);
         sc.frame = String(u8"walk_3.png");
         sc.pivot = Float2{0.5f, 0.0f};
@@ -221,7 +221,7 @@ TEST_CASE("resource-ref: sprite + decal texture refs round-trip by guid")
     REQUIRE(sc != nullptr);
     CHECK(sc->textureAsset.id == spriteTex);
     CHECK(sc->size.x == doctest::Approx(2.0f));
-    CHECK(sc->additive);
+    CHECK(sc->blend == SpriteBlend::Additive);
     CHECK(sc->atlas.id == decalTex);
     CHECK(sc->frame.AsView() == StringView(u8"walk_3.png"));
     CHECK(sc->pivot.y == doctest::Approx(0.0f));

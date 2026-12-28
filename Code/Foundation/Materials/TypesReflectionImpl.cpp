@@ -59,6 +59,13 @@ namespace foundation::materials
         builder.Value("DepthStream", VertexLayoutType::DepthStream);
     }
 
+    REFLECT_ENUM(DistortionShape, "rtti::materials")
+    {
+        builder.Value("Texture", DistortionShape::Texture);
+        builder.Value("Ring", DistortionShape::Ring);
+        builder.Value("Swirl", DistortionShape::Swirl);
+    }
+
     void RegisterMaterialsTypeReflection()
     {
         static const bool once = []()
@@ -67,6 +74,7 @@ namespace foundation::materials
             RttiRegisterEnum_DepthMode();
             RttiRegisterEnum_CullModeConfig();
             RttiRegisterEnum_VertexLayoutType();
+            RttiRegisterEnum_DistortionShape();
             return true;
         }();
         (void)once;

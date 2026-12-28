@@ -509,7 +509,10 @@ namespace engine::render
                         }
                     }
                 }
-                if (!view.IsValid())
+                // A ring or a swirl needs no picture: the renderer gives it white to sample.
+                const bool distorts = sc.blend == SpriteBlend::Distortion;
+                const bool needsPicture = !distorts || sc.distortionShape == materials::DistortionShape::Texture;
+                if (!view.IsValid() && needsPicture)
                 {
                     return;
                 }
@@ -518,8 +521,11 @@ namespace engine::render
                 {
                     return;
                 }
-                rd->category =
-                    sc.postTonemap ? RenderCategories::WorldUI : RenderCategories::Transparent;
+                // A distortion draws offsets, not colour, in a category of its own. Otherwise drawn
+                // after tonemap means world UI, which keeps the colours as authored.
+                rd->category = distorts          ? RenderCategories::Distortion
+                               : sc.postTonemap ? RenderCategories::WorldUI
+                                                : RenderCategories::Transparent;
                 rd->rendererId = spriteRendererId;
                 rd->worldCenter = TransformPoint(Float3{0, 0, 0}, scene.GetWorldMatrix(e));
                 // Bounding-sphere radius for view-frustum culling: half the billboard's diagonal and its
@@ -533,7 +539,12 @@ namespace engine::render
                 rd->tint = ToLinear(sc.tint);
                 rd->orientation = static_cast<u32>(sc.orientation);
                 rd->roll = sc.roll;
-                rd->additive = sc.additive;
+                rd->additive = sc.blend == SpriteBlend::Additive;
+                rd->distortion.shape = sc.distortionShape;
+                rd->distortion.strength = sc.distortionStrength;
+                rd->distortion.scroll = sc.distortionScroll;
+                rd->distortion.radius = sc.distortionRadius;
+                rd->distortion.width = sc.distortionWidth;
                 rd->postTonemap = sc.postTonemap;
                 if (sc.orientation == SpriteOrientation::EntityOriented)
                 {

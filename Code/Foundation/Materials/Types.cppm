@@ -144,8 +144,47 @@ export namespace foundation::materials
         DepthStream,
     };
 
-    /// Reflects the render-state enums above (BlendMode/DepthMode/CullModeConfig/VertexLayoutType)
-    /// so a reflected MaterialSource property of one of these types renders as a name dropdown.
+    // Where a distortion's offset comes from.
+    enum class DistortionShape : u32
+    {
+        // The picture's own texture read as an offset map: red and green, a half centred, are the
+        // direction, and alpha masks it. A normal map's red and green read the same way.
+        Texture = 0,
+        // Away from the centre, strongest on a ring at radius and falling to nothing width either
+        // side of it: a shock wave, grown by growing the radius.
+        Ring = 1,
+        // Around the centre, strongest halfway out and falling to nothing at the centre and the
+        // edge: a vortex. A negative strength turns it the other way.
+        Swirl = 2,
+    };
+
+    // How a distorting draw moves the picture behind it: shared by every kind of draw that can
+    // distort, which carries it into its instance data.
+    struct Distortion
+    {
+        DistortionShape shape = DistortionShape::Texture;
+        // How far the picture behind appears to move, in world units measured on the surface, at
+        // the shape's strongest. A game animates it; negative pulls the other way.
+        f32 strength = 0.1f;
+        // Texture coordinates per second the offset map slides by, so a flow map flows.
+        Float2 scroll = Float2{0.0f, 0.0f};
+        // The ring's centre line, from the centre (0) to the edge (1) of the surface.
+        f32 radius = 0.5f;
+        // The ring's width either side of its centre line, in the same units.
+        f32 width = 0.25f;
+
+        // How far the offset map has slid after `seconds`, kept within one repeat so the
+        // precision does not wear away as time grows.
+        [[nodiscard]] Float2 SlidAt(f32 seconds) const noexcept
+        {
+            const f32 x = scroll.x * seconds;
+            const f32 y = scroll.y * seconds;
+            return Float2{x - Floor(x), y - Floor(y)};
+        }
+    };
+
+    /// Reflects the render-state enums above (BlendMode/DepthMode/CullModeConfig/VertexLayoutType,
+    /// and DistortionShape) so a reflected MaterialSource property of one of these types renders as a name dropdown.
     /// Idempotent; defined in TypesReflectionImpl.cpp. Call from a startup registrar.
     void RegisterMaterialsTypeReflection();
 

@@ -8,7 +8,9 @@
 /// rect, tint, orientation) fed as instance-stepped vertex attributes. Sprites register for the
 /// Transparent category and interleave with transparent meshes by depth (per-item renderer
 /// dispatch), sharing the blended forward pass: alpha or additive blend, depth-test LessEqual against
-/// the scene depth, no depth write, cull none.
+/// the scene depth, no depth write, cull none. A sprite whose blend is a distortion registers for
+/// the Distortion category instead and draws, with its own shaders, how far to move the picture
+/// behind it into the view's offset image.
 ///
 /// Batching: within a resolved run, consecutive sprites sharing (texture, blend mode) fuse into one
 /// instanced draw. Non-indexed geometry isn't expressible through ResolvedDraw/EmitDraw (it always
@@ -62,8 +64,17 @@ export namespace foundation::render
         f32 uvRotated; // one when the sheet holds the frame turned a quarter clockwise, else nought
         f32 roll; // the quad's turn about its normal, radians, counter clockwise from the front
         f32 _pad5, _pad6;
+        // A distorting sprite's shape (its ordinal, as a float), its strength in world units, and
+        // how far its offset map has slid, in texture coordinates.
+        f32 distortionShape;
+        f32 distortionStrength;
+        Float2 distortionScroll;
+        // A ring's centre line and width, from the centre (0) to the edge (1).
+        f32 distortionRadius;
+        f32 distortionWidth;
+        f32 _pad7, _pad8;
     };
-    static_assert(sizeof(SpriteInstance) == 112);
+    static_assert(sizeof(SpriteInstance) == 144);
     static_assert(offsetof(SpriteInstance, position) == 0);
     static_assert(offsetof(SpriteInstance, width) == 12);
     static_assert(offsetof(SpriteInstance, height) == 16);
@@ -75,6 +86,11 @@ export namespace foundation::render
     static_assert(offsetof(SpriteInstance, axisUp) == 80);
     static_assert(offsetof(SpriteInstance, uvRotated) == 96);
     static_assert(offsetof(SpriteInstance, roll) == 100);
+    static_assert(offsetof(SpriteInstance, distortionShape) == 112);
+    static_assert(offsetof(SpriteInstance, distortionStrength) == 116);
+    static_assert(offsetof(SpriteInstance, distortionScroll) == 120);
+    static_assert(offsetof(SpriteInstance, distortionRadius) == 128);
+    static_assert(offsetof(SpriteInstance, distortionWidth) == 132);
 
     class SpriteRenderer final : public Renderer
     {
@@ -119,11 +135,15 @@ export namespace foundation::render
 
         rhi::BindGroupHandle EnsureTextureBindGroup(rhi::TextureViewHandle tex, rhi::SamplerHandle sampler);
 
-        rhi::RenderPipelineHandle EnsurePipeline(rhi::TextureFormat colorFormat, bool additive);
+        rhi::RenderPipelineHandle EnsurePipeline(rhi::TextureFormat colorFormat, bool additive, bool distorts);
+
+        // What a ring or a swirl with no picture of its own samples: white, so its alpha masks
+        // nothing.
+        bool CreateWhiteTexture();
 
         void Shutdown();
 
-        // One cached pipeline per (target format, blend mode): in-scene sprites render into
+        // One cached pipeline per (target format, blend mode, distorts): in-scene sprites render into
         // the HDR pass while post-tonemap sprites render into the LDR target in the same
         // frame, and a single slot per blend mode would destroy and recreate mid-recording a
         // pipeline the frame's command buffer already bound.
@@ -132,6 +152,7 @@ export namespace foundation::render
             rhi::RenderPipelineHandle pso{};
             rhi::TextureFormat format = rhi::TextureFormat::Undefined;
             bool additive = false;
+            bool distorts = false; // draws offsets into the view's distortion image rather than colour
             u64 shaderVersion = 0; // ShaderSystem::Version at build (hot reload)
         };
 
@@ -146,7 +167,9 @@ export namespace foundation::render
         rhi::BufferHandle m_indexBuffer{};
         rhi::BindGroupHandle m_viewBg{};
         u32 m_viewBgGen = 0xFFFFFFFFu; // generation the view bind group was built for
-        Array<Pipelines> m_pipelines; // one entry per (format, additive) seen
+        Array<Pipelines> m_pipelines; // one entry per (format, additive, distorts) seen
+        rhi::TextureHandle m_whiteTexture{};
+        rhi::TextureViewHandle m_whiteView{};
         rhi::TextureFormat m_depthFormat = rhi::TextureFormat::Depth32Float;
         // Cached per-texture bind groups, keyed by the view's handle and the sampler's: a view made
         // where a destroyed one was has another handle, so a group built for the old view is never

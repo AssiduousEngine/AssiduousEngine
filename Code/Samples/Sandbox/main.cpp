@@ -661,7 +661,7 @@ namespace
                 sp.size = core::Float2{3.0f, 3.0f};
                 sp.tint = v.tint;
                 sp.orientation = v.mode;
-                sp.additive = v.additive;
+                sp.blend = v.additive ? engine::render::SpriteBlend::Additive : engine::render::SpriteBlend::Alpha;
                 // Above the cube grids (which top out at y=13) and in front of them (z=-8), so the row
                 // reads as a clear banner over the scene and the billboard modes are easy to compare.
                 m_scene->SetLocalPosition(

@@ -513,6 +513,13 @@ namespace engine::render
         builder.Value("EntityOriented", SpriteOrientation::EntityOriented);
     }
 
+    REFLECT_ENUM(SpriteBlend, "rtti::engine::render")
+    {
+        builder.Value("Alpha", SpriteBlend::Alpha);
+        builder.Value("Additive", SpriteBlend::Additive);
+        builder.Value("Distortion", SpriteBlend::Distortion);
+    }
+
     REFLECT_VALUE(SpriteComponent, "rtti::engine::render")
     {
         builder.Attribute("displayName", String(u8"Sprite"))
@@ -520,7 +527,7 @@ namespace engine::render
             .Attribute("description",
                        String(u8"Draws a textured billboard at the entity, facing the camera or "
                               u8"fixed in the world: a whole texture, or a frame of a sprite atlas."))
-            .DataVersion(3) // v3: roll (v2: postTonemap; v1: atlas, frame and pivot)
+            .DataVersion(4) // v4: blend for additive, distortion (v3: roll; v2: postTonemap; v1: atlas, frame and pivot)
             .ReadsDataVersionsFrom(0)
             .Apply(&foundation::script::ComponentMethods<SpriteComponent>)
             .Property<&SpriteComponent::textureAsset>("texture")
@@ -536,7 +543,36 @@ namespace engine::render
             .PropAttribute("description",
                            String(u8"Turns the picture about its own facing, in radians, counter clockwise as "
                                   u8"seen from the front."))
-            .Property<&SpriteComponent::additive>("additive")
+            .Property<&SpriteComponent::blend>("blend")
+            .PropAttribute("description",
+                           String(u8"Over by alpha, added as a glow, or a distortion, which draws no colour and "
+                                  u8"moves the picture behind it."))
+            .Property<&SpriteComponent::distortionShape>("distortionShape")
+            .PropAttribute("visibleWhen", String(u8"blend=2"))
+            .PropAttribute("displayName", String(u8"Distortion Shape"))
+            .Property<&SpriteComponent::distortionStrength>("distortionStrength")
+            .PropAttribute("visibleWhen", String(u8"blend=2"))
+            .PropAttribute("range", Float4{-2.0f, 2.0f, 0.01f, 0.0f})
+            .PropAttribute("displayName", String(u8"Distortion Strength"))
+            .PropAttribute("description",
+                           String(u8"How far the picture behind moves, in world units on the sprite. Negative "
+                                  u8"pulls the other way."))
+            .Property<&SpriteComponent::distortionScroll>("distortionScroll")
+            .PropAttribute("visibleWhen", String(u8"blend=2"))
+            .PropAttribute("displayName", String(u8"Distortion Scroll"))
+            .PropAttribute("description",
+                           String(u8"How fast the offset map slides, in texture coordinates per second."))
+            .Property<&SpriteComponent::distortionRadius>("distortionRadius")
+            .PropAttribute("visibleWhen", String(u8"blend=2"))
+            .PropAttribute("range", Float4{0.0f, 1.0f, 0.01f, 0.0f})
+            .PropAttribute("displayName", String(u8"Ring Radius"))
+            .PropAttribute("description",
+                           String(u8"Where the ring sits, from the centre (0) to the edge (1). Grow it to send a "
+                                  u8"shock wave out."))
+            .Property<&SpriteComponent::distortionWidth>("distortionWidth")
+            .PropAttribute("visibleWhen", String(u8"blend=2"))
+            .PropAttribute("range", Float4{0.01f, 1.0f, 0.01f, 0.0f})
+            .PropAttribute("displayName", String(u8"Ring Width"))
             .Property<&SpriteComponent::postTonemap>("postTonemap")
             .PropAttribute("displayName", String(u8"Post Tonemap"))
             .PropAttribute("description",
@@ -1007,9 +1043,12 @@ namespace engine::render
     {
         static const bool once = []()
         {
+            // The material enums a component here holds (a sprite's distortion shape).
+            foundation::materials::RegisterMaterialsTypeReflection();
             RttiRegisterEnum_LightType();
             RttiRegisterEnum_CameraProjection();
             RttiRegisterEnum_SpriteOrientation();
+            RttiRegisterEnum_SpriteBlend();
             RttiRegisterEnum_ShadowUpdateMode();
             RttiRegisterEnum_ProbeUpdateMode();
             RttiRegisterEnum_PoseAssignment();

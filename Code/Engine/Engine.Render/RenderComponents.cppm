@@ -401,6 +401,14 @@ export namespace engine::render
         EntityOriented = 3, // the entity's world right and up axes: turns with it (signs, panels)
     };
 
+    // How a sprite meets what is behind it.
+    enum class SpriteBlend : u32
+    {
+        Alpha = 0,      // drawn over, by its alpha
+        Additive = 1,   // added, weighted by its alpha: a glow
+        Distortion = 2, // draws no colour: it moves the picture behind it, as its distortion settings say
+    };
+
     // A textured billboard drawn at the entity: a whole texture sized in world units, or a named
     // frame of a sprite atlas, sized by the atlas's pixels per unit. The pivot is the point of the
     // picture that sits on the entity.
@@ -425,7 +433,17 @@ export namespace engine::render
         // the front. Every orientation takes it, so a camera facing sprite turns while it still
         // faces the camera.
         f32 roll = 0.0f;
-        bool additive = false;    // false: alpha over; true: additive (glow)
+        // Over by alpha, added (a glow), or a distortion, which draws no colour and moves the
+        // picture behind it.
+        SpriteBlend blend = SpriteBlend::Alpha;
+        // Where a distortion's offset comes from: the picture read as an offset map, a ring or a swirl.
+        materials::DistortionShape distortionShape = materials::DistortionShape::Texture;
+        // How far the picture behind appears to move, in world units on the sprite, at the shape's
+        // strongest. Negative pulls the other way.
+        f32 distortionStrength = 0.1f;
+        Float2 distortionScroll = Float2{0.0f, 0.0f}; // texture coordinates per second the offset map slides by
+        f32 distortionRadius = 0.5f; // a ring's centre line, from the sprite's centre (0) to its edge (1)
+        f32 distortionWidth = 0.25f; // a ring's width either side of its centre line, in the same units
         // Drawn after tonemap, in its authored colours (world UI, pixel art). Still hidden behind the
         // scene, but sorted only among the other sprites drawn after it.
         bool postTonemap = false;
@@ -681,7 +699,18 @@ export namespace engine::render
         u32 orientation = static_cast<u32>(c.orientation);
         foundation::core::Serialize(ar, "orientation", orientation);
         c.orientation = static_cast<SpriteOrientation>(orientation);
-        foundation::core::Serialize(ar, "additive", c.additive);
+        if (ar.Mode() == SerializeMode::Read && ar.Version() < 4) // the blend was an additive switch here
+        {
+            bool additive = false;
+            foundation::core::Serialize(ar, "additive", additive);
+            c.blend = additive ? SpriteBlend::Additive : SpriteBlend::Alpha;
+        }
+        else
+        {
+            u32 blend = static_cast<u32>(c.blend);
+            foundation::core::Serialize(ar, "blend", blend);
+            c.blend = static_cast<SpriteBlend>(blend);
+        }
         foundation::core::Serialize(ar, "visible", c.visible);
         if (ar.Mode() == SerializeMode::Write || ar.Version() >= 1) // v0 records read as a centred texture
         {
@@ -696,6 +725,16 @@ export namespace engine::render
         if (ar.Mode() == SerializeMode::Write || ar.Version() >= 3) // older records are unturned
         {
             foundation::core::Serialize(ar, "roll", c.roll);
+        }
+        if (ar.Mode() == SerializeMode::Write || ar.Version() >= 4) // older records do not distort
+        {
+            u32 shape = static_cast<u32>(c.distortionShape);
+            foundation::core::Serialize(ar, "distortionShape", shape);
+            c.distortionShape = static_cast<materials::DistortionShape>(shape);
+            foundation::core::Serialize(ar, "distortionStrength", c.distortionStrength);
+            foundation::core::Serialize(ar, "distortionScroll", c.distortionScroll);
+            foundation::core::Serialize(ar, "distortionRadius", c.distortionRadius);
+            foundation::core::Serialize(ar, "distortionWidth", c.distortionWidth);
         }
     }
     inline void ResolveResources(foundation::resource::ResourceManager& manager, SpriteComponent& c)

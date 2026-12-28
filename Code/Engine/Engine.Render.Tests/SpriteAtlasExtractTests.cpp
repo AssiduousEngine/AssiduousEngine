@@ -2,7 +2,8 @@
 // Copyright (c) 2026-Present Robert Campbell
 
 // A sprite drawing a frame of an atlas, the pivot a sprite stands on, and a sprite saved before the
-// atlas reading as the centred texture it was, and the roll that turns a sprite about its facing.
+// atlas reading as the centred texture it was, the roll that turns a sprite about its facing, and
+// the blend, a distortion among its settings.
 
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
@@ -17,6 +18,7 @@ import foundation.sprites;
 import foundation.sprites.resource;
 import foundation.resource;
 import engine.render;
+import foundation.materials;
 
 using namespace foundation::core;
 using namespace engine::render;
@@ -106,7 +108,7 @@ TEST_CASE("sprite: a v0 sprite record reads as a centred texture")
 {
     RegisterRenderComponentReflection();
     const TypeInfo& type = TypeOf<SpriteComponent>();
-    CHECK(type.dataVersion == 3u);
+    CHECK(type.dataVersion == 4u);
     CHECK(type.minReadDataVersion == 0u);
     // A v0 record's fields, then a value past them, which reading the record must not consume.
     MemoryStream blob;
@@ -139,7 +141,7 @@ TEST_CASE("sprite: a v0 sprite record reads as a centred texture")
     reader.PopVersionScope();
     CHECK(reader.IsOk()); // no atlas, frame or pivot asked of a v0 record
     CHECK(sprite.orientation == SpriteOrientation::WorldAligned);
-    CHECK(sprite.additive);
+    CHECK(sprite.blend == SpriteBlend::Additive); // the old switch reads into the blend
     CHECK(sprite.atlas.id.IsNil());
     CHECK(sprite.frame.IsEmpty());
     CHECK(Near(sprite.pivot.x, 0.5f));
@@ -286,11 +288,146 @@ TEST_CASE("sprite: a v2 sprite record reads as unturned, and the current version
     }
     REQUIRE(current.Seek(0, SeekOrigin::Begin) == 0);
     BinarySerializer reader(current, SerializeMode::Read);
-    const SerializedDataVersion chain[] = {{type.id, 3}};
+    const SerializedDataVersion chain[] = {{type.id, type.dataVersion}};
     reader.PushVersionScope(chain, 1);
     SpriteComponent read;
     Serialize(reader, read);
     reader.PopVersionScope();
     CHECK(reader.IsOk());
     CHECK(Near(read.roll, -0.5f));
+}
+
+TEST_CASE("sprite: a v3 sprite's additive switch reads into its blend, and the distortion settings survive")
+{
+    // A sprite written before the blend setting reads its additive switch into the blend, keeps
+    // its roll, and gets the distortion defaults, consuming nothing past its own fields.
+    RegisterRenderComponentReflection();
+    const TypeInfo& type = TypeOf<SpriteComponent>();
+    MemoryStream blob;
+    {
+        BinarySerializer writer(blob, SerializeMode::Write);
+        foundation::resource::Ref<foundation::texture::Texture> texture;
+        Float2 size{2.0f, 3.0f};
+        Float4 uvRect{0.0f, 0.0f, 1.0f, 1.0f};
+        Color tint{1.0f, 1.0f, 1.0f, 1.0f};
+        u32 orientation = 0;
+        bool additive = true;
+        bool visible = true;
+        foundation::resource::Ref<sprites::SpriteAtlas> atlas;
+        String frame;
+        Float2 pivot{0.5f, 0.5f};
+        bool postTonemap = false;
+        f32 roll = 0.5f;
+        u32 trailing = 77;
+        foundation::core::Serialize(writer, "texture", texture);
+        foundation::core::Serialize(writer, "size", size);
+        foundation::core::Serialize(writer, "uvRect", uvRect);
+        foundation::core::Serialize(writer, "tint", tint);
+        foundation::core::Serialize(writer, "orientation", orientation);
+        foundation::core::Serialize(writer, "additive", additive);
+        foundation::core::Serialize(writer, "visible", visible);
+        foundation::core::Serialize(writer, "atlas", atlas);
+        foundation::core::Serialize(writer, "frame", frame);
+        foundation::core::Serialize(writer, "pivot", pivot);
+        foundation::core::Serialize(writer, "postTonemap", postTonemap);
+        foundation::core::Serialize(writer, "roll", roll);
+        foundation::core::Serialize(writer, "trailing", trailing);
+        REQUIRE(writer.IsOk());
+    }
+    REQUIRE(blob.Seek(0, SeekOrigin::Begin) == 0);
+    {
+        BinarySerializer reader(blob, SerializeMode::Read);
+        const SerializedDataVersion chain[] = {{type.id, 3}};
+        reader.PushVersionScope(chain, 1);
+        SpriteComponent sprite;
+        Serialize(reader, sprite);
+        u32 after = 0;
+        foundation::core::Serialize(reader, "trailing", after);
+        reader.PopVersionScope();
+        CHECK(reader.IsOk());
+        CHECK(sprite.blend == SpriteBlend::Additive);
+        CHECK(Near(sprite.roll, 0.5f));
+        CHECK(sprite.distortionShape == foundation::materials::DistortionShape::Texture);
+        CHECK(after == 77u);
+    }
+
+    MemoryStream current;
+    {
+        BinarySerializer writer(current, SerializeMode::Write);
+        SpriteComponent wave;
+        wave.blend = SpriteBlend::Distortion;
+        wave.distortionShape = foundation::materials::DistortionShape::Swirl;
+        wave.distortionStrength = -0.4f;
+        wave.distortionScroll = Float2{0.1f, 0.2f};
+        wave.distortionRadius = 0.7f;
+        wave.distortionWidth = 0.05f;
+        Serialize(writer, wave);
+        REQUIRE(writer.IsOk());
+    }
+    REQUIRE(current.Seek(0, SeekOrigin::Begin) == 0);
+    BinarySerializer reader(current, SerializeMode::Read);
+    const SerializedDataVersion chain[] = {{type.id, type.dataVersion}};
+    reader.PushVersionScope(chain, 1);
+    SpriteComponent read;
+    Serialize(reader, read);
+    reader.PopVersionScope();
+    CHECK(reader.IsOk());
+    CHECK(read.blend == SpriteBlend::Distortion);
+    CHECK(read.distortionShape == foundation::materials::DistortionShape::Swirl);
+    CHECK(Near(read.distortionStrength, -0.4f));
+    CHECK(Near(read.distortionScroll.x, 0.1f));
+    CHECK(Near(read.distortionScroll.y, 0.2f));
+    CHECK(Near(read.distortionRadius, 0.7f));
+    CHECK(Near(read.distortionWidth, 0.05f));
+}
+
+TEST_CASE("sprite: a distorting sprite draws in the Distortion category with its settings")
+{
+    // Whatever its post tone map switch says, since it draws no colour.
+    scene::Scene scene(DefaultAllocator(), u8"world");
+    SpriteComponent& sprite = scene.AddSystem<SpriteComponentManager>()->Add(scene.CreateEntity(u8"Haze"));
+    sprite.texture = rhi::TextureViewHandle{1, 1};
+    sprite.postTonemap = true;
+    sprite.blend = SpriteBlend::Distortion;
+    sprite.distortionShape = foundation::materials::DistortionShape::Ring;
+    sprite.distortionStrength = 0.3f;
+    sprite.distortionScroll = Float2{0.5f, -0.25f};
+    sprite.distortionRadius = 0.6f;
+    sprite.distortionWidth = 0.1f;
+    scene.UpdateTransforms();
+
+    ExtractedScene out{DefaultAllocator()};
+    ExtractSpritesInto(scene, out, 1);
+    REQUIRE(out.Items().Size() == 1u);
+    const auto* data = static_cast<const SpriteRenderData*>(out.Items()[0]);
+    CHECK(data->category == RenderCategories::Distortion);
+    CHECK_FALSE(data->additive);
+    CHECK(data->distortion.shape == foundation::materials::DistortionShape::Ring);
+    CHECK(Near(data->distortion.strength, 0.3f));
+    CHECK(Near(data->distortion.scroll.x, 0.5f));
+    CHECK(Near(data->distortion.scroll.y, -0.25f));
+    CHECK(Near(data->distortion.radius, 0.6f));
+    CHECK(Near(data->distortion.width, 0.1f));
+}
+
+TEST_CASE("sprite: only an offset map distortion needs a picture")
+{
+    // A ring or a swirl needs no picture and is drawn without one; an offset map with no picture
+    // has nothing to read and is left out, as a coloured sprite without one is.
+    scene::Scene scene(DefaultAllocator(), u8"world");
+    auto* manager = scene.AddSystem<SpriteComponentManager>();
+    SpriteComponent& ring = manager->Add(scene.CreateEntity(u8"Ring"));
+    ring.blend = SpriteBlend::Distortion;
+    ring.distortionShape = foundation::materials::DistortionShape::Ring;
+    SpriteComponent& map = manager->Add(scene.CreateEntity(u8"Map"));
+    map.blend = SpriteBlend::Distortion;
+    map.distortionShape = foundation::materials::DistortionShape::Texture;
+    scene.UpdateTransforms();
+
+    ExtractedScene out{DefaultAllocator()};
+    ExtractSpritesInto(scene, out, 1);
+    REQUIRE(out.Items().Size() == 1u);
+    const auto* data = static_cast<const SpriteRenderData*>(out.Items()[0]);
+    CHECK(data->distortion.shape == foundation::materials::DistortionShape::Ring);
+    CHECK_FALSE(data->texture.IsValid());
 }

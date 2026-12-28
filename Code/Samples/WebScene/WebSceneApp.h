@@ -486,7 +486,7 @@ namespace samples
                     sc.texture = m_texView;
                     sc.size = core::Float2{1.2f, 1.2f};
                     sc.tint = kinds[i].tint;
-                    sc.additive = kinds[i].additive;
+                    sc.blend = kinds[i].additive ? engine::render::SpriteBlend::Additive : engine::render::SpriteBlend::Alpha;
                     sc.postTonemap = kinds[i].postTonemap;
                 }
             }
