@@ -46,6 +46,19 @@ namespace editor::mcp::detail
         return u8"float";
     }
 
+    // What shader_validate calls a shader's kind.
+    inline StringView SurfaceKindName(pipeline::SurfaceModel model)
+    {
+        switch (model)
+        {
+        case pipeline::SurfaceModel::Lit: return u8"lit";
+        case pipeline::SurfaceModel::Unlit: return u8"unlit";
+        case pipeline::SurfaceModel::Distortion: return u8"distortion";
+        case pipeline::SurfaceModel::None: break;
+        }
+        return u8"lowLevel";
+    }
+
     // The flags a lattice declares, by their #define names.
     inline JsonValue ShaderFlagNames(foundation::shaders::ShaderFlags mask)
     {
@@ -75,12 +88,12 @@ export namespace editor::mcp
         server.RegisterTool(
             u8"shader_validate",
             u8"CHECK a custom shader's .hlsl source without saving: the exact check the shader "
-            u8"cook runs (its properties block expanded; a surface shader, `// surface: lit` or "
-            u8"`unlit`, assembled into its forward, depth and pick programs; a low-level shader's "
+            u8"cook runs (its properties block expanded; a surface shader, `// surface: lit`, "
+            u8"`unlit` or `distortion`, assembled into its forward, depth and pick programs; a low-level shader's "
             u8"#ifdef flags declared on its // variants(vertex): or // variants(fragment): lines; "
             u8"every program's every variant compiled against the engine's shader library). "
             u8"Returns errors with file, line and column (an error under one flag says so), the "
-            u8"kind (lit, unlit or lowLevel) and whether it has a Vertex(), and on success the "
+            u8"kind (lit, unlit, distortion or lowLevel) and whether it has a Vertex(), and on success the "
             u8"parsed properties (name, type, default, range) and the main program's variant "
             u8"flags. Use as the loop while writing a shader, BEFORE cooking it.",
             SchemaBuilder()
@@ -154,10 +167,7 @@ export namespace editor::mcp
                     properties.Add(Move(entry));
                 }
                 out.Set(u8"properties", Move(properties));
-                out.Set(u8"kind", JsonValue::MakeString(
-                                      check.surface == pipeline::SurfaceModel::Lit     ? String(u8"lit")
-                                      : check.surface == pipeline::SurfaceModel::Unlit ? String(u8"unlit")
-                                                                                       : String(u8"lowLevel")));
+                out.Set(u8"kind", JsonValue::MakeString(String(detail::SurfaceKindName(check.surface))));
                 out.Set(u8"hasVertex", JsonValue::MakeBool(check.hasVertex));
                 out.Set(u8"vertexVariants", detail::ShaderFlagNames(check.vertexMask));
                 out.Set(u8"fragmentVariants", detail::ShaderFlagNames(check.fragmentMask));

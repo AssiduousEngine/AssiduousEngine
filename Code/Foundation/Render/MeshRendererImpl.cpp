@@ -277,9 +277,9 @@ namespace foundation::render
 
     Span<const RenderCategory> MeshRenderer::SupportedCategories() const
     {
-        static constexpr RenderCategory kCats[] = {
-            RenderCategories::Opaque, RenderCategories::Masked, RenderCategories::Transparent};
-        return Span<const RenderCategory>{kCats, 3};
+        static constexpr RenderCategory kCats[] = {RenderCategories::Opaque, RenderCategories::Masked,
+                                                   RenderCategories::Transparent, RenderCategories::Distortion};
+        return Span<const RenderCategory>{kCats, 4};
     }
 
     namespace

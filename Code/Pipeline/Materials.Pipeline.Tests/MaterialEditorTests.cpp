@@ -233,7 +233,7 @@ TEST_CASE("material editor: retyped render-state fields reflect as NAMED enums (
     REQUIRE(blendProp != nullptr);
     REQUIRE(blendProp->type != nullptr);
     CHECK(IsEnum(*blendProp->type)); // tooling can render a name dropdown, not a raw int
-    CHECK(Enumerators(*blendProp->type).Size() == 6u); // BlendMode's six named values
+    CHECK(Enumerators(*blendProp->type).Size() == 7u); // BlendMode's seven named values
 
     const PropertyInfo* cullProp = FindProperty(MaterialSource::StaticType(), "cullMode");
     REQUIRE(cullProp != nullptr);

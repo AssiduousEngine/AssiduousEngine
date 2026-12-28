@@ -160,9 +160,14 @@ material parameters, of one of two kinds (`Documentation/Archive/custom-shaders-
   depth prepass and the shadows read the table as well (`shadow_depth`): an instance's record there
   holds the cut-out's threshold and the material's row (`GpuDepthTableDrawOffsets`). The pick
   programs bind each material's own constants.
-- **Surface** (`// surface: lit` or `unlit`): a `Surface()` and an optional `Vertex()`, which
-  the cook wraps in the `surface/` templates as three programs (forward, `.depth`, `.pick`) with
-  the templates' lattices.
+- **Surface** (`// surface: lit`, `unlit` or `distortion`): a `Surface()` and an optional
+  `Vertex()`, which the cook wraps in the `surface/` templates as three programs (forward, `.depth`,
+  `.pick`) with the templates' lattices. A distortion surface's forward program is
+  `forward_distortion.hlsli`, which writes `surface.distortion` (world units along the tangent and
+  bitangent, times a `DistortionStrength` property when there is one) into the view's offset image
+  and lights nothing; it cooks without the G-buffer, cut-out and fade variants, since it draws in
+  the distortion pass alone. The product records it (`distortionSurface`), and the material
+  factory refuses a material whose Distortion blend and shader disagree.
 
 The cook (`ShaderAssetBuilder`, through `CheckShaderSource`) replaces the block with the generated
 set-2 declarations (the `Material` cbuffer by HLSL packing, `PackCbufferMember`, then the textures

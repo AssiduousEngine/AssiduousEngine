@@ -2,7 +2,8 @@
 # built-in PBR written as a surface shader (Data/Tests/Shaders/surface_pbr) is cooked by the
 # shader pipeline (Pipeline::Shaders) and drawn by the Foundation render chain beside `forward`,
 # and the two images must agree. The flow crosses collections (the Pipeline cook and the Foundation
-# render), so it lives in Code/Integration. Skips cleanly when no GPU backend is available.
+# render), so it lives in Code/Integration; so does a distortion surface on a mesh moving the
+# picture behind it. Skips cleanly when no GPU backend is available.
 # With no GPU backend configured the probe would compile into a test that passes vacuously
 # (every #ifdef block empty, one MESSAGE, ctest green with zero assertions), which reads as
 # coverage. Skip the target entirely instead, as Samples::Framework does.
@@ -12,7 +13,7 @@ if(NOT TARGET Foundation::RHI.Vulkan AND NOT TARGET Foundation::RHI.WebGPU
     return()
 endif()
 
-add_executable(Integration.Shaders TestsMain.cpp SurfaceEquivalenceProbeTests.cpp)
+add_executable(Integration.Shaders TestsMain.cpp SurfaceEquivalenceProbeTests.cpp DistortionSurfaceProbeTests.cpp)
 
 target_link_libraries(Integration.Shaders PRIVATE
     Foundation::Render Foundation::Materials.PipelineCache Foundation::RHI.TestSupport

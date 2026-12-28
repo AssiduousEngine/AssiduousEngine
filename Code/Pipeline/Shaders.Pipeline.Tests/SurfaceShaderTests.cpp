@@ -78,6 +78,21 @@ namespace
         u8"    surface.alpha = Mask.Sample(MainSampler, input.uv).a;\n"
         u8"}\n";
 
+    // A heat shimmer: a distortion surface scrolling a noise map into its offset, its strength the
+    // material's.
+    constexpr const char8_t* kShimmer =
+        u8"// surface: distortion\n"
+        u8"properties\n"
+        u8"{\n"
+        u8"    float   DistortionStrength = 0.2 [0, 1];\n"
+        u8"    Texture Noise;\n"
+        u8"    Sampler MainSampler;\n"
+        u8"}\n"
+        u8"void Surface(SurfaceInput input, inout SurfaceOutput surface) {\n"
+        u8"    float2 n = Noise.Sample(MainSampler, input.uv + Time() * 0.2).rg;\n"
+        u8"    surface.distortion = n * 2.0 - 1.0;\n"
+        u8"}\n";
+
     ShaderCheckOptions LibraryOptions(String& library)
     {
         library = foundation::vfs::DataPath(foundation::vfs::FindDataRoot().AsView(), u8"Engine/Shaders");
@@ -140,6 +155,35 @@ TEST_CASE("surface shader: an unlit cut-out uses its AlphaCutoff; a commented Ve
     CHECK_FALSE(check.hasVertex);
     CHECK(Has(check.programs[1].text.AsView(), u8"#define SURFACE_HAS_ALPHA_CUTOFF 1"));
     CHECK_FALSE(Has(check.programs[1].text.AsView(), u8"SURFACE_HAS_VERTEX"));
+}
+
+// A distortion surface's forward program writes an offset in the distortion pass alone, so it cooks
+// without the G-buffer, cut-out and fade variants, and reads the material's DistortionStrength; its
+// depth and pick programs are as any surface's. Every variant compiles.
+TEST_CASE("surface shader: a distortion surface writes its offset in its own template")
+{
+    if (!HaveCompiler())
+    {
+        MESSAGE("DXC unavailable; skipping");
+        return;
+    }
+    String library;
+    const ShaderCheck check = CheckShaderSource(kShimmer, u8"Shimmer.hlsl", LibraryOptions(library));
+    for (const ShaderDiagnostic& d : check.errors)
+    {
+        INFO(doctest::String(reinterpret_cast<const char*>(FormatShaderDiagnostic(d).CStr())));
+        CHECK(false);
+    }
+    REQUIRE(check.IsOk());
+    CHECK(check.surface == SurfaceModel::Distortion);
+    REQUIRE(check.programs.Size() == 3u);
+    CHECK(check.programs[0].fragmentMask == kSurfaceDistortionFragmentMask);
+    CHECK(check.fragmentMask == kSurfaceDistortionFragmentMask);
+    CHECK(check.programs[0].vertexMask == kSurfaceForwardVertexMask);
+    CHECK(Has(check.programs[0].text.AsView(), u8"#include \"surface/forward_distortion.hlsli\""));
+    CHECK(Has(check.programs[0].text.AsView(), u8"#define SURFACE_HAS_DISTORTION_STRENGTH 1"));
+    CHECK(Has(check.programs[1].text.AsView(), u8"#include \"surface/depth.hlsli\""));
+    CHECK(check.programs[1].fragmentMask == kSurfaceDepthFragmentMask);
 }
 
 TEST_CASE("surface shader: an error in Surface() keeps the author's line")

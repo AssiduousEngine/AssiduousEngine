@@ -59,6 +59,9 @@ export namespace pipeline
         None,
         Lit,
         Unlit,
+        // Draws no colour: its Surface() says how far to move the picture behind it, for a
+        // material with the Distortion blend.
+        Distortion,
     };
 
     // One program a shader compiles to: what the shader system registers under the shader's name
@@ -203,6 +206,9 @@ export namespace pipeline
     inline constexpr ShaderFlags kSurfaceForwardFragmentMask =
         ShaderFlags::AlphaTest | ShaderFlags::GBuffer | ShaderFlags::Dither | ShaderFlags::NoMotion |
         ShaderFlags::MaterialTable;
+    // A distortion surface's forward pixel stage: it draws in the distortion pass alone, which has
+    // no G-buffer, cuts nothing out and fades nothing, so those variants would never be asked for.
+    inline constexpr ShaderFlags kSurfaceDistortionFragmentMask = ShaderFlags::NoMotion | ShaderFlags::MaterialTable;
     inline constexpr ShaderFlags kSurfaceDepthVertexMask =
         ShaderFlags::Skinned | ShaderFlags::Instanced | ShaderFlags::AlphaTest | ShaderFlags::Wind |
         ShaderFlags::MaterialTable;
@@ -215,13 +221,13 @@ export namespace pipeline
 
     namespace detail
     {
-        // The `// surface: lit` (or `unlit`) line, where the file says it is a surface shader. A
-        // `// surface:` line with another word is an error, reported at its line.
+        // The `// surface: lit` (or `unlit`, or `distortion`) line, where the file says it is a
+        // surface shader. A `// surface:` line with another word is an error, reported at its line.
         struct SurfaceDirective
         {
             SurfaceModel model = SurfaceModel::None;
             u32 line = 0;
-            String bad; // the word that is neither lit nor unlit
+            String bad; // the word that is no surface model
         };
 
         [[nodiscard]] inline SurfaceDirective ParseSurfaceDirective(StringView text)
@@ -249,6 +255,10 @@ export namespace pipeline
                     else if (word == u8"unlit")
                     {
                         out.model = SurfaceModel::Unlit;
+                    }
+                    else if (word == u8"distortion")
+                    {
+                        out.model = SurfaceModel::Distortion;
                     }
                     else
                     {
@@ -327,13 +337,24 @@ export namespace pipeline
         // its own line numbers, the glue and the pass's template.
         [[nodiscard]] inline String SurfaceProgramText(StringView expanded, StringView file,
                                                       SurfaceModel model, bool hasVertex,
-                                                      bool hasAlphaCutoff, StringView passTemplate)
+                                                      bool hasAlphaCutoff, bool hasDistortionStrength,
+                                                      StringView passTemplate)
         {
             String out;
             out += u8"// preserve-interface\n"; // a variant that does not read an input keeps it
             out += u8"#define SURFACE_PROGRAM 1\n";
-            out += model == SurfaceModel::Lit ? StringView(u8"#define SURFACE_LIT 1\n")
-                                              : StringView(u8"#define SURFACE_UNLIT 1\n");
+            switch (model)
+            {
+            case SurfaceModel::Lit:
+                out += u8"#define SURFACE_LIT 1\n";
+                break;
+            case SurfaceModel::Distortion:
+                out += u8"#define SURFACE_DISTORTION 1\n";
+                break;
+            default:
+                out += u8"#define SURFACE_UNLIT 1\n";
+                break;
+            }
             if (hasVertex)
             {
                 out += u8"#define SURFACE_HAS_VERTEX 1\n";
@@ -341,6 +362,10 @@ export namespace pipeline
             if (hasAlphaCutoff)
             {
                 out += u8"#define SURFACE_HAS_ALPHA_CUTOFF 1\n";
+            }
+            if (hasDistortionStrength)
+            {
+                out += u8"#define SURFACE_HAS_DISTORTION_STRENGTH 1\n";
             }
             out += u8"#include \"surface/surface.hlsli\"\n";
             out += Format(u8"#line 1 \"{}\"\n", file);
@@ -384,7 +409,7 @@ export namespace pipeline
         const detail::SurfaceDirective directive = detail::ParseSurfaceDirective(text);
         if (!directive.bad.IsEmpty())
         {
-            fail(directive.line, Format(u8"'{}' is not a surface model (lit or unlit)",
+            fail(directive.line, Format(u8"'{}' is not a surface model (lit, unlit or distortion)",
                                         directive.bad).AsView());
             return check;
         }
@@ -441,11 +466,20 @@ export namespace pipeline
             }
             check.hasVertex = detail::DefinesVertexFunction(text);
             bool hasAlphaCutoff = false;
+            bool hasDistortionStrength = false;
             for (const ShaderProperty& p : check.block.properties)
             {
                 hasAlphaCutoff = hasAlphaCutoff ||
                                  (p.name == u8"AlphaCutoff" && p.type == ShaderPropertyType::Float);
+                hasDistortionStrength = hasDistortionStrength ||
+                                        (p.name == u8"DistortionStrength" && p.type == ShaderPropertyType::Float);
             }
+            // A distortion surface's forward program writes an offset, in a pass of its own.
+            const bool distortion = check.surface == SurfaceModel::Distortion;
+            const StringView forwardTemplate = distortion ? StringView(u8"forward_distortion.hlsli")
+                                                          : StringView(u8"forward.hlsli");
+            const ShaderFlags forwardFragmentMask =
+                distortion ? kSurfaceDistortionFragmentMask : kSurfaceForwardFragmentMask;
             const struct
             {
                 StringView suffix;
@@ -453,7 +487,7 @@ export namespace pipeline
                 ShaderFlags vertexMask;
                 ShaderFlags fragmentMask;
             } passes[3] = {
-                {StringView{}, u8"forward.hlsli", kSurfaceForwardVertexMask, kSurfaceForwardFragmentMask},
+                {StringView{}, forwardTemplate, kSurfaceForwardVertexMask, forwardFragmentMask},
                 {kDepthProgramSuffix, u8"depth.hlsli", kSurfaceDepthVertexMask, kSurfaceDepthFragmentMask},
                 {kPickProgramSuffix, u8"pick.hlsli", kSurfacePickVertexMask, kSurfacePickFragmentMask},
             };
@@ -462,7 +496,8 @@ export namespace pipeline
                 ShaderCheckProgram program;
                 program.suffix = String(pass.suffix);
                 program.text = detail::SurfaceProgramText(check.expanded.AsView(), file, check.surface,
-                                                          check.hasVertex, hasAlphaCutoff, pass.pass);
+                                                          check.hasVertex, hasAlphaCutoff,
+                                                          hasDistortionStrength, pass.pass);
                 program.vertexEntryPoint = String(u8"VSMain");
                 program.fragmentEntryPoint = String(u8"PSMain");
                 program.vertexMask = pass.vertexMask;
@@ -471,7 +506,7 @@ export namespace pipeline
             }
             check.expanded = check.programs[0].text;
             check.vertexMask = kSurfaceForwardVertexMask;
-            check.fragmentMask = kSurfaceForwardFragmentMask;
+            check.fragmentMask = forwardFragmentMask;
         }
 
         Array<StringView> undeclared;

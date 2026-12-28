@@ -521,6 +521,38 @@ TEST_CASE("particles: a distorting system draws in the Distortion category with 
     }
 }
 
+// A mesh particle's material decides its category as a mesh's does: a distortion material draws in
+// the distortion pass.
+TEST_CASE("particles: a mesh particle with a distortion material draws in the Distortion category")
+{
+    particles::RegisterParticleEffectResource();
+    scene::Scene sceneObj{DefaultAllocator()};
+    auto* manager = sceneObj.AddSystem<particles::ParticleEffectComponentManager>();
+
+    RefPtr<particles::ParticleEffectResource> res =
+        MakeRef<particles::ParticleEffectResource>(DefaultAllocator());
+    particles::ParticleSystem& sys = res->Effect().AddSystem(4);
+    sys.renderMode = particles::ParticleRenderMode::Mesh;
+    sys.AddInitializer<particles::LifetimeInitializer>().lifetime = particles::RangeFloat{5.0f, 5.0f};
+    sys.emitter.mode = particles::EmissionMode::Burst;
+    sys.emitter.burstCount = 1;
+
+    RefPtr<foundation::geometry::StaticMesh> cube = foundation::geometry::Primitives::Cube(DefaultAllocator());
+    RefPtr<foundation::materials::Material> shimmer = MakeRef<foundation::materials::Material>(DefaultAllocator());
+    shimmer->pipeline.blendMode = foundation::materials::BlendMode::Distortion;
+    const scene::EntityHandle e = sceneObj.CreateEntity(u8"Shimmer");
+    particles::ParticleEffectComponent& c = manager->Add(e);
+    c.effectAsset = res.Get();
+    c.mesh = cube.Get();
+    c.material = shimmer.Get();
+    sceneObj.Update(0.016f);
+
+    foundation::render::ExtractedScene snapshot{DefaultAllocator()};
+    manager->ExtractRenderData(snapshot);
+    REQUIRE(snapshot.Items().Size() == 1u);
+    CHECK(snapshot.Items()[0]->category == foundation::render::RenderCategories::Distortion);
+}
+
 // A mesh particle scales by its size with separate axes: x across and through the mesh, y up it,
 // times the mesh scale.
 TEST_CASE("particles: a mesh particle takes its height from its size's y")

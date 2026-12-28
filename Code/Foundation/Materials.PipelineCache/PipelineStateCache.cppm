@@ -274,6 +274,10 @@ export namespace foundation::materials
                                         rhi::BlendOperation::Add},
                                        {rhi::BlendFactor::One, rhi::BlendFactor::OneMinusSrcAlpha,
                                         rhi::BlendOperation::Add}};
+            // Offsets add, so overlapping distortions sum in any order; the alpha keeps the
+            // nearest one's depth.
+            case BlendMode::Distortion:
+                return rhi::BlendState::AdditiveMaxAlpha();
             }
             return {};
         }

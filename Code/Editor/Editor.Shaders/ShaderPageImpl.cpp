@@ -163,9 +163,21 @@ namespace editor
         }
         if (check.IsOk())
         {
-            m_kind = String(check.surface == pipeline::SurfaceModel::Lit     ? StringView(u8"Lit surface shader")
-                            : check.surface == pipeline::SurfaceModel::Unlit ? StringView(u8"Unlit surface shader")
-                                                                             : StringView(u8"Low-level shader"));
+            switch (check.surface)
+            {
+            case pipeline::SurfaceModel::Lit:
+                m_kind = String(u8"Lit surface shader");
+                break;
+            case pipeline::SurfaceModel::Unlit:
+                m_kind = String(u8"Unlit surface shader");
+                break;
+            case pipeline::SurfaceModel::Distortion:
+                m_kind = String(u8"Distortion surface shader");
+                break;
+            default:
+                m_kind = String(u8"Low-level shader");
+                break;
+            }
             m_properties = check.block.properties.Size();
             m_compiled = true;
             UpdatePreview(check);

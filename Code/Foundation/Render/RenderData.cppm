@@ -357,7 +357,8 @@ export namespace foundation::render
     // cut-out, or for an opaque material whose shader moves its vertices (it draws its depth with a
     // program of its own, compiled apart from its forward one: the forward pass's equal test against
     // the camera depth prepass would flicker where they differ, so it stays out of the prepass, as a
-    // fading mesh does); Transparent for a blend; else Opaque.
+    // fading mesh does); Distortion for a material that moves the picture behind it; Transparent
+    // for another blend; else Opaque.
     [[nodiscard]] inline RenderCategory CategoryForMaterial(const materials::Material* m) noexcept
     {
         if (m == nullptr)
@@ -368,6 +369,8 @@ export namespace foundation::render
             return m->depthShaderName.IsEmpty() ? RenderCategories::Opaque : RenderCategories::Masked;
         case materials::BlendMode::Masked:
             return RenderCategories::Masked;
+        case materials::BlendMode::Distortion:
+            return RenderCategories::Distortion;
         default:
             return RenderCategories::Transparent;
         }

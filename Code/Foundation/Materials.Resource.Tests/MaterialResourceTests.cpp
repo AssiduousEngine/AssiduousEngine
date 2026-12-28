@@ -523,6 +523,77 @@ TEST_CASE("material resource: a material takes its shader's depth and pick progr
     compiler->Destroy();
 }
 
+// A Distortion material draws with a distortion surface and builds; one on another shader, or
+// another blend on a distortion surface, would draw an offset as a colour or a colour as an
+// offset, and is refused.
+TEST_CASE("material resource: a distortion material and its shader must agree")
+{
+    shaders::Compiler* compiler = nullptr;
+    if (!shaders::createCompiler(shaders::CompilerDesc{}, compiler).IsOk())
+    {
+        MESSAGE("DXC unavailable; skipping");
+        return;
+    }
+    GlobalTypeRegistry().Register(shaders::ShaderSource::StaticType());
+    RegisterSerializable<shaders::ShaderSource>();
+    GlobalTypeRegistry().Register(shaders::ShaderResource::StaticType());
+    GlobalTypeRegistry().Register(MaterialSource::StaticType());
+    RegisterSerializable<MaterialSource>();
+    GlobalTypeRegistry().Register(Material::StaticType());
+    RemoveTree();
+    NativeFileSystem mount(u8"scratch_mat_res_db", DefaultAllocator());
+
+    Guid agreedId, notASurfaceId, notABlendId;
+    {
+        foundation::content::ContentDatabase db(DefaultAllocator(), mount, BinarySerializerFactory(),
+                                                u8".rasset");
+        const auto shader = [&](StringView name, bool distortion)
+        {
+            auto* inst = db.RootGroup()->CreateInstance(name, shaders::ShaderSource::StaticType());
+            shaders::ShaderSource ss;
+            ss.name = String(name);
+            ss.vertexSource = String(kVtx);
+            ss.fragmentSource = String(kFrag);
+            ss.distortionSurface = distortion;
+            REQUIRE(inst->WriteObject(ss).IsOk());
+            return inst->Id();
+        };
+        const Guid shimmer = shader(u8"shimmer", true);
+        const Guid lit = shader(u8"lit", false);
+        RefPtr<Material> authored = MaterialBuilder(u8"m").Shader(u8"lit").Float(u8"x", 1.0f).Build();
+        const auto material = [&](StringView name, Guid shaderId, BlendMode blend)
+        {
+            MaterialSource ms;
+            MaterialSource::FromMaterial(*authored, shaderId, ms);
+            ms.blendMode = blend;
+            auto* inst = db.RootGroup()->CreateInstance(name, MaterialSource::StaticType());
+            REQUIRE(inst->WriteObject(ms).IsOk());
+            return inst->Id();
+        };
+        agreedId = material(u8"agreed", shimmer, BlendMode::Distortion);
+        notASurfaceId = material(u8"not_a_surface", lit, BlendMode::Distortion);
+        notABlendId = material(u8"not_a_blend", shimmer, BlendMode::AlphaBlend);
+    }
+    {
+        foundation::content::ContentDatabase db(DefaultAllocator(), mount, BinarySerializerFactory(),
+                                                u8".rasset");
+        rhi::null::NullDevice device{DefaultAllocator()};
+        shaders::ShaderSystem system(*compiler, device);
+        shaders::ShaderFactory shaderFactory(DefaultAllocator(), system);
+        MaterialFactory materialFactory;
+        ResourceManager manager(DefaultAllocator(), db);
+        manager.AddFactory(&shaderFactory);
+        manager.AddFactory(&materialFactory);
+        Proxy<Material> drawn = manager.Bind<Material>(agreedId);
+        REQUIRE(drawn);
+        CHECK(drawn->pipeline.blendMode == BlendMode::Distortion);
+        CHECK_FALSE(manager.Bind<Material>(notASurfaceId));
+        CHECK_FALSE(manager.Bind<Material>(notABlendId));
+    }
+    RemoveTree();
+    compiler->Destroy();
+}
+
 // --- Effect groups --------------------------------------------------------------------------
 
 namespace

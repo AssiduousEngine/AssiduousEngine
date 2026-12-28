@@ -536,6 +536,7 @@ export namespace foundation::materials
             // shader system serving the effects' tables (a custom shader's own, else the host's).
             shaders::ShaderSystem* effectSystem = nullptr;
             shaders::ShaderFlags vertexVariants = shaders::ShaderFlags::None;
+            bool distortionSurface = false;
             if (!src->shaderId.IsNil())
             {
                 Proxy<shaders::ShaderResource> shader =
@@ -549,7 +550,31 @@ export namespace foundation::materials
                     pickName = String(shader->PickProgram(masked));
                     effectSystem = shader->System();
                     vertexVariants = shader->VertexVariants();
+                    distortionSurface = shader->IsDistortionSurface();
                 }
+            }
+
+            // A distortion material draws an offset, which only a distortion surface writes, and
+            // such a surface draws nothing else: a pair that disagrees would draw a colour as an
+            // offset, or an offset as a colour.
+            const bool distortion = src->blendMode == BlendMode::Distortion;
+            if (distortion != distortionSurface)
+            {
+                if (distortion)
+                {
+                    LOG_ERROR(u8"Materials",
+                              u8"material '{}' has the Distortion blend but its shader '{}' is not a "
+                              u8"distortion surface (// surface: distortion)",
+                              src->name, shaderName.IsEmpty() ? src->shaderName.AsView() : shaderName.AsView());
+                }
+                else
+                {
+                    LOG_ERROR(u8"Materials",
+                              u8"material '{}' draws with the distortion surface '{}' but its blend is "
+                              u8"not Distortion",
+                              src->name, shaderName);
+                }
+                return RefPtr<Object>{};
             }
             if (shaderName.IsEmpty())
             {

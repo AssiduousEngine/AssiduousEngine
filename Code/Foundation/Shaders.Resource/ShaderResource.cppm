@@ -87,6 +87,9 @@ export namespace foundation::shaders
         // The depth-like programs replace the built-ins for every material on the shader (it
         // moves its vertices), not only for a masked one (whose cut-out is its own).
         bool depthProgramsAlways = false;
+        // A distortion surface (`// surface: distortion`): its forward program writes how far to
+        // move the picture behind it, which only a material with the Distortion blend draws with.
+        bool distortionSurface = false;
 
         void Serialize(ISerializer& ar) override
         {
@@ -114,6 +117,7 @@ export namespace foundation::shaders
             foundation::core::Serialize(ar, "programVertexMasks", programVertexMasks);
             foundation::core::Serialize(ar, "programFragmentMasks", programFragmentMasks);
             foundation::core::Serialize(ar, "depthProgramsAlways", depthProgramsAlways);
+            foundation::core::Serialize(ar, "distortionSurface", distortionSurface);
         }
 
         // Adds a program beside the main one, registered as the shader's name plus `suffix`.
@@ -301,6 +305,10 @@ export namespace foundation::shaders
         // `WIND`, gives the material the effect's group).
         void SetVertexVariants(ShaderFlags mask) noexcept { m_vertexVariants = mask; }
         [[nodiscard]] ShaderFlags VertexVariants() const noexcept { return m_vertexVariants; }
+        // Whether the shader is a distortion surface, which only a Distortion blend material may
+        // draw with, and which such a material needs.
+        void SetDistortionSurface(bool distortion) noexcept { m_distortionSurface = distortion; }
+        [[nodiscard]] bool IsDistortionSurface() const noexcept { return m_distortionSurface; }
         // The shader system the shader lives in (borrowed; null for a handle never initialised):
         // where the effects' tables are served.
         [[nodiscard]] ShaderSystem* System() const noexcept { return m_system; }
@@ -322,6 +330,7 @@ export namespace foundation::shaders
         String m_depthName;
         String m_pickName;
         bool m_depthProgramsAlways = false;
+        bool m_distortionSurface = false;
         ShaderFlags m_vertexVariants = ShaderFlags::None;
     };
 
@@ -378,6 +387,7 @@ export namespace foundation::shaders
                                   source->HasProgram(kPickProgramSuffix),
                                   source->depthProgramsAlways);
             res->SetVertexVariants(static_cast<ShaderFlags>(source->vertexVariantMask));
+            res->SetDistortionSurface(source->distortionSurface);
             return res;
         }
 

@@ -657,8 +657,8 @@ export namespace particles
         }
 
         // Maps a mesh-particle material's blend preset to a render category (as the render
-        // subsystem's CategoryForMaterial does). Opaque and Masked keep their pass; everything else
-        // is Transparent.
+        // subsystem's CategoryForMaterial does). Opaque and Masked keep their pass, a distortion
+        // material draws in the distortion pass; everything else is Transparent.
         [[nodiscard]] static render::RenderCategory
         MeshCategoryFor(const materials::Material* m) noexcept
         {
@@ -672,6 +672,8 @@ export namespace particles
                 return render::RenderCategories::Opaque;
             case materials::BlendMode::Masked:
                 return render::RenderCategories::Masked;
+            case materials::BlendMode::Distortion:
+                return render::RenderCategories::Distortion;
             default:
                 return render::RenderCategories::Transparent;
             }

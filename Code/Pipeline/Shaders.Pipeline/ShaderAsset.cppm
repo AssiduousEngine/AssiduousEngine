@@ -216,8 +216,8 @@ void Surface(SurfaceInput input, inout SurfaceOutput surface)
         // forward lattices declare NO_MOTION (a view nothing reads motion vectors in skips them). v7:
         // a properties block expands to its material table form too, and a surface shader's forward
         // lattices declare MATERIAL_TABLE (materials that differ only by constants draw together). v8:
-        // and so do its depth program's.
-        [[nodiscard]] u32 Version() const override { return 8; }
+        // and so do its depth program's. v9: the product records a distortion surface.
+        [[nodiscard]] u32 Version() const override { return 9; }
 
         [[nodiscard]] Status Build(const pipeline::Asset& asset,
                                    pipeline::AssetBuildContext& ctx) override
@@ -280,6 +280,7 @@ void Surface(SurfaceInput input, inout SurfaceOutput surface)
                                   p.fragmentMask);
             }
             source.depthProgramsAlways = check.hasVertex; // it moves its vertices in every pass
+            source.distortionSurface = check.surface == SurfaceModel::Distortion;
             source.SetProperties(check.block);
             return ctx.output->WriteObject(source);
         }

@@ -3191,6 +3191,108 @@ TEST_CASE("export: a Web preset stages the browser player + a WGSL shader pack")
     NukeTree(outRoot.AsView());
 }
 
+// A distortion surface ships to the browser: its forward program, the offset template, cooks to
+// WGSL, whose rules on where a texture is sampled are the strictest. It has no G-buffer variant: it
+// never draws there.
+TEST_CASE("export: a distortion surface cooks to WGSL for the web")
+{
+    GlobalTypeRegistry().Register(foundation::shaders::ShaderSource::StaticType());
+    RegisterSerializable<foundation::shaders::ShaderSource>();
+    pipeline::RegisterShaderAsset();
+    foundation::shaders::Compiler* probe = nullptr;
+    if (!foundation::shaders::createCompiler(foundation::shaders::CompilerDesc{}, probe).IsOk() ||
+        probe == nullptr)
+    {
+        MESSAGE("DXC unavailable; skipping");
+        return;
+    }
+    probe->Destroy();
+
+    const String projectDir = TempDir(u8"scratch_export_distortion_proj");
+    const String rootDir = TempDir(u8"scratch_export_distortion_root");
+    const String toolDir = TempDir(u8"scratch_export_distortion_tool");
+    const String outRoot = TempDir(u8"scratch_export_distortion_out");
+    NukeTree(projectDir.AsView());
+    NukeTree(rootDir.AsView());
+    NukeTree(toolDir.AsView());
+    NukeTree(outRoot.AsView());
+    REQUIRE(editor::EditorProject::Create(DefaultAllocator(), projectDir.AsView(), u8"Shimmer", {}, {})
+                .IsOk());
+    UniquePtr<editor::EditorProject> project =
+        editor::EditorProject::Open(DefaultAllocator(), projectDir.AsView());
+    REQUIRE(static_cast<bool>(project));
+    {
+        foundation::vfs::NativeFileSystem sources(project->SourcesRoot().AsView(),
+                                                  DefaultAllocator());
+        SaveText(sources, u8"shimmer.hlsl",
+                 u8"// surface: distortion\n"
+                 u8"properties\n{\n    float   DistortionStrength = 0.2;\n    Texture Noise;\n"
+                 u8"    Sampler MainSampler;\n}\n"
+                 u8"void Surface(SurfaceInput input, inout SurfaceOutput surface) {\n"
+                 u8"    surface.distortion = Noise.Sample(MainSampler, input.uv + Time() * 0.2).rg * 2.0 - 1.0;\n"
+                 u8"}\n");
+        pipeline::ShaderAsset asset;
+        pipeline::ShaderImporter::Import(u8"shimmer", u8"shimmer.hlsl", asset);
+        foundation::content::Instance* inst = project->SourceDb().RootGroup()->CreateInstance(
+            u8"shimmer", pipeline::ShaderAsset::StaticType());
+        REQUIRE(inst != nullptr);
+        REQUIRE(inst->WriteObject(asset).IsOk());
+    }
+
+    // An installed Web template, as the web export test has.
+    REQUIRE(CreateDirectory(rootDir.AsView()));
+    REQUIRE(CreateDirectory(PathJoin(rootDir.AsView(), u8"web-template").AsView()));
+    foundation::vfs::NativeFileSystem rootFs(rootDir.AsView(), DefaultAllocator());
+    editor::ExportTemplate web;
+    web.id = String(TEMPLATE_ID_PREFIX u8"-web-debug-test");
+    web.platform = String(u8"Web");
+    web.compiler = String(u8"Emscripten");
+    web.playerBinary = String(u8"Player.html");
+    web.sidecars.PushBack(String(u8"Player.js"));
+    web.sidecars.PushBack(String(u8"Player.wasm"));
+    REQUIRE(editor::SaveTemplateManifest(*rootFs.AsWritable(), web, u8"web-template/template.xml")
+                .IsOk());
+    foundation::vfs::NativeFileSystem webDirFs(PathJoin(rootDir.AsView(), u8"web-template").AsView(),
+                                               DefaultAllocator());
+    SaveText(webDirFs, u8"Player.html", u8"<html>player</html>");
+    SaveText(webDirFs, u8"Player.js", u8"// glue");
+    SaveText(webDirFs, u8"Player.wasm", u8"\0asm");
+    REQUIRE(CreateDirectory(toolDir.AsView()));
+    foundation::vfs::NativeFileSystem toolFs(toolDir.AsView(), DefaultAllocator());
+    editor::TemplateRegistry registry;
+    registry.Refresh(rootDir.AsView(), &rootFs, toolDir.AsView(), &toolFs);
+
+    pipeline::BuilderRegistry builders{DefaultAllocator()};
+    builders.Register(UniquePtr<pipeline::IAssetBuilder>(
+        DefaultAllocator().New<pipeline::ShaderAssetBuilder>(TestDataRoot()), DefaultAllocator()));
+    editor::ExportPreset preset;
+    preset.name = String(u8"Web Build");
+    preset.platform = String(u8"Web");
+    preset.outputSubdir = String(u8"web");
+    editor::ExportResult result;
+    REQUIRE(editor::ExportOne(*project, preset, registry, builders, outRoot.AsView(), TestDataRoot(),
+                              false, &result)
+                .IsOk());
+    CHECK(result.content.cookFailed == 0u);
+
+    foundation::shaders::CookedShaderPack pack;
+    FileStream in(PathJoin(result.outputDir.AsView(), u8"Data/Engine/Shaders/shaders.dpak").AsView(),
+                  FileMode::Read);
+    REQUIRE(in.IsValid());
+    REQUIRE(pack.Read(in).IsOk());
+    using foundation::shaders::ShaderFlags;
+    using foundation::shaders::ShaderStage;
+    const auto wgsl = foundation::shaders::CookedShaderFormat::Wgsl;
+    CHECK(pack.Find(u8"shimmer", ShaderStage::Fragment, ShaderFlags::NoMotion, wgsl) != nullptr);
+    CHECK(pack.Find(u8"shimmer", ShaderStage::Fragment, ShaderFlags::GBuffer, wgsl) == nullptr);
+
+    project.Reset();
+    NukeTree(projectDir.AsView());
+    NukeTree(rootDir.AsView());
+    NukeTree(toolDir.AsView());
+    NukeTree(outRoot.AsView());
+}
+
 TEST_CASE("export: VariantsForPlatform - desktop single pak, web BC + ASTC siblings")
 {
     const String projectDir = TempDir(u8"scratch_variants_proj");

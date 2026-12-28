@@ -232,6 +232,41 @@ TEST_CASE("shader cook: a one-file shader cooks its variants, entries, lattices 
     CHECK(source->uniformSize == 32u);
 }
 
+// A distortion surface's product says it is one, which is what its materials are checked against;
+// any other shader's does not.
+TEST_CASE("shader cook: a distortion surface's product says it is one")
+{
+    if (!HaveCompiler())
+    {
+        MESSAGE("DXC unavailable; skipping");
+        return;
+    }
+    const String dataRoot = FindDataRoot();
+    REQUIRE_FALSE(dataRoot.IsEmpty());
+    {
+        CookBed bed;
+        ErrorLines errors;
+        const Status cooked = bed.Cook(u8"// surface: distortion\n"
+                                       u8"void Surface(SurfaceInput input, inout SurfaceOutput surface) {\n"
+                                       u8"    surface.distortion = float2(1.0, 0.0);\n"
+                                       u8"}\n",
+                                       dataRoot.AsView());
+        INFO(doctest::String(reinterpret_cast<const char*>(errors.text.CStr())));
+        REQUIRE(cooked.IsOk());
+        RefPtr<ISerializable> object = bed.Product();
+        const ShaderSource* shimmer = Cast<ShaderSource>(object.Get());
+        REQUIRE(shimmer != nullptr);
+        CHECK(shimmer->distortionSurface);
+        CHECK(shimmer->fragmentVariantMask == static_cast<u32>(kSurfaceDistortionFragmentMask));
+    }
+    CookBed bed;
+    REQUIRE(bed.Cook(kGood).IsOk());
+    RefPtr<ISerializable> object = bed.Product();
+    const ShaderSource* other = Cast<ShaderSource>(object.Get());
+    REQUIRE(other != nullptr);
+    CHECK_FALSE(other->distortionSurface);
+}
+
 TEST_CASE("shader cook: a compile error fails the cook with the file and the author's line")
 {
     if (!HaveCompiler())

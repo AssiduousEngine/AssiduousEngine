@@ -108,6 +108,10 @@ export namespace foundation::materials
         Additive,
         Multiply,
         PremultipliedAlpha,
+        // Draws no colour: it moves the picture behind it. Its shader must be a distortion surface
+        // (`// surface: distortion`), which writes the offset; a material and shader that disagree
+        // are refused.
+        Distortion,
     };
 
     // Depth test/write preset.

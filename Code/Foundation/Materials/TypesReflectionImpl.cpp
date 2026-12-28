@@ -30,6 +30,7 @@ namespace foundation::materials
         builder.Value("Additive", BlendMode::Additive);
         builder.Value("Multiply", BlendMode::Multiply);
         builder.Value("PremultipliedAlpha", BlendMode::PremultipliedAlpha);
+        builder.Value("Distortion", BlendMode::Distortion);
     }
 
     REFLECT_ENUM(DepthMode, "rtti::materials")
