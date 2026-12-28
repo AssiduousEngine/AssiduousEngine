@@ -193,3 +193,97 @@ TEST_CASE("tonemap probe: an exposure texture with another's generation still ge
         host.Shutdown();
     }
 }
+
+// AgX keeps a grey grey: its two matrices each keep white white, so a neutral colour comes out
+// with its three channels equal, from dim to past white. Applied transposed, they tinted every
+// pale thing pink: a grey of 0.5 read (148, 139, 139).
+TEST_CASE("tonemap probe: AgX keeps a grey neutral from dim to past white")
+{
+    ProbeDevice probe;
+    if (probe.device == nullptr)
+    {
+        MESSAGE("Vulkan unavailable - the tonemap probe skipped");
+        return;
+    }
+    rhi::Device& device = *probe.device;
+    {
+        shaders::ShaderSystemHost host{DefaultAllocator()};
+        REQUIRE(host.Initialize(device, testsupport::DataFileSystem()));
+        TonemapPass tonemap(device, *host.System(), /*framesInFlight*/ 2);
+        REQUIRE(tonemap.Initialize().IsOk());
+        rendergraph::RenderGraph graph(DefaultAllocator(), &device);
+
+        Target ldr = MakeTarget(device, rhi::TextureFormat::RGBA8Unorm, kSize,
+                                rhi::TextureUsage::RenderTarget | rhi::TextureUsage::CopySrc);
+        rhi::CommandPool* pool = nullptr;
+        REQUIRE(device.CreateCommandPool(rhi::QueueType::Graphics, pool).IsOk());
+        rhi::Fence* fence = nullptr;
+        REQUIRE(device.CreateFence(0, fence).IsOk());
+        rhi::Queue* queue = device.GetQueue(rhi::QueueType::Graphics);
+
+        u64 submitted = 0;
+        i32 previous = -1;
+        const f32 greys[] = {0.18f, 0.5f, 1.0f, 2.0f, 4.0f};
+        for (const f32 grey : greys)
+        {
+            rhi::CommandEncoder* encoder = nullptr;
+            REQUIRE(pool->CreateEncoder(encoder).IsOk());
+            graph.SetOutputSize(kSize, kSize);
+            graph.BeginFrame(0);
+            const rendergraph::RGHandle hdr = graph.CreateTransient(
+                u8"hdr", rendergraph::RGTextureDesc(rhi::TextureFormat::RGBA16Float, kSize, kSize));
+            const rendergraph::RGHandle bloom = graph.CreateTransient(
+                u8"bloom", rendergraph::RGTextureDesc(rhi::TextureFormat::RGBA16Float, kSize, kSize));
+            const rendergraph::RGHandle ao = graph.CreateTransient(
+                u8"ao", rendergraph::RGTextureDesc(rhi::TextureFormat::RGBA8Unorm, kSize, kSize));
+            const rendergraph::RGHandle out =
+                graph.ImportTarget(u8"ldr", ldr.texture, ldr.view, rhi::ResourceState::CopySrc);
+            const auto fill = [&](StringView name, rendergraph::RGHandle h, rhi::ClearColor c)
+            {
+                graph.AddRenderPass(name,
+                                    [&, h, c](rendergraph::PassBuilder& b)
+                                    {
+                                        b.SetColorTarget(0, h, rhi::LoadOp::Clear, rhi::StoreOp::Store, c);
+                                        b.NeverCull();
+                                        b.SetExecute([](rhi::RenderPassEncoder&) {});
+                                    });
+            };
+            fill(u8"fill.hdr", hdr, rhi::ClearColor{grey, grey, grey, 1.0f});
+            fill(u8"fill.bloom", bloom, rhi::ClearColor::Black());
+            fill(u8"fill.ao", ao, rhi::ClearColor::White());
+            tonemap.DeclareTonemap(graph, hdr, bloom, ao, out, /*clearColor*/ true, rhi::ClearColor::Black(),
+                                   rhi::TextureFormat::RGBA8Unorm, 0, 0, kSize, kSize, /*frameIndex*/ 0,
+                                   /*viewIndex*/ 0, /*exposure*/ 1.0f, /*bloom*/ 0.0f, Float2{1, 1},
+                                   Float2{0, 0}, /*ao*/ 0.0f, false, /*agx*/ true, false, TonemapAutoExposure{},
+                                   TonemapGrading{}, /*copyOnly*/ false, ContentRotation::None,
+                                   Float4{0.0f, 0.0f, 0.0f, 0.0f});
+            REQUIRE(graph.Execute(encoder).IsOk());
+            graph.EndFrame();
+            rhi::CommandBuffer* commandBuffer = encoder->Finish();
+            REQUIRE(commandBuffer != nullptr);
+            rhi::CommandBuffer* commandBuffers[] = {commandBuffer};
+            ++submitted;
+            queue->Submit(Span<rhi::CommandBuffer* const>(commandBuffers, 1), fence, submitted);
+            REQUIRE(fence->Wait(submitted, ~0ull));
+            pool->DestroyEncoder(encoder);
+            const testsupport::CapturedImage image = testsupport::Readback(device, ldr.texture, kSize, kSize);
+            REQUIRE(image.valid);
+            const auto pixel = image.At(kSize / 2, kSize / 2);
+            const i32 r = pixel[0];
+            const i32 g = pixel[1];
+            const i32 b = pixel[2];
+            INFO("grey ", grey, " reads (", r, ", ", g, ", ", b, ")");
+            CHECK(Max(r, Max(g, b)) - Min(r, Min(g, b)) <= 2);
+            // Each step brighter and short of white, so the check sees the curve, not a clip.
+            CHECK(g > previous);
+            CHECK(g < 250);
+            previous = g;
+        }
+
+        device.WaitIdle();
+        device.DestroyFence(fence);
+        device.DestroyCommandPool(pool);
+        Destroy(device, ldr);
+        host.Shutdown();
+    }
+}
