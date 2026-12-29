@@ -33,6 +33,8 @@ import foundation.vg;
 import foundation.vg.svg;
 import foundation.vg.resource;      // VectorImage: an SVG by guid
 import foundation.texture.resource; // Texture: an image by guid
+import foundation.sprites;          // SpriteFrame, SpriteClip
+import foundation.sprites.resource; // SpriteAtlas: a sheet's frames and clips by guid
 import foundation.render.api;
 import foundation.render;     // PickStencilFormat: the previews' stencil, as the overlay's
 import engine.render; // RenderSubsystem: the overlays' registration
@@ -71,7 +73,7 @@ namespace engine::gui
 
     struct GuiResourceProvider::State
     {
-        explicit State(IAllocator& allocator) noexcept : Allocator(&allocator), Texts(allocator), Pictures(allocator), Images(allocator), Retired(allocator), RetiredPictures(allocator) {}
+        explicit State(IAllocator& allocator) noexcept : Allocator(&allocator), Texts(allocator), Pictures(allocator), Images(allocator), Atlases(allocator), Retired(allocator), RetiredPictures(allocator) {}
 
         // A document or sheet that was read: its handle, and the product it last answered with.
         // The product is held so that a new product never reuses its address.
@@ -97,12 +99,20 @@ namespace engine::gui
             UniquePtr<image::ImageDataRef> Key;
             u64 Uid = 0; // the texture product the key stands for; 0 when there is none yet
         };
+        // A sprite atlas an image cut a frame or a clip from.
+        struct Atlas
+        {
+            Guid Id;
+            resource::Proxy<foundation::sprites::SpriteAtlas> Sheet;
+            bool RotatedLogged = false; // a rotated frame was asked for and refused once
+        };
 
         IAllocator* Allocator;
         resource::ResourceManager* Resources = nullptr;
         Array<Text> Texts;
         Array<UniquePtr<Picture>> Pictures;
         Array<UniquePtr<Image>> Images;
+        Array<UniquePtr<Atlas>> Atlases;
         Array<UniquePtr<image::ImageDataRef>> Retired; // keys no texture backs any more (views may still hold them)
         Array<UniquePtr<foundation::vg::svg::SVGDocument>> RetiredPictures; // pictures that were replaced (widgets may still hold them)
         TextureSink Sink;
@@ -142,6 +152,14 @@ namespace engine::gui
             Tell(entry.Key.Get(), uid != 0 ? texture->View() : rhi::TextureViewHandle{});
             return arrived;
         }
+
+        // The sprite atlas `path` names, once it and its sheet's texture have loaded; `sheet` is
+        // the texture's image key. Defined after the provider's LoadImage, which it uses.
+        const foundation::sprites::SpriteAtlas* AtlasOf(GuiResourceProvider& provider, StringView path,
+                                                        const image::ImageData*& sheet);
+        // Frame `name` of `atlas`, cut from `sheet`. A rotated frame is refused, said once.
+        bool CutFrame(StringView path, const foundation::sprites::SpriteAtlas& atlas, const image::ImageData* sheet,
+                      StringView name, SpriteImage& out);
 
         // Parses a picture again when its vector image's product has changed.
         void Refresh(Picture& entry)
@@ -192,6 +210,7 @@ namespace engine::gui
             if (entry->Document)
                 state.RetiredPictures.PushBack(Move(entry->Document));
         state.Pictures.Clear();
+        state.Atlases.Clear();
         state.Texts.Clear();
     }
 
@@ -220,7 +239,8 @@ namespace engine::gui
         {
             const foundation::content::Instance* instance = state.InstanceOf(id);
             if (instance == nullptr || IsCookedAs(*instance, foundation::vg::VectorImageSource::StaticType()) ||
-                IsCookedAs(*instance, GuiDocumentSource::StaticType()) || IsCookedAs(*instance, GuiStyleSheetSource::StaticType()))
+                IsCookedAs(*instance, GuiDocumentSource::StaticType()) || IsCookedAs(*instance, GuiStyleSheetSource::StaticType()) ||
+                IsCookedAs(*instance, foundation::sprites::SpriteAtlasSource::StaticType()))
                 return nullptr; // not a texture (texture records come in several cooked types)
             UniquePtr<State::Image> made = MakeUnique<State::Image>(*state.Allocator);
             made->Id = id;
@@ -270,6 +290,110 @@ namespace engine::gui
             return true;
         }
         return false;
+    }
+
+    namespace
+    {
+        // A frame of `atlas`, cut from `sheet` (the atlas's texture key): its region, and its
+        // untrimmed size with the region's place in it (a frame's offset is centre to centre, y up).
+        [[nodiscard]] SpriteImage SpriteOf(const image::ImageData* sheet, const foundation::sprites::SpriteFrame& frame)
+        {
+            SpriteImage out;
+            out.Sheet = sheet;
+            out.Region = Rectangle{static_cast<f32>(frame.x), static_cast<f32>(frame.y), static_cast<f32>(frame.width),
+                                   static_cast<f32>(frame.height)};
+            if (frame.sourceWidth > 0 && frame.sourceHeight > 0 &&
+                (frame.sourceWidth != frame.width || frame.sourceHeight != frame.height))
+            {
+                out.FrameSize = Float2{static_cast<f32>(frame.sourceWidth), static_cast<f32>(frame.sourceHeight)};
+                out.FrameOffset = Float2{static_cast<f32>(frame.sourceWidth - frame.width) * 0.5f + frame.offset.x,
+                                         static_cast<f32>(frame.sourceHeight - frame.height) * 0.5f - frame.offset.y};
+            }
+            return out;
+        }
+    }
+
+    const foundation::sprites::SpriteAtlas* GuiResourceProvider::State::AtlasOf(GuiResourceProvider& provider, StringView path,
+                                                                                const image::ImageData*& sheet)
+    {
+        State& state = *this;
+        sheet = nullptr;
+        Guid id;
+        if (!ParseGuid(path, id) || state.Resources == nullptr)
+            return nullptr;
+        State::Atlas* entry = nullptr;
+        for (const UniquePtr<State::Atlas>& known : state.Atlases)
+            if (known->Id == id)
+                entry = known.Get();
+        if (entry == nullptr)
+        {
+            const foundation::content::Instance* instance = state.InstanceOf(id);
+            if (instance == nullptr || !IsCookedAs(*instance, foundation::sprites::SpriteAtlasSource::StaticType()))
+                return nullptr;
+            UniquePtr<State::Atlas> made = MakeUnique<State::Atlas>(*state.Allocator);
+            made->Id = id;
+            made->Sheet = state.Resources->Bind<foundation::sprites::SpriteAtlas>(id);
+            entry = made.Get();
+            state.Atlases.PushBack(Move(made));
+        }
+        const foundation::sprites::SpriteAtlas* atlas = entry->Sheet.Get();
+        if (atlas == nullptr || atlas->TextureId().IsNil())
+            return nullptr;
+        utf8char texture[37];
+        atlas->TextureId().ToChars(texture);
+        sheet = provider.LoadImage(StringView(texture));
+        return sheet != nullptr ? atlas : nullptr;
+    }
+
+    bool GuiResourceProvider::State::CutFrame(StringView path, const foundation::sprites::SpriteAtlas& atlas,
+                                              const image::ImageData* sheet, StringView name, SpriteImage& out)
+    {
+        const foundation::sprites::SpriteFrame* frame = atlas.FindFrame(name);
+        if (frame == nullptr || frame->width <= 0 || frame->height <= 0)
+            return false;
+        if (frame->rotated)
+        {
+            // A rotated frame would need a turned quad, which an image does not draw.
+            for (const UniquePtr<Atlas>& known : Atlases)
+                if (known->Sheet.Get() == &atlas && !known->RotatedLogged)
+                {
+                    known->RotatedLogged = true;
+                    LOG_WARNING(u8"GUI", u8"sprite atlas {} frame {} is rotated on its sheet; the GUI draws unrotated frames only",
+                                path, name);
+                }
+            return false;
+        }
+        out = SpriteOf(sheet, *frame);
+        return true;
+    }
+
+    bool GuiResourceProvider::LoadSprite(StringView atlas, StringView name, SpriteImage& out)
+    {
+        const image::ImageData* sheet = nullptr;
+        const foundation::sprites::SpriteAtlas* found = m_state->AtlasOf(*this, atlas, sheet);
+        return found != nullptr && m_state->CutFrame(atlas, *found, sheet, name, out);
+    }
+
+    bool GuiResourceProvider::LoadSpriteClip(StringView atlas, StringView name, SpriteClipImage& out)
+    {
+        const image::ImageData* sheet = nullptr;
+        const foundation::sprites::SpriteAtlas* found = m_state->AtlasOf(*this, atlas, sheet);
+        if (found == nullptr)
+            return false;
+        const foundation::sprites::SpriteClip* clip = found->FindClip(name);
+        if (clip == nullptr || clip->frames.IsEmpty())
+            return false;
+        out.Frames.Clear();
+        for (const String& frame : clip->frames)
+        {
+            SpriteImage cut;
+            if (!m_state->CutFrame(atlas, *found, sheet, frame.AsView(), cut))
+                return false;
+            out.Frames.PushBack(cut);
+        }
+        out.SecondsPerFrame = clip->secondsPerFrame;
+        out.Loop = clip->loop;
+        return true;
     }
 
     const foundation::vg::svg::SVGDocument* GuiResourceProvider::LoadSvg(StringView path)

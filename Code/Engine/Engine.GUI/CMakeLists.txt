@@ -6,7 +6,7 @@ target_link_libraries(Engine.GUI
     PUBLIC Foundation::Core Foundation::Runtime Foundation::Scene Engine::Scene Engine::Domain
            Foundation::Resource Foundation::Content Foundation::RHI Foundation::VFS Foundation::Image
            Foundation::Fonts Foundation::Fonts.TrueType Foundation::Fonts.Resource Foundation::Fonts.HarfBuzz Foundation::Fonts.Bidi
-           Foundation::VG Foundation::VG.SVG Foundation::VG.Renderer Foundation::VG.Resource Foundation::Texture.Resource
+           Foundation::VG Foundation::VG.SVG Foundation::VG.Renderer Foundation::VG.Resource Foundation::Texture.Resource Foundation::Sprites Foundation::Sprites.Resource
            Foundation::Render Engine::Render Foundation::Shell Foundation::Input Engine::Input
            Foundation::GUI Foundation::GUI.Shell Foundation::GUI.Gamekit Foundation::GUI.Resources Foundation::GUI.Hosting
            Foundation::Script Foundation::Script.Facades Foundation::Profiler Foundation::Policy)

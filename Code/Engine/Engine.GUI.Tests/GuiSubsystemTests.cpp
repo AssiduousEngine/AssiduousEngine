@@ -27,6 +27,8 @@ import foundation.vg.svg;
 import foundation.fonts;          // IFontService
 import foundation.fonts.resource; // Font products (the project's fonts)
 import foundation.texture.resource;
+import foundation.sprites;          // SpriteFrame, SpriteClip
+import foundation.sprites.resource; // SpriteAtlasSource, the atlases an image cuts frames from
 import foundation.render.api;
 import foundation.render;
 import foundation.shell;
@@ -94,6 +96,7 @@ namespace
         foundation::vg::VectorImageFactory vectors{DefaultAllocator()};
         foundation::fonts::FontFactory fonts{DefaultAllocator()};
         UniquePtr<foundation::texture::TextureFactory> textures;
+        foundation::sprites::SpriteAtlasFactory atlases{DefaultAllocator()};
         UniquePtr<foundation::resource::ResourceManager> resources;
 
         explicit Project(StringView name) : folder(name)
@@ -102,6 +105,7 @@ namespace
             foundation::vg::RegisterVGResource();
             foundation::texture::RegisterTextureResource();
             foundation::fonts::RegisterFontResource();
+            foundation::sprites::RegisterSpriteResources();
             Clean();
             mount = MakeUnique<foundation::vfs::NativeFileSystem>(DefaultAllocator(), folder.AsView(), DefaultAllocator());
             db = MakeUnique<foundation::content::ContentDatabase>(DefaultAllocator(), DefaultAllocator(), *mount, BinarySerializerFactory(), u8".rasset");
@@ -112,6 +116,7 @@ namespace
             resources->AddFactory(&vectors);
             resources->AddFactory(textures.Get());
             resources->AddFactory(&fonts);
+            resources->AddFactory(&atlases);
         }
         ~Project()
         {
@@ -123,7 +128,7 @@ namespace
         }
         void Clean()
         {
-            const StringView files[] = {u8"menu", u8"base", u8"game", u8"icon", u8"map", u8"brand"};
+            const StringView files[] = {u8"menu", u8"base", u8"game", u8"icon", u8"map", u8"brand", u8"walker"};
             for (const StringView file : files)
                 FileDelete(PathJoin(folder.AsView(), Format(u8"{}.rasset", file).AsView()).AsView());
             RemoveDirectory(folder.AsView());
@@ -191,6 +196,47 @@ namespace
             auto* instance = db->RootGroup()->CreateInstance(name, foundation::vg::VectorImageSource::StaticType());
             foundation::vg::VectorImageSource source;
             source.svg = String(svg);
+            REQUIRE(instance->WriteObject(source).IsOk());
+            return instance->Id();
+        }
+        // A sprite atlas on `texture`: frames a and b side by side, a trimmed one (10 by 20 cut
+        // from a 32 by 32 frame, centred), a rotated one, and clips walk (a, b) and turned (a and
+        // the rotated frame).
+        Guid Atlas(StringView name, const Guid& texture)
+        {
+            auto* instance = db->RootGroup()->CreateInstance(name, foundation::sprites::SpriteAtlasSource::StaticType());
+            foundation::sprites::SpriteAtlasSource source;
+            source.texture.SetId(texture);
+            const auto frame = [&](StringView frameName, i32 x, i32 w, i32 h)
+            {
+                foundation::sprites::SpriteFrame f;
+                f.name = String(frameName);
+                f.x = x;
+                f.width = w;
+                f.height = h;
+                f.sourceWidth = w;
+                f.sourceHeight = h;
+                source.frames.PushBack(f);
+                return &source.frames.Back();
+            };
+            frame(u8"a", 0, 16, 16);
+            frame(u8"b", 16, 16, 16);
+            foundation::sprites::SpriteFrame* trimmed = frame(u8"trim", 32, 10, 20);
+            trimmed->sourceWidth = 32;
+            trimmed->sourceHeight = 32;
+            frame(u8"turned", 48, 16, 16)->rotated = true;
+            foundation::sprites::SpriteClip walk;
+            walk.name = String(u8"walk");
+            walk.frames.PushBack(String(u8"a"));
+            walk.frames.PushBack(String(u8"b"));
+            walk.secondsPerFrame = 0.2f;
+            walk.loop = false;
+            source.clips.PushBack(walk);
+            foundation::sprites::SpriteClip turned;
+            turned.name = String(u8"turned");
+            turned.frames.PushBack(String(u8"a"));
+            turned.frames.PushBack(String(u8"turned"));
+            source.clips.PushBack(turned);
             REQUIRE(instance->WriteObject(source).IsOk());
             return instance->Id();
         }
@@ -423,6 +469,47 @@ TEST_CASE("engine.gui: the provider answers documents, sheets, vector images and
     CHECK(told[1] == nullptr);
     CHECK_FALSE(provider.LoadText(Braced(menu).AsView(), text));
     CHECK(provider.LoadImage(Braced(map).AsView()) == nullptr);
+}
+
+TEST_CASE("engine.gui: the provider cuts a sprite atlas's frames and clips from its sheet's texture")
+{
+    Project project(u8"scratch_engine_gui_atlas");
+    const Guid map = project.Texture(u8"map", 128, 64);
+    const Guid walker = project.Atlas(u8"walker", map);
+    GuiResourceProvider provider(DefaultAllocator());
+    provider.SetResourceManager(project.resources.Get());
+    const String atlas = Braced(walker);
+
+    SpriteImage sprite;
+    REQUIRE(provider.LoadSprite(atlas.AsView(), u8"b", sprite));
+    CHECK(sprite.Sheet == provider.LoadImage(Braced(map).AsView())); // the sheet's own key
+    CHECK(sprite.Region.x == doctest::Approx(16.0f));
+    CHECK(sprite.Region.width == doctest::Approx(16.0f));
+    CHECK(sprite.FrameSize.x == doctest::Approx(0.0f)); // untrimmed
+
+    REQUIRE(provider.LoadSprite(atlas.AsView(), u8"trim", sprite));
+    CHECK(sprite.FrameSize.x == doctest::Approx(32.0f));
+    CHECK(sprite.FrameOffset.x == doctest::Approx(11.0f));
+    CHECK(sprite.FrameOffset.y == doctest::Approx(6.0f));
+    CHECK(sprite.Size().y == doctest::Approx(32.0f));
+
+    CHECK_FALSE(provider.LoadSprite(atlas.AsView(), u8"turned", sprite)); // rotated: not drawn
+    CHECK_FALSE(provider.LoadSprite(atlas.AsView(), u8"nobody", sprite));
+    CHECK_FALSE(provider.LoadSprite(Braced(map).AsView(), u8"a", sprite)); // a texture is no atlas
+    CHECK(provider.LoadImage(atlas.AsView()) == nullptr);                  // nor an atlas a texture
+
+    // Through a source, as an Image asks.
+    REQUIRE(provider.Picture(Format(u8"{}#a", atlas).AsView(), sprite));
+    CHECK(sprite.Region.x == doctest::Approx(0.0f));
+
+    SpriteClipImage clip;
+    REQUIRE(provider.LoadSpriteClip(atlas.AsView(), u8"walk", clip));
+    REQUIRE(clip.Frames.Size() == 2u);
+    CHECK(clip.Frames[1].Region.x == doctest::Approx(16.0f));
+    CHECK(clip.SecondsPerFrame == doctest::Approx(0.2f));
+    CHECK_FALSE(clip.Loop);
+    SpriteClipImage turned;
+    CHECK_FALSE(provider.LoadSpriteClip(atlas.AsView(), u8"turned", turned)); // a frame it cannot draw
 }
 
 TEST_CASE("engine.gui: a sheet cooked again is seen at the next poll, once")

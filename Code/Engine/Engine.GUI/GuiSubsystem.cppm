@@ -396,6 +396,10 @@ export namespace engine::gui
         [[nodiscard]] bool LoadText(StringView path, String& out) override;
         /// Returns a vector image's picture, parsed once per product.
         [[nodiscard]] const foundation::vg::svg::SVGDocument* LoadSvg(StringView path) override;
+        /// Returns a sprite atlas's frame, cut from its sheet's texture; false while either loads.
+        [[nodiscard]] bool LoadSprite(StringView atlas, StringView name, SpriteImage& out) override;
+        /// Returns a sprite atlas's clip, its frames cut as LoadSprite cuts one.
+        [[nodiscard]] bool LoadSpriteClip(StringView atlas, StringView name, SpriteClipImage& out) override;
 
         /// Brings what was read in line with the current products (after a re-cook or a failed
         /// load). Returns true when a document or sheet read before has changed since the last poll.
