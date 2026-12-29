@@ -306,7 +306,10 @@ slots through `memcpy` (or `asIScriptGeneric`'s typed getters where AngelScript 
 check what AngelScript's own add-ons (`scriptstdstring`) do for a string return; then the lane's
 reports in `Code/` are gone. A value at a 4-byte address is copied aligned before a method is
 called on it since f5ac9008d; the ASAN run of 2026-11-22 still lists 61 such reports (the
-`std::string` bridge, the handle loads, the string return).
+`std::string` bridge, the handle loads, the string return). The run of 2026-12-29 on 4c1697435 lists 68, the
+bridge now in `Code/Plugins/AngelScript/AngelScript.Foundation/AngelScriptScriptImpl.cpp`: the
+`std::string` bridge at 188 and 195, a reference bound at 1773, handle loads at 1780, 1804, 1834
+and 2175, and a constructor call at 1978.
 
 ## Render quality: values per tier in a scene (user 2026-11-12; evaluate later)
 

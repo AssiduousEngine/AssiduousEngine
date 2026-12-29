@@ -17,14 +17,9 @@
 - **Windows path follow-ups** (from the long path work, merged 2026-12-20): whether the save
   code's 259-character path limit on Windows stays (proposed: it stays, as Explorer and zip tools
   still fail past 260); process launch, environment variables and library loading still use the
-  narrow calls. wasm and ASAN were not run on it (CI covers neither).
-- **`sequence-track-fields`**: add_track resolves the field as playback does. Owed: gcc and
-  android-arm64 builds (it moved code between modules), then lanes.
-- **`pie-run-text`**: pie_run types text into a focused field. Owed: lanes.
-- **Owed, not on a branch:** the lanes on master after the performance pass merged (2026-12-23;
-  its branch was rebased after code as files and not run again); the Sedulous port notes for what
-  landed since the last batch and the release note; check the CI runs on master since 412ac0942 (its wasm job failed, fixed by
-  32c14fb53); the Net.WebSocket idle-deadline test fails under load on gcc (WebSocketTests.cpp,
+  narrow calls.
+- **Owed, not on a branch:** the release note for what landed since the last batch; the
+  Net.WebSocket idle-deadline test fails under load on gcc (WebSocketTests.cpp,
   the idle test; passes alone).
 
 ## Editor
