@@ -370,18 +370,12 @@
   on showed nothing, nor did the build before it. That session's log was overwritten. If it comes
   back: keep the log (validation is on in Debug), pause, and capture the editor and the Game tab.
 
-### The GUI's filters: drop-shadow and colour (UI survey 2026-10-14; reframed 2026-10-28)
+### The GUI's filters: drop-shadow (UI survey 2026-10-14; reframed 2026-10-28)
 
-The survey's gaps were found in foundation.ui, which the engine is leaving; checked against
-foundation.gui, what is still open is its filters. `filter` and `backdrop-filter` take `blur()`
-alone (`StyleValue.cppm`, ParseFilters): a list naming any other function does not parse.
-
-- **A content-shaped glow**: CSS's `filter: drop-shadow()`, a blurred, tinted copy of what a node
-  draws, under it. It needs a layer drawn twice, sharp and blurred. A box's glow is already a
-  `box-shadow` with no offset.
-- **Colour filters**: `brightness()`, `saturate()`, `contrast()`, `grayscale()`, `sepia()`,
-  `hue-rotate()`, `invert()` and `opacity()`. They need a colour pass in VG's layer composite,
-  which it does not have yet.
+`filter` takes `blur()` and the colour functions (2026-12-29); what is still open is
+`drop-shadow()`, a content-shaped glow: a blurred, tinted copy of what a node draws, under it. It
+needs a layer drawn twice, sharp and blurred. A box's glow is already a `box-shadow` with no
+offset. `backdrop-filter` takes `blur()` alone.
 
 ### Scripts
 

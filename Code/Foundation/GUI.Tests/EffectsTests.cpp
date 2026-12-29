@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026-Present Robert Campbell
 
-// GUI - effects through VG: filter and backdrop-filter blurs, mix-blend-mode, group opacity through
+// GUI - effects through VG: filter's blur and colour functions, backdrop-filter's blur,
+// mix-blend-mode, group opacity through
 // layers, and overflow clipping to rounded corners. Each is parsed, applied, animated where it can
 // move, and drawn.
 #include <doctest/doctest.h>
@@ -43,7 +44,7 @@ namespace
     }
 }
 
-TEST_CASE("effects: filter lists parse blur and refuse what VG cannot draw")
+TEST_CASE("effects: filter lists parse blur and the colour functions, and refuse the rest")
 {
     const auto parsed = ParseFilters(SV(u8"blur(4px) blur(3px)"));
     REQUIRE(parsed.HasValue());
@@ -53,8 +54,75 @@ TEST_CASE("effects: filter lists parse blur and refuse what VG cannot draw")
     CHECK(ParseFilters(SV(u8"blur()")).Value()[0].Amount.Value == doctest::Approx(0.0f));
     CHECK_FALSE(ParseFilters(SV(u8"blur(-1px)")).HasValue());
     CHECK_FALSE(ParseFilters(SV(u8"blur(10%)")).HasValue());
-    CHECK_FALSE(ParseFilters(SV(u8"brightness(2)")).HasValue());
-    CHECK_FALSE(ParseFilters(SV(u8"blur(2px) sepia(1)")).HasValue());
+    CHECK_FALSE(ParseFilters(SV(u8"drop-shadow(2px 2px red)")).HasValue());
+    CHECK_FALSE(ParseFilters(SV(u8"blur(2px) url(#f)")).HasValue());
+
+    // Numbers and percentages; nothing is 100%, and a share past 100% stops there.
+    const auto one = [](const char8_t* text) { return ParseFilters(SV(text)).Value()[0]; };
+    CHECK(one(u8"grayscale(1)").Kind == FilterKind::Grayscale);
+    CHECK(one(u8"grayscale(50%)").Number == doctest::Approx(0.5f));
+    CHECK(one(u8"grayscale()").Number == doctest::Approx(1.0f));
+    CHECK(one(u8"grayscale(250%)").Number == doctest::Approx(1.0f));
+    CHECK(one(u8"brightness(2)").Number == doctest::Approx(2.0f)); // a factor, not a share
+    CHECK(one(u8"saturate(300%)").Number == doctest::Approx(3.0f));
+    CHECK(one(u8"opacity(0.25)").Kind == FilterKind::Opacity);
+    CHECK(one(u8"hue-rotate(90deg)").Number == doctest::Approx(90.0f));
+    CHECK(one(u8"hue-rotate(0.5turn)").Number == doctest::Approx(180.0f));
+    CHECK(one(u8"hue-rotate(-45deg)").Number == doctest::Approx(-45.0f));
+    CHECK(one(u8"hue-rotate()").Number == doctest::Approx(0.0f));
+    CHECK(ParseFilters(SV(u8"blur(2px) sepia(1) contrast(1.2) invert(0)")).Value().Size() == 4u);
+    CHECK_FALSE(ParseFilters(SV(u8"grayscale(-1)")).HasValue());
+    CHECK_FALSE(ParseFilters(SV(u8"brightness(2px)")).HasValue());
+    CHECK_FALSE(ParseFilters(SV(u8"hue-rotate(90)")).HasValue()); // an angle needs its unit
+
+    // backdrop-filter blurs only: a colour function there is refused, not quietly dropped.
+    StyleValue backdrop;
+    CHECK(ParseStyleValue(StyleGrammar::BackdropFilters, SV(u8"blur(4px)"), backdrop));
+    CHECK_FALSE(ParseStyleValue(StyleGrammar::BackdropFilters, SV(u8"grayscale(1)"), backdrop));
+}
+
+TEST_CASE("effects: colour filters interpolate from their identity")
+{
+    StyleValue none, grey, turned;
+    REQUIRE(ParseStyleValue(StyleGrammar::Filters, SV(u8"none"), none));
+    REQUIRE(ParseStyleValue(StyleGrammar::Filters, SV(u8"grayscale(1) brightness(0.5)"), grey));
+    const StyleValue half = InterpolateStyleValue(none, grey, 0.5f);
+    REQUIRE(half.Filters.Size() == 2u);
+    CHECK(half.Filters[0].Number == doctest::Approx(0.5f));  // from grayscale(0)
+    CHECK(half.Filters[1].Number == doctest::Approx(0.75f)); // from brightness(1)
+    REQUIRE(ParseStyleValue(StyleGrammar::Filters, SV(u8"hue-rotate(-90deg)"), turned));
+    CHECK(InterpolateStyleValue(none, turned, 0.5f).Filters[0].Number == doctest::Approx(-45.0f)); // may turn back
+    CHECK(InterpolateStyleValue(none, grey, -0.5f).Filters[0].Number == doctest::Approx(0.0f));    // never below 0
+}
+
+TEST_CASE("effects: the colour functions fold into the box's matrix in order, opacity() into its opacity")
+{
+    auto w = Box(u8"card");
+    Apply(*w.Get(), u8"card { filter: brightness(0.5) invert(1) opacity(50%) blur(2px) opacity(0.5); }");
+    const NodeBox& box = w->GetBox();
+    CHECK(box.FilterColor == vg::VGColorMatrix::Brightness(0.5f).Then(vg::VGColorMatrix::Invert(1.0f)));
+    CHECK(box.FilterOpacity == doctest::Approx(0.25f));
+    CHECK(box.FilterBlur == doctest::Approx(2.0f));
+    CHECK(box.NeedsLayer());
+
+    Apply(*w.Get(), u8"card { filter: grayscale(0) brightness(1); }"); // all identities
+    CHECK(w->GetBox().FilterColor.IsIdentity());
+    CHECK_FALSE(w->GetBox().NeedsLayer());
+    Apply(*w.Get(), u8"card { filter: opacity(0.5); }"); // alone, still a layer: the subtree fades as one
+    CHECK(w->GetBox().NeedsLayer());
+}
+
+TEST_CASE("effects: a colour filter draws the node through a layer carrying its matrix")
+{
+    auto card = Box(u8"card");
+    Apply(*card.Get(), u8"card { background-color: red; filter: grayscale(100%) opacity(0.5); }");
+    card->SetAlpha(0.5f);
+    vg::VGContext canvas;
+    DrawWith(*card.Get(), canvas);
+    REQUIRE(canvas.GetBatch().layers.Size() == 1u);
+    const vg::VGLayer& layer = canvas.GetBatch().layers[0];
+    CHECK(layer.color == vg::VGColorMatrix::Grayscale(1.0f));
+    CHECK(layer.opacity == doctest::Approx(0.25f)); // the node's alpha times opacity()
 }
 
 TEST_CASE("effects: filters interpolate, from none through blur(0)")

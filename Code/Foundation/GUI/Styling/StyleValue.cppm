@@ -262,29 +262,91 @@ export namespace foundation::gui
 
     // === Filters ===
 
-    /// The filter functions the GUI draws through VG's layers. Only a Gaussian blur exists;
-    /// others (brightness, drop-shadow, ...) need a colour pass VG does not have, so a list
-    /// naming one does not parse.
+    /// The filter functions the GUI draws through VG's layers: a Gaussian blur, and CSS's colour
+    /// functions, which fold into one colour matrix (vg::VGColorMatrix) and the layer's opacity.
     enum class FilterKind : u8
     {
-        Blur, // Amount: the Gaussian's standard deviation, a length
+        Blur,       // Amount: the Gaussian's standard deviation, a length
+        Brightness, // Number: a factor on the colour
+        Contrast,   // Number: 0 mid grey, 1 unchanged
+        Grayscale,  // Number: 0 unchanged, 1 grey
+        HueRotate,  // Number: degrees
+        Invert,     // Number: 0 unchanged, 1 inverted
+        Opacity,    // Number: a factor on the alpha
+        Saturate,   // Number: 0 grey, 1 unchanged
+        Sepia,      // Number: 0 unchanged, 1 sepia
     };
 
     struct FilterFunction
     {
         FilterKind Kind = FilterKind::Blur;
-        LengthValue Amount{};
+        LengthValue Amount{}; ///< blur's
+        f32 Number = 0.0f;    ///< every other function's
 
         [[nodiscard]] bool operator==(const FilterFunction& o) const noexcept
         {
-            return Kind == o.Kind && Amount == o.Amount;
+            return Kind == o.Kind && Amount == o.Amount && Number == o.Number;
+        }
+
+        /// The function that changes nothing, for a transition to or from a list without it.
+        [[nodiscard]] static FilterFunction Identity(FilterKind kind) noexcept
+        {
+            FilterFunction f;
+            f.Kind = kind;
+            const bool factor = kind == FilterKind::Brightness || kind == FilterKind::Contrast ||
+                                kind == FilterKind::Opacity || kind == FilterKind::Saturate;
+            f.Number = factor ? 1.0f : 0.0f;
+            return f;
         }
     };
 
-    /// Parses `filter` and `backdrop-filter`: `none` (an empty list), or functions separated by
-    /// spaces. The only function is `blur(<length>)`; a missing length means 0 and a negative
-    /// one is invalid.
-    [[nodiscard]] inline Optional<Array<FilterFunction>> ParseFilters(core::StringView value)
+    namespace detail
+    {
+        struct FilterName
+        {
+            const char8_t* Name;
+            FilterKind Kind;
+        };
+
+        inline constexpr FilterName kColorFilters[] = {
+            {u8"brightness", FilterKind::Brightness}, {u8"contrast", FilterKind::Contrast},
+            {u8"grayscale", FilterKind::Grayscale},   {u8"hue-rotate", FilterKind::HueRotate},
+            {u8"invert", FilterKind::Invert},         {u8"opacity", FilterKind::Opacity},
+            {u8"saturate", FilterKind::Saturate},     {u8"sepia", FilterKind::Sepia},
+        };
+
+        /// A colour function's argument: a number or a percentage, never negative; nothing gives
+        /// 1. Those whose amount is a share of an effect stop at 100%, as CSS clamps them.
+        [[nodiscard]] inline Optional<f32> ParseFilterAmount(core::StringView arguments, FilterKind kind)
+        {
+            core::StringView v = Trim(arguments);
+            if (v.Size() == 0)
+                return 1.0f;
+            f32 scale = 1.0f;
+            if (v[v.Size() - 1] == u8'%')
+            {
+                v = v.SubStr(0, v.Size() - 1);
+                scale = 0.01f;
+            }
+            // A plain number only: ParseLength would read past a unit.
+            if (v.Size() == 0 || !(IsDigit(v[v.Size() - 1]) || v[v.Size() - 1] == u8'.'))
+                return {};
+            const Optional<f32> n = ParseLength(v);
+            if (!n.HasValue() || n.Value() < 0.0f)
+                return {};
+            const f32 amount = n.Value() * scale;
+            const bool share = kind == FilterKind::Grayscale || kind == FilterKind::Invert ||
+                               kind == FilterKind::Opacity || kind == FilterKind::Sepia;
+            return share ? Min(amount, 1.0f) : amount;
+        }
+    }
+
+    /// Parses `filter` (and with `colour` false, `backdrop-filter`, which blurs only): `none`
+    /// (an empty list), or functions separated by spaces. `blur(<length>)`, where a missing
+    /// length means 0 and a negative one or a percentage is invalid; `hue-rotate(<angle>)`, 0 when
+    /// missing; the other colour functions take a number or percentage (see ParseFilterAmount).
+    /// An unknown function makes the whole list invalid.
+    [[nodiscard]] inline Optional<Array<FilterFunction>> ParseFilters(core::StringView value, bool colour = true)
     {
         Array<FilterFunction> filters;
         if (Trim(value) == core::StringView(u8"none"))
@@ -308,10 +370,34 @@ export namespace foundation::gui
                         return {};
                     f.Amount = amount.Value();
                 }
+                filters.PushBack(f);
+                continue;
+            }
+            bool known = false;
+            for (const detail::FilterName& entry : detail::kColorFilters)
+                if (name == core::StringView(entry.Name))
+                {
+                    f.Kind = entry.Kind;
+                    known = true;
+                }
+            if (!known || !colour)
+                return {};
+            if (f.Kind == FilterKind::HueRotate)
+            {
+                if (Trim(arguments).Size() != 0)
+                {
+                    const Optional<f32> radians = ParseAngle(arguments);
+                    if (!radians.HasValue())
+                        return {};
+                    f.Number = radians.Value() * (180.0f / 3.14159265358979f);
+                }
             }
             else
             {
-                return {};
+                const Optional<f32> amount = detail::ParseFilterAmount(arguments, f.Kind);
+                if (!amount.HasValue())
+                    return {};
+                f.Number = amount.Value();
             }
             filters.PushBack(f);
         }

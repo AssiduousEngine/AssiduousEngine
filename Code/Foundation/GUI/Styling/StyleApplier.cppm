@@ -742,6 +742,26 @@ export namespace foundation::gui
             };
             box.FilterBlur = blurOf(u8"filter");
             box.BackdropBlur = blurOf(u8"backdrop-filter");
+            // The colour functions, in their order, as one matrix: a blur commutes with them, so
+            // where it stands in the list does not matter. opacity() is the layer's opacity.
+            box.FilterColor = vg::VGColorMatrix{};
+            box.FilterOpacity = 1.0f;
+            if (const StyleValue* filters = style.Value(u8"filter"))
+                for (const FilterFunction& f : filters->Filters)
+                {
+                    switch (f.Kind)
+                    {
+                    case FilterKind::Blur: break;
+                    case FilterKind::Opacity: box.FilterOpacity *= f.Number; break;
+                    case FilterKind::Brightness: box.FilterColor = box.FilterColor.Then(vg::VGColorMatrix::Brightness(f.Number)); break;
+                    case FilterKind::Contrast: box.FilterColor = box.FilterColor.Then(vg::VGColorMatrix::Contrast(f.Number)); break;
+                    case FilterKind::Grayscale: box.FilterColor = box.FilterColor.Then(vg::VGColorMatrix::Grayscale(f.Number)); break;
+                    case FilterKind::HueRotate: box.FilterColor = box.FilterColor.Then(vg::VGColorMatrix::HueRotate(f.Number)); break;
+                    case FilterKind::Invert: box.FilterColor = box.FilterColor.Then(vg::VGColorMatrix::Invert(f.Number)); break;
+                    case FilterKind::Saturate: box.FilterColor = box.FilterColor.Then(vg::VGColorMatrix::Saturate(f.Number)); break;
+                    case FilterKind::Sepia: box.FilterColor = box.FilterColor.Then(vg::VGColorMatrix::Sepia(f.Number)); break;
+                    }
+                }
             if (const StyleValue* blend = style.Value(u8"mix-blend-mode"))
                 box.BlendMode = BlendModeOf(blend->Keyword.AsView());
             // Text effects: each one the sheet sets (including none) replaces the inherited one.

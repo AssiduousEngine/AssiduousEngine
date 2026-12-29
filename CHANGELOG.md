@@ -9,6 +9,12 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Added
 
+- GUI: `filter` takes CSS's colour functions beside `blur()`: `grayscale()`, `sepia()`,
+  `saturate()`, `hue-rotate()`, `invert()`, `brightness()`, `contrast()` and `opacity()`, each a
+  number or percentage (an angle for `hue-rotate()`), in any order and number, and they
+  transition. They apply to the node and its children as one picture, as a blur does. A chain is
+  clamped once at its end, where a browser clamps after each step. `backdrop-filter` still takes
+  `blur()` only.
 - Samples: the Shader Gallery has a twelfth lesson, Cloak, a distortion surface on the knot, in a
   bay that shows the other ways to distort beside it: a heat haze sprite over a vent, a swirl
   sprite on a tiled panel and a shock ring particle effect across the floor.

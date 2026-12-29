@@ -723,7 +723,8 @@ export namespace foundation::gui
                 ctx.PopOpacity();
             }
             if (layered)
-                ctx.VG().PushLayer(m_alpha, m_box.BlendMode, m_box.FilterBlur * ctx.DeviceScale());
+                ctx.VG().PushLayer(m_alpha * m_box.FilterOpacity, m_box.BlendMode, m_box.FilterBlur * ctx.DeviceScale(),
+                                   m_box.FilterColor);
             else if (pushedOpacity)
                 ctx.PushOpacity(m_alpha);
 

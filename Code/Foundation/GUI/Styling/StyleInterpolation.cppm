@@ -283,8 +283,8 @@ export namespace foundation::gui
         }
 
         // Filter lists: the shorter list is padded with the other's functions at their identity
-        // (blur(0)), then they interpolate function by function. Lists with different functions
-        // switch.
+        // (blur(0), grayscale(0), brightness(1) and so on), then they interpolate function by
+        // function. Lists with different functions switch.
         [[nodiscard]] inline bool MixFilters(const Array<FilterFunction>& a, const Array<FilterFunction>& b, f32 t,
                                              Array<FilterFunction>& out, const StyleInterpolationContext* ctx)
         {
@@ -292,14 +292,17 @@ export namespace foundation::gui
             out.Clear();
             for (usize i = 0; i < n; ++i)
             {
-                FilterFunction from = i < a.Size() ? a[i] : FilterFunction{b[i].Kind, LengthValue{}};
-                FilterFunction to = i < b.Size() ? b[i] : FilterFunction{a[i].Kind, LengthValue{}};
+                const FilterFunction from = i < a.Size() ? a[i] : FilterFunction::Identity(b[i].Kind);
+                const FilterFunction to = i < b.Size() ? b[i] : FilterFunction::Identity(a[i].Kind);
                 if (from.Kind != to.Kind)
                     return false;
                 FilterFunction mixed{from.Kind, LengthValue{}};
                 if (!MixLength(from.Amount, to.Amount, t, mixed.Amount, ctx))
                     return false;
                 mixed.Amount.Value = Max(0.0f, mixed.Amount.Value); // clamp, since an overshooting easing can go negative
+                mixed.Number = Mix(from.Number, to.Number, t);
+                if (mixed.Kind != FilterKind::HueRotate) // the one that may turn either way
+                    mixed.Number = Max(0.0f, mixed.Number);
                 out.PushBack(mixed);
             }
             return true;

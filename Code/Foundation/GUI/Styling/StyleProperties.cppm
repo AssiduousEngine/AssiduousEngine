@@ -68,6 +68,7 @@ export namespace foundation::gui
         Origin,
         Layers,
         Filters,
+        BackdropFilters, ///< a Filters value of blurs only
         TextOutline, ///< `<width> [color]`, a Shadows value (the width as the spread)
         TextGlow,    ///< `<radius> [color]`, a Shadows value (the radius as the blur)
         Text, ///< kept as written (font-family, transition, animation)
@@ -167,7 +168,7 @@ export namespace foundation::gui
             {u8"text-shadow", StyleGrammar::Shadows},
             {u8"text-outline", StyleGrammar::TextOutline},
             {u8"text-glow", StyleGrammar::TextGlow},
-            {u8"backdrop-filter", StyleGrammar::Filters, u8"none"},
+            {u8"backdrop-filter", StyleGrammar::BackdropFilters, u8"none"},
             {u8"mix-blend-mode", StyleGrammar::Keyword, u8"normal"},
             // Layout: the node's box, out of flow, how it lays out
             // its children, and how its container places it.
@@ -336,7 +337,8 @@ export namespace foundation::gui
             }
             return false;
         case StyleGrammar::Filters:
-            if (Optional<Array<FilterFunction>> f = ParseFilters(v); f.HasValue())
+        case StyleGrammar::BackdropFilters:
+            if (Optional<Array<FilterFunction>> f = ParseFilters(v, grammar == StyleGrammar::Filters); f.HasValue())
             {
                 out.Kind = StyleValueKind::Filters;
                 out.Filters = Move(f.Value());

@@ -63,6 +63,7 @@ export namespace foundation::gui
         case StyleGrammar::Origin:
         case StyleGrammar::Layers:
         case StyleGrammar::Filters:
+        case StyleGrammar::BackdropFilters:
         case StyleGrammar::TextOutline:
         case StyleGrammar::TextGlow:
             return true;
