@@ -54,7 +54,6 @@ TEST_CASE("effects: filter lists parse blur and the colour functions, and refuse
     CHECK(ParseFilters(SV(u8"blur()")).Value()[0].Amount.Value == doctest::Approx(0.0f));
     CHECK_FALSE(ParseFilters(SV(u8"blur(-1px)")).HasValue());
     CHECK_FALSE(ParseFilters(SV(u8"blur(10%)")).HasValue());
-    CHECK_FALSE(ParseFilters(SV(u8"drop-shadow(2px 2px red)")).HasValue());
     CHECK_FALSE(ParseFilters(SV(u8"blur(2px) url(#f)")).HasValue());
 
     // Numbers and percentages; nothing is 100%, and a share past 100% stops there.
@@ -79,6 +78,78 @@ TEST_CASE("effects: filter lists parse blur and the colour functions, and refuse
     StyleValue backdrop;
     CHECK(ParseStyleValue(StyleGrammar::BackdropFilters, SV(u8"blur(4px)"), backdrop));
     CHECK_FALSE(ParseStyleValue(StyleGrammar::BackdropFilters, SV(u8"grayscale(1)"), backdrop));
+    CHECK_FALSE(ParseStyleValue(StyleGrammar::BackdropFilters, SV(u8"drop-shadow(1px 1px red)"), backdrop));
+}
+
+TEST_CASE("effects: drop-shadow parses as one shadow, without spread or inset")
+{
+    const auto parsed = ParseFilters(SV(u8"drop-shadow(2px 3px 4px red)"));
+    REQUIRE(parsed.HasValue());
+    const FilterFunction& f = parsed.Value()[0];
+    CHECK(f.Kind == FilterKind::DropShadow);
+    CHECK(f.Shadow.OffsetX.Value == doctest::Approx(2.0f));
+    CHECK(f.Shadow.OffsetY.Value == doctest::Approx(3.0f));
+    CHECK(f.Shadow.Blur.Value == doctest::Approx(4.0f));
+    CHECK(f.Shadow.ShadowColor.r == doctest::Approx(1.0f));
+    CHECK(ParseFilters(SV(u8"drop-shadow(rgba(0,0,0,0.5) 1px 1px)")).HasValue()); // the colour first
+    CHECK(ParseFilters(SV(u8"drop-shadow(1px 1px) grayscale(1)")).Value().Size() == 2u);
+    CHECK_FALSE(ParseFilters(SV(u8"drop-shadow(1px)")).HasValue());
+    CHECK_FALSE(ParseFilters(SV(u8"drop-shadow(1px 1px 2px 3px)")).HasValue()); // a spread
+    CHECK_FALSE(ParseFilters(SV(u8"drop-shadow(inset 1px 1px)")).HasValue());
+    CHECK_FALSE(ParseFilters(SV(u8"drop-shadow(1px 1px -2px)")).HasValue());
+    CHECK_FALSE(ParseFilters(SV(u8"drop-shadow(1px 1px, 2px 2px)")).HasValue());
+
+    // From none, a shadow grows from a transparent one in place.
+    StyleValue none, shadow;
+    REQUIRE(ParseStyleValue(StyleGrammar::Filters, SV(u8"none"), none));
+    REQUIRE(ParseStyleValue(StyleGrammar::Filters, SV(u8"drop-shadow(4px 8px 2px black)"), shadow));
+    const StyleValue half = InterpolateStyleValue(none, shadow, 0.5f);
+    REQUIRE(half.Filters.Size() == 1u);
+    CHECK(half.Filters[0].Shadow.OffsetY.Value == doctest::Approx(4.0f));
+    CHECK(half.Filters[0].Shadow.Blur.Value == doctest::Approx(1.0f));
+    CHECK(half.Filters[0].Shadow.ShadowColor.a == doctest::Approx(0.5f));
+}
+
+TEST_CASE("effects: a drop shadow is the box's, and a colour function after it filters its colour")
+{
+    auto w = Box(u8"card");
+    Apply(*w.Get(), u8"card { filter: drop-shadow(2px 3px 4px red); }");
+    const vg::VGDropShadow& shadow = w->GetBox().FilterShadow;
+    CHECK(shadow.offset.x == doctest::Approx(2.0f));
+    CHECK(shadow.offset.y == doctest::Approx(3.0f));
+    CHECK(shadow.blur == doctest::Approx(4.0f)); // a standard deviation, as blur()'s
+    CHECK(shadow.color.r == doctest::Approx(1.0f));
+    CHECK(w->GetBox().NeedsLayer());
+
+    // Before the shadow, a filter changes the picture the shadow is cut from, not its colour;
+    // after it, the shadow's colour too.
+    Apply(*w.Get(), u8"card { filter: invert(1) drop-shadow(1px 1px red); }");
+    CHECK(w->GetBox().FilterShadow.color.r == doctest::Approx(1.0f));
+    CHECK(w->GetBox().FilterColor == vg::VGColorMatrix::Invert(1.0f));
+    Apply(*w.Get(), u8"card { filter: drop-shadow(1px 1px red) invert(1); }");
+    CHECK(w->GetBox().FilterShadow.color.r == doctest::Approx(0.0f));
+    CHECK(w->GetBox().FilterShadow.color.g == doctest::Approx(1.0f));
+    CHECK(w->GetBox().FilterColor == vg::VGColorMatrix::Invert(1.0f));
+
+    Apply(*w.Get(), u8"card { filter: none; }");
+    CHECK(w->GetBox().FilterShadow.IsNone());
+}
+
+TEST_CASE("effects: a drop shadow draws with the layer in device pixels, and reaches the node's ink")
+{
+    auto root = core::MakeRef<SceneRoot>(core::DefaultAllocator(), core::MakeRef<GUIContext>(core::DefaultAllocator()));
+    root->SetDisplayScale(2.0f);
+    auto card = Box(u8"card");
+    root->AddChild(card.Get());
+    Apply(*card.Get(), u8"card { background-color: white; filter: drop-shadow(10px 0 2px black); }");
+    vg::VGContext canvas;
+    DrawWith(*root.Get(), canvas);
+    REQUIRE(canvas.GetBatch().layers.Size() == 1u);
+    const vg::VGDropShadow& shadow = canvas.GetBatch().layers[0].shadow;
+    CHECK(shadow.offset.x == doctest::Approx(20.0f));
+    CHECK(shadow.blur == doctest::Approx(4.0f));
+    const Rect ink = card->GetSubtreeInk();
+    CHECK(ink.x + ink.width == doctest::Approx(100.0f + 10.0f + 6.0f)); // moved, then three sigmas
 }
 
 TEST_CASE("effects: colour filters interpolate from their identity")

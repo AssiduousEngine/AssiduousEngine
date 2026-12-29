@@ -190,6 +190,8 @@ export namespace foundation::gui
         /// filter's colour functions, in order, as one matrix: the node and its subtree as one picture.
         vg::VGColorMatrix FilterColor{};
         f32 FilterOpacity = 1.0f; ///< filter: opacity(), a factor on the layer's opacity
+        /// filter: drop-shadow(), in logical units: drawn under the node's filtered picture.
+        vg::VGDropShadow FilterShadow{};
         vg::VGBlendMode BlendMode = vg::VGBlendMode::Normal; ///< mix-blend-mode: how the node composites
         /// text-shadow, text-outline, text-glow: drawn under the text of this node and its children,
         /// inherited through the VG state as CSS's text-shadow is. Each effect the node sets
@@ -230,7 +232,7 @@ export namespace foundation::gui
         /// the node and its subtree as one picture.
         [[nodiscard]] bool NeedsLayer() const noexcept
         {
-            return FilterBlur > 0.0f || !FilterColor.IsIdentity() || FilterOpacity < 1.0f ||
+            return FilterBlur > 0.0f || !FilterColor.IsIdentity() || FilterOpacity < 1.0f || !FilterShadow.IsNone() ||
                    BlendMode != vg::VGBlendMode::Normal;
         }
 

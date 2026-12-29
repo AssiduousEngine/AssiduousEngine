@@ -77,6 +77,17 @@ export namespace foundation::vg
 
         [[nodiscard]] bool IsIdentity() const noexcept { return *this == VGColorMatrix{}; }
 
+        /// `color` through the matrix, clamped, as vg_color.ps does to an unpremultiplied pixel.
+        [[nodiscard]] Color Apply(Color color) const noexcept
+        {
+            const auto row = [&](i32 r)
+            {
+                const f32 v = rows[r][0] * color.r + rows[r][1] * color.g + rows[r][2] * color.b + rows[r][3];
+                return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+            };
+            return Color{row(0), row(1), row(2), color.a};
+        }
+
         /// This step, then `next`: next's matrix times this one.
         [[nodiscard]] VGColorMatrix Then(const VGColorMatrix& next) const noexcept
         {

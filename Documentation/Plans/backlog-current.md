@@ -370,13 +370,6 @@
   on showed nothing, nor did the build before it. That session's log was overwritten. If it comes
   back: keep the log (validation is on in Debug), pause, and capture the editor and the Game tab.
 
-### The GUI's filters: drop-shadow (UI survey 2026-10-14; reframed 2026-10-28)
-
-`filter` takes `blur()` and the colour functions (2026-12-29); what is still open is
-`drop-shadow()`, a content-shaped glow: a blurred, tinted copy of what a node draws, under it. It
-needs a layer drawn twice, sharp and blurred. A box's glow is already a `box-shadow` with no
-offset. `backdrop-filter` takes `blur()` alone.
-
 ### Scripts
 
 - **A component's `EntityRef` properties are not on the script surface** (found building

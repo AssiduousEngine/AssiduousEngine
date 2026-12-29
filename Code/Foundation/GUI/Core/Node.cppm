@@ -723,8 +723,14 @@ export namespace foundation::gui
                 ctx.PopOpacity();
             }
             if (layered)
+            {
+                // The drop shadow in device pixels, as the blur.
+                vg::VGDropShadow shadow = m_box.FilterShadow;
+                shadow.offset = core::Float2{shadow.offset.x * ctx.DeviceScale(), shadow.offset.y * ctx.DeviceScale()};
+                shadow.blur *= ctx.DeviceScale();
                 ctx.VG().PushLayer(m_alpha * m_box.FilterOpacity, m_box.BlendMode, m_box.FilterBlur * ctx.DeviceScale(),
-                                   m_box.FilterColor);
+                                   m_box.FilterColor, shadow);
+            }
             else if (pushedOpacity)
                 ctx.PushOpacity(m_alpha);
 
@@ -886,9 +892,9 @@ export namespace foundation::gui
             return ink;
         }
         /// Returns what the node and its subtree draw, in its own space: its ink and its shown
-        /// children's ink (within its box when it clips them), grown by its filter's blur. It is
-        /// cached until the node or something in it invalidates, which reaches every ancestor of
-        /// what changed.
+        /// children's ink (within its box when it clips them), grown by its filter's blur and drop
+        /// shadow. It is cached until the node or something in it invalidates, which reaches every
+        /// ancestor of what changed.
         [[nodiscard]] const Rect& GetSubtreeInk() const
         {
             if (m_subtreeInkValid)
@@ -914,6 +920,14 @@ export namespace foundation::gui
             {
                 const f32 reach = 3.0f * m_box.FilterBlur; // a sigma
                 ink = Rect{ink.x - reach, ink.y - reach, ink.width + 2.0f * reach, ink.height + 2.0f * reach};
+            }
+            if (!m_box.FilterShadow.IsNone())
+            {
+                // The drop shadow: the picture moved by its offset and spread by its blur.
+                const vg::VGDropShadow& shadow = m_box.FilterShadow;
+                const f32 reach = 3.0f * shadow.blur;
+                ink = Rect::Union(ink, Rect{ink.x + shadow.offset.x - reach, ink.y + shadow.offset.y - reach,
+                                            ink.width + 2.0f * reach, ink.height + 2.0f * reach});
             }
             m_subtreeInk = ink;
             m_subtreeInkValid = true;

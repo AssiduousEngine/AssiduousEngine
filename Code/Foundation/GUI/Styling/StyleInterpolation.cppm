@@ -301,6 +301,15 @@ export namespace foundation::gui
                     return false;
                 mixed.Amount.Value = Max(0.0f, mixed.Amount.Value); // clamp, since an overshooting easing can go negative
                 mixed.Number = Mix(from.Number, to.Number, t);
+                if (mixed.Kind == FilterKind::DropShadow)
+                {
+                    if (!MixLength(from.Shadow.OffsetX, to.Shadow.OffsetX, t, mixed.Shadow.OffsetX, ctx) ||
+                        !MixLength(from.Shadow.OffsetY, to.Shadow.OffsetY, t, mixed.Shadow.OffsetY, ctx) ||
+                        !MixLength(from.Shadow.Blur, to.Shadow.Blur, t, mixed.Shadow.Blur, ctx))
+                        return false;
+                    mixed.Shadow.Blur.Value = Max(0.0f, mixed.Shadow.Blur.Value);
+                    mixed.Shadow.ShadowColor = MixColor(from.Shadow.ShadowColor, to.Shadow.ShadowColor, t);
+                }
                 if (mixed.Kind != FilterKind::HueRotate) // the one that may turn either way
                     mixed.Number = Max(0.0f, mixed.Number);
                 out.PushBack(mixed);

@@ -275,17 +275,19 @@ export namespace foundation::gui
         Opacity,    // Number: a factor on the alpha
         Saturate,   // Number: 0 grey, 1 unchanged
         Sepia,      // Number: 0 unchanged, 1 sepia
+        DropShadow, // Shadow: its offset, its blur (a standard deviation, as blur()'s) and colour
     };
 
     struct FilterFunction
     {
         FilterKind Kind = FilterKind::Blur;
         LengthValue Amount{}; ///< blur's
-        f32 Number = 0.0f;    ///< every other function's
+        f32 Number = 0.0f;    ///< the colour functions'
+        ShadowValue Shadow{}; ///< drop-shadow's (no spread, never inset)
 
         [[nodiscard]] bool operator==(const FilterFunction& o) const noexcept
         {
-            return Kind == o.Kind && Amount == o.Amount && Number == o.Number;
+            return Kind == o.Kind && Amount == o.Amount && Number == o.Number && Shadow == o.Shadow;
         }
 
         /// The function that changes nothing, for a transition to or from a list without it.
@@ -296,6 +298,7 @@ export namespace foundation::gui
             const bool factor = kind == FilterKind::Brightness || kind == FilterKind::Contrast ||
                                 kind == FilterKind::Opacity || kind == FilterKind::Saturate;
             f.Number = factor ? 1.0f : 0.0f;
+            f.Shadow.ShadowColor = Color{0.0f, 0.0f, 0.0f, 0.0f}; // drop-shadow's: transparent, no offset
             return f;
         }
     };
@@ -344,8 +347,9 @@ export namespace foundation::gui
     /// Parses `filter` (and with `colour` false, `backdrop-filter`, which blurs only): `none`
     /// (an empty list), or functions separated by spaces. `blur(<length>)`, where a missing
     /// length means 0 and a negative one or a percentage is invalid; `hue-rotate(<angle>)`, 0 when
-    /// missing; the other colour functions take a number or percentage (see ParseFilterAmount).
-    /// An unknown function makes the whole list invalid.
+    /// missing; the other colour functions take a number or percentage (see ParseFilterAmount);
+    /// `drop-shadow(<x> <y> [blur] [color])`, the colour first or last, read as box-shadow reads
+    /// one shadow but with no spread or inset. An unknown function makes the whole list invalid.
     [[nodiscard]] inline Optional<Array<FilterFunction>> ParseFilters(core::StringView value, bool colour = true)
     {
         Array<FilterFunction> filters;
@@ -370,6 +374,20 @@ export namespace foundation::gui
                         return {};
                     f.Amount = amount.Value();
                 }
+                filters.PushBack(f);
+                continue;
+            }
+            if (name == core::StringView(u8"drop-shadow"))
+            {
+                if (!colour)
+                    return {};
+                f.Kind = FilterKind::DropShadow;
+                const Optional<Array<ShadowValue>> shadows = ParseShadows(arguments);
+                if (!shadows.HasValue() || shadows.Value().Size() != 1)
+                    return {};
+                f.Shadow = shadows.Value()[0];
+                if (f.Shadow.Inset || f.Shadow.Spread.Value != 0.0f)
+                    return {};
                 filters.PushBack(f);
                 continue;
             }

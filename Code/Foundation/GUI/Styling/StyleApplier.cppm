@@ -222,6 +222,24 @@ export namespace foundation::gui
                 return GridTrack{l.Value(), l.Value(), 0.0f};
             return {};
         }
+        // A filter function's colour matrix: the identity for those that are not one.
+        [[nodiscard]] inline vg::VGColorMatrix ColorMatrixOf(const FilterFunction& f) noexcept
+        {
+            switch (f.Kind)
+            {
+            case FilterKind::Brightness: return vg::VGColorMatrix::Brightness(f.Number);
+            case FilterKind::Contrast: return vg::VGColorMatrix::Contrast(f.Number);
+            case FilterKind::Grayscale: return vg::VGColorMatrix::Grayscale(f.Number);
+            case FilterKind::HueRotate: return vg::VGColorMatrix::HueRotate(f.Number);
+            case FilterKind::Invert: return vg::VGColorMatrix::Invert(f.Number);
+            case FilterKind::Saturate: return vg::VGColorMatrix::Saturate(f.Number);
+            case FilterKind::Sepia: return vg::VGColorMatrix::Sepia(f.Number);
+            case FilterKind::Blur:
+            case FilterKind::Opacity:
+            case FilterKind::DropShadow: break;
+            }
+            return vg::VGColorMatrix{};
+        }
         // aspect-ratio: `auto` (0, none), a number (`1.5`), or a width over a height (`16 / 9`).
         // Nothing for a ratio that is not positive.
         [[nodiscard]] inline Optional<f32> ParseAspectRatio(core::StringView text)
@@ -743,25 +761,35 @@ export namespace foundation::gui
             box.FilterBlur = blurOf(u8"filter");
             box.BackdropBlur = blurOf(u8"backdrop-filter");
             // The colour functions, in their order, as one matrix: a blur commutes with them, so
-            // where it stands in the list does not matter. opacity() is the layer's opacity.
+            // where it stands in the list does not matter. opacity() is the layer's opacity. The
+            // first drop-shadow() is drawn under the filtered picture; the colour functions after
+            // it filter its colour too, as they filter the shadow in CSS (later drop shadows are
+            // not drawn).
             box.FilterColor = vg::VGColorMatrix{};
             box.FilterOpacity = 1.0f;
+            box.FilterShadow = vg::VGDropShadow{};
+            bool shadowed = false;
+            vg::VGColorMatrix afterShadow{};
             if (const StyleValue* filters = style.Value(u8"filter"))
                 for (const FilterFunction& f : filters->Filters)
                 {
-                    switch (f.Kind)
+                    if (f.Kind == FilterKind::Opacity)
+                        box.FilterOpacity *= f.Number;
+                    else if (f.Kind == FilterKind::DropShadow && !shadowed)
                     {
-                    case FilterKind::Blur: break;
-                    case FilterKind::Opacity: box.FilterOpacity *= f.Number; break;
-                    case FilterKind::Brightness: box.FilterColor = box.FilterColor.Then(vg::VGColorMatrix::Brightness(f.Number)); break;
-                    case FilterKind::Contrast: box.FilterColor = box.FilterColor.Then(vg::VGColorMatrix::Contrast(f.Number)); break;
-                    case FilterKind::Grayscale: box.FilterColor = box.FilterColor.Then(vg::VGColorMatrix::Grayscale(f.Number)); break;
-                    case FilterKind::HueRotate: box.FilterColor = box.FilterColor.Then(vg::VGColorMatrix::HueRotate(f.Number)); break;
-                    case FilterKind::Invert: box.FilterColor = box.FilterColor.Then(vg::VGColorMatrix::Invert(f.Number)); break;
-                    case FilterKind::Saturate: box.FilterColor = box.FilterColor.Then(vg::VGColorMatrix::Saturate(f.Number)); break;
-                    case FilterKind::Sepia: box.FilterColor = box.FilterColor.Then(vg::VGColorMatrix::Sepia(f.Number)); break;
+                        shadowed = true;
+                        box.FilterShadow.offset = core::Float2{ResolveLengthValue(f.Shadow.OffsetX, lengths),
+                                                               ResolveLengthValue(f.Shadow.OffsetY, lengths)};
+                        box.FilterShadow.blur = ResolveLengthValue(f.Shadow.Blur, lengths);
+                        box.FilterShadow.color = f.Shadow.ShadowColor;
                     }
+                    const vg::VGColorMatrix step = detail::ColorMatrixOf(f);
+                    box.FilterColor = box.FilterColor.Then(step);
+                    if (shadowed)
+                        afterShadow = afterShadow.Then(step);
                 }
+            if (shadowed)
+                box.FilterShadow.color = afterShadow.Apply(box.FilterShadow.color);
             if (const StyleValue* blend = style.Value(u8"mix-blend-mode"))
                 box.BlendMode = BlendModeOf(blend->Keyword.AsView());
             // Text effects: each one the sheet sets (including none) replaces the inherited one.
