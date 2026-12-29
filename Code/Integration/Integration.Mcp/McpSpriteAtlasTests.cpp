@@ -102,8 +102,11 @@ TEST_CASE("integration.mcp: an agent brings in a sprite sheet, authors its clips
     REQUIRE_FALSE(SpriteCall(server, u8"project_create", u8"{\"directory\":\"mcp_sprites\",\"name\":\"Sheets\"}").error);
     REQUIRE_FALSE(SpriteCall(server, u8"project_open", u8"{\"directory\":\"mcp_sprites\"}").error);
     const String source = PathJoin(GetCurrentDirectory().AsView(), u8"mcp_sprites_drop/hero.plist");
-    const SpriteAnswer imported =
-        SpriteCall(server, u8"asset_import", Format(u8"{{\"source\":\"{}\"}}", source.AsView()).AsView());
+    // Built as a value, so the path is escaped: a Windows path's backslashes pasted into JSON text
+    // make it invalid.
+    JsonValue importArguments = JsonValue::MakeObject();
+    importArguments.Set(u8"source", JsonValue::MakeString(source));
+    const SpriteAnswer imported = SpriteCall(server, u8"asset_import", importArguments.ToString().AsView());
     REQUIRE_MESSAGE(!imported.error, imported.text);
     const String guid = imported.value.Get(u8"guid").AsString();
     REQUIRE_FALSE(guid.IsEmpty());
