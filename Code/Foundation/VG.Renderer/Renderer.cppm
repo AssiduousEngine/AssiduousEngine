@@ -436,7 +436,13 @@ export namespace foundation::vg::renderer
                 // A colour filter takes one more, its matrix.
                 layer.color = source.color;
                 layer.colored = m_colorPipeline.IsValid() && !source.color.IsIdentity();
-                const u32 slots = (blurs ? 3u : 1u) + (layer.colored ? 1u : 0u);
+                // A drop shadow one for its tint, and two for its own blur, when it blurs.
+                layer.shadow = source.shadow;
+                layer.shadowed = m_colorPipeline.IsValid() && !source.shadow.IsNone();
+                if (!m_blurPipeline.IsValid())
+                    layer.shadow.blur = 0.0f;
+                const u32 shadowSlots = !layer.shadowed ? 0u : layer.shadow.blur > 0.0f ? 3u : 1u;
+                const u32 slots = (blurs ? 3u : 1u) + (layer.colored ? 1u : 0u) + shadowSlots;
                 const bool slotsRemaining = nextUniformSlot + slots <= static_cast<u32>(MaxUniformSlots);
                 if (!slotsRemaining)
                 {
@@ -456,6 +462,16 @@ export namespace foundation::vg::renderer
                     {
                         layer.blurUniformOffset = nextUniformSlot * static_cast<u32>(UniformSlotSize);
                         nextUniformSlot += 2;
+                    }
+                    if (layer.shadowed)
+                    {
+                        layer.shadowColorUniformOffset = nextUniformSlot * static_cast<u32>(UniformSlotSize);
+                        ++nextUniformSlot;
+                        if (layer.shadow.blur > 0.0f)
+                        {
+                            layer.shadowBlurUniformOffset = nextUniformSlot * static_cast<u32>(UniformSlotSize);
+                            nextUniformSlot += 2;
+                        }
                     }
                 }
             }
@@ -498,31 +514,22 @@ export namespace foundation::vg::renderer
                 WriteBuffer(m_uniformBuffers[static_cast<usize>(frameIndex)], layer.uniformOffset, &uniforms,
                             sizeof(VGUniforms));
                 if (layer.blur > 0.0f || layer.backdropBlur > 0.0f)
-                {
-                    VGBlurUniforms blur;
-                    blur.region[0] = static_cast<f32>(layer.width) / static_cast<f32>(layer.targetWidth);
-                    blur.region[1] = static_cast<f32>(layer.height) / static_cast<f32>(layer.targetHeight);
-                    blur.sigma = Max(layer.blur, layer.backdropBlur);
-                    blur.radius = Ceil(3.0f * blur.sigma);
-                    blur.step[0] = 1.0f / static_cast<f32>(layer.targetWidth); // across
-                    WriteBuffer(m_uniformBuffers[static_cast<usize>(frameIndex)], layer.blurUniformOffset, &blur,
-                                sizeof(VGBlurUniforms));
-                    blur.step[0] = 0.0f;
-                    blur.step[1] = 1.0f / static_cast<f32>(layer.targetHeight); // down
-                    WriteBuffer(m_uniformBuffers[static_cast<usize>(frameIndex)],
-                                layer.blurUniformOffset + static_cast<u32>(UniformSlotSize), &blur,
-                                sizeof(VGBlurUniforms));
-                }
+                    WriteBlurUniforms(frameIndex, layer, Max(layer.blur, layer.backdropBlur), layer.blurUniformOffset);
                 if (layer.colored)
+                    WriteColorUniforms(frameIndex, layer.color, uniforms.blendSpace, layer.colorUniformOffset);
+                if (layer.shadowed)
                 {
-                    VGColorUniforms color;
-                    f32* const rows[3] = {color.red, color.green, color.blue};
-                    for (usize r = 0; r < 3; ++r)
-                        for (usize c = 0; c < 4; ++c)
-                            rows[r][c] = layer.color.rows[r][c];
-                    color.blendSpace = uniforms.blendSpace;
-                    WriteBuffer(m_uniformBuffers[static_cast<usize>(frameIndex)], layer.colorUniformOffset, &color,
-                                sizeof(VGColorUniforms));
+                    // Every pixel the shadow's colour, at the layer's alpha; its own alpha is the
+                    // composite's.
+                    const Color c = layer.shadow.color;
+                    const f32 zero[3][3] = {};
+                    vg::VGColorMatrix tint = vg::VGColorMatrix::FromRows(zero);
+                    tint.rows[0][3] = c.r;
+                    tint.rows[1][3] = c.g;
+                    tint.rows[2][3] = c.b;
+                    WriteColorUniforms(frameIndex, tint, uniforms.blendSpace, layer.shadowColorUniformOffset);
+                    if (layer.shadow.blur > 0.0f)
+                        WriteBlurUniforms(frameIndex, layer, layer.shadow.blur, layer.shadowBlurUniformOffset);
                 }
             }
 
@@ -665,12 +672,12 @@ export namespace foundation::vg::renderer
                 encoder.TransitionTexture(target.color, rhi::ResourceState::RenderTarget,
                                           rhi::ResourceState::ShaderRead);
                 if (layer.blur > 0.0f)
-                    BlurLayer(encoder, frameIndex, layer, targetIndex, targetIndex);
+                    BlurLayer(encoder, frameIndex, layer, targetIndex, targetIndex, layer.blurUniformOffset);
                 if (layer.backdropBlur > 0.0f)
                 {
                     // A blurred copy for the backdrop shapes; the layer itself stays sharp.
                     const i32 copy = AcquireLayerTarget(frameIndex, layer.targetWidth, layer.targetHeight, true);
-                    if (copy >= 0 && BlurLayer(encoder, frameIndex, layer, targetIndex, copy))
+                    if (copy >= 0 && BlurLayer(encoder, frameIndex, layer, targetIndex, copy, layer.blurUniformOffset))
                         layer.backdropTarget = copy;
                 }
                 // The colour filter last: a blur commutes with it, and the backdrop copy is of what
@@ -678,8 +685,20 @@ export namespace foundation::vg::renderer
                 if (layer.colored)
                 {
                     const i32 colored = AcquireLayerTarget(frameIndex, layer.targetWidth, layer.targetHeight, true);
-                    if (colored >= 0 && FilterLayerColor(encoder, layer, targetIndex, colored))
+                    if (colored >= 0 && FilterLayerColor(encoder, layer, targetIndex, colored, layer.colorUniformOffset))
                         targetIndex = colored;
+                }
+                // The drop shadow from the filtered layer, as CSS applies a filter list in order:
+                // tinted into a copy, then blurred there.
+                layer.shadowTarget = -1;
+                if (layer.shadowed)
+                {
+                    const i32 shadow = AcquireLayerTarget(frameIndex, layer.targetWidth, layer.targetHeight, true);
+                    if (shadow >= 0 &&
+                        FilterLayerColor(encoder, layer, targetIndex, shadow, layer.shadowColorUniformOffset) &&
+                        (layer.shadow.blur <= 0.0f ||
+                         BlurLayer(encoder, frameIndex, layer, shadow, shadow, layer.shadowBlurUniformOffset)))
+                        layer.shadowTarget = shadow;
                 }
                 layer.target = targetIndex;
                 ++m_lastLayerStats.layers;
@@ -924,9 +943,11 @@ export namespace foundation::vg::renderer
                 if (cmd.drawMode == foundation::vg::VGDrawMode::Layer && cmd.compositeLayer >= 0)
                 {
                     const bool known = cmd.compositeLayer >= 0 && cmd.compositeLayer < static_cast<i32>(m_layers.Size());
-                    const i32 target = !known ? -1
-                                       : cmd.backdrop ? m_layers[static_cast<usize>(cmd.compositeLayer)].backdropTarget
-                                                      : m_layers[static_cast<usize>(cmd.compositeLayer)].target;
+                    const PreparedLayer* composited = known ? &m_layers[static_cast<usize>(cmd.compositeLayer)] : nullptr;
+                    const i32 target = composited == nullptr ? -1
+                                       : cmd.backdrop        ? composited->backdropTarget
+                                       : cmd.shadow          ? composited->shadowTarget
+                                                             : composited->target;
                     if (target < 0 || !m_layerTargets[static_cast<usize>(target)].bindGroup.IsValid())
                     {
                         ++stats.skipped;
@@ -1061,6 +1082,11 @@ export namespace foundation::vg::renderer
             vg::VGColorMatrix color{};  // the colour filter
             bool colored = false;       // a filter that is not the identity, with a pipeline to run it
             u32 colorUniformOffset = 0; // its pass's slot
+            vg::VGDropShadow shadow{};        // drawn under the layer
+            bool shadowed = false;            // a shadow, with the colour pipeline to tint it
+            u32 shadowColorUniformOffset = 0; // its tint's slot
+            u32 shadowBlurUniformOffset = 0;  // its blur's two slots, when it blurs
+            i32 shadowTarget = -1;            // the tinted, blurred copy, set by RenderLayers
             i32 depth = 0;              // ancestors: parents draw after their children
             i32 target = -1; // m_layerTargets, set by RenderLayers
             i32 backdropTarget = -1; // the blurred copy, set by RenderLayers
@@ -1172,8 +1198,11 @@ export namespace foundation::vg::renderer
                     const u32 at = batch.indices[static_cast<usize>(cmd.startIndex + k)];
                     if (at >= count)
                         continue;
-                    // Read from the batch, never from the mapping, which may be write combined.
-                    const Float2 position = batch.vertices[at].position;
+                    // Read from the batch, never from the mapping, which may be write combined. A
+                    // shadow's quad is the layer's, moved by its offset.
+                    Float2 position = batch.vertices[at].position;
+                    if (cmd.shadow)
+                        position = Float2{position.x - layer.shadow.offset.x, position.y - layer.shadow.offset.y};
                     vertices[at].texCoord[0] = (position.x - layer.bounds.x) / static_cast<f32>(layer.targetWidth);
                     vertices[at].texCoord[1] = (position.y - layer.bounds.y) / static_cast<f32>(layer.targetHeight);
                 }
@@ -1917,11 +1946,40 @@ export namespace foundation::vg::renderer
             return cached->bindGroups[slot];
         }
 
+        // A layer's blur, its two passes' uniforms (across, then down) from `uniformOffset`.
+        void WriteBlurUniforms(i32 frameIndex, const PreparedLayer& layer, f32 sigma, u32 uniformOffset)
+        {
+            VGBlurUniforms blur;
+            blur.region[0] = static_cast<f32>(layer.width) / static_cast<f32>(layer.targetWidth);
+            blur.region[1] = static_cast<f32>(layer.height) / static_cast<f32>(layer.targetHeight);
+            blur.sigma = sigma;
+            blur.radius = Ceil(3.0f * blur.sigma);
+            blur.step[0] = 1.0f / static_cast<f32>(layer.targetWidth); // across
+            WriteBuffer(m_uniformBuffers[static_cast<usize>(frameIndex)], uniformOffset, &blur, sizeof(VGBlurUniforms));
+            blur.step[0] = 0.0f;
+            blur.step[1] = 1.0f / static_cast<f32>(layer.targetHeight); // down
+            WriteBuffer(m_uniformBuffers[static_cast<usize>(frameIndex)], uniformOffset + static_cast<u32>(UniformSlotSize),
+                        &blur, sizeof(VGBlurUniforms));
+        }
+
+        // A colour pass's uniforms: `matrix`, in the canvas's blend space.
+        void WriteColorUniforms(i32 frameIndex, const vg::VGColorMatrix& matrix, f32 blendSpace, u32 uniformOffset)
+        {
+            VGColorUniforms color;
+            f32* const rows[3] = {color.red, color.green, color.blue};
+            for (usize r = 0; r < 3; ++r)
+                for (usize c = 0; c < 4; ++c)
+                    rows[r][c] = matrix.rows[r][c];
+            color.blendSpace = blendSpace;
+            WriteBuffer(m_uniformBuffers[static_cast<usize>(frameIndex)], uniformOffset, &color, sizeof(VGColorUniforms));
+        }
+
         // Blur a drawn layer's target into `intoIndex` (itself, or a copy): across into a scratch
-        // target, then down (single-sampled, the content resolved already). False, nothing done,
-        // without a scratch target. Leaves both ends in ShaderRead.
+        // target, then down (single-sampled, the content resolved already), by the two uniform
+        // slots from `uniformOffset`. False, nothing done, without a scratch target. Leaves both
+        // ends in ShaderRead.
         bool BlurLayer(rhi::CommandEncoder& encoder, i32 frameIndex, const PreparedLayer& layer, i32 targetIndex,
-                       i32 intoIndex)
+                       i32 intoIndex, u32 uniformOffset)
         {
             const i32 scratchIndex = AcquireLayerTarget(frameIndex, layer.targetWidth, layer.targetHeight, true);
             if (scratchIndex < 0)
@@ -1954,19 +2012,21 @@ export namespace foundation::vg::renderer
                 ++m_lastLayerStats.drawn;
             };
             encoder.TransitionTexture(scratch.color, rhi::ResourceState::Undefined, rhi::ResourceState::RenderTarget);
-            pass(target, scratch, layer.blurUniformOffset);
+            pass(target, scratch, uniformOffset);
             encoder.TransitionTexture(scratch.color, rhi::ResourceState::RenderTarget, rhi::ResourceState::ShaderRead);
             encoder.TransitionTexture(into.color, intoIndex == targetIndex ? rhi::ResourceState::ShaderRead
                                                                             : rhi::ResourceState::Undefined,
                                       rhi::ResourceState::RenderTarget);
-            pass(scratch, into, layer.blurUniformOffset + static_cast<u32>(UniformSlotSize));
+            pass(scratch, into, uniformOffset + static_cast<u32>(UniformSlotSize));
             encoder.TransitionTexture(into.color, rhi::ResourceState::RenderTarget, rhi::ResourceState::ShaderRead);
             return true;
         }
 
-        // A drawn layer's colour filter: its target through vg_color into `intoIndex`, a plain
-        // target. False, nothing done, when the pass cannot begin. Leaves `intoIndex` in ShaderRead.
-        bool FilterLayerColor(rhi::CommandEncoder& encoder, const PreparedLayer& layer, i32 targetIndex, i32 intoIndex)
+        // A drawn layer's colour matrix (its filter, or its drop shadow's tint, by the slot at
+        // `uniformOffset`): its target through vg_color into `intoIndex`, a plain target. False,
+        // nothing done, when the pass cannot begin. Leaves `intoIndex` in ShaderRead.
+        bool FilterLayerColor(rhi::CommandEncoder& encoder, const PreparedLayer& layer, i32 targetIndex, i32 intoIndex,
+                              u32 uniformOffset)
         {
             // Indices, not references: acquiring may have grown the pool.
             const LayerTarget& target = m_layerTargets[static_cast<usize>(targetIndex)];
@@ -1989,7 +2049,7 @@ export namespace foundation::vg::renderer
             rp->SetViewport(0.0f, 0.0f, static_cast<f32>(layer.width), static_cast<f32>(layer.height), 0.0f, 1.0f);
             rp->SetScissor(0, 0, layer.width, layer.height);
             rp->SetPipeline(m_colorPipeline);
-            const u32 dynOffsets[1] = {layer.colorUniformOffset};
+            const u32 dynOffsets[1] = {uniformOffset};
             rp->SetBindGroup(0, target.bindGroup, Span<const u32>(dynOffsets, 1));
             rp->Draw(3, 1, 0, 0);
             rp->End();

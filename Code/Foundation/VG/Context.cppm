@@ -438,10 +438,11 @@ export namespace foundation::vg
         /// composite); the transform carries on. `blur` blurs the layer before its composite, a
         /// Gaussian of that sigma in device pixels (up to MaxLayerBlur). Without SetLayers, or past
         /// MaxLayers in a batch, an opacity push instead (and no blur).
-        /// `color` filters the layer before its composite (CSS's colour functions, VGColorMatrix);
-        /// without layers it is dropped with it.
+        /// `color` filters the layer before its composite (CSS's colour functions, VGColorMatrix),
+        /// and `shadow` draws a blurred, tinted copy of the result under it (CSS's drop-shadow(),
+        /// its blur up to MaxLayerBlur); without layers both are dropped with it.
         void PushLayer(f32 opacity, VGBlendMode blendMode = VGBlendMode::Normal, f32 blur = 0.0f,
-                       const VGColorMatrix& color = VGColorMatrix{})
+                       const VGColorMatrix& color = VGColorMatrix{}, const VGDropShadow& shadow = VGDropShadow{})
         {
             if (!m_layersEnabled || !HasLayerRoom())
             {
@@ -471,6 +472,8 @@ export namespace foundation::vg
             layer.blendMode = blendMode;
             layer.blur = Clamp(blur, 0.0f, MaxLayerBlur);
             layer.color = color;
+            layer.shadow = shadow;
+            layer.shadow.blur = Clamp(shadow.blur, 0.0f, MaxLayerBlur);
             save.layer = static_cast<i32>(m_batch.layers.Size());
             m_batch.layers.PushBack(layer);
             m_currentLayer = save.layer;
@@ -496,8 +499,10 @@ export namespace foundation::vg
             m_layerStack.PopBack();
             const i32 index = save.layer;
             const Rectangle content = LayerContentBounds(index, save.firstCommand);
-            // A blur spreads three sigmas past what was drawn, and needs that margin transparent.
-            const f32 spread = Ceil(3.0f * m_batch.layers[static_cast<usize>(index)].blur);
+            // A blur spreads three sigmas past what was drawn, and needs that margin transparent; a
+            // drop shadow's blur spreads the blurred layer further (its offset moves the composite).
+            const VGLayer& drawn = m_batch.layers[static_cast<usize>(index)];
+            const f32 spread = Ceil(3.0f * (drawn.blur + (drawn.shadow.IsNone() ? 0.0f : drawn.shadow.blur)));
             const Rectangle bounds = content.width > 0.0f && content.height > 0.0f
                                          ? Rectangle{content.x - spread, content.y - spread,
                                                      content.width + 2.0f * spread, content.height + 2.0f * spread}
@@ -514,7 +519,10 @@ export namespace foundation::vg
                 return; // nothing drawn: nothing to composite
             }
             const VGLayer& layer = m_batch.layers[static_cast<usize>(index)];
-            EmitComposite(index, layer.opacity * m_currentState.opacity, layer.blendMode, true);
+            const f32 alpha = layer.opacity * m_currentState.opacity;
+            if (!layer.shadow.IsNone())
+                EmitComposite(index, alpha * layer.shadow.color.a, layer.blendMode, true, layer.shadow.offset, true);
+            EmitComposite(index, alpha, layer.blendMode, true);
         }
 
         /// Blur what is already drawn behind `rect` (rounded by `radii`) by a Gaussian of `sigma`
@@ -591,10 +599,13 @@ export namespace foundation::vg
         // A layer's composite in the current target: a device quad over its bounds, `alpha` its
         // opacity, sampling its target (the renderer maps positions to texels). `clipped`: the
         // current clips apply (a pushed layer's); else none (drawing moved aside keeps its own).
-        void EmitComposite(i32 index, f32 alpha, VGBlendMode blendMode, bool clipped)
+        // `shadow`: its drop shadow's, the quad moved by `offset`.
+        void EmitComposite(i32 index, f32 alpha, VGBlendMode blendMode, bool clipped, Float2 offset = Float2{},
+                           bool shadow = false)
         {
             const VGLayer& layer = m_batch.layers[static_cast<usize>(index)];
-            const Rectangle bounds = layer.bounds;
+            const Rectangle bounds{layer.bounds.x + offset.x, layer.bounds.y + offset.y, layer.bounds.width,
+                                   layer.bounds.height};
             const Color tint{1.0f, 1.0f, 1.0f, alpha};
             const i32 start = static_cast<i32>(m_batch.indices.Size());
             const u32 base = static_cast<u32>(m_batch.vertices.Size());
@@ -623,6 +634,7 @@ export namespace foundation::vg
             cmd.drawMode = VGDrawMode::Layer;
             cmd.layer = m_currentLayer;
             cmd.compositeLayer = index;
+            cmd.shadow = shadow;
             m_batch.commands.PushBack(cmd);
             m_commandStartIndex = static_cast<i32>(m_batch.indices.Size());
         }

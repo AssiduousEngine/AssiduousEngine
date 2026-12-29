@@ -730,6 +730,42 @@ TEST_CASE("vg.context: a layer keeps its colour filter for the renderer")
     CHECK(batch.layers[1].color.IsIdentity());
 }
 
+TEST_CASE("vg.context: a layer's drop shadow composites under it, moved, with its blur in the bounds")
+{
+    foundation::vg::VGDropShadow shadow;
+    shadow.offset = Float2{4.0f, 6.0f};
+    shadow.blur = 2.0f;
+    shadow.color = Color{0.0f, 0.0f, 0.0f, 0.5f};
+    VGContext ctx;
+    ctx.SetLayers(true);
+    ctx.PushLayer(0.8f, foundation::vg::VGBlendMode::Normal, 0.0f, foundation::vg::VGColorMatrix{}, shadow);
+    ctx.FillPath(Square(10, 10, 30, 30), Color::Red, FillRule::NonZero, false);
+    ctx.PopLayer();
+    VGContext plain;
+    plain.SetLayers(true);
+    plain.PushLayer(0.8f);
+    plain.FillPath(Square(10, 10, 30, 30), Color::Red, FillRule::NonZero, false);
+    plain.PopLayer();
+
+    const VGBatch& batch = ctx.GetBatch();
+    REQUIRE(batch.layers.Size() == 1u);
+    CHECK(batch.layers[0].shadow == shadow);
+    // Three sigmas of the shadow's blur past what was drawn.
+    CHECK(batch.layers[0].bounds.x == doctest::Approx(plain.GetBatch().layers[0].bounds.x - 6.0f));
+    REQUIRE(batch.commands.Size() == 3u);                              // the square, the shadow, the layer
+    const foundation::vg::VGCommand& under = batch.commands[1];
+    const foundation::vg::VGCommand& over = batch.commands[2];
+    CHECK(under.shadow);
+    CHECK_FALSE(over.shadow);
+    CHECK(under.compositeLayer == 0);
+    CHECK(over.compositeLayer == 0);
+    const auto first = [&](const foundation::vg::VGCommand& cmd) { return batch.vertices[batch.indices[static_cast<usize>(cmd.startIndex)]]; };
+    CHECK(first(under).position.x == doctest::Approx(first(over).position.x + 4.0f));
+    CHECK(first(under).position.y == doctest::Approx(first(over).position.y + 6.0f));
+    CHECK(first(under).color.a == doctest::Approx(0.4f)); // the layer's opacity times the shadow's alpha
+    CHECK(first(over).color.a == doctest::Approx(0.8f));
+}
+
 namespace
 {
     // A colour through a matrix, as vg_color.ps applies it before its clamp.

@@ -977,6 +977,54 @@ TEST_CASE("vg.renderer: a colour filtered layer runs one colour pass, after its 
     device.DestroyShaderModule(vs);
 }
 
+TEST_CASE("vg.renderer: a drop shadow is tinted in a colour pass and blurred when it blurs")
+{
+    rhi::null::NullDevice device{DefaultAllocator()};
+    rhi::ShaderModuleHandle vs = MakeModule(device);
+    rhi::ShaderModuleHandle fs = MakeModule(device);
+    rhi::ShaderModuleHandle layerFs = MakeModule(device);
+    rhi::ShaderModuleHandle blurVs = MakeModule(device);
+    rhi::ShaderModuleHandle blurFs = MakeModule(device);
+    rhi::ShaderModuleHandle colorFs = MakeModule(device);
+
+    const auto run = [&](f32 shadowBlur, const foundation::vg::VGColorMatrix& color)
+    {
+        foundation::vg::VGDropShadow shadow;
+        shadow.offset = Float2{3.0f, 3.0f};
+        shadow.blur = shadowBlur;
+        shadow.color = Color::Black;
+        VGContext ctx;
+        ctx.SetLayers(true);
+        ctx.PushLayer(1.0f, VGBlendMode::Normal, 0.0f, color, shadow);
+        ctx.FillRect(Rectangle{20, 20, 16, 16}, Color::White);
+        ctx.PopLayer();
+        VGRenderer renderer{DefaultAllocator()};
+        REQUIRE(renderer
+                    .Initialize(device, vs, fs, rhi::TextureFormat::BGRA8UnormSrgb, 1, {}, {}, {}, VGTargetConfig{},
+                                {}, {}, {}, layerFs, blurVs, blurFs, colorFs)
+                    .IsOk());
+        renderer.BeginFrame(0);
+        const VGRenderSlice slice = renderer.Prepare(ctx.GetBatch(), 0, 64, 64);
+        REQUIRE(slice.isValid);
+        rhi::null::NullCommandEncoder encoder;
+        renderer.RenderLayers(encoder, 0, slice);
+        const u64 passes = encoder.counters->Snapshot().renderPasses;
+        renderer.Dispose();
+        return passes;
+    };
+    const foundation::vg::VGColorMatrix grey = foundation::vg::VGColorMatrix::Grayscale(1.0f);
+    CHECK(run(0.0f, foundation::vg::VGColorMatrix{}) == 2); // the content, the tint
+    CHECK(run(2.0f, foundation::vg::VGColorMatrix{}) == 4); // the content, the tint, across, down
+    CHECK(run(2.0f, grey) == 5);                            // the filter before the shadow
+
+    device.DestroyShaderModule(colorFs);
+    device.DestroyShaderModule(blurFs);
+    device.DestroyShaderModule(blurVs);
+    device.DestroyShaderModule(layerFs);
+    device.DestroyShaderModule(fs);
+    device.DestroyShaderModule(vs);
+}
+
 TEST_CASE("vg.renderer: pass targets configure, create, resize and describe the quality pass")
 {
     rhi::null::NullDevice device{DefaultAllocator()};

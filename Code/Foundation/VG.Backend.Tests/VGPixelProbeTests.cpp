@@ -1371,6 +1371,22 @@ namespace
                 ctx.PushLayer(1.0f, vg::VGBlendMode::Normal, 0.0f, vg::VGColorMatrix::Invert(1.0f));
                 ctx.FillRect(Rectangle{40, 40, 20, 20}, ByteColor(0, 0, 255));
                 ctx.PopLayer();
+                // A hard blue drop shadow 12 down and right of a green square, from the inverted
+                // (filtered) picture: the shadow takes the shape after the filter, and its own colour.
+                vg::VGDropShadow hard;
+                hard.offset = Float2{12.0f, 12.0f};
+                hard.color = ByteColor(0, 0, 255);
+                ctx.PushLayer(1.0f, vg::VGBlendMode::Normal, 0.0f, vg::VGColorMatrix::Invert(1.0f), hard);
+                ctx.FillRect(Rectangle{72, 40, 20, 20}, ByteColor(255, 0, 255));
+                ctx.PopLayer();
+                // A soft white one under a red square: solid in its middle, faded at its edge.
+                vg::VGDropShadow soft;
+                soft.offset = Float2{16.0f, 16.0f};
+                soft.blur = 3.0f;
+                soft.color = ByteColor(255, 255, 255);
+                ctx.PushLayer(1.0f, vg::VGBlendMode::Normal, 0.0f, vg::VGColorMatrix{}, soft);
+                ctx.FillRect(Rectangle{8, 72, 24, 24}, ByteColor(255, 0, 0));
+                ctx.PopLayer();
             },
             sampleCount, blendSpace);
         REQUIRE(px.valid);
@@ -1388,6 +1404,16 @@ namespace
         near(px.At(114, 18), 0, 128, 255);
         near(px.At(18, 50), 0, 109, 109);
         near(px.At(50, 50), 255, 255, 0);
+        near(px.At(80, 48), 0, 255, 0);  // the square, inverted
+        near(px.At(88, 56), 0, 255, 0);  // over its shadow
+        near(px.At(98, 66), 0, 0, 255);  // the shadow alone
+        near(px.At(78, 66), 0, 0, 0);    // beside both
+        near(px.At(20, 84), 255, 0, 0);  // the square over its soft shadow
+        near(px.At(40, 100), 255, 255, 255); // the shadow's middle, past the square
+        const u8* edge = px.At(48, 100);     // its edge, a blur's half
+        INFO("soft edge ", static_cast<i32>(edge[0]));
+        CHECK(edge[0] > 40);
+        CHECK(edge[0] < 230);
     }
 
     // A red half and a blue half meet at x = 64; a backdrop blur over the middle of the seam mixes

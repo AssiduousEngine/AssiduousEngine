@@ -51,6 +51,9 @@ export namespace foundation::vg
         /// A Layer-mode composite that samples the layer's blurred copy (VGLayer::backdropBlur): a
         /// backdrop blur's shape (VGContext::DrawBackdropBlur).
         bool backdrop = false;
+        /// A Layer-mode composite that samples the layer's drop shadow (VGLayer::shadow), drawn at
+        /// the shadow's offset under the layer's own.
+        bool shadow = false;
     };
 
     /// A colour filter on a layer: each colour channel becomes a weighted sum of the three plus an
@@ -169,6 +172,22 @@ export namespace foundation::vg
         }
     };
 
+    /// A layer's drop shadow (CSS's `drop-shadow()`): a copy of what the layer drew, blurred by a
+    /// Gaussian of `blur` (a sigma, device pixels), every pixel `color` at the layer's alpha, and
+    /// drawn `offset` away (device pixels) under the layer. None when the colour is transparent.
+    struct VGDropShadow
+    {
+        Float2 offset{};
+        f32 blur = 0.0f;
+        Color color{0.0f, 0.0f, 0.0f, 0.0f};
+
+        [[nodiscard]] bool IsNone() const noexcept { return color.a <= 0.0f; }
+        [[nodiscard]] bool operator==(const VGDropShadow& o) const noexcept
+        {
+            return offset == o.offset && blur == o.blur && color == o.color;
+        }
+    };
+
     /// One offscreen layer (VGContext::PushLayer): drawn into a target of its own and composited
     /// into its parent once, so a group fades as one.
     struct VGLayer
@@ -182,6 +201,8 @@ export namespace foundation::vg
         f32 backdropBlur = 0.0f;
         /// The colour filter, applied to the drawn (and blurred) layer before its composite.
         VGColorMatrix color{};
+        /// Drawn under the layer from its filtered target; the bounds carry the shadow's blur.
+        VGDropShadow shadow{};
     };
 
     namespace detail
