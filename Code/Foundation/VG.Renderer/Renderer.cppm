@@ -105,6 +105,19 @@ export namespace foundation::vg::renderer
     };
     static_assert(sizeof(VGBlurUniforms) == 32, "cbuffer VGBlur layout drift");
 
+    /// A layer's colour filter pass's uniform (vg_color.ps's VGColor), in a VGUniforms-sized slot:
+    /// VGColorMatrix's rows, then the canvas's blend space.
+    struct VGColorUniforms
+    {
+        f32 red[4] = {};   // the channel's weights on r, g, b, then its offset
+        f32 green[4] = {};
+        f32 blue[4] = {};
+        f32 blendSpace = 0.0f; // 1: the target holds encoded values
+        f32 pad = 0.0f;
+        f32 unused[2] = {0.0f, 0.0f};
+    };
+    static_assert(sizeof(VGColorUniforms) == 64, "cbuffer VGColor layout drift");
+
     /// A handle to one batch's data inside the shared frame buffers. Returned by
     /// Prepare, consumed by Render. Invalid slices are no-ops.
     struct VGRenderSlice
@@ -169,7 +182,8 @@ export namespace foundation::vg::renderer
                           rhi::ShaderModuleHandle boxFragShader = {},
                           rhi::ShaderModuleHandle layerFragShader = {},
                           rhi::ShaderModuleHandle blurVertShader = {},
-                          rhi::ShaderModuleHandle blurFragShader = {})
+                          rhi::ShaderModuleHandle blurFragShader = {},
+                          rhi::ShaderModuleHandle colorFragShader = {})
         {
             m_device = &device;
             m_queue = device.GetQueue(rhi::QueueType::Graphics, 0);
@@ -222,7 +236,12 @@ export namespace foundation::vg::renderer
                 return ErrorCode::Unknown;
             // Optional layer blur (a layer's `blur`): one axis of a Gaussian over its target.
             if (blurVertShader.IsValid() && blurFragShader.IsValid() &&
-                !CreateBlurPipeline(blurVertShader, blurFragShader).IsOk())
+                !CreatePassPipeline(blurVertShader, blurFragShader, m_blurPipeline).IsOk())
+                return ErrorCode::Unknown;
+            // Optional layer colour filter (a layer's `color`): its matrix over its target, with the
+            // blur's vertex stage.
+            if (blurVertShader.IsValid() && colorFragShader.IsValid() &&
+                !CreatePassPipeline(blurVertShader, colorFragShader, m_colorPipeline).IsOk())
                 return ErrorCode::Unknown;
             // Stencil-then-cover pipelines, only with a host-provided stencil attachment.
             // Write pass: color-masked fans accumulate winding (incr/decr-wrap for NonZero,
@@ -414,7 +433,10 @@ export namespace foundation::vg::renderer
                 layer.blur = m_blurPipeline.IsValid() ? source.blur : 0.0f;
                 layer.backdropBlur = m_blurPipeline.IsValid() ? source.backdropBlur : 0.0f;
                 const bool blurs = layer.blur > 0.0f || layer.backdropBlur > 0.0f;
-                const u32 slots = blurs ? 3u : 1u;
+                // A colour filter takes one more, its matrix.
+                layer.color = source.color;
+                layer.colored = m_colorPipeline.IsValid() && !source.color.IsIdentity();
+                const u32 slots = (blurs ? 3u : 1u) + (layer.colored ? 1u : 0u);
                 const bool slotsRemaining = nextUniformSlot + slots <= static_cast<u32>(MaxUniformSlots);
                 if (!slotsRemaining)
                 {
@@ -425,6 +447,11 @@ export namespace foundation::vg::renderer
                 {
                     layer.uniformOffset = nextUniformSlot * static_cast<u32>(UniformSlotSize);
                     ++nextUniformSlot;
+                    if (layer.colored)
+                    {
+                        layer.colorUniformOffset = nextUniformSlot * static_cast<u32>(UniformSlotSize);
+                        ++nextUniformSlot;
+                    }
                     if (blurs)
                     {
                         layer.blurUniformOffset = nextUniformSlot * static_cast<u32>(UniformSlotSize);
@@ -485,6 +512,17 @@ export namespace foundation::vg::renderer
                     WriteBuffer(m_uniformBuffers[static_cast<usize>(frameIndex)],
                                 layer.blurUniformOffset + static_cast<u32>(UniformSlotSize), &blur,
                                 sizeof(VGBlurUniforms));
+                }
+                if (layer.colored)
+                {
+                    VGColorUniforms color;
+                    f32* const rows[3] = {color.red, color.green, color.blue};
+                    for (usize r = 0; r < 3; ++r)
+                        for (usize c = 0; c < 4; ++c)
+                            rows[r][c] = layer.color.rows[r][c];
+                    color.blendSpace = uniforms.blendSpace;
+                    WriteBuffer(m_uniformBuffers[static_cast<usize>(frameIndex)], layer.colorUniformOffset, &color,
+                                sizeof(VGColorUniforms));
                 }
             }
 
@@ -586,7 +624,7 @@ export namespace foundation::vg::renderer
                 PreparedLayer& layer = m_layers[static_cast<usize>(l)];
                 if (!layer.valid)
                     continue;
-                const i32 targetIndex = AcquireLayerTarget(frameIndex, layer.targetWidth, layer.targetHeight, false);
+                i32 targetIndex = AcquireLayerTarget(frameIndex, layer.targetWidth, layer.targetHeight, false);
                 if (targetIndex < 0)
                     continue;
                 const LayerTarget& target = m_layerTargets[static_cast<usize>(targetIndex)];
@@ -634,6 +672,14 @@ export namespace foundation::vg::renderer
                     const i32 copy = AcquireLayerTarget(frameIndex, layer.targetWidth, layer.targetHeight, true);
                     if (copy >= 0 && BlurLayer(encoder, frameIndex, layer, targetIndex, copy))
                         layer.backdropTarget = copy;
+                }
+                // The colour filter last: a blur commutes with it, and the backdrop copy is of what
+                // the layer drew, as a browser's backdrop under a filtered group is.
+                if (layer.colored)
+                {
+                    const i32 colored = AcquireLayerTarget(frameIndex, layer.targetWidth, layer.targetHeight, true);
+                    if (colored >= 0 && FilterLayerColor(encoder, layer, targetIndex, colored))
+                        targetIndex = colored;
                 }
                 layer.target = targetIndex;
                 ++m_lastLayerStats.layers;
@@ -774,6 +820,9 @@ export namespace foundation::vg::renderer
             if (m_blurPipeline)
                 m_device->DestroyRenderPipeline(m_blurPipeline);
             m_blurPipeline = {};
+            if (m_colorPipeline)
+                m_device->DestroyRenderPipeline(m_colorPipeline);
+            m_colorPipeline = {};
             if (m_clipApplyPipeline)
                 m_device->DestroyRenderPipeline(m_clipApplyPipeline);
             if (m_clipClearPipeline)
@@ -1009,6 +1058,9 @@ export namespace foundation::vg::renderer
             f32 blur = 0.0f;            // sigma, 0 for none (or no blur pipeline)
             f32 backdropBlur = 0.0f;    // a blurred copy's sigma, for backdrop composites
             u32 blurUniformOffset = 0;  // its two passes' slots, across then down
+            vg::VGColorMatrix color{};  // the colour filter
+            bool colored = false;       // a filter that is not the identity, with a pipeline to run it
+            u32 colorUniformOffset = 0; // its pass's slot
             i32 depth = 0;              // ancestors: parents draw after their children
             i32 target = -1; // m_layerTargets, set by RenderLayers
             i32 backdropTarget = -1; // the blurred copy, set by RenderLayers
@@ -1912,9 +1964,45 @@ export namespace foundation::vg::renderer
             return true;
         }
 
-        // The blur pipeline: no vertex buffer (one triangle from the vertex index), single-sampled,
-        // no stencil, writing what it computes (the target holds only the layer).
-        Status CreateBlurPipeline(rhi::ShaderModuleHandle vertShader, rhi::ShaderModuleHandle fragShader)
+        // A drawn layer's colour filter: its target through vg_color into `intoIndex`, a plain
+        // target. False, nothing done, when the pass cannot begin. Leaves `intoIndex` in ShaderRead.
+        bool FilterLayerColor(rhi::CommandEncoder& encoder, const PreparedLayer& layer, i32 targetIndex, i32 intoIndex)
+        {
+            // Indices, not references: acquiring may have grown the pool.
+            const LayerTarget& target = m_layerTargets[static_cast<usize>(targetIndex)];
+            const LayerTarget& into = m_layerTargets[static_cast<usize>(intoIndex)];
+            encoder.TransitionTexture(into.color, rhi::ResourceState::Undefined, rhi::ResourceState::RenderTarget);
+            rhi::RenderPassDesc desc{};
+            rhi::ColorAttachment color{};
+            color.view = into.colorView;
+            color.loadOp = rhi::LoadOp::Clear;
+            color.storeOp = rhi::StoreOp::Store;
+            color.clearValue = rhi::ClearColor{0.0f, 0.0f, 0.0f, 0.0f};
+            desc.colorAttachments.Add(color);
+            desc.label = u8"VG layer colour";
+            rhi::RenderPassEncoder* rp = encoder.BeginRenderPass(desc);
+            if (rp == nullptr)
+            {
+                encoder.TransitionTexture(into.color, rhi::ResourceState::RenderTarget, rhi::ResourceState::ShaderRead);
+                return false;
+            }
+            rp->SetViewport(0.0f, 0.0f, static_cast<f32>(layer.width), static_cast<f32>(layer.height), 0.0f, 1.0f);
+            rp->SetScissor(0, 0, layer.width, layer.height);
+            rp->SetPipeline(m_colorPipeline);
+            const u32 dynOffsets[1] = {layer.colorUniformOffset};
+            rp->SetBindGroup(0, target.bindGroup, Span<const u32>(dynOffsets, 1));
+            rp->Draw(3, 1, 0, 0);
+            rp->End();
+            ++m_lastLayerStats.drawn;
+            encoder.TransitionTexture(into.color, rhi::ResourceState::RenderTarget, rhi::ResourceState::ShaderRead);
+            return true;
+        }
+
+        // A pass over a layer's target (a blur axis, a colour filter): no vertex buffer (one
+        // triangle from the vertex index), single-sampled, no stencil, writing what it computes
+        // (the target holds only the layer).
+        Status CreatePassPipeline(rhi::ShaderModuleHandle vertShader, rhi::ShaderModuleHandle fragShader,
+                                  rhi::RenderPipelineHandle& out)
         {
             rhi::ColorTargetState colorTarget{};
             colorTarget.format = m_targetFormat;
@@ -1929,7 +2017,7 @@ export namespace foundation::vg::renderer
             desc.primitive.topology = rhi::PrimitiveTopology::TriangleList;
             desc.primitive.cullMode = rhi::CullMode::None;
             desc.multisample.count = 1;
-            return m_device->CreateRenderPipeline(desc, m_blurPipeline);
+            return m_device->CreateRenderPipeline(desc, out);
         }
 
         // A free target of the size in the frame slot's pool, or a new one; -1 when the device
@@ -2094,6 +2182,7 @@ export namespace foundation::vg::renderer
         rhi::ShaderModuleHandle m_layerFsModule{}; // layer composites (VGDrawMode::Layer)
         rhi::RenderPipelineHandle m_layerPipeline{};
         rhi::RenderPipelineHandle m_blurPipeline{}; // layer blur (vg_blur), nullable
+        rhi::RenderPipelineHandle m_colorPipeline{}; // layer colour filter (vg_color), nullable
         rhi::RenderPipelineHandle m_blendPipelines[kBlendVariantCount][kPipelineKindCount] = {}; // [blend-1][kind] (unclipped)
         rhi::RenderPipelineHandle m_clippedPipelines[kBlendVariantCount + 1][kPipelineKindCount] = {}; // [blend][kind], lazy
         rhi::RenderPipelineHandle m_clippedWriteNonZero{}; // lazy clipped write pair

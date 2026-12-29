@@ -41,6 +41,7 @@ export namespace foundation::gui
         rhi::ShaderModuleHandle Layer{};
         rhi::ShaderModuleHandle BlurVertex{};
         rhi::ShaderModuleHandle BlurFragment{};
+        rhi::ShaderModuleHandle ColorFragment{};
 
         /// Whether anything can be drawn: the two shaders every draw needs are present.
         [[nodiscard]] bool IsUsable() const noexcept { return Vertex.IsValid() && Fragment.IsValid(); }
@@ -73,6 +74,7 @@ export namespace foundation::gui
             m_set.Layer = variant(u8"vg_layer", shaders::ShaderStage::Fragment);
             m_set.BlurVertex = variant(u8"vg_blur", shaders::ShaderStage::Vertex);
             m_set.BlurFragment = variant(u8"vg_blur", shaders::ShaderStage::Fragment);
+            m_set.ColorFragment = variant(u8"vg_color", shaders::ShaderStage::Fragment);
             return m_set.IsUsable();
         }
 

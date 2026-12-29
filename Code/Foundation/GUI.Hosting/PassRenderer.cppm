@@ -269,7 +269,8 @@ export namespace foundation::gui
                 if (!made->Renderer
                          .Initialize(m_device, m_shaders.Vertex, m_shaders.Fragment, view.Format, static_cast<i32>(m_framesInFlight),
                                      m_shaders.DistanceField, m_shaders.GradientRadial, m_shaders.GradientConic, config, m_shaders.BoxShadow,
-                                     m_shaders.BoxVertex, m_shaders.BoxFragment, m_shaders.Layer, m_shaders.BlurVertex, m_shaders.BlurFragment)
+                                     m_shaders.BoxVertex, m_shaders.BoxFragment, m_shaders.Layer, m_shaders.BlurVertex, m_shaders.BlurFragment,
+                                     m_shaders.ColorFragment)
                          .IsOk())
                     return nullptr;
                 made->Format = view.Format;

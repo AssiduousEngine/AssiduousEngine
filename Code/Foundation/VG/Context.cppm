@@ -438,10 +438,10 @@ export namespace foundation::vg
         /// composite); the transform carries on. `blur` blurs the layer before its composite, a
         /// Gaussian of that sigma in device pixels (up to MaxLayerBlur). Without SetLayers, or past
         /// MaxLayers in a batch, an opacity push instead (and no blur).
-        /// `saturation` (0 grey, 1 unchanged, above 1 more vivid) and `brightness` (a factor on
-        /// the colour) filter the layer at its composite; without layers they are dropped with it.
+        /// `color` filters the layer before its composite (CSS's colour functions, VGColorMatrix);
+        /// without layers it is dropped with it.
         void PushLayer(f32 opacity, VGBlendMode blendMode = VGBlendMode::Normal, f32 blur = 0.0f,
-                       f32 saturation = 1.0f, f32 brightness = 1.0f)
+                       const VGColorMatrix& color = VGColorMatrix{})
         {
             if (!m_layersEnabled || !HasLayerRoom())
             {
@@ -470,8 +470,7 @@ export namespace foundation::vg
             layer.opacity = Clamp(opacity, 0.0f, 1.0f);
             layer.blendMode = blendMode;
             layer.blur = Clamp(blur, 0.0f, MaxLayerBlur);
-            layer.saturation = Max(0.0f, saturation);
-            layer.brightness = Max(0.0f, brightness);
+            layer.color = color;
             save.layer = static_cast<i32>(m_batch.layers.Size());
             m_batch.layers.PushBack(layer);
             m_currentLayer = save.layer;
@@ -603,11 +602,7 @@ export namespace foundation::vg
             const Float2 corners[4] = {Float2{x0, y0}, Float2{x1, y0}, Float2{x1, y1}, Float2{x0, y1}};
             const Float2 uvs[4] = {Float2{0.0f, 0.0f}, Float2{1.0f, 0.0f}, Float2{1.0f, 1.0f}, Float2{0.0f, 1.0f}};
             for (usize i = 0; i < 4; ++i)
-            {
-                // The colour filters ride the vertices' effect pair, which no blend space touches.
-                m_batch.vertices.PushBack(
-                    VGVertex::LayerComposite(corners[i], uvs[i], tint, layer.saturation, layer.brightness));
-            }
+                m_batch.vertices.PushBack(VGVertex(corners[i], uvs[i], tint));
             const u32 quad[6] = {0, 1, 2, 0, 2, 3};
             for (const u32 i : quad)
             {

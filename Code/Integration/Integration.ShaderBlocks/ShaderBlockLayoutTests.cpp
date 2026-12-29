@@ -683,6 +683,15 @@ namespace
         FIELD(vg::renderer::VGBlurUniforms, unused, "Unused"),
     };
 
+    const FieldRow kVGColor[] = {
+        FIELD(vg::renderer::VGColorUniforms, red, "Red"),
+        FIELD(vg::renderer::VGColorUniforms, green, "Green"),
+        FIELD(vg::renderer::VGColorUniforms, blue, "Blue"),
+        FIELD(vg::renderer::VGColorUniforms, blendSpace, "BlendSpace"),
+        FIELD(vg::renderer::VGColorUniforms, pad, "Pad"),
+        FIELD(vg::renderer::VGColorUniforms, unused, "Unused"),
+    };
+
 #undef FIELD
 
     using shaders::ShaderFlags;
@@ -756,6 +765,7 @@ namespace
         {u8"terrain_pick", ShaderStage::Vertex, ShaderFlags::None, u8"type.TerrainChunk", Span<const FieldRow>(kTerrainChunk)},
         {u8"vg", ShaderStage::Vertex, ShaderFlags::None, u8"type.VGUniforms", Span<const FieldRow>(kVGUniforms)},
         {u8"vg_blur", ShaderStage::Fragment, ShaderFlags::None, u8"type.VGBlur", Span<const FieldRow>(kVGBlur)},
+        {u8"vg_color", ShaderStage::Fragment, ShaderFlags::None, u8"type.VGColor", Span<const FieldRow>(kVGColor)},
     };
 
     // The engine's shaders and the official plugins' cooked once to SPIR-V, as the engine cook does.

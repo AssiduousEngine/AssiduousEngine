@@ -37,13 +37,6 @@ TEST_CASE("vg.vertex: the per-pipeline constructors write their values where the
     CHECK(glyph.texCoord == Float2{0.1f, 0.2f});
     CHECK(glyph.coverage == 1.0f);
     CHECK(glyph.effect == Float2{0.125f, 0.25f});
-
-    // A layer composite: the filter as offsets from none, so a plain composite carries zeros.
-    const VGVertex plain = VGVertex::LayerComposite(Float2{0.0f, 0.0f}, Float2{1.0f, 1.0f}, Color::White, 1.0f, 1.0f);
-    CHECK(plain.effect == Float2{0.0f, 0.0f});
-    CHECK(plain.coverage == 1.0f);
-    const VGVertex filtered = VGVertex::LayerComposite(Float2{0.0f, 0.0f}, Float2{1.0f, 1.0f}, Color::White, 0.25f, 1.5f);
-    CHECK(filtered.effect == Float2{0.75f, 0.5f});
 }
 
 TEST_CASE("vg.fills: gradient stop interpolation")

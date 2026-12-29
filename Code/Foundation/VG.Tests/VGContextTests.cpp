@@ -711,12 +711,13 @@ TEST_CASE("vg.context: a layer's draws go into it, and its composite into what i
     CHECK(batch.commands[3].layer == -1);
 }
 
-TEST_CASE("vg.context: a layer's colour filters ride its composite's vertices")
+TEST_CASE("vg.context: a layer keeps its colour filter for the renderer")
 {
-    using foundation::vg::VGDrawMode;
+    using foundation::vg::VGColorMatrix;
     VGContext ctx;
     ctx.SetLayers(true);
-    ctx.PushLayer(1.0f, foundation::vg::VGBlendMode::Normal, 0.0f, 0.25f, 1.5f);
+    const VGColorMatrix grey = VGColorMatrix::Grayscale(1.0f);
+    ctx.PushLayer(1.0f, foundation::vg::VGBlendMode::Normal, 0.0f, grey);
     ctx.FillPath(Square(10, 10, 30, 30), Color::Red, FillRule::NonZero, false);
     ctx.PopLayer();
     ctx.PushLayer(1.0f);
@@ -725,28 +726,63 @@ TEST_CASE("vg.context: a layer's colour filters ride its composite's vertices")
 
     const VGBatch& batch = ctx.GetBatch();
     REQUIRE(batch.layers.Size() == 2u);
-    CHECK(batch.layers[0].saturation == doctest::Approx(0.25f));
-    CHECK(batch.layers[0].brightness == doctest::Approx(1.5f));
-    usize composites = 0;
-    for (const foundation::vg::VGCommand& cmd : batch.commands)
+    CHECK(batch.layers[0].color == grey);
+    CHECK(batch.layers[1].color.IsIdentity());
+}
+
+namespace
+{
+    // A colour through a matrix, as vg_color.ps applies it before its clamp.
+    Color Apply(const foundation::vg::VGColorMatrix& m, Color c)
     {
-        if (cmd.drawMode != VGDrawMode::Layer)
-            continue;
-        const foundation::vg::VGVertex& v = batch.vertices[batch.indices[static_cast<usize>(cmd.startIndex)]];
-        if (cmd.compositeLayer == 0)
-        {
-            // (1 - saturation, brightness - 1), what the layer shader reads.
-            CHECK(v.effect.x == doctest::Approx(0.75f));
-            CHECK(v.effect.y == doctest::Approx(0.5f));
-        }
-        else
-        {
-            CHECK(v.effect.x == doctest::Approx(0.0f)); // a plain layer: untouched
-            CHECK(v.effect.y == doctest::Approx(0.0f));
-        }
-        ++composites;
+        const auto row = [&](int r) { return m.rows[r][0] * c.r + m.rows[r][1] * c.g + m.rows[r][2] * c.b + m.rows[r][3]; };
+        return Color{row(0), row(1), row(2), c.a};
     }
-    CHECK(composites == 2u);
+}
+
+// The CSS Filter Effects matrices: each function at its identity amount changes nothing, at its
+// full amount gives the spec's colour, and a chain is the product of its steps in order.
+TEST_CASE("vg.colormatrix: CSS's colour functions and their chains")
+{
+    using foundation::vg::VGColorMatrix;
+    const auto same = [](const VGColorMatrix& a, const VGColorMatrix& b)
+    {
+        for (int r = 0; r < 3; ++r)
+            for (int c = 0; c < 4; ++c)
+                CHECK(a.rows[r][c] == doctest::Approx(b.rows[r][c]).epsilon(1e-5));
+    };
+    same(VGColorMatrix::Saturate(1.0f), VGColorMatrix{});
+    same(VGColorMatrix::Grayscale(0.0f), VGColorMatrix{});
+    same(VGColorMatrix::Sepia(0.0f), VGColorMatrix{});
+    same(VGColorMatrix::HueRotate(0.0f), VGColorMatrix{});
+    same(VGColorMatrix::HueRotate(360.0f), VGColorMatrix{});
+    same(VGColorMatrix::Invert(0.0f), VGColorMatrix{});
+    same(VGColorMatrix::Brightness(1.0f), VGColorMatrix{});
+    same(VGColorMatrix::Contrast(1.0f), VGColorMatrix{});
+
+    const Color red{1.0f, 0.0f, 0.0f, 1.0f};
+    const Color grey = Apply(VGColorMatrix::Grayscale(1.0f), red);
+    CHECK(grey.r == doctest::Approx(0.2126f));
+    CHECK(grey.g == doctest::Approx(0.2126f));
+    CHECK(grey.b == doctest::Approx(0.2126f));
+    const Color sepia = Apply(VGColorMatrix::Sepia(1.0f), red);
+    CHECK(sepia.r == doctest::Approx(0.393f));
+    CHECK(sepia.g == doctest::Approx(0.349f));
+    CHECK(sepia.b == doctest::Approx(0.272f));
+    const Color inverted = Apply(VGColorMatrix::Invert(1.0f), red);
+    CHECK(inverted.r == doctest::Approx(0.0f));
+    CHECK(inverted.g == doctest::Approx(1.0f));
+    const Color flat = Apply(VGColorMatrix::Contrast(0.0f), red);
+    CHECK(flat.r == doctest::Approx(0.5f));
+    CHECK(flat.b == doctest::Approx(0.5f));
+    // Over 100% amounts are clamped, as CSS clamps them.
+    same(VGColorMatrix::Grayscale(3.0f), VGColorMatrix::Grayscale(1.0f));
+
+    // brightness(0.5) then invert: half, then flipped; the other order is not the same.
+    const VGColorMatrix chain = VGColorMatrix::Brightness(0.5f).Then(VGColorMatrix::Invert(1.0f));
+    const Color white{1.0f, 1.0f, 1.0f, 1.0f};
+    CHECK(Apply(chain, white).r == doctest::Approx(0.5f));
+    CHECK(Apply(VGColorMatrix::Invert(1.0f).Then(VGColorMatrix::Brightness(0.5f)), white).r == doctest::Approx(0.0f));
 }
 
 TEST_CASE("vg.context: inside a layer no clip or opacity applies; around it they apply to its composite")

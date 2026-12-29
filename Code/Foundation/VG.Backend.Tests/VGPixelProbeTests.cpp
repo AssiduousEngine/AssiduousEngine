@@ -80,6 +80,9 @@ namespace
             REQUIRE(layerFs.IsValid()); // else layers would quietly be opacity pushes
             REQUIRE(blurVs.IsValid());  // else blurred layers would quietly stay sharp
             REQUIRE(blurFs.IsValid());
+            rhi::ShaderModuleHandle colorFs =
+                host.GetVariant(u8"vg_color", shaders::ShaderStage::Fragment, shaders::ShaderFlags::None);
+            REQUIRE(colorFs.IsValid()); // else colour filters would quietly do nothing
             REQUIRE(fs.IsValid());
             REQUIRE(boxVs.IsValid()); // else boxes would quietly tessellate, and the box probe prove nothing
             REQUIRE(boxFs.IsValid());
@@ -92,7 +95,8 @@ namespace
             vg::renderer::VGRenderer renderer{DefaultAllocator()};
             REQUIRE(renderer
                         .Initialize(device, vs, fs, drawFormat, 2, distanceFieldFragmentShader,
-                                    gradR, gradC, config, shadowFs, boxVs, boxFs, layerFs, blurVs, blurFs)
+                                    gradR, gradC, config, shadowFs, boxVs, boxFs, layerFs, blurVs, blurFs,
+                                    colorFs)
                         .IsOk());
 
             rhi::TextureDesc cd = rhi::TextureDesc::RenderTarget(
@@ -1339,45 +1343,51 @@ namespace
         CHECK(Abs(static_cast<i32>(px.At(60, 50)[0]) - outside) <= 2); // and symmetric
     }
 
-    // Colour filters at a layer's composite, in an Encoded canvas (byte values as authored): a red
-    // square greyed by saturation 0 reads its luma, 0.2126 of 255; a white one at brightness 0.5
-    // reads half; saturation 2 leaves red red (it cannot be more vivid); a plain layer is
-    // untouched.
-    void ProbeLayerFilters(rhi::Device& device, const char* name, u32 sampleCount)
+    // Colour filters on a layer, CSS's matrices on byte values as authored, so an Encoded and a
+    // Linear canvas read the same: a red square greyed reads its luma, 0.2126 of 255; a white one
+    // at brightness 0.5 reads half; saturate(2) leaves red red (it cannot be more vivid);
+    // hue-rotate(180deg) turns red to 0.426 cyan (CSS's matrix, its red row below 0 clamped);
+    // invert turns blue yellow; a plain layer is untouched.
+    void ProbeLayerFilters(rhi::Device& device, const char* name, u32 sampleCount, vg::VGBlendSpace blendSpace)
     {
-        INFO(doctest::String(name), " x", sampleCount);
+        INFO(doctest::String(name), " x", sampleCount, blendSpace == vg::VGBlendSpace::Encoded ? " encoded" : " linear");
         const Pixels px = RenderScene(
             device,
             [](vg::VGContext& ctx)
             {
-                ctx.PushLayer(1.0f, vg::VGBlendMode::Normal, 0.0f, 0.0f, 1.0f);
-                ctx.FillRect(Rectangle{8, 8, 20, 20}, ByteColor(255, 0, 0));
+                const auto square = [&](f32 x, const vg::VGColorMatrix& color, Color fill)
+                {
+                    ctx.PushLayer(1.0f, vg::VGBlendMode::Normal, 0.0f, color);
+                    ctx.FillRect(Rectangle{x, 8, 20, 20}, fill);
+                    ctx.PopLayer();
+                };
+                square(8, vg::VGColorMatrix::Grayscale(1.0f), ByteColor(255, 0, 0));
+                square(40, vg::VGColorMatrix::Brightness(0.5f), ByteColor(255, 255, 255));
+                square(72, vg::VGColorMatrix::Saturate(2.0f), ByteColor(255, 0, 0));
+                square(104, vg::VGColorMatrix{}, ByteColor(0, 128, 255));
+                ctx.PushLayer(1.0f, vg::VGBlendMode::Normal, 0.0f, vg::VGColorMatrix::HueRotate(180.0f));
+                ctx.FillRect(Rectangle{8, 40, 20, 20}, ByteColor(255, 0, 0));
                 ctx.PopLayer();
-                ctx.PushLayer(1.0f, vg::VGBlendMode::Normal, 0.0f, 1.0f, 0.5f);
-                ctx.FillRect(Rectangle{40, 8, 20, 20}, ByteColor(255, 255, 255));
-                ctx.PopLayer();
-                ctx.PushLayer(1.0f, vg::VGBlendMode::Normal, 0.0f, 2.0f, 1.0f);
-                ctx.FillRect(Rectangle{72, 8, 20, 20}, ByteColor(255, 0, 0));
-                ctx.PopLayer();
-                ctx.PushLayer(1.0f);
-                ctx.FillRect(Rectangle{104, 8, 20, 20}, ByteColor(0, 128, 255));
+                ctx.PushLayer(1.0f, vg::VGBlendMode::Normal, 0.0f, vg::VGColorMatrix::Invert(1.0f));
+                ctx.FillRect(Rectangle{40, 40, 20, 20}, ByteColor(0, 0, 255));
                 ctx.PopLayer();
             },
-            sampleCount, vg::VGBlendSpace::Encoded);
+            sampleCount, blendSpace);
         REQUIRE(px.valid);
-        const u8* grey = px.At(18, 18);
-        INFO("grey ", static_cast<i32>(grey[0]), ",", static_cast<i32>(grey[1]), ",", static_cast<i32>(grey[2]));
-        CHECK(Abs(static_cast<i32>(grey[0]) - 54) <= 2);
-        CHECK(Abs(static_cast<i32>(grey[1]) - 54) <= 2);
-        CHECK(Abs(static_cast<i32>(grey[2]) - 54) <= 2);
-        const u8* dim = px.At(50, 18);
-        CHECK(Abs(static_cast<i32>(dim[0]) - 128) <= 2);
-        const u8* vivid = px.At(82, 18);
-        CHECK(vivid[0] >= 253);
-        CHECK(vivid[1] <= 2);
-        const u8* plain = px.At(114, 18);
-        CHECK(Abs(static_cast<i32>(plain[1]) - 128) <= 2);
-        CHECK(plain[2] >= 253);
+        const auto near = [](const u8* p, i32 r, i32 g, i32 b)
+        {
+            INFO("read ", static_cast<i32>(p[0]), ",", static_cast<i32>(p[1]), ",", static_cast<i32>(p[2]), " wanted ", r,
+                 ",", g, ",", b);
+            CHECK(Abs(static_cast<i32>(p[0]) - r) <= 2);
+            CHECK(Abs(static_cast<i32>(p[1]) - g) <= 2);
+            CHECK(Abs(static_cast<i32>(p[2]) - b) <= 2);
+        };
+        near(px.At(18, 18), 54, 54, 54);
+        near(px.At(50, 18), 128, 128, 128);
+        near(px.At(82, 18), 255, 0, 0);
+        near(px.At(114, 18), 0, 128, 255);
+        near(px.At(18, 50), 0, 109, 109);
+        near(px.At(50, 50), 255, 255, 0);
     }
 
     // A red half and a blue half meet at x = 64; a backdrop blur over the middle of the seam mixes
@@ -1432,8 +1442,9 @@ TEST_CASE("vg.pixels: a layer fades a group as one, nests, clips inside, blurs, 
         ProbeLayerBlur(device, name, 4);
         ProbeBackdropBlur(device, name, 1);
         ProbeBackdropBlur(device, name, 4);
-        ProbeLayerFilters(device, name, 1);
-        ProbeLayerFilters(device, name, 4);
+        ProbeLayerFilters(device, name, 1, vg::VGBlendSpace::Encoded);
+        ProbeLayerFilters(device, name, 4, vg::VGBlendSpace::Encoded);
+        ProbeLayerFilters(device, name, 1, vg::VGBlendSpace::Linear);
     };
     if (rhi::Device* device = MakeDevice(vulkan))
     {

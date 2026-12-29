@@ -931,6 +931,52 @@ TEST_CASE("vg.renderer: a blurred layer runs two blur passes before its composit
     device.DestroyShaderModule(vs);
 }
 
+TEST_CASE("vg.renderer: a colour filtered layer runs one colour pass, after its blur, or none without the shader")
+{
+    rhi::null::NullDevice device{DefaultAllocator()};
+    rhi::ShaderModuleHandle vs = MakeModule(device);
+    rhi::ShaderModuleHandle fs = MakeModule(device);
+    rhi::ShaderModuleHandle layerFs = MakeModule(device);
+    rhi::ShaderModuleHandle blurVs = MakeModule(device);
+    rhi::ShaderModuleHandle blurFs = MakeModule(device);
+    rhi::ShaderModuleHandle colorFs = MakeModule(device);
+
+    const auto run = [&](f32 blur, const foundation::vg::VGColorMatrix& color, rhi::ShaderModuleHandle colorFragment)
+    {
+        VGContext ctx;
+        ctx.SetLayers(true);
+        ctx.PushLayer(1.0f, VGBlendMode::Normal, blur, color);
+        ctx.FillRect(Rectangle{20, 20, 16, 16}, Color::White);
+        ctx.PopLayer();
+        VGRenderer renderer{DefaultAllocator()};
+        REQUIRE(renderer
+                    .Initialize(device, vs, fs, rhi::TextureFormat::BGRA8UnormSrgb, 1, {}, {}, {}, VGTargetConfig{},
+                                {}, {}, {}, layerFs, blurVs, blurFs, colorFragment)
+                    .IsOk());
+        renderer.BeginFrame(0);
+        const VGRenderSlice slice = renderer.Prepare(ctx.GetBatch(), 0, 64, 64);
+        REQUIRE(slice.isValid);
+        rhi::null::NullCommandEncoder encoder;
+        renderer.RenderLayers(encoder, 0, slice);
+        const u64 passes = encoder.counters->Snapshot().renderPasses;
+        CHECK(renderer.LastLayerStats().layers == 1);
+        renderer.Dispose();
+        return passes;
+    };
+    const foundation::vg::VGColorMatrix grey = foundation::vg::VGColorMatrix::Grayscale(1.0f);
+    CHECK(run(0.0f, grey, colorFs) == 2);                               // the content, the colour
+    CHECK(run(3.0f, grey, colorFs) == 4);                               // the content, across, down, the colour
+    CHECK(run(0.0f, foundation::vg::VGColorMatrix{}, colorFs) == 1);    // the identity costs nothing
+    CHECK(run(0.0f, grey, rhi::ShaderModuleHandle{}) == 1);             // no shader: drawn unfiltered
+
+    device.DestroyShaderModule(colorFs);
+    device.DestroyShaderModule(blurFs);
+    device.DestroyShaderModule(blurVs);
+    device.DestroyShaderModule(layerFs);
+    device.DestroyShaderModule(fs);
+    device.DestroyShaderModule(vs);
+}
+
 TEST_CASE("vg.renderer: pass targets configure, create, resize and describe the quality pass")
 {
     rhi::null::NullDevice device{DefaultAllocator()};

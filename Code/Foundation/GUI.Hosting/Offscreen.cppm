@@ -70,7 +70,7 @@ export namespace foundation::gui
             if (!m_renderer
                      .Initialize(*device, shaders.Vertex, shaders.Fragment, format, 1, shaders.DistanceField, shaders.GradientRadial,
                                  shaders.GradientConic, config, shaders.BoxShadow, shaders.BoxVertex, shaders.BoxFragment, shaders.Layer,
-                                 shaders.BlurVertex, shaders.BlurFragment)
+                                 shaders.BlurVertex, shaders.BlurFragment, shaders.ColorFragment)
                      .IsOk())
                 return;
             m_canvas = MakeUnique<vg::VGContext>(allocator, host.m_fonts);

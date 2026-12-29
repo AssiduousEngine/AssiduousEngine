@@ -53,6 +53,122 @@ export namespace foundation::vg
         bool backdrop = false;
     };
 
+    /// A colour filter on a layer: each colour channel becomes a weighted sum of the three plus an
+    /// offset, `rows[c] = {r, g, b, offset}`, on the colour before premultiplication. Every colour
+    /// function of CSS's `filter` is one (Filter Effects 1 defines them as feColorMatrix and
+    /// feComponentTransfer); opacity() is not, being the layer's opacity. A chain is one matrix,
+    /// the product of its steps: the value a step pushes past 0 or 1 is clamped only at the end,
+    /// where a browser clamps after each step.
+    struct VGColorMatrix
+    {
+        f32 rows[3][4] = {{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f}};
+
+        [[nodiscard]] bool operator==(const VGColorMatrix& o) const noexcept
+        {
+            for (i32 r = 0; r < 3; ++r)
+                for (i32 c = 0; c < 4; ++c)
+                    if (rows[r][c] != o.rows[r][c])
+                        return false;
+            return true;
+        }
+
+        [[nodiscard]] bool IsIdentity() const noexcept { return *this == VGColorMatrix{}; }
+
+        /// This step, then `next`: next's matrix times this one.
+        [[nodiscard]] VGColorMatrix Then(const VGColorMatrix& next) const noexcept
+        {
+            VGColorMatrix out;
+            for (i32 r = 0; r < 3; ++r)
+            {
+                for (i32 c = 0; c < 3; ++c)
+                    out.rows[r][c] = next.rows[r][0] * rows[0][c] + next.rows[r][1] * rows[1][c] +
+                                     next.rows[r][2] * rows[2][c];
+                out.rows[r][3] = next.rows[r][0] * rows[0][3] + next.rows[r][1] * rows[1][3] +
+                                 next.rows[r][2] * rows[2][3] + next.rows[r][3];
+            }
+            return out;
+        }
+
+        /// The colour at the channel weights below, one of three rows, as the filters build them.
+        [[nodiscard]] static VGColorMatrix FromRows(const f32 (&m)[3][3], f32 offset = 0.0f) noexcept
+        {
+            VGColorMatrix out;
+            for (i32 r = 0; r < 3; ++r)
+            {
+                for (i32 c = 0; c < 3; ++c)
+                    out.rows[r][c] = m[r][c];
+                out.rows[r][3] = offset;
+            }
+            return out;
+        }
+
+        /// The same slope and offset on every channel (feComponentTransfer's linear function).
+        [[nodiscard]] static VGColorMatrix Linear(f32 slope, f32 offset) noexcept
+        {
+            const f32 m[3][3] = {{slope, 0.0f, 0.0f}, {0.0f, slope, 0.0f}, {0.0f, 0.0f, slope}};
+            return FromRows(m, offset);
+        }
+
+        /// saturate(): 0 grey, 1 unchanged, above 1 more vivid.
+        [[nodiscard]] static VGColorMatrix Saturate(f32 s) noexcept
+        {
+            const f32 m[3][3] = {{0.213f + 0.787f * s, 0.715f - 0.715f * s, 0.072f - 0.072f * s},
+                                 {0.213f - 0.213f * s, 0.715f + 0.285f * s, 0.072f - 0.072f * s},
+                                 {0.213f - 0.213f * s, 0.715f - 0.715f * s, 0.072f + 0.928f * s}};
+            return FromRows(m);
+        }
+
+        /// grayscale(): 0 unchanged, 1 grey.
+        [[nodiscard]] static VGColorMatrix Grayscale(f32 amount) noexcept
+        {
+            const f32 a = 1.0f - Clamp(amount, 0.0f, 1.0f);
+            const f32 m[3][3] = {{0.2126f + 0.7874f * a, 0.7152f - 0.7152f * a, 0.0722f - 0.0722f * a},
+                                 {0.2126f - 0.2126f * a, 0.7152f + 0.2848f * a, 0.0722f - 0.0722f * a},
+                                 {0.2126f - 0.2126f * a, 0.7152f - 0.7152f * a, 0.0722f + 0.9278f * a}};
+            return FromRows(m);
+        }
+
+        /// sepia(): 0 unchanged, 1 sepia.
+        [[nodiscard]] static VGColorMatrix Sepia(f32 amount) noexcept
+        {
+            const f32 a = 1.0f - Clamp(amount, 0.0f, 1.0f);
+            const f32 m[3][3] = {{0.393f + 0.607f * a, 0.769f - 0.769f * a, 0.189f - 0.189f * a},
+                                 {0.349f - 0.349f * a, 0.686f + 0.314f * a, 0.168f - 0.168f * a},
+                                 {0.272f - 0.272f * a, 0.534f - 0.534f * a, 0.131f + 0.869f * a}};
+            return FromRows(m);
+        }
+
+        /// hue-rotate(), in degrees.
+        [[nodiscard]] static VGColorMatrix HueRotate(f32 degrees) noexcept
+        {
+            const f32 radians = degrees * (kPi / 180.0f);
+            const f32 c = Cos(radians);
+            const f32 s = Sin(radians);
+            const f32 m[3][3] = {
+                {0.213f + c * 0.787f - s * 0.213f, 0.715f - c * 0.715f - s * 0.715f, 0.072f - c * 0.072f + s * 0.928f},
+                {0.213f - c * 0.213f + s * 0.143f, 0.715f + c * 0.285f + s * 0.140f, 0.072f - c * 0.072f - s * 0.283f},
+                {0.213f - c * 0.213f - s * 0.787f, 0.715f - c * 0.715f + s * 0.715f, 0.072f + c * 0.928f + s * 0.072f}};
+            return FromRows(m);
+        }
+
+        /// invert(): 0 unchanged, 1 inverted.
+        [[nodiscard]] static VGColorMatrix Invert(f32 amount) noexcept
+        {
+            const f32 a = Clamp(amount, 0.0f, 1.0f);
+            return Linear(1.0f - 2.0f * a, a);
+        }
+
+        /// brightness(): a factor on the colour.
+        [[nodiscard]] static VGColorMatrix Brightness(f32 amount) noexcept { return Linear(Max(0.0f, amount), 0.0f); }
+
+        /// contrast(): 0 mid grey, 1 unchanged.
+        [[nodiscard]] static VGColorMatrix Contrast(f32 amount) noexcept
+        {
+            const f32 c = Max(0.0f, amount);
+            return Linear(c, 0.5f - 0.5f * c);
+        }
+    };
+
     /// One offscreen layer (VGContext::PushLayer): drawn into a target of its own and composited
     /// into its parent once, so a group fades as one.
     struct VGLayer
@@ -64,10 +180,8 @@ export namespace foundation::vg
         f32 blur = 0.0f; ///< A Gaussian blur's sigma in device pixels, 0 for none (bounds carry 3 sigma).
         /// A blurred copy to draw for backdrop composites, its sigma (the layer itself stays sharp).
         f32 backdropBlur = 0.0f;
-        /// Colour filters applied at the composite: 0 is grey and 1 unchanged (CSS's saturate(),
-        /// grayscale() its complement), and a factor on the colour (brightness()).
-        f32 saturation = 1.0f;
-        f32 brightness = 1.0f;
+        /// The colour filter, applied to the drawn (and blurred) layer before its composite.
+        VGColorMatrix color{};
     };
 
     namespace detail

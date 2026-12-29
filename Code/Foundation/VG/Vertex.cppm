@@ -29,8 +29,6 @@ export namespace foundation::vg
     ///   and `coverage` the corner radius in blur-sigma units, negative for an inset shadow;
     /// - a distance-field glyph's effect pass (Glyph, vg_df.ps): `effect` is the edge shift and
     ///   the ramp width;
-    /// - a layer composite (LayerComposite, vg_layer.ps): `effect` is the colour filter as
-    ///   offsets from no filter, (1 - saturation, brightness - 1).
     // ENGINE_EXPORT_DATA for SizeInBytes: a static data member read from another
     // library needs the annotation.
     struct ENGINE_EXPORT_DATA VGVertex
@@ -41,10 +39,9 @@ export namespace foundation::vg
         /// Analytical-AA coverage (0 = transparent fringe, 1 = opaque); the signed corner radius
         /// for a box shadow.
         f32 coverage = 1.0f;
-        /// Zero but for two pipelines. A distance-field glyph's effect pass (TextEffects), in the
-        /// field's units (0.5 is the edge): x moves the edge outward, y widens it into a soft
-        /// ramp; either nonzero reads the field's true distance (alpha) instead of the
-        /// multi-channel median. A layer composite: (1 - saturation, brightness - 1).
+        /// Zero but for a distance-field glyph's effect pass (TextEffects), in the field's units
+        /// (0.5 is the edge): x moves the edge outward, y widens it into a soft ramp; either
+        /// nonzero reads the field's true distance (alpha) instead of the multi-channel median.
         Float2 effect{};
 
         /// Size in bytes of this vertex structure.
@@ -98,17 +95,6 @@ export namespace foundation::vg
         {
             VGVertex vertex(position, uv, color, 1.0f);
             vertex.effect = edgeShiftRamp;
-            return vertex;
-        }
-
-        /// A layer composite's vertex (VGDrawMode::Layer): the colour filter rides `effect` as
-        /// offsets from no filter, (1 - saturation, brightness - 1), so a plain composite carries
-        /// zeros.
-        [[nodiscard]] static constexpr VGVertex LayerComposite(Float2 position, Float2 uv, Color tint,
-                                                               f32 saturation, f32 brightness) noexcept
-        {
-            VGVertex vertex(position, uv, tint);
-            vertex.effect = Float2{1.0f - saturation, brightness - 1.0f};
             return vertex;
         }
     };
