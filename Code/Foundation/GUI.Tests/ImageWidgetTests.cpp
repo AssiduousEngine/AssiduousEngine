@@ -309,3 +309,164 @@ TEST_CASE("image: image-color draws it tinted; white draws it as it is")
     CHECK(probe->tinted == 1);
     CHECK(probe->tint == core::Color::Red);
 }
+
+// Sprites: a picture may be a region of its image, a sheet's @spritesheet sprite, or a frame or a
+// clip of a sprite atlas, which a provider that has atlases resolves.
+namespace
+{
+    // A 64 by 32 sheet for any path; an atlas named "{atlas}" with a trimmed frame "hero" (a 10 by
+    // 20 region cut from a 32 by 32 frame, 11 in and 6 down) and clips "walk" (three frames,
+    // round and round) and "wave" (two frames, once).
+    struct Sheets : IResourceProvider
+    {
+        Sheets() : IResourceProvider(core::DefaultAllocator()) {}
+        static inline core::u8 kPixels[64 * 32 * 4]{};
+        image::OwnedImageData sheet{64, 32, image::PixelFormat::RGBA8, core::Span<const core::u8>(kPixels, sizeof(kPixels))};
+        core::Array<core::String> asked;
+        const image::ImageData* LoadImage(core::StringView path) override
+        {
+            asked.PushBack(core::String(path));
+            return &sheet;
+        }
+        bool LoadText(core::StringView, core::String&) override { return false; }
+        const foundation::vg::svg::SVGDocument* LoadSvg(core::StringView) override { return nullptr; }
+        bool LoadSprite(core::StringView atlas, core::StringView name, SpriteImage& out) override
+        {
+            if (atlas != core::StringView(u8"{atlas}") || name != core::StringView(u8"hero"))
+                return false;
+            out = SpriteImage{&sheet, core::Rectangle{40.0f, 0.0f, 10.0f, 20.0f}, core::Float2{32.0f, 32.0f}, core::Float2{11.0f, 6.0f}};
+            return true;
+        }
+        bool LoadSpriteClip(core::StringView atlas, core::StringView name, SpriteClipImage& out) override
+        {
+            if (atlas != core::StringView(u8"{atlas}"))
+                return false;
+            const core::usize count = name == core::StringView(u8"walk") ? 3u : name == core::StringView(u8"wave") ? 2u : 0u;
+            for (core::usize i = 0; i < count; ++i)
+                out.Frames.PushBack(SpriteImage{&sheet, core::Rectangle{static_cast<core::f32>(i) * 16.0f, 0.0f, 16.0f, 16.0f}});
+            out.SecondsPerFrame = 0.1f;
+            out.Loop = name == core::StringView(u8"walk");
+            return count != 0;
+        }
+    };
+
+    struct SpriteBed
+    {
+        Sheets resources;
+        core::RefPtr<GUIContext> context = core::MakeRef<GUIContext>(core::DefaultAllocator());
+        core::RefPtr<SceneRoot> root = core::MakeRef<SceneRoot>(core::DefaultAllocator(), context);
+        SpriteBed()
+        {
+            root->SetSize(core::Float2{200.0f, 200.0f});
+            root->EditLayoutStyle([](LayoutStyle& s) { s.AlignItems = Align::Start; });
+            context->SetResourceProvider(&resources);
+        }
+        core::RefPtr<Image> Add(const char8_t* source)
+        {
+            auto w = Make<Image>();
+            w->SetSource(core::String(source));
+            root->AddChild(w.Get());
+            (void)root->UpdateLayout();
+            return w;
+        }
+    };
+
+    // The x extent of what a canvas drew.
+    core::Float2 DrawnSpan(const vg::VGBatch& batch)
+    {
+        core::Float2 span{1e9f, -1e9f};
+        for (const vg::VGVertex& v : batch.vertices)
+        {
+            span.x = core::Min(span.x, v.position.x);
+            span.y = core::Max(span.y, v.position.x);
+        }
+        return span;
+    }
+}
+
+TEST_CASE("image: a source's fragment names a region, and an inline SVG has none")
+{
+    core::StringView path, fragment;
+    SplitImageFragment(core::StringView(u8"atlas.png#xywh=8,0,16,4"), path, fragment);
+    CHECK(path == core::StringView(u8"atlas.png"));
+    core::Rectangle region;
+    REQUIRE(ParseRegionFragment(fragment, region));
+    CHECK(region.x == doctest::Approx(8.0f));
+    CHECK(region.height == doctest::Approx(4.0f));
+    CHECK_FALSE(ParseRegionFragment(core::StringView(u8"xywh=1,2,3"), region));
+    CHECK_FALSE(ParseRegionFragment(core::StringView(u8"xywh=0,0,0,4"), region));
+    CHECK_FALSE(ParseRegionFragment(core::StringView(u8"walk_0"), region));
+    SplitImageFragment(core::StringView(u8"data:image/svg+xml,<svg fill='#fff'/>"), path, fragment);
+    CHECK(fragment.Size() == 0u);
+}
+
+TEST_CASE("image: a region of an image is its picture, sized as the region")
+{
+    SpriteBed bed;
+    auto w = bed.Add(u8"atlas.png#xywh=16,0,16,8");
+    CHECK(bed.resources.asked.Back() == core::StringView(u8"atlas.png"));
+    CHECK(w->GetSize().x == doctest::Approx(16.0f));
+    CHECK(w->GetSize().y == doctest::Approx(8.0f));
+    auto* picture = core::Cast<ImageDrawable>(w->GetDrawable());
+    REQUIRE(picture != nullptr);
+    CHECK(picture->Region.x == doctest::Approx(16.0f));
+}
+
+TEST_CASE("image: a sheet's sprite, written as the sheet's src, is its atlas's region")
+{
+    SpriteBed bed;
+    auto w = Make<Image>();
+    w->AddClass(core::StringView(u8"star"));
+    bed.root->AddChild(w.Get());
+    StyleManager styles;
+    styles.SetResourceProvider(&bed.resources);
+    styles.SetStyleSheet(CSSParser::Parse(core::StringView(
+        u8"@spritesheet ui { src: url(theme/atlas.png); star: 32 16 16 16; } .star { src: url(star); }")));
+    styles.ApplyTree(*bed.root.Get());
+    (void)bed.root->UpdateLayout();
+    auto* picture = core::Cast<ImageDrawable>(w->GetDrawable());
+    REQUIRE(picture != nullptr);
+    CHECK(picture->Region.x == doctest::Approx(32.0f));
+    CHECK(picture->Region.y == doctest::Approx(16.0f));
+    CHECK(bed.resources.asked.Back() == core::StringView(u8"theme/atlas.png"));
+}
+
+TEST_CASE("image: a sprite atlas's trimmed frame keeps its frame's size and places its region in it")
+{
+    SpriteBed bed;
+    auto w = bed.Add(u8"{atlas}#hero");
+    CHECK(w->GetSize().x == doctest::Approx(32.0f)); // the untrimmed frame
+    w->SetSize(core::Float2{64.0f, 64.0f});          // twice the frame
+    vg::VGContext ctx;
+    DrawContext dc{ctx};
+    w->Draw(dc);
+    const core::Float2 span = DrawnSpan(ctx.GetBatch());
+    CHECK(span.x == doctest::Approx(22.0f)); // 11 in, doubled
+    CHECK(span.y == doctest::Approx(42.0f)); // and 10 wide, doubled
+    CHECK(bed.Add(u8"{atlas}#nobody")->GetDrawable() == nullptr);
+}
+
+TEST_CASE("image: a sprite atlas's clip plays on the GUI's clock, round and round or once")
+{
+    SpriteBed bed;
+    auto walk = bed.Add(u8"{atlas}#walk");
+    auto* clip = core::Cast<SpriteClipDrawable>(walk->GetDrawable());
+    REQUIRE(clip != nullptr);
+    CHECK(walk->GetSize().x == doctest::Approx(16.0f));
+    CHECK(clip->CurrentFrame() == core::usize{0});
+    bed.context->Update(core::Duration::FromSeconds(0.15));
+    CHECK(clip->CurrentFrame() == core::usize{1});
+    CHECK(walk->NeedsRedraw());
+    bed.context->Update(core::Duration::FromSeconds(0.2)); // 0.35: past the end, round to 0.05
+    CHECK(clip->CurrentFrame() == 0u);
+
+    auto wave = bed.Add(u8"{atlas}#wave");
+    auto* once = core::Cast<SpriteClipDrawable>(wave->GetDrawable());
+    REQUIRE(once != nullptr);
+    bed.context->Update(core::Duration::FromSeconds(0.25));
+    CHECK(once->CurrentFrame() == 1u); // holds the last frame
+    CHECK_FALSE(once->IsAnimated());
+    bed.context->Update(core::Duration::FromSeconds(0.25));
+    CHECK(once->CurrentFrame() == 1u);
+    CHECK(clip->IsAnimated()); // the loop plays on
+}

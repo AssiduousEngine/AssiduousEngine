@@ -7,7 +7,10 @@
 // element. `object-fit` (fill, contain, cover, none, scale-down) sizes the picture,
 // `object-position` places it (keywords, percentages or pixels, centred by default), and any part
 // that overflows the box is clipped. The picture is a Drawable set from code, or a `src` path from
-// markup or a style sheet, loaded through the GUI's resource provider when first needed.
+// markup or a style sheet, loaded through the GUI's resource provider when first needed. A source
+// may name a part of its image (`atlas.png#xywh=0,0,16,16`), a sheet's sprite (`src: url(star)`
+// in a sheet with an @spritesheet naming it), or a sprite atlas resource's frame or clip
+// (`{atlas}#walk`); a clip plays on the GUI's clock.
 // `image-color` (the name RmlUi uses) tints pictures that support tinting. When the style sizes
 // only one axis, the other follows the picture's aspect ratio, as with an <img>. Nine-slice
 // pictures are not handled here; they belong to backgrounds.
@@ -28,6 +31,7 @@ import :image_drawable;
 import :svg_drawable; // PictureDrawable (an SVG drawn as paths)
 import :resource_provider;
 import :ui_widget;
+import :actions; // TickAction, an animated picture's clock
 import :layout_style; // kUnbounded, LayoutLengthKind
 
 using namespace foundation::core;
@@ -68,12 +72,22 @@ export namespace foundation::gui
             m_drawable = core::Move(drawable);
             RequestLayout(); // the widget's size follows the picture's
             Invalidate();
+            Play();
         }
         [[nodiscard]] Drawable* GetDrawable() const noexcept { return m_drawable.Get(); }
 
         /// Sets the picture by path; it loads through the GUI's resource provider when first needed.
-        void SetSource(const core::String& path)
+        /// A style sheet writes it as `url(path)`, which is read as the path.
+        void SetSource(const core::String& text)
         {
+            core::StringView view = Trim(text.AsView());
+            if (view.Size() > 5 && view.SubStr(0, 4) == core::StringView(u8"url(") && view[view.Size() - 1] == u8')')
+            {
+                view = Trim(view.SubStr(4, view.Size() - 5));
+                if (view.Size() >= 2 && (view[0] == u8'"' || view[0] == u8'\'') && view[view.Size() - 1] == view[0])
+                    view = view.SubStr(1, view.Size() - 2);
+            }
+            const core::String path(view);
             if (path == m_source)
                 return;
             m_source = path;
@@ -247,6 +261,7 @@ export namespace foundation::gui
         void OnLayout() override
         {
             LoadSource();
+            Play(); // a picture set before the widget was in a GUI starts once it is
             UIWidget::OnLayout();
         }
         void OnDraw(DrawContext& ctx, const Rect& localBounds) override
@@ -295,7 +310,28 @@ export namespace foundation::gui
             {
                 RequestLayout(); // the widget's size may follow the picture's
                 Invalidate();    // a box sized by its style still has to redraw with the picture
+                Play();
             }
+        }
+        // Advances an animated picture on the GUI's clock until it stops or is replaced.
+        void Play()
+        {
+            if (!m_drawable || m_drawable.Get() == m_playing || !m_drawable->IsAnimated() || GetActionManager() == nullptr)
+                return;
+            m_playing = m_drawable.Get(); // an older picture's clock sees it is not this and stops
+            Image* self = this;
+            RefPtr<Drawable> playing = m_drawable;
+            RunAction(core::MakeRef<TickAction>(MemoryAllocator(), [self, playing](core::Duration elapsed)
+            {
+                if (self->m_playing != playing.Get())
+                    return false; // replaced
+                if (playing->Advance(elapsed))
+                    self->Invalidate();
+                if (playing->IsAnimated())
+                    return true;
+                self->m_playing = nullptr; // a clip played once has ended
+                return false;
+            }));
         }
         [[nodiscard]] static f32 ParseNumber(core::StringView text)
         {
@@ -305,6 +341,7 @@ export namespace foundation::gui
         RefPtr<Drawable> m_drawable;
         core::String m_source;
         bool m_sourceLoaded = true;
+        const Drawable* m_playing = nullptr; // the picture a TickAction advances
         ObjectFit m_fit = ObjectFit::Fill;
         ObjectPositionAxis m_positionX{};
         ObjectPositionAxis m_positionY{};

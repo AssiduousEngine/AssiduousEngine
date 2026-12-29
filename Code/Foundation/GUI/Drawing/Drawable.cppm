@@ -41,6 +41,16 @@ export namespace foundation::gui
         // Natural size (icons/images); empty = no intrinsic size.
         [[nodiscard]] virtual Optional<Float2> IntrinsicSize() const { return {}; }
 
+        /// Whether the picture moves on its own (a sprite clip), so its widget advances it each
+        /// frame on the GUI's clock.
+        [[nodiscard]] virtual bool IsAnimated() const { return false; }
+        /// Moves an animated picture on by `elapsed`. Returns whether what it shows changed.
+        virtual bool Advance(core::Duration elapsed)
+        {
+            (void)elapsed;
+            return false;
+        }
+
         // Tint and opacity.
         [[nodiscard]] Color GetColor() const noexcept { return m_color; }
         void SetColor(Color color) noexcept { m_color = color; }

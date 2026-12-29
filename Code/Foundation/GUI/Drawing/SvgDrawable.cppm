@@ -113,9 +113,11 @@ export namespace foundation::gui
     }
 
     /// Returns a picture for a source, as a resource provider has it: an SvgDrawable for an SVG
-    /// source (IsSvgSource: a .svg path or inline SVG), and an ImageDrawable otherwise. For a source
-    /// with no file ending (an id), it returns whichever of the two the provider has. Returns null
-    /// when the provider has neither.
+    /// source (IsSvgSource: a .svg path or inline SVG), and an ImageDrawable otherwise, of the
+    /// region or sprite frame a fragment names (IResourceProvider::Picture), or a
+    /// SpriteClipDrawable for a fragment naming a sprite atlas's clip. For a source with no file
+    /// ending (an id), it returns whichever of the two the provider has. Returns null when the
+    /// provider has none.
     [[nodiscard]] inline RefPtr<Drawable> PictureDrawable(IResourceProvider& resources, core::StringView path, IAllocator& allocator)
     {
         if (IsSvgSource(path))
@@ -124,8 +126,18 @@ export namespace foundation::gui
                 return core::MakeRef<SvgDrawable>(allocator, document);
             return {};
         }
-        if (const foundation::image::ImageData* image = resources.LoadImage(path))
-            return core::MakeRef<ImageDrawable>(allocator, image);
+        SpriteImage sprite;
+        if (resources.Picture(path, sprite))
+            return core::MakeRef<ImageDrawable>(allocator, sprite);
+        core::StringView file, fragment;
+        SplitImageFragment(path, file, fragment);
+        if (fragment.Size() != 0)
+        {
+            SpriteClipImage clip;
+            if (resources.LoadSpriteClip(file, fragment, clip) && !clip.Frames.IsEmpty())
+                return core::MakeRef<SpriteClipDrawable>(allocator, core::Move(clip));
+            return {};
+        }
         // A source with no file ending (a resource id, an engine's "{guid}") does not tell its kind,
         // but the provider knows it, so a vector image named that way is requested as one.
         if (!HasFileEnding(path))

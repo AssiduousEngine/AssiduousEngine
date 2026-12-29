@@ -415,28 +415,6 @@ export namespace foundation::gui
             return false;
         }
 
-        // Returns an image's path and sets `region` from what follows `#xywh=`: the part of the
-        // image to draw (a sprite in an atlas, in Media Fragments syntax:
-        // `atlas.png#xywh=0,32,16,16`). With no region, the whole image is drawn.
-        inline core::StringView ImagePath(core::StringView url, Rectangle& region)
-        {
-            region = Rectangle{};
-            static constexpr core::StringView kFragment(u8"#xywh=");
-            for (usize i = 0; i + kFragment.Size() <= url.Size(); ++i)
-                if (url.SubStr(i, kFragment.Size()) == kFragment)
-                {
-                    f32 v[4]{};
-                    usize n = 0;
-                    for (const core::StringView part : SplitTopLevel(url.SubStr(i + kFragment.Size(), url.Size() - i - kFragment.Size()), u8','))
-                        if (const Optional<f32> number = ParseLength(Trim(part)); number.HasValue() && n < 4)
-                            v[n++] = number.Value();
-                    if (n == 4)
-                        region = Rectangle{v[0], v[1], v[2], v[3]};
-                    return url.SubStr(0, i);
-                }
-            return url;
-        }
-
         // border-image: `url(skin.png) <slice>{1,4} [fill] [/ <width>{1,4} [/ <outset>]]
         // [stretch | repeat | round | space]{1,2}`. A slice is in image pixels or a percentage of
         // the image; a width is a length, or a number that multiplies the border's width.
@@ -524,9 +502,13 @@ export namespace foundation::gui
             }
             else
             {
-                out.Image = resources->LoadImage(ImagePath(source, region));
-                if (out.Image == nullptr)
+                // A region (`#xywh=`) or a sprite atlas's frame (`{atlas}#name`) is sliced alone;
+                // a trimmed frame is sliced as it was cut.
+                SpriteImage picture;
+                if (!resources->Picture(source, picture))
                     return;
+                out.Image = picture.Sheet;
+                region = picture.Region;
                 out.Source = region;
                 iw = region.width > 0.0f ? region.width : static_cast<f32>(out.Image->Width());
                 ih = region.width > 0.0f ? region.height : static_cast<f32>(out.Image->Height());
@@ -676,7 +658,15 @@ export namespace foundation::gui
                         if (resources != nullptr && svg)
                             out.Svg = resources->Svg(path);
                         else if (resources != nullptr)
-                            out.Image = resources->LoadImage(ImagePath(path, out.Source)); // also reads a sprite's region
+                        {
+                            // Also a region or a sprite atlas's frame (drawn as cut, untrimmed).
+                            SpriteImage picture;
+                            if (resources->Picture(path, picture))
+                            {
+                                out.Image = picture.Sheet;
+                                out.Source = picture.Region;
+                            }
+                        }
                         if (out.Image == nullptr && out.Svg == nullptr)
                             continue; // not loaded (no provider, or no such image)
                         if (!sizes.IsEmpty())

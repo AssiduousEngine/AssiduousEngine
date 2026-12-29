@@ -11,6 +11,11 @@
 // `data:image/svg+xml,...` URL (its markup plain or percent-encoded, or base64 after `;base64`).
 // The provider parses it once and keeps it as it keeps a named SVG, so a box can borrow either
 // for as long as the provider lives.
+//
+// A raster source may name a part of its image after a `#`: `atlas.png#xywh=0,32,16,16` (Media
+// Fragments' region, what an @spritesheet's sprite becomes), or `{atlas}#walk_0`, a frame or a
+// clip of a sprite atlas resource, which a provider that has sprite atlases resolves (LoadSprite,
+// LoadSpriteClip).
 
 module;
 #include "Core/Prelude.h"
@@ -148,6 +153,79 @@ export namespace foundation::gui
         return end == core::StringView(u8".svg") || end == core::StringView(u8".SVG");
     }
 
+    /// A picture cut from a sheet: the sheet, the region of it to draw (empty for all of it), and,
+    /// for a trimmed sprite, the untrimmed frame's size and where the region sits in it.
+    struct SpriteImage
+    {
+        const image::ImageData* Sheet = nullptr;
+        Rectangle Region{};
+        Float2 FrameSize{};   ///< zero: the region's size
+        Float2 FrameOffset{}; ///< the region's top-left in the frame
+
+        /// The picture's natural size: the frame's, else the region's, else the sheet's.
+        [[nodiscard]] Float2 Size() const noexcept
+        {
+            if (FrameSize.x > 0.0f && FrameSize.y > 0.0f)
+                return FrameSize;
+            if (Region.width > 0.0f && Region.height > 0.0f)
+                return Float2{Region.width, Region.height};
+            return Sheet != nullptr ? Float2{static_cast<f32>(Sheet->Width()), static_cast<f32>(Sheet->Height())} : Float2{};
+        }
+    };
+
+    /// A sprite atlas's clip: its frames in the order they play, each held as long.
+    struct SpriteClipImage
+    {
+        Array<SpriteImage> Frames;
+        f32 SecondsPerFrame = 0.1f;
+        bool Loop = true;
+    };
+
+    /// Splits a picture's source at its fragment: `atlas.png#xywh=0,0,8,8` into the path and
+    /// `xywh=0,0,8,8`. An inline SVG has none (its markup may hold a `#`).
+    inline void SplitImageFragment(core::StringView source, core::StringView& path, core::StringView& fragment) noexcept
+    {
+        path = source;
+        fragment = core::StringView{};
+        if (IsSvgDataUrl(source))
+            return;
+        for (usize i = 0; i < source.Size(); ++i)
+            if (source[i] == u8'#')
+            {
+                path = source.SubStr(0, i);
+                fragment = source.SubStr(i + 1, source.Size() - i - 1);
+                return;
+            }
+    }
+
+    /// Reads a Media Fragments region, `xywh=x,y,w,h` in pixels. False for any other fragment.
+    [[nodiscard]] inline bool ParseRegionFragment(core::StringView fragment, Rectangle& region) noexcept
+    {
+        static constexpr core::StringView kPrefix(u8"xywh=");
+        if (fragment.Size() <= kPrefix.Size() || fragment.SubStr(0, kPrefix.Size()) != kPrefix)
+            return false;
+        f32 v[4]{};
+        usize n = 0;
+        core::StringView rest = fragment.SubStr(kPrefix.Size(), fragment.Size() - kPrefix.Size());
+        while (n < 4)
+        {
+            usize comma = 0;
+            while (comma < rest.Size() && rest[comma] != u8',')
+                ++comma;
+            const Optional<f64> number = core::ParseFloat(Trim(rest.SubStr(0, comma)));
+            if (!number.HasValue())
+                return false;
+            v[n++] = static_cast<f32>(number.Value());
+            if (comma == rest.Size())
+                break;
+            rest = rest.SubStr(comma + 1, rest.Size() - comma - 1);
+        }
+        if (n != 4 || v[2] <= 0.0f || v[3] <= 0.0f)
+            return false;
+        region = Rectangle{v[0], v[1], v[2], v[3]};
+        return true;
+    }
+
     class IResourceProvider
     {
     public:
@@ -163,6 +241,38 @@ export namespace foundation::gui
         // borrowed document the provider keeps (parsed once), drawn as paths at whatever size it
         // fills, or null if not found. Callers use Svg, which handles inline SVGs itself.
         [[nodiscard]] virtual const foundation::vg::svg::SVGDocument* LoadSvg(core::StringView path) = 0;
+        /// Loads frame `name` of the sprite atlas `atlas` names. False when the provider has no
+        /// sprite atlases (files have none), no such atlas or frame, or the sheet is still loading.
+        [[nodiscard]] virtual bool LoadSprite(core::StringView atlas, core::StringView name, SpriteImage& out)
+        {
+            (void)atlas;
+            (void)name;
+            (void)out;
+            return false;
+        }
+        /// Loads clip `name` of the sprite atlas `atlas` names, as LoadSprite loads a frame.
+        [[nodiscard]] virtual bool LoadSpriteClip(core::StringView atlas, core::StringView name, SpriteClipImage& out)
+        {
+            (void)atlas;
+            (void)name;
+            (void)out;
+            return false;
+        }
+
+        /// Returns a raster picture by its source: the whole image, the region a `#xywh=` fragment
+        /// names, or a sprite atlas's frame a `#name` fragment names. False when there is none (yet).
+        [[nodiscard]] bool Picture(core::StringView source, SpriteImage& out)
+        {
+            out = SpriteImage{};
+            core::StringView path, fragment;
+            SplitImageFragment(source, path, fragment);
+            if (fragment.Size() == 0 || ParseRegionFragment(fragment, out.Region))
+            {
+                out.Sheet = LoadImage(path);
+                return out.Sheet != nullptr;
+            }
+            return LoadSprite(path, fragment, out);
+        }
 
         /// Returns an SVG picture by its source. An inline one (a data: URL) is parsed the first
         /// time and kept here; any other goes through LoadSvg. The result is borrowed, and null when
