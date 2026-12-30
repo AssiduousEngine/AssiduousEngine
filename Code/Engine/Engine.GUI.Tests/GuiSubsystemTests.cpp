@@ -1693,6 +1693,70 @@ TEST_CASE("engine.gui: at a render resolution a click lands on the button it was
     engine.gui->SetScreenResolution(0, 0, FitMode::Letterbox);
 }
 
+// With a screen reference the tier lays out as if at it, scaled by how many times it fits the
+// target on its tighter axis, the rest of the longer axis widening the layout; a click in the
+// window's pixels lands on what was written at the reference. Under a render resolution the
+// reference scales against the render resolution instead.
+TEST_CASE("engine.gui: a screen reference scales the screen tier with the window, and the click follows")
+{
+    rhi::null::NullDevice device{DefaultAllocator()}; // outlives the GUI that draws on it
+    Engine engine;
+    engine.gui->EnsureRenderReady(device, 2);
+    engine.gui->SetScreenReference(400, 300);
+    RefPtr<UIWidget> menu = MakeRef<UIWidget>(DefaultAllocator());
+    RefPtr<Button> play = MakeButton(u8"play", Float2{20.0f, 20.0f}); // 20..120 by 20..60 as written
+    menu->AddChild(play.Get());
+    REQUIRE(engine.gui->Screens()->Push(*menu) != nullptr);
+    i32 clicks = 0;
+    (void)play->AddEventListener(EventType::MouseClick, [&](const Event&) { ++clicks; });
+    foundation::render::ScreenOverlayView view;
+    view.width = 800;
+    view.height = 600;
+    view.targetFormat = rhi::TextureFormat::RGBA8UnormSrgb;
+    rhi::null::NullCommandEncoder encoder;
+    engine.gui->PrepareOverlay(encoder, view);
+    SceneRoot* root = engine.gui->ScreenRoot();
+    CHECK(root->GetDisplayScale() == doctest::Approx(2.0f)); // twice the reference fits
+    CHECK(root->GetSize().x == doctest::Approx(400.0f));
+    CHECK(root->GetSize().y == doctest::Approx(300.0f));
+
+    // Play at (40, 25) as written is at (80, 50) in the window.
+    engine.Frame();
+    using foundation::shell::MouseStep;
+    using foundation::shell::MouseStepKind;
+    engine.devices.mouse.x = 80.0f;
+    engine.devices.mouse.y = 50.0f;
+    engine.devices.mouse.written.PushBack(MouseStep{MouseStepKind::Down, foundation::shell::MouseButton::Left, Float2{80.0f, 50.0f}});
+    engine.devices.mouse.written.PushBack(MouseStep{MouseStepKind::Up, foundation::shell::MouseButton::Left, Float2{80.0f, 50.0f}});
+    engine.Frame();
+    CHECK(clicks == 1);
+
+    // A wider window: the height decides, and the width left over widens the layout.
+    view.width = 1000;
+    engine.gui->PrepareOverlay(encoder, view);
+    CHECK(root->GetDisplayScale() == doctest::Approx(2.0f));
+    CHECK(root->GetSize().x == doctest::Approx(500.0f));
+    CHECK(root->GetSize().y == doctest::Approx(300.0f));
+
+    // Under a render resolution of 400 x 300 drawn twice over, a 200 x 150 reference fits it twice:
+    // four target pixels to a unit.
+    view.width = 800;
+    engine.gui->SetScreenResolution(400, 300, FitMode::Letterbox);
+    engine.gui->SetScreenReference(200, 150);
+    engine.gui->PrepareOverlay(encoder, view);
+    CHECK(root->GetDisplayScale() == doctest::Approx(4.0f));
+    CHECK(root->GetSize().x == doctest::Approx(200.0f));
+    CHECK(root->GetSize().y == doctest::Approx(150.0f));
+
+    // None: the target's own pixels again.
+    engine.gui->SetScreenResolution(0, 0, FitMode::Letterbox);
+    engine.gui->SetScreenReference(0, 0);
+    CHECK(engine.gui->ScreenReference().x == 0.0f);
+    engine.gui->PrepareOverlay(encoder, view);
+    CHECK(root->GetDisplayScale() == doctest::Approx(1.0f));
+    CHECK(root->GetSize().x == doctest::Approx(800.0f));
+}
+
 TEST_CASE("engine.gui: the screen is placed as the game's image is: fitted at its resolution, turned for its orientation")
 {
     using engine::gui::GuiSubsystem;

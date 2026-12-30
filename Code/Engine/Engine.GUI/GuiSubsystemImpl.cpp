@@ -2067,12 +2067,21 @@ namespace engine::gui
                          {origin.x, origin.y, 0.0f, 1.0f}}};
     }
 
+    // How many times `reference` fits a frame of `size` target pixels at `scale` of them per unit:
+    // the smaller of the two axes, so the reference stays whole on both. One with no reference.
+    static f32 ReferenceScale(Float2 reference, Float2 size, f32 scale)
+    {
+        if (reference.x <= 0.0f || reference.y <= 0.0f || scale <= 0.0f || size.x <= 0.0f || size.y <= 0.0f)
+            return 1.0f;
+        return Min(size.x / scale / reference.x, size.y / scale / reference.y);
+    }
+
     // Places a screen tier on `view`'s target and records it, with its layers on `encoder` when one
     // is given. The tier is laid out at the game's resolution and scale and drawn into the fitted
     // rectangle, rotated with the game's image, or else drawn at the target's own size over all of
-    // it.
+    // it; a screen reference scales it further (SetScreenReference).
     static GuiPassRenderer::Prepared PrepareScreenTier(GuiPassRenderer& renderer, SceneRoot& root,
-                                                            const GuiScreenPlacement& place, Float2 target,
+                                                            const GuiScreenPlacement& place, Float2 target, Float2 reference,
                                                             const render::ScreenOverlayView& view, rhi::CommandEncoder* encoder,
                                                             const Function<void(SceneRoot&, Float2)>& layOut)
     {
@@ -2089,6 +2098,7 @@ namespace engine::gui
             size = place.DrawSize;
             scale = place.DpiScale;
         }
+        scale *= ReferenceScale(reference, size, scale);
         if (root.GetDisplayScale() != scale)
             root.SetDisplayScale(scale);
         layOut(root, size);
@@ -2114,8 +2124,8 @@ namespace engine::gui
             tier.Area = view.safeArea;
             const GuiScreenPlacement place = PlaceScreen(tier.Resolution, tier.Fit, tier.Orientation, window, view.safeArea);
             tier.Turn = place.Turn;
-            return PrepareScreenTier(*m_render->Renderer, *tier.Root, PlaceOnTarget(place, window, view.preRotation), window, view,
-                                     &encoder, layOut);
+            return PrepareScreenTier(*m_render->Renderer, *tier.Root, PlaceOnTarget(place, window, view.preRotation), window,
+                                     m_screenReference, view, &encoder, layOut);
         };
         // Draw the drawn run's own screens (its Game tab) first, then the shared tier above them.
         ScreenTier* run = m_runScreens ? FindRunTier(m_renderRun) : nullptr;
@@ -2150,7 +2160,7 @@ namespace engine::gui
             const GuiScreenPlacement place = PlaceScreen(tier.Resolution, tier.Fit, tier.Orientation, window, view.safeArea);
             tier.Turn = place.Turn;
             m_render->Renderer->Draw(encoder, PrepareScreenTier(*m_render->Renderer, *tier.Root, PlaceOnTarget(place, window, view.preRotation),
-                                                                window, view, nullptr, layOut));
+                                                                window, m_screenReference, view, nullptr, layOut));
         };
         if (ScreenTier* run = m_runScreens ? FindRunTier(m_renderRun) : nullptr)
             draw(*run);
@@ -2214,6 +2224,11 @@ namespace engine::gui
     }
 
     void GuiSubsystem::SetScreenResolution(u32 width, u32 height, FitMode fit) { ApplyResolution(m_screen, width, height, fit); }
+
+    void GuiSubsystem::SetScreenReference(u32 width, u32 height) noexcept
+    {
+        m_screenReference = width > 0 && height > 0 ? Float2{static_cast<f32>(width), static_cast<f32>(height)} : Float2{0.0f, 0.0f};
+    }
 
     GuiSubsystem::ScreenTier* GuiSubsystem::FindRunTier(foundation::run::RunId run) noexcept
     {

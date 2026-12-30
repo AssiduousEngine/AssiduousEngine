@@ -534,6 +534,14 @@ export namespace engine::gui
         /// the target's own size.
         void SetScreenResolution(u32 width, u32 height, FitMode fit);
         [[nodiscard]] bool HasScreenResolution() const noexcept { return m_screen.HasResolution(); }
+        /// Sets the size the screen tier's screens are written for, every tier's (zero on either
+        /// axis: none). A tier is scaled uniformly by how many times the reference fits its frame
+        /// (the target, or the render resolution where the game has one), so a screen written in px
+        /// follows the window as a reference-resolution canvas does. The frame's extra on its longer
+        /// side widens the layout rather than leaving bars, since nothing lies behind a screen. Text
+        /// and drawables are drawn at the scale, crisp at the target's pixels.
+        void SetScreenReference(u32 width, u32 height) noexcept;
+        [[nodiscard]] Float2 ScreenReference() const noexcept { return m_screenReference; }
         /// Sets the game's orientation. On a target of the other shape, the screen tier lays out in
         /// the game's shape and draws rotated a quarter turn. Any never rotates.
         void SetScreenOrientation(ScreenOrientation orientation) noexcept { m_screen.Orientation = orientation; }
@@ -800,6 +808,7 @@ export namespace engine::gui
         ScreenTier m_screen;                     // the shared tier
         Array<UniquePtr<ScreenTier>> m_runTiers; // a tier per run, with run screens on
         bool m_runScreens = false;
+        Float2 m_screenReference{0.0f, 0.0f}; // the size screens are written for; zero: none
         foundation::run::RunId m_renderRun = 0;
         foundation::run::IRunManager* m_runManager = nullptr; // subscribed to (OnReady .. OnShutdown)
         RefPtr<UIWidget> m_overlay;

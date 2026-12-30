@@ -32,7 +32,9 @@ it, and Engine.UI is gone (Archive/engine-ui-removal-history.md).
   subsystem tells the action layer what input the GUI took (`SetConsumptionMask`), draws the
   touch controls (`GuiTouchGuide`), and reports a back button nothing used (`BackUnhandled`) for
   the host to hand to the platform. The player keeps the screens inside the window's safe area
-  (`IWindow::SafeArea`). `Code/Editor/Editor.GUI`: the editor's pages for the assets.
+  (`IWindow::SafeArea`). A project's screen reference (`guiReferenceWidth`/`guiReferenceHeight`,
+  `SetScreenReference`) scales the screen tier with the window as a canvas's reference resolution
+  does, apart from the render resolution. `Code/Editor/Editor.GUI`: the editor's pages for the assets.
 - `Code/Samples/GUISandbox`: the sandbox, a page per area, and the game menu showcase
   (`Data/Samples/UI/showcase`);
   `Code/Integration/Integration.GuiScript`: the script backends driving all of it.

@@ -186,6 +186,11 @@ export namespace engine::project
         // those before it (a game's own over a shared one). Appended: a manifest saved before it
         // reads none. Its fonts are the UI's (above).
         Array<Guid> guiStyleSheetIds;
+        // The size the game's screens (the screen GUI, outside any scene) are written for: they
+        // scale with the window as a reference-resolution canvas does, apart from the render
+        // resolution. Zero on either axis lays them out in the window's own pixels. Appended.
+        u32 guiReferenceWidth = 0;
+        u32 guiReferenceHeight = 0;
         // The cooked GuiDocument the player's boot splash shows through the engine GUI while the
         // default scene loads (nil = the engine's own loading screen); its load progress
         // the GUI's data value `bootProgress` (0 to 1). Appended.
@@ -452,6 +457,8 @@ export namespace engine::project
             SerializeAppended(ar, "windowResizable", windowResizable);
             SerializeAppended(ar, "orientation", orientation);
             SerializeAppended(ar, "guiStyleSheetIds", guiStyleSheetIds);
+            SerializeAppended(ar, "guiReferenceWidth", guiReferenceWidth);
+            SerializeAppended(ar, "guiReferenceHeight", guiReferenceHeight);
             if (ar.Mode() != SerializeMode::Read || ar.HasKey("guiLoadingDocumentId")) // appended
             {
                 ar.Key("guiLoadingDocumentId");

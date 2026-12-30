@@ -847,7 +847,8 @@ TEST_CASE("project: the display settings are appended, with defaults an older ma
         REQUIRE(bytes.HasValue());
         String text(StringView(reinterpret_cast<const utf8char*>(bytes.Value().Data()), bytes.Value().Size()));
         const StringView keys[] = {u8"renderWidth", u8"renderHeight", u8"renderFit", u8"windowWidth",
-                                   u8"windowHeight", u8"windowMode", u8"windowResizable", u8"orientation"};
+                                   u8"windowHeight", u8"windowMode", u8"windowResizable", u8"orientation", u8"guiReferenceWidth",
+                                   u8"guiReferenceHeight"};
         for (StringView key : keys)
         {
             const usize name = text.AsView().Find(Format(u8"name=\"{}\"", key).AsView());
@@ -876,12 +877,16 @@ TEST_CASE("project: the display settings are appended, with defaults an older ma
         CHECK(settings.windowMode == engine::project::WindowMode::Windowed);
         CHECK(settings.windowResizable);
         CHECK(settings.orientation == ScreenOrientation::Any); // takes the window's shape
+        CHECK(settings.guiReferenceWidth == 0u); // screens in the window's own pixels
+        CHECK(settings.guiReferenceHeight == 0u);
         project->Settings().renderWidth = 640;
         project->Settings().renderHeight = 360;
         project->Settings().renderFit = FitMode::IntegerScale;
         project->Settings().windowMode = engine::project::WindowMode::Borderless;
         project->Settings().windowResizable = false;
         project->Settings().orientation = ScreenOrientation::Landscape;
+        project->Settings().guiReferenceWidth = 1920;
+        project->Settings().guiReferenceHeight = 1080;
         REQUIRE(project->SaveSettings().IsOk());
     }
     UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
@@ -895,6 +900,8 @@ TEST_CASE("project: the display settings are appended, with defaults an older ma
     CHECK(dist.windowMode == engine::project::WindowMode::Borderless);
     CHECK_FALSE(dist.windowResizable);
     CHECK(dist.orientation == ScreenOrientation::Landscape);
+    CHECK(dist.guiReferenceWidth == 1920u);
+    CHECK(dist.guiReferenceHeight == 1080u);
 
     // Reflected for the dialog and the tools: the enums name their choices.
     const PropertyInfo* fit = FindProperty(engine::project::ProjectSettings::StaticType(), "renderFit");

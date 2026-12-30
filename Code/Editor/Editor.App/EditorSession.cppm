@@ -487,6 +487,7 @@ export namespace editor::app
                 app->GUI()->SetFonts(defaultFont, extraSpan);
                 const Array<Guid>& sheets = m_project->Settings().guiStyleSheetIds;
                 app->GUI()->SetStyleSheets(Span<const Guid>(sheets.Data(), sheets.Size()));
+                app->GUI()->SetScreenReference(m_project->Settings().guiReferenceWidth, m_project->Settings().guiReferenceHeight);
             }
         }
 

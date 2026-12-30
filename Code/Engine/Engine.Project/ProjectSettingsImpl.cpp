@@ -95,6 +95,16 @@ namespace engine::project
         // The engine GUI's sheets, in order over its theme (its fonts are the UI's above).
         builder.Property<&ProjectSettings::guiStyleSheetIds>("guiStyleSheetIds");
         asset(u8"GUI sheets", u8"GuiStyleSheetAsset", u8"(none)", u8"UI");
+        // The size the game's screens are written for (0 x 0: the window's own pixels).
+        const Float4 referenceSize{0.0f, 16384.0f, 1.0f, 0.0f};
+        builder.Property<&ProjectSettings::guiReferenceWidth>("guiReferenceWidth")
+            .PropAttribute(foundation::settings::kSettingLabelAttribute, String(u8"Screen reference width"))
+            .PropAttribute(foundation::settings::kSettingCategoryAttribute, String(u8"UI"))
+            .PropAttribute("range", referenceSize);
+        builder.Property<&ProjectSettings::guiReferenceHeight>("guiReferenceHeight")
+            .PropAttribute(foundation::settings::kSettingLabelAttribute, String(u8"Screen reference height"))
+            .PropAttribute(foundation::settings::kSettingCategoryAttribute, String(u8"UI"))
+            .PropAttribute("range", referenceSize);
         // The engine GUI's boot splash (its document binds `bootProgress`); nil means the engine's own.
         builder.Property<&ProjectSettings::guiLoadingDocumentId>("guiLoadingDocumentId");
         asset(u8"Loading screen", u8"GuiDocumentAsset", u8"(built-in)", u8"Startup");

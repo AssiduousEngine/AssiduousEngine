@@ -366,6 +366,7 @@ namespace engine::player
                 }
                 GUI()->SetFonts(defaultFont, Span<const foundation::fonts::Font* const>(others.Data(), others.Size()));
                 GUI()->SetStyleSheets(Span<const Guid>(m_settings.guiStyleSheetIds.Data(), m_settings.guiStyleSheetIds.Size()));
+                GUI()->SetScreenReference(m_settings.guiReferenceWidth, m_settings.guiReferenceHeight);
             }
 
             // The resolution the game draws at, fitted into whatever window it got.
