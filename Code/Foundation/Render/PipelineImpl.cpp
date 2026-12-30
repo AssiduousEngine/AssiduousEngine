@@ -2858,10 +2858,27 @@ namespace foundation::render
                                                        v->Height()));
                     }
                     const Array<ISceneOverlay*>* overlays = m_sceneOverlays;
+                    // The step before the pass, on the frame's encoder: a source's offscreen layers
+                    // (the GUI's filters and blurs) are drawn there, since passes do not nest.
+                    const rendergraph::PassHandle prepare = m_graph.AddCopyPass(
+                        u8"scene.overlay.prepare",
+                        [overlays, overlayView](rendergraph::PassBuilder& b)
+                        {
+                            b.NeverCull();
+                            b.SetCopyExecute(
+                                [overlays, overlayView](rhi::CommandEncoder& encoder)
+                                {
+                                    for (ISceneOverlay* overlay : *overlays)
+                                    {
+                                        overlay->PrepareOverlay(encoder, overlayView);
+                                    }
+                                });
+                        });
                     m_graph.AddRenderPass(
                         u8"scene.overlay",
-                        [colorH, overlayDs, overlays, overlayView](rendergraph::PassBuilder& b)
+                        [colorH, overlayDs, overlays, overlayView, prepare](rendergraph::PassBuilder& b)
                         {
+                            b.DependsOn(prepare);
                             b.SetColorTarget(0, colorH, rhi::LoadOp::Load, rhi::StoreOp::Store,
                                              rhi::ClearColor::Black());
                             if (overlayDs.IsValid())

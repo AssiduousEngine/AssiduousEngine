@@ -3617,3 +3617,62 @@ TEST_CASE("distortion: without the apply pass a distortion draw is left out")
     CHECK(f.Index(u8"distortion") == -1);
     CHECK_FALSE(f.offsets.resolved);
 }
+
+namespace
+{
+    // A scene overlay that notes each view its prepare step had, and whether every view its pass
+    // drew had been prepared first.
+    struct RecordingSceneOverlay final : ISceneOverlay
+    {
+        void PrepareOverlay(rhi::CommandEncoder&, const SceneOverlayView& view) override
+        {
+            prepared.PushBack(view.viewportWidth);
+        }
+        void Render(rhi::RenderPassEncoder&, const SceneOverlayView& view) override
+        {
+            ++renders;
+            bool found = false;
+            for (const u32 width : prepared)
+            {
+                found = found || width == view.viewportWidth;
+            }
+            everyRenderPrepared = everyRenderPrepared && found;
+        }
+        Array<u32> prepared{DefaultAllocator()};
+        int renders = 0;
+        bool everyRenderPrepared = true;
+    };
+}
+
+// A scene overlay's prepare step runs for each view, before that view's overlay pass: offscreen
+// layers (the GUI's filters) are recorded there, since passes do not nest.
+TEST_CASE("RenderFrame: each view's scene overlays are prepared before its overlay pass")
+{
+    RenderHarness h;
+    if (!h.Init(256, 256))
+    {
+        MESSAGE("DXC/Null unavailable; skipping");
+        return;
+    }
+    RendererRegistry registry;
+    RenderFrame frame(DefaultAllocator(), h.device, registry, /*framesInFlight*/ 2);
+    RecordingSceneOverlay overlay;
+    Array<ISceneOverlay*> overlays{DefaultAllocator()};
+    overlays.PushBack(&overlay);
+    frame.SetSceneOverlays(&overlays);
+
+    ExtractedScene scene{DefaultAllocator()};
+    ViewCamera camera;
+    camera.view = Float4x4::LookAtRH(Float3{0, 0, 5}, Float3{0, 0, 0}, Float3{0, 1, 0});
+    camera.projection = Float4x4::PerspectiveFovRH(1.0472f, 1.0f, 0.1f, 100.0f);
+    ViewSettings settings;
+    settings.post.taaEnabled = false;
+
+    frame.Begin(*h.encoder, 0);
+    frame.AddView(scene, camera, settings, h.colorView, rhi::TextureFormat::BGRA8Unorm, 256, 256);
+    frame.AddView(scene, camera, settings, h.colorView, rhi::TextureFormat::BGRA8Unorm, 128, 128);
+    frame.End();
+    CHECK(overlay.renders == 2);
+    CHECK(overlay.prepared.Size() == 2u);
+    CHECK(overlay.everyRenderPrepared);
+}

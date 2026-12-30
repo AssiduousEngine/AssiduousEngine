@@ -447,7 +447,7 @@ ClusterBuild → [shadow cascades + local atlas tiles] → [one probe's six capt
 DepthPrepass → ForwardOpaque (MRT: HDR, normal, velocity, material, albedo; MSAA at the view's
 count) → Sky → [MSAA resolve to 1x] → Decals → SSGI → SSR → AO (GTAO or SSAO) applied →
 TAA → ForwardTransparent → Bloom → Exposure → Tonemap (+ grading) → WorldUI → FXAA →
-[debug blit] → scene overlays → debug draw
+[debug blit] → scene overlays (each source's prepare step, then one shared pass) → debug draw
 ```
 Five MRT targets (22 bytes a sample, under WebGPU's 32): HDR, view-space normal and motion
 (`RG16Float`), roughness + metallic (`RG8Unorm`, read by SSR) and albedo (`RGBA8Unorm`, tinting the

@@ -323,18 +323,27 @@ export namespace foundation::render
 
     // Per-view overlay source (scene-attached UI). The pass and color target are already bound;
     // implementers only record draws (never open their own passes) and configure their own
-    // pipeline state. All of a view's overlays share one Load-op pass on the final LDR output.
+    // pipeline state. All of a view's overlays share one Load-op pass on the final LDR output, with
+    // a step before it opens.
     class ISceneOverlay
     {
     public:
         virtual ~ISceneOverlay() = default;
         // Sort order: lower draws first (background), higher last (foreground).
         [[nodiscard]] virtual i32 OverlayOrder() const noexcept { return 0; }
+        // Work recorded on the frame's encoder before the view's overlay pass begins (passes do not
+        // nest), such as offscreen layers Render then composites; `view` is the one Render receives
+        // next. Most sources need none.
+        virtual void PrepareOverlay(rhi::CommandEncoder& encoder, const SceneOverlayView& view)
+        {
+            (void)encoder;
+            (void)view;
+        }
         virtual void Render(rhi::RenderPassEncoder& encoder, const SceneOverlayView& view) = 0;
     };
 
-    // Window-space overlay source. Same recording contract as ISceneOverlay, plus a step before the
-    // shared pass opens.
+    // Window-space overlay source. Same recording contract as ISceneOverlay, with its own step
+    // before the shared pass opens.
     class IScreenOverlay
     {
     public:
