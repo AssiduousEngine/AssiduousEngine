@@ -336,7 +336,7 @@ namespace foundation::render
         }
         graph.AddRenderPass(
             u8"worldui",
-            [this, &view, &registry, depth, colorH, colorFormat, frameIndex, viewIndex,
+            [this, &view, &registry, &graph, depth, colorH, colorFormat, frameIndex, viewIndex,
              drawViewProj, prevViewProj](rendergraph::PassBuilder& b)
             {
                 b.SetColorTarget(0, colorH, rhi::LoadOp::Load, rhi::StoreOp::Store,
@@ -346,14 +346,17 @@ namespace foundation::render
                               view.ViewportHeight());
                 b.NeverCull();
                 b.SetBundleExecute(
-                    [this, &view, &registry, colorFormat, frameIndex, viewIndex, drawViewProj,
-                     prevViewProj](rhi::CommandEncoder& enc, Array<rhi::RenderBundle*>& out)
+                    [this, &view, &registry, &graph, depth, colorFormat, frameIndex, viewIndex,
+                     drawViewProj, prevViewProj](rhi::CommandEncoder& enc, Array<rhi::RenderBundle*>& out)
                     {
+                        // The depth is a read-only target here, as in the transparent pass: its
+                        // sampleable view softens the particles drawn after tonemap.
+                        const rhi::TextureViewHandle sceneDepth = graph.GetTextureView(depth);
                         ResolveAndEmit(view, registry, enc, frameIndex, viewIndex, colorFormat,
                                        drawViewProj, prevViewProj, Float2{0.0f, 0.0f},
                                        Float2{0.0f, 0.0f}, PassAffinity::PostTonemap,
                                        ClusterBinding{}, ShadowBinding{}, IblBinding{}, out,
-                                       {},
+                                       sceneDepth,
                                        /*probesEnabled*/ false, 0, 0);
                     });
             });

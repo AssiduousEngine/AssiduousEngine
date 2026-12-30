@@ -6,6 +6,10 @@
 // half reads green when the particle moves the picture east by more than the probe's distance from
 // the split. Only east-west offsets are used, so the answer does not depend on which way a backend
 // stores its rows. Vulkan.
+//
+// Also two plain billboards in the same frame, one drawn before tonemap and one after it, each
+// probed over its own half: the one after keeps its authored colour, and fades into the ground when
+// it is soft, so it reads the scene's depth.
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
 import foundation.core;
@@ -47,7 +51,13 @@ namespace
         Ring,
         // A ribbon over the probe reading an eastward offset map along its length.
         Ribbon,
+        // Two half-red billboards flat over the ground: one over the probe drawn before tonemap,
+        // one over its mirror east of the split drawn after it.
+        Colours,
     };
+
+    // The probe's mirror east of the split, on the green half.
+    constexpr u32 kEastProbeX = kSize - kProbeX;
 
     // A 2 x 2 texture of one colour, red and green as given, blue full with both full, else
     // nought, and alpha full. The caller destroys both.
@@ -87,7 +97,8 @@ namespace
     }
 
     // Renders the scene twice into a fresh sRGB target and answers the probe pixel's bytes.
-    FixedArray<u8, 4> Render(rhi::Device& device, Draw draw)
+    // `probeX` picks the pixel; `softDistance` softens the billboard drawn after tonemap.
+    FixedArray<u8, 4> Render(rhi::Device& device, Draw draw, u32 probeX = kProbeX, f32 softDistance = 0.0f)
     {
         FixedArray<u8, 4> pixel{};
         shaders::ShaderSystemHost host{DefaultAllocator()};
@@ -153,7 +164,31 @@ namespace
 
             // What the render data borrows, held for the frame.
             particles::ParticleBillboardInstance instance{};
+            particles::ParticleBillboardInstance colours[2]{};
             particles::TrailVertex vertices[6]{};
+            if (draw == Draw::Colours)
+            {
+                for (u32 i = 0; i < 2; ++i)
+                {
+                    particles::ParticleBillboardInstance& one = colours[i];
+                    one.position = Float3{i == 0 ? kProbeWorldX : -kProbeWorldX, 1.0f, 0.0f};
+                    one.width = 0.6f;
+                    one.height = 0.6f;
+                    one.mode = 2.0f; // flat on the ground
+                    one.softDistance = i == 0 ? 0.0f : softDistance;
+                    one.color = Float4{0.5f, 0.0f, 0.0f, 1.0f}; // linear
+                    one.uvRect = Float4{0.0f, 0.0f, 1.0f, 1.0f};
+                    particles::ParticleBillboardRenderData* rd = scene.Add<particles::ParticleBillboardRenderData>();
+                    rd->category = i == 0 ? RenderCategories::Transparent : RenderCategories::WorldUI;
+                    rd->rendererId = particleRenderer.RendererId();
+                    rd->worldCenter = one.position;
+                    rd->worldRadius = 1.0f;
+                    rd->instances = &one;
+                    rd->count = 1;
+                    rd->texture = whiteView;
+                    rd->blend = particles::ParticleBlendMode::Alpha;
+                }
+            }
             if (draw == Draw::Ring)
             {
                 // Four units across, so the probe, one unit from the centre, sits halfway out.
@@ -258,7 +293,7 @@ namespace
             }
             const testsupport::CapturedImage img = testsupport::Readback(device, target, kSize, kSize);
             REQUIRE(img.valid);
-            const u8* p = img.At(kProbeX, kSize / 2);
+            const u8* p = img.At(probeX, kSize / 2);
             for (usize c = 0; c < 4; ++c)
             {
                 pixel[c] = p[c];
@@ -325,5 +360,31 @@ TEST_CASE("particle distortion probe: a ribbon moves the ground along its offset
             const FixedArray<u8, 4> bent = Render(device, Draw::Ribbon);
             INFO("moved east ", static_cast<u32>(bent[0]), ", ", static_cast<u32>(bent[1]));
             CHECK((bent[1] > 100 && bent[0] < 50)); // green
+        });
+}
+
+TEST_CASE("particle colour probe: a billboard drawn after tonemap keeps its colour, and is still soft")
+{
+    // Both billboards in the one frame, so the alpha blend draws into the HDR colour and into the
+    // target in turn, each with a pipeline of its own.
+    OnVulkan(
+        [](rhi::Device& device)
+        {
+            const FixedArray<u8, 4> before = Render(device, Draw::Colours, kProbeX);
+            const FixedArray<u8, 4> after = Render(device, Draw::Colours, kEastProbeX);
+            INFO("before tonemap ", static_cast<u32>(before[0]), ", ", static_cast<u32>(before[1]), "; after ",
+                 static_cast<u32>(after[0]), ", ", static_cast<u32>(after[1]));
+            // Linear 0.5 is 188 in sRGB, exactly, after tonemap; the tone map moves it before.
+            CHECK(after[0] >= 185);
+            CHECK(after[0] <= 191);
+            CHECK(after[1] < 5);
+            CHECK(before[0] > 50);
+            CHECK((before[0] < 180 || before[0] > 196));
+
+            // A unit over the ground with a fade band of four, it lets most of the green through.
+            const FixedArray<u8, 4> soft = Render(device, Draw::Colours, kEastProbeX, 4.0f);
+            INFO("soft ", static_cast<u32>(soft[0]), ", ", static_cast<u32>(soft[1]));
+            CHECK(soft[0] < after[0] - 40);
+            CHECK(soft[1] > 60);
         });
 }

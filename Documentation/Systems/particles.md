@@ -54,6 +54,13 @@ A system's `ParticleRenderMode` picks how it draws:
 - **Light**: a point light per particle (capped, its intensity fading with the particle's alpha)
   added to the clustered light list, beside the billboard glow.
 
+A component's `postTonemap` draws its billboards and trails after the tone map, in their authored
+colours, in the WorldUI category beside the sprites that set it, sorted with them back to front: a
+board's effects over pictures that keep their painted colours. They still test against the scene's
+depth and stay soft. The renderer keeps a pipeline per blend mode and colour format, so one effect
+before the tone map and one after it draw in the same frame. A distorting system keeps its own
+pass, and a mesh system its material's.
+
 Effects reference their cooked resource via a hot-reload `Proxy`. Scripts reach a component with
 `ParticleEffectComponent.of(entity)` and drive its instance through `scene.particles` (`play`,
 `stop`, `restart`, `pause`, `isPlaying`, `setEffect`). An effect emits as it loads unless its

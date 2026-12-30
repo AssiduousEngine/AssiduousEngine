@@ -29,7 +29,7 @@ namespace particles
             .Attribute("description",
                        String(u8"Plays a particle effect at the entity: billboards, trails, meshes "
                               u8"or lights."))
-            .DataVersion(3)           // v2: autoPlay (no record was written at v1); v3: sizeScale
+            .DataVersion(4)           // v2: autoPlay (no record was written at v1); v3: sizeScale; v4: postTonemap
             .ReadsDataVersionsFrom(0) // an older, unversioned record plays as it attaches
             // Script: ParticleEffectComponent.of(entity) reaches the live visible/meshScale/light*
             // data. play/stop/setEffect are instance operations, on scene.particles (keyed
@@ -48,7 +48,12 @@ namespace particles
             .Property<&ParticleEffectComponent::sizeScale>("sizeScale")
             .PropAttribute("description",
                            String(u8"How large this placement draws its particles, against the "
-                                  u8"effect's own sizes."));
+                                  u8"effect's own sizes."))
+            .Property<&ParticleEffectComponent::postTonemap>("postTonemap")
+            .PropAttribute("displayName", String(u8"Post Tonemap"))
+            .PropAttribute("description",
+                           String(u8"Draws the billboards and trails after tone mapping, in their authored colours, "
+                                  u8"sorted with the Post Tonemap sprites. Still hidden behind the scene."));
     }
 
     // The scene-bound particles handle: scene.particles.play/stop/restart/pause/isPlaying/

@@ -611,12 +611,12 @@ export namespace particles
 
         rhi::RenderPipelineHandle EnsurePipeline(rhi::TextureFormat colorFormat, ParticleBlendMode mode)
         {
-            Pipelines& p = m_billboard[static_cast<u32>(mode)];
+            Pipelines& p = PipelineSlot(m_billboard, colorFormat, mode);
             const char8_t* vertexShader = VertexShaderFor(false, mode);
             const char8_t* pixelShader = PixelShaderFor(false, mode);
             // A hot reload of either stage rebuilds.
             const u64 shaderVersion = m_shaders->Version(vertexShader) + m_shaders->Version(pixelShader);
-            if (p.pso.IsValid() && p.format == colorFormat && p.shaderVersion == shaderVersion)
+            if (p.pso.IsValid() && p.shaderVersion == shaderVersion)
             {
                 return p.pso;
             }
@@ -683,7 +683,6 @@ export namespace particles
                 return {};
             }
             p.pso = pso;
-            p.format = colorFormat;
             p.shaderVersion = shaderVersion; // never recorded, every frame after a reload rebuilt it
             return pso;
         }
@@ -761,13 +760,13 @@ export namespace particles
         rhi::RenderPipelineHandle EnsureTrailPipeline(rhi::TextureFormat colorFormat,
                                                  ParticleBlendMode mode)
         {
-            Pipelines& p = m_trail[static_cast<u32>(mode)];
+            Pipelines& p = PipelineSlot(m_trail, colorFormat, mode);
             const char8_t* vertexShader = VertexShaderFor(true, mode);
             const char8_t* pixelShader = PixelShaderFor(true, mode);
             // A hot reload of either stage rebuilds.
             const u64 shaderVersion =
                 m_shaders->Version(vertexShader) + m_shaders->Version(pixelShader);
-            if (p.pso.IsValid() && p.format == colorFormat && p.shaderVersion == shaderVersion)
+            if (p.pso.IsValid() && p.shaderVersion == shaderVersion)
             {
                 return p.pso;
             }
@@ -830,7 +829,6 @@ export namespace particles
                 return {};
             }
             p.pso = pso;
-            p.format = colorFormat;
             p.shaderVersion = shaderVersion; // never recorded, every frame after a reload rebuilt it
             return pso;
         }
@@ -855,17 +853,17 @@ export namespace particles
                 if (p.pso.IsValid())
                 {
                     m_device->DestroyRenderPipeline(p.pso);
-                    p.pso = {};
                 }
             }
+            m_billboard.Clear();
             for (Pipelines& p : m_trail)
             {
                 if (p.pso.IsValid())
                 {
                     m_device->DestroyRenderPipeline(p.pso);
-                    p.pso = {};
                 }
             }
+            m_trail.Clear();
             if (m_trailIndexBuffer.IsValid())
             {
                 m_device->DestroyBuffer(m_trailIndexBuffer);
@@ -927,8 +925,30 @@ export namespace particles
         {
             rhi::RenderPipelineHandle pso{};
             rhi::TextureFormat format = rhi::TextureFormat::Undefined;
+            ParticleBlendMode mode = ParticleBlendMode::Alpha;
             u64 shaderVersion = 0; // ShaderSystem::Version at build (hot reload)
         };
+
+        // The pipeline slot for a blend mode drawing into a colour format, made empty the first
+        // time. One per format, not one rebuilt when the format changes: an effect drawn before
+        // tonemap (the HDR colour) and one after it (the target's) in the same frame each keep
+        // theirs, and a pipeline an earlier pass recorded is never destroyed under it.
+        [[nodiscard]] static Pipelines& PipelineSlot(Array<Pipelines>& slots, rhi::TextureFormat colorFormat,
+                                                     ParticleBlendMode mode)
+        {
+            for (Pipelines& candidate : slots)
+            {
+                if (candidate.format == colorFormat && candidate.mode == mode)
+                {
+                    return candidate;
+                }
+            }
+            Pipelines fresh;
+            fresh.format = colorFormat;
+            fresh.mode = mode;
+            slots.PushBack(fresh);
+            return slots[slots.Size() - 1];
+        }
 
         rhi::Device* m_device;
         shaders::ShaderSystem* m_shaders;
@@ -952,13 +972,11 @@ export namespace particles
         // Keyed by view handle, as SpriteRenderer's (a new view never takes an old one's handle).
         // A destroyed view's group goes when the next group is made (DropGroupsOfDestroyedViews).
         HashMap<rhi::TextureViewHandle, rhi::BindGroupHandle> m_texBindGroups;
-        // One per ParticleBlendMode. The enum carries no count of its own, so this is the single
-        // place that has to grow when a mode is added.
-        static constexpr u32 kBlendModeCount = 5;
-        Pipelines m_billboard[kBlendModeCount];
+        // One per blend mode and colour format (PipelineSlot).
+        Array<Pipelines> m_billboard;
         rhi::BufferHandle m_trailIndexBuffer{}; // identity indices [0,1,2,...] for trail draws
         rhi::PipelineLayoutHandle m_trailPipelineLayout{}; // view + texture (no depth set)
-        Pipelines m_trail[kBlendModeCount]; // trail ribbon PSOs, one per blend mode
+        Array<Pipelines> m_trail; // trail ribbon PSOs, as m_billboard
         rhi::TextureFormat m_depthFormat = rhi::TextureFormat::Undefined;
         u32 m_maxInstancesSeen = 0;  // sizes the instance ring (see PrepareFrame)
         u32 m_frameInstances = 0;    // running sum of instances this frame

@@ -778,7 +778,7 @@ through `MultiMeshRenderData` from a shared pool of pose palettes.
 Distortion bends the HDR picture before the tone map: the Distortion category (sprites, particles
 and meshes with the Distortion blend, back to front) sums its offsets into an RGBA16Float image,
 and the apply pass moves the scene's colour by them, guarded by depth, ahead of bloom and the tone
-map. Whatever is drawn after the tone map (a sprite's `postTonemap`) is not bent: that category
+map. Whatever is drawn after the tone map (a sprite's or a particle effect's `postTonemap`) is not bent: that category
 keeps its authored colours out of the HDR chain, distortion included. A sprite that should shimmer
 draws before the tone map.
 

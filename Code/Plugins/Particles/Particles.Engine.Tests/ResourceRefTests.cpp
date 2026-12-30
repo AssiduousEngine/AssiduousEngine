@@ -288,7 +288,7 @@ TEST_CASE("particles: an unversioned effect record reads as playing")
 {
     particles::RegisterParticleComponentReflection();
     const TypeInfo& type = TypeOf<particles::ParticleEffectComponent>();
-    CHECK(type.dataVersion == 3u);
+    CHECK(type.dataVersion == 4u);
     CHECK(type.readsLegacyData);
     CHECK(type.minReadDataVersion == 0u);
     foundation::xml::XmlDocument doc(DefaultAllocator());
@@ -519,6 +519,83 @@ TEST_CASE("particles: a distorting system draws in the Distortion category with 
         CHECK(distortion.radius == doctest::Approx(0.3f));
         CHECK(distortion.width == doctest::Approx(0.2f));
     }
+}
+
+// A placement drawn after tonemap puts its billboards and ribbons among the Post Tonemap sprites
+// (the WorldUI category); a distorting system keeps its own pass, and an older record draws before.
+TEST_CASE("particles: a post tonemap placement draws its billboards and ribbons in the WorldUI category")
+{
+    particles::RegisterParticleEffectResource();
+    const particles::ParticleRenderMode modes[] = {particles::ParticleRenderMode::Billboard,
+                                                   particles::ParticleRenderMode::Trail};
+    const particles::ParticleBlendMode blends[] = {particles::ParticleBlendMode::Alpha,
+                                                   particles::ParticleBlendMode::Distortion};
+    const bool postTonemaps[] = {false, true};
+    for (const particles::ParticleRenderMode mode : modes)
+        for (const particles::ParticleBlendMode blend : blends)
+            for (const bool postTonemap : postTonemaps)
+            {
+                scene::Scene sceneObj{DefaultAllocator()};
+                auto* manager = sceneObj.AddSystem<particles::ParticleEffectComponentManager>();
+                RefPtr<particles::ParticleEffectResource> res =
+                    MakeRef<particles::ParticleEffectResource>(DefaultAllocator());
+                particles::ParticleSystem& sys = res->Effect().AddSystem(4);
+                sys.renderMode = mode;
+                sys.AddInitializer<particles::LifetimeInitializer>().lifetime = particles::RangeFloat{10.0f, 10.0f};
+                sys.AddInitializer<particles::VelocityInitializer>().baseVelocity = Float3{4.0f, 0.0f, 0.0f};
+                sys.emitter.mode = particles::EmissionMode::Burst;
+                sys.emitter.burstCount = 1;
+                sys.trail.enabled = true;
+                sys.blendMode = blend;
+
+                const scene::EntityHandle e = sceneObj.CreateEntity(u8"Spark");
+                sceneObj.SetLocalPosition(e, Float3{0.0f, 0.0f, -10.0f});
+                particles::ParticleEffectComponent& c = manager->Add(e);
+                c.effectAsset = res.Get();
+                c.postTonemap = postTonemap;
+                for (i32 step = 0; step < 8; ++step)
+                {
+                    sceneObj.Update(0.05f);
+                }
+
+                foundation::render::ExtractedScene snapshot{DefaultAllocator()};
+                manager->ExtractRenderData(snapshot);
+                REQUIRE(snapshot.Items().Size() == 1u);
+                const foundation::render::RenderCategory expected =
+                    blend == particles::ParticleBlendMode::Distortion ? foundation::render::RenderCategories::Distortion
+                    : postTonemap                                     ? foundation::render::RenderCategories::WorldUI
+                                                                      : foundation::render::RenderCategories::Transparent;
+                CHECK(snapshot.Items()[0]->category == expected);
+            }
+}
+
+TEST_CASE("particles: a placement's post tonemap switch is read from its record, off in an older one")
+{
+    particles::RegisterParticleComponentReflection();
+    const TypeInfo& type = TypeOf<particles::ParticleEffectComponent>();
+    const auto read = [&](u32 version, const char8_t* tail)
+    {
+        foundation::xml::XmlDocument doc(DefaultAllocator());
+        String text(u8"<root><string name=\"effect\">00000000-0000-0000-0000-000000000000</string>"
+                    u8"<string name=\"mesh\">00000000-0000-0000-0000-000000000000</string>"
+                    u8"<string name=\"material\">00000000-0000-0000-0000-000000000000</string>"
+                    u8"<f32 name=\"meshScale\">1</f32><f32 name=\"lightIntensity\">4</f32>"
+                    u8"<f32 name=\"lightRange\">4</f32><bool name=\"visible\">true</bool>"
+                    u8"<bool name=\"autoPlay\">true</bool><f32 name=\"sizeScale\">1</f32>");
+        text.Append(StringView(tail));
+        text.Append(StringView(u8"</root>"));
+        REQUIRE(doc.Parse(text.AsView()) == foundation::xml::XmlResult::Ok);
+        foundation::xml::XmlSerializer reader(doc);
+        const SerializedDataVersion chain[] = {{type.id, version}};
+        reader.PushVersionScope(chain, 1);
+        particles::ParticleEffectComponent c;
+        particles::Serialize(reader, c);
+        reader.PopVersionScope();
+        CHECK(reader.IsOk());
+        return c.postTonemap;
+    };
+    CHECK(read(4, u8"<bool name=\"postTonemap\">true</bool>"));
+    CHECK_FALSE(read(3, u8"")); // no field asked of an older record
 }
 
 // A mesh particle's material decides its category as a mesh's does: a distortion material draws in

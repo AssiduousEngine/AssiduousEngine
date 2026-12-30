@@ -81,6 +81,11 @@ export namespace particles
         f32 lightIntensity = 4.0f;
         f32 lightRange = 4.0f;
         bool visible = true;
+        // Billboards and trails drawn after tonemap, in their authored colours, sorted among the
+        // Post Tonemap sprites (a board's effects over pictures that keep their painted colours).
+        // Still hidden behind the scene. Mesh systems keep their material's pass, and a distorting
+        // system its own.
+        bool postTonemap = false;
         // Emits as soon as the effect attaches. Off, it waits for play: an attack's effect that
         // starts idle.
         bool autoPlay = true;
@@ -176,6 +181,10 @@ export namespace particles
         if (ar.Mode() == SerializeMode::Write || ar.Version() >= 3) // older records draw the effect's sizes
         {
             foundation::core::Serialize(ar, "sizeScale", c.sizeScale);
+        }
+        if (ar.Mode() == SerializeMode::Write || ar.Version() >= 4) // older records draw before tonemap
+        {
+            foundation::core::Serialize(ar, "postTonemap", c.postTonemap);
         }
     }
 
@@ -439,7 +448,7 @@ export namespace particles
                         {
                             continue;
                         }
-                        rd->category = CategoryOf(*sys);
+                        rd->category = CategoryOf(*sys, c.postTonemap);
                         rd->rendererId = billboardRendererId;
                         rd->instances = scratch.Data();
                         rd->count = static_cast<u32>(alive);
@@ -455,11 +464,13 @@ export namespace particles
         }
 
     private:
-        // A distorting system draws offsets, not colour, in a category of its own.
-        [[nodiscard]] static render::RenderCategory CategoryOf(const ParticleSystem& sys) noexcept
+        // A distorting system draws offsets, not colour, in a category of its own. Otherwise drawn
+        // after tonemap means world UI, with the sprites that keep their authored colours.
+        [[nodiscard]] static render::RenderCategory CategoryOf(const ParticleSystem& sys, bool postTonemap) noexcept
         {
-            return (sys.blendMode == ParticleBlendMode::Distortion) ? render::RenderCategories::Distortion
-                                                                    : render::RenderCategories::Transparent;
+            return sys.blendMode == ParticleBlendMode::Distortion ? render::RenderCategories::Distortion
+                   : postTonemap                                ? render::RenderCategories::WorldUI
+                                                                : render::RenderCategories::Transparent;
         }
 
         [[nodiscard]] static materials::Distortion DistortionOf(const ParticleSystem& sys) noexcept
@@ -933,7 +944,7 @@ export namespace particles
             {
                 return;
             }
-            rd->category = CategoryOf(sys);
+            rd->category = CategoryOf(sys, c.postTonemap);
             rd->rendererId =
                 m_billboardRendererId; // trails ride the same particle rendererId (told apart by particleKind)
             rd->vertices = verts.Data();
