@@ -1161,10 +1161,14 @@ namespace engine::runtime
                     {
                         m_fittedInput->fit = fit;
                     }
+                    // The backbuffer is the host's to transition; its UNORM view is what a camera
+                    // that blends encoded draws through.
+                    foundation::render::TargetState state;
+                    state.alternateView = frame.backbufferAlternateView;
                     if (!HasRenderResolution() && !turned && !inset && preRotation == core::ContentRotation::None)
                     {
                         render->RenderScene(*scene, frame.backbufferView, colorFormat, frame.width,
-                                            frame.height);
+                                            frame.height, {}, nullptr, state);
                         continue;
                     }
                     // Drawn into the backbuffer: the window's fit, turned with the window when the
@@ -1176,7 +1180,7 @@ namespace engine::runtime
                                                         static_cast<core::u32>(core::Max(dst.width, 1.0f)),
                                                         static_cast<core::u32>(core::Max(dst.height, 1.0f))};
                     render->RenderScene(*scene, frame.backbufferView, colorFormat, frame.width, frame.height,
-                                        viewport, nullptr, {}, nullptr, nullptr, nullptr,
+                                        viewport, nullptr, state, nullptr, nullptr, nullptr,
                                         foundation::render::SceneSize::FromFit(drawn));
                 }
             });

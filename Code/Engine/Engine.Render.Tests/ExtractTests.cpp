@@ -1843,6 +1843,86 @@ TEST_CASE("camera: the target and its interval round-trip with the scene")
     CHECK(read->targetInterval == 2u);
 }
 
+TEST_CASE("camera: the post tonemap blending round-trips, and a v2 record blends linear")
+{
+    RegisterRenderComponentReflection(); // the record's data version comes from the reflection
+    scene::Scene a{DefaultAllocator()};
+    CameraComponentManager* camerasA = a.AddSystem<CameraComponentManager>();
+    camerasA->Add(a.CreateEntity(u8"eye")).postTonemapBlending = PostTonemapBlending::Encoded;
+    MemoryStream stream;
+    {
+        BinarySerializer writer(stream, SerializeMode::Write);
+        SerializeScene(writer, a);
+        REQUIRE(writer.IsOk());
+    }
+    (void)stream.Seek(0, SeekOrigin::Begin);
+    scene::Scene b{DefaultAllocator()};
+    CameraComponentManager* camerasB = b.AddSystem<CameraComponentManager>();
+    {
+        BinarySerializer reader(stream, SerializeMode::Read);
+        SerializeScene(reader, b);
+        REQUIRE(reader.IsOk());
+    }
+    const CameraComponent* read = nullptr;
+    camerasB->ForEach([&](const CameraComponent& c, scene::EntityHandle) { read = &c; });
+    REQUIRE(read != nullptr);
+    CHECK(read->postTonemapBlending == PostTonemapBlending::Encoded);
+
+    // A v2 record ends at the target interval: it reads as linear and leaves what follows it.
+    const TypeInfo& type = TypeOf<CameraComponent>();
+    MemoryStream blob;
+    {
+        BinarySerializer writer(blob, SerializeMode::Write);
+        CameraComponent old;
+        old.targetInterval = 5;
+        u8 projection = 0;
+        u32 trailing = 77;
+        foundation::core::Serialize(writer, "fovYRadians", old.fovYRadians);
+        foundation::core::Serialize(writer, "aspect", old.aspect);
+        foundation::core::Serialize(writer, "nearZ", old.nearZ);
+        foundation::core::Serialize(writer, "farZ", old.farZ);
+        foundation::core::Serialize(writer, "clearColor", old.clearColor);
+        foundation::core::Serialize(writer, "primary", old.primary);
+        foundation::core::Serialize(writer, "projection", projection);
+        foundation::core::Serialize(writer, "orthoHeight", old.orthoHeight);
+        foundation::core::Serialize(writer, "target", old.target);
+        foundation::core::Serialize(writer, "targetInterval", old.targetInterval);
+        foundation::core::Serialize(writer, "trailing", trailing);
+        REQUIRE(writer.IsOk());
+    }
+    REQUIRE(blob.Seek(0, SeekOrigin::Begin) == 0);
+    BinarySerializer reader(blob, SerializeMode::Read);
+    const SerializedDataVersion chain[] = {{type.id, 2}};
+    reader.PushVersionScope(chain, 1);
+    CameraComponent camera;
+    Serialize(reader, camera);
+    reader.PopVersionScope();
+    CHECK(reader.IsOk());
+    CHECK(camera.targetInterval == 5u);
+    CHECK(camera.postTonemapBlending == PostTonemapBlending::Linear);
+    u32 after = 0;
+    foundation::core::Serialize(reader, "trailing", after);
+    CHECK(after == 77u);
+}
+
+// A view's camera blends encoded when it says so; a host's own camera (an editor page's) follows
+// the scene's primary camera, and a scene with no camera blends linear.
+TEST_CASE("camera: a view blends encoded when its camera or the scene's primary camera says")
+{
+    scene::Scene scene(DefaultAllocator(), u8"blending");
+    auto* cameras = scene.AddSystem<CameraComponentManager>();
+    CHECK_FALSE(CameraBlendsEncoded(scene, scene::EntityHandle::Invalid(), true));
+
+    const scene::EntityHandle eye = scene.CreateEntity(u8"eye");
+    cameras->Add(eye).postTonemapBlending = PostTonemapBlending::Encoded;
+    CHECK(CameraBlendsEncoded(scene, eye, false));
+    CHECK(CameraBlendsEncoded(scene, scene::EntityHandle::Invalid(), true));
+    CHECK_FALSE(CameraBlendsEncoded(scene, scene::EntityHandle::Invalid(), false));
+
+    cameras->Edit(eye)->postTonemapBlending = PostTonemapBlending::Linear;
+    CHECK_FALSE(CameraBlendsEncoded(scene, eye, false));
+}
+
 TEST_CASE("extract: an inactive primary camera falls through to the next primary")
 {
     scene::Scene scene(DefaultAllocator(), u8"cam-fallthrough");

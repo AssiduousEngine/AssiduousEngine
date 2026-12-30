@@ -281,6 +281,18 @@ export namespace engine::render
         Orthographic = 1, // a box of fixed size (orthoHeight): a top-down map, an isometric view
     };
 
+    // How what a camera draws after the tone map (world space sprites, interface and particles,
+    // and the scene's GUI canvases) blends onto the image.
+    enum class PostTonemapBlending : u32
+    {
+        // In linear light, as the scene is lit: a half transparent white over black shows as a
+        // light grey (73%), and soft edges look heavier on a dark background.
+        Linear = 0,
+        // On the values the screen stores, as a browser composites a page: a half transparent
+        // white over black shows as a 50% grey, so interface art matches what its editor showed.
+        Encoded = 1,
+    };
+
     // A camera frustum. The view transform is the inverse of the entity's world matrix;
     // these fields define the projection. `primary` marks the camera the renderer uses.
     // `clearColor` is the backdrop the view is cleared to (per camera); it defaults to the
@@ -300,6 +312,9 @@ export namespace engine::render
         // not. A texture made at run time is assigned straight to the Ref and is never saved.
         foundation::resource::Ref<texture::Texture> target;
         u32 targetInterval = 1;
+        // How what this camera draws after the tone map blends: in linear light, or on the stored
+        // (sRGB encoded) values, as a browser does. A render texture target blends linear.
+        PostTonemapBlending postTonemapBlending = PostTonemapBlending::Linear;
 
         [[nodiscard]] bool HasTarget() const noexcept
         {
@@ -579,6 +594,12 @@ export namespace engine::render
         foundation::core::Serialize(ar, "target", c.target);
         foundation::core::Serialize(ar, "targetInterval", c.targetInterval);
         c.projection = static_cast<CameraProjection>(projection);
+        if (ar.Mode() == SerializeMode::Write || ar.Version() >= 3) // older records blend linear
+        {
+            u8 blending = static_cast<u8>(c.postTonemapBlending);
+            foundation::core::Serialize(ar, "postTonemapBlending", blending);
+            c.postTonemapBlending = static_cast<PostTonemapBlending>(blending);
+        }
     }
     inline void ResolveResources(foundation::resource::ResourceManager& manager, CameraComponent& c)
     {

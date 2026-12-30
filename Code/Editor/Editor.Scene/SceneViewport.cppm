@@ -273,6 +273,7 @@ export namespace editor
             target.texture = m_view->ColorTexture();
             target.currentState = m_view->ColorState();
             target.finalState = foundation::rhi::ResourceState::ShaderRead;
+            target.alternateView = m_view->ColorAlternateView();
             render->RenderScene(scene, m_view->ColorView(), m_view->ColorFormat(), w, h, foundation::render::ViewportRect{0, 0, w, h}, &cameraOverride,
                                 target, post, Key(), debugView);
             m_view->SetColorState(foundation::rhi::ResourceState::ShaderRead);

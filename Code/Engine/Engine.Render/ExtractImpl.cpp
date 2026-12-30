@@ -595,6 +595,27 @@ namespace engine::render
             });
     }
 
+    bool CameraBlendsEncoded(scene::Scene& scene, scene::EntityHandle camera, bool hostCamera)
+    {
+        auto* cameras = scene.GetSystem<CameraComponentManager>();
+        if (cameras == nullptr)
+        {
+            return false;
+        }
+        if (!camera.IsAssigned() && hostCamera)
+        {
+            ViewCamera ignored;
+            (void)ExtractPrimaryCamera(scene, ignored, nullptr, 0.0f, &camera);
+        }
+        if (!camera.IsAssigned())
+        {
+            return false;
+        }
+        const CameraComponent* component = cameras->Get(camera);
+        return component != nullptr &&
+               component->postTonemapBlending == PostTonemapBlending::Encoded;
+    }
+
     bool ExtractPrimaryCamera(scene::Scene& scene, ViewCamera& out, Color* outClear, f32 aspect,
                               scene::EntityHandle* outEntity)
     {

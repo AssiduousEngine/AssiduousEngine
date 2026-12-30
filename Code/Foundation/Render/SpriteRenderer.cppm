@@ -135,7 +135,8 @@ export namespace foundation::render
 
         rhi::BindGroupHandle EnsureTextureBindGroup(rhi::TextureViewHandle tex, rhi::SamplerHandle sampler);
 
-        rhi::RenderPipelineHandle EnsurePipeline(rhi::TextureFormat colorFormat, bool additive, bool distorts);
+        rhi::RenderPipelineHandle EnsurePipeline(rhi::TextureFormat colorFormat, bool additive, bool distorts,
+                                                 bool encoded);
 
         // What a ring or a swirl with no picture of its own samples: white, so its alpha masks
         // nothing.
@@ -153,6 +154,7 @@ export namespace foundation::render
             rhi::TextureFormat format = rhi::TextureFormat::Undefined;
             bool additive = false;
             bool distorts = false; // draws offsets into the view's distortion image rather than colour
+            bool encoded = false;  // writes encoded colour, for a pass that blends encoded
             u64 shaderVersion = 0; // ShaderSystem::Version at build (hot reload)
         };
 

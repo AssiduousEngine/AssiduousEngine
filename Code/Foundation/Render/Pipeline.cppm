@@ -143,6 +143,11 @@ export namespace foundation::render
         u32 frameIndex = 0;
         u32 viewIndex = 0; // this view's index in the frame (per-view buffer slots)
         rhi::TextureFormat colorFormat = rhi::TextureFormat::BGRA8Unorm;
+        // The pass draws through its target's UNORM view, so it blends the values the target
+        // stores rather than linear ones: a renderer writes its colour encoded
+        // (ShaderFlags::EncodedOutput). Set for the post tonemap pass of a camera that blends
+        // encoded.
+        bool encodedTarget = false;
         rhi::TextureFormat depthFormat = rhi::TextureFormat::Depth32Float;
         // Scene-pass MSAA sample count for the pass being recorded. The opaque MSAA passes (prepass
         // and forward opaque, and the mesh, sprite and particle renderers dispatched inside them)
@@ -656,12 +661,15 @@ export namespace foundation::render
         // World-space UI (the WorldUI category): drawn after tonemap into the final LDR,
         // depth-tested read-only against the opaque depth, so panels keep their authored
         // colors (identical to the screen tier's) yet still occlude behind scene geometry.
-        // Unlit: no cluster, shadow or IBL bindings.
+        // Unlit: no cluster, shadow or IBL bindings. `encoded` draws through the colour target's
+        // UNORM twin view, so the pass blends the values the target stores
+        // (ViewSettings::encodedBlending); the renderers then write encoded colour. A plain UNORM
+        // target stores encoded values already, so its draws write encoded colour too.
         void DeclarePostTonemapUI(const RenderView& view, const RendererRegistry& registry,
                                   rendergraph::RenderGraph& graph, u32 frameIndex, u32 viewIndex,
                                   rendergraph::RGHandle colorH, rendergraph::RGHandle depth,
                                   rhi::TextureFormat colorFormat, const Float4x4& drawViewProj,
-                                  const Float4x4& prevViewProj);
+                                  const Float4x4& prevViewProj, bool encoded = false);
 
         // The format of the offset image a distortion draws into: in red and green how far to
         // move the picture, in the image's own texture coordinates, added together; in alpha the
@@ -695,7 +703,7 @@ export namespace foundation::render
                             const ShadowBinding& shadow, const IblBinding& ibl,
                             Array<rhi::RenderBundle*>& out,
                             rhi::TextureViewHandle sceneDepthView = {}, bool probesEnabled = true,
-                            u32 probeBase = 0, u32 probeCount = 0);
+                            u32 probeBase = 0, u32 probeCount = 0, bool encodedTarget = false);
 
         // Split the resolved draws into <= SlotCount contiguous chunks; record each into its own
         // bundle on a JobSystem worker, using that chunk's own command pool (so no two threads touch

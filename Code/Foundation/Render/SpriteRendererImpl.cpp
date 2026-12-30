@@ -218,7 +218,8 @@ namespace foundation::render
                     si._pad8 = 0.0f;
                 }
                 const bool distorts = head->category == RenderCategories::Distortion;
-                rhi::RenderPipelineHandle pso = EnsurePipeline(ctx.colorFormat, head->additive, distorts);
+                rhi::RenderPipelineHandle pso = EnsurePipeline(ctx.colorFormat, head->additive, distorts,
+                                                                ctx.encodedTarget && !distorts);
                 const rhi::TextureViewHandle texture = head->texture.IsValid() ? head->texture : m_whiteView;
                 rhi::BindGroupHandle texBg = EnsureTextureBindGroup(texture, head->sampler);
                 if (pso.IsValid() && texBg.IsValid())
@@ -307,7 +308,7 @@ namespace foundation::render
     }
 
     rhi::RenderPipelineHandle SpriteRenderer::EnsurePipeline(rhi::TextureFormat colorFormat,
-                                                        bool additive, bool distorts)
+                                                        bool additive, bool distorts, bool encoded)
     {
         // A distorting sprite has its own pixel shader, which writes an offset rather than a
         // colour, and its own vertex stage, which hands that shader what it needs.
@@ -317,7 +318,7 @@ namespace foundation::render
         for (Pipelines& candidate : m_pipelines)
         {
             if (candidate.format == colorFormat && candidate.additive == additive &&
-                candidate.distorts == distorts)
+                candidate.distorts == distorts && candidate.encoded == encoded)
             {
                 entry = &candidate;
                 break;
@@ -329,6 +330,7 @@ namespace foundation::render
             fresh.format = colorFormat;
             fresh.additive = additive;
             fresh.distorts = distorts;
+            fresh.encoded = encoded;
             m_pipelines.PushBack(fresh);
             entry = &m_pipelines[m_pipelines.Size() - 1];
         }
@@ -345,8 +347,9 @@ namespace foundation::render
 
         rhi::ShaderModuleHandle vs = m_shaders->GetVariant(shaderName, shaders::ShaderStage::Vertex,
                                                       shaders::ShaderFlags::None);
-        rhi::ShaderModuleHandle ps = m_shaders->GetVariant(shaderName, shaders::ShaderStage::Fragment,
-                                                      shaders::ShaderFlags::None);
+        rhi::ShaderModuleHandle ps = m_shaders->GetVariant(
+            shaderName, shaders::ShaderStage::Fragment,
+            encoded ? shaders::ShaderFlags::EncodedOutput : shaders::ShaderFlags::None);
         if (!vs.IsValid() || !ps.IsValid())
         {
             return {};

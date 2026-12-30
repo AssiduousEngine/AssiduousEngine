@@ -866,6 +866,19 @@ TEST_CASE("shader blocks: every engine block matches its C++ mirror, member by m
     // Nor has the distorting trail's.
     CHECK(corpus.pack.Find(u8"particletrail_distortion", ShaderStage::Fragment, ShaderFlags::None,
                            shaders::CookedShaderFormat::SpirV) != nullptr);
+    // The premultiplied pixel shaders, and every colour pixel shader drawn after the tone map in
+    // its encoded variant, for a camera that blends encoded.
+    CHECK(corpus.pack.Find(u8"particle_premultiplied", ShaderStage::Fragment, ShaderFlags::None,
+                           shaders::CookedShaderFormat::SpirV) != nullptr);
+    const char8_t* const encodedShaders[] = {
+        u8"sprite",        u8"particle",           u8"particle_multiply", u8"particle_premultiplied",
+        u8"particletrail", u8"particletrail_multiply", u8"particletrail_premultiplied"};
+    for (const char8_t* encoded : encodedShaders)
+    {
+        CAPTURE(reinterpret_cast<const char*>(encoded));
+        CHECK(corpus.pack.Find(encoded, ShaderStage::Fragment, ShaderFlags::EncodedOutput,
+                               shaders::CookedShaderFormat::SpirV) != nullptr);
+    }
 }
 
 TEST_CASE("shader blocks: the built-in materials' buffers match their MaterialBuilder layouts")

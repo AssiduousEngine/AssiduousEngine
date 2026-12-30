@@ -46,6 +46,10 @@ export namespace foundation::shaders
         // draws that differ only by their constants are then one draw). A shader declares it in both
         // forward stages; one that does not keeps its material's buffer.
         MaterialTable = 1u << 13,
+        // -> #define ENCODED_OUTPUT (the stage writes its colour encoded, sRGB, for a pass that draws
+        // through its target's UNORM view and so blends the values the target stores: the post
+        // tonemap pass of a camera that blends encoded; color.hlsli's EncodeOutput).
+        EncodedOutput = 1u << 14,
     };
 
     [[nodiscard]] constexpr ShaderFlags operator|(ShaderFlags a, ShaderFlags b) noexcept
@@ -89,6 +93,7 @@ export namespace foundation::shaders
         {ShaderFlags::DepthStream, u8"DEPTH_STREAM"},
         {ShaderFlags::NoMotion, u8"NO_MOTION"},
         {ShaderFlags::MaterialTable, u8"MATERIAL_TABLE"},
+        {ShaderFlags::EncodedOutput, u8"ENCODED_OUTPUT"},
     };
 
     // Append a `#define NAME 1` for each set flag. The names are static literals, so they are

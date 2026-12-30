@@ -804,6 +804,7 @@ namespace editor
         targetState.texture = m_viewport->ColorTexture();
         targetState.currentState = m_viewport->ColorState();
         targetState.finalState = rhi::ResourceState::ShaderRead;
+        targetState.alternateView = m_viewport->ColorAlternateView();
         m_captureX = 0;
         m_captureY = 0;
         m_captureWidth = w;

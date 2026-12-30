@@ -3630,6 +3630,7 @@ namespace
         }
         void Render(rhi::RenderPassEncoder&, const SceneOverlayView& view) override
         {
+            lastView = view;
             ++renders;
             bool found = false;
             for (const u32 width : prepared)
@@ -3639,6 +3640,7 @@ namespace
             everyRenderPrepared = everyRenderPrepared && found;
         }
         Array<u32> prepared{DefaultAllocator()};
+        SceneOverlayView lastView;
         int renders = 0;
         bool everyRenderPrepared = true;
     };
@@ -3675,4 +3677,119 @@ TEST_CASE("RenderFrame: each view's scene overlays are prepared before its overl
     CHECK(overlay.renders == 2);
     CHECK(overlay.prepared.Size() == 2u);
     CHECK(overlay.everyRenderPrepared);
+}
+
+namespace
+{
+    // Notes what the post tonemap pass told it about the target it draws into, drawing nothing.
+    class PostTonemapRecorder final : public Renderer
+    {
+    public:
+        [[nodiscard]] Span<const RenderCategory> SupportedCategories() const override
+        {
+            static const RenderCategory kCats[] = {RenderCategories::WorldUI};
+            return Span<const RenderCategory>{kCats, 1};
+        }
+        void Resolve(const RenderRecordContext& ctx, Span<const DrawItem>, Array<ResolvedDraw>&) override
+        {
+            saw = true;
+            colorFormat = ctx.colorFormat;
+            encodedTarget = ctx.encodedTarget;
+        }
+        bool saw = false;
+        rhi::TextureFormat colorFormat = rhi::TextureFormat::Undefined;
+        bool encodedTarget = false;
+    };
+
+    struct EncodedCase
+    {
+        rhi::TextureFormat target;
+        bool encodedBlending;
+        bool giveTwin;
+        rhi::TextureFormat expectedFormat;
+        bool expectedEncodedOutput;
+        bool expectedEncodedOverlay;
+    };
+}
+
+// A camera that blends encoded has its post tonemap pass and its scene overlays drawn through the
+// target's UNORM twin, the renderers told to write encoded colour. Without a twin, or without the
+// request, both blend linear; a plain UNORM target stores encoded values already, so its post
+// tonemap draws write encoded colour through its own view.
+TEST_CASE("RenderFrame: a camera that blends encoded draws after the tone map through the twin view")
+{
+    const EncodedCase cases[] = {
+        {rhi::TextureFormat::BGRA8UnormSrgb, true, true, rhi::TextureFormat::BGRA8Unorm, true, true},
+        {rhi::TextureFormat::BGRA8UnormSrgb, true, false, rhi::TextureFormat::BGRA8UnormSrgb, false,
+         false},
+        {rhi::TextureFormat::BGRA8UnormSrgb, false, true, rhi::TextureFormat::BGRA8UnormSrgb, false,
+         false},
+        {rhi::TextureFormat::BGRA8Unorm, true, true, rhi::TextureFormat::BGRA8Unorm, true, false},
+    };
+    for (const EncodedCase& c : cases)
+    {
+        CAPTURE(static_cast<int>(c.target));
+        CAPTURE(c.encodedBlending);
+        CAPTURE(c.giveTwin);
+        RenderHarness h;
+        if (!h.Init(64, 64))
+        {
+            MESSAGE("DXC/Null unavailable; skipping");
+            return;
+        }
+        rhi::TextureDesc desc = rhi::TextureDesc::RenderTarget(c.target, 64, 64);
+        desc.alternateViewFormat = rhi::SrgbTwin(c.target);
+        rhi::TextureHandle texture{};
+        REQUIRE(h.device.CreateTexture(desc, texture).IsOk());
+        rhi::TextureViewDesc ownDesc{};
+        ownDesc.format = c.target;
+        rhi::TextureViewHandle view{};
+        REQUIRE(h.device.CreateTextureView(texture, ownDesc, view).IsOk());
+        rhi::TextureViewDesc twinDesc{};
+        twinDesc.format = rhi::SrgbTwin(c.target);
+        rhi::TextureViewHandle twin{};
+        REQUIRE(h.device.CreateTextureView(texture, twinDesc, twin).IsOk());
+
+        PostTonemapRecorder recorder;
+        RendererRegistry registry;
+        registry.Register(&recorder);
+        RecordingSceneOverlay overlay;
+        {
+            RenderFrame frame(DefaultAllocator(), h.device, registry, /*framesInFlight*/ 2);
+            Array<ISceneOverlay*> overlays{DefaultAllocator()};
+            overlays.PushBack(&overlay);
+            frame.SetSceneOverlays(&overlays);
+
+            ExtractedScene scene{DefaultAllocator()};
+            JunkRenderData* panel = scene.Add<JunkRenderData>();
+            panel->category = RenderCategories::WorldUI;
+            panel->rendererId = recorder.RendererId();
+            panel->worldCenter = Float3{0, 0, 0};
+            panel->worldRadius = 1.0f;
+
+            ViewCamera camera;
+            camera.view = Float4x4::LookAtRH(Float3{0, 0, 5}, Float3{0, 0, 0}, Float3{0, 1, 0});
+            camera.projection = Float4x4::PerspectiveFovRH(1.0472f, 1.0f, 0.1f, 100.0f);
+            ViewSettings settings;
+            settings.post.taaEnabled = false;
+            settings.encodedBlending = c.encodedBlending;
+            settings.targetAlternateView = c.giveTwin ? twin : rhi::TextureViewHandle{};
+
+            frame.Begin(*h.encoder, 0);
+            frame.AddView(scene, camera, settings, view, c.target, 64, 64);
+            frame.End();
+        }
+
+        CHECK(recorder.saw);
+        CHECK(recorder.colorFormat == c.expectedFormat);
+        CHECK(recorder.encodedTarget == c.expectedEncodedOutput);
+        CHECK(overlay.renders == 1);
+        CHECK(overlay.lastView.encodedTarget == c.expectedEncodedOverlay);
+        CHECK(overlay.lastView.targetFormat ==
+              (c.expectedEncodedOverlay ? rhi::SrgbTwin(c.target) : c.target));
+
+        h.device.DestroyTextureView(twin);
+        h.device.DestroyTextureView(view);
+        h.device.DestroyTexture(texture);
+    }
 }

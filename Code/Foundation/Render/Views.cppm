@@ -52,6 +52,15 @@ export namespace foundation::render
         rhi::TextureHandle targetTexture{};
         rhi::ResourceState targetCurrentState = rhi::ResourceState::RenderTarget;
         rhi::ResourceState targetFinalState = rhi::ResourceState::RenderTarget;
+        // The target viewed in its sRGB or UNORM twin format, when its owner made one (a swap
+        // chain's or a viewport's alternate view): what a pass that blends encoded draws through.
+        rhi::TextureViewHandle targetAlternateView{};
+        // The post tonemap pass (world space sprites, interface and particles drawn after the
+        // tone map) and the scene overlays blend the values the target stores, as a browser
+        // composites a page, rather than linear ones: a half transparent white over black is 50%
+        // grey on screen, not 73%. The camera's choice. Needs an sRGB target with an alternate
+        // view (targetAlternateView, or the frame's own intermediate); blends linear without one.
+        bool encodedBlending = false;
         // Resolved per-view post-processing (exposure, bloom, AO). The RenderSubsystem fills this from
         // the scene's authored PostProcessSettings; the compose passes read it per view.
         ViewPostConfig post{};

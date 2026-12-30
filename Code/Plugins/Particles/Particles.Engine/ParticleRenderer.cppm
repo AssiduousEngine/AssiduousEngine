@@ -398,7 +398,8 @@ export namespace particles
                                 off += b->count;
                             }
                         }
-                        rhi::RenderPipelineHandle pso = EnsurePipeline(ctx.colorFormat, head->blend);
+                        rhi::RenderPipelineHandle pso = EnsurePipeline(ctx.colorFormat, head->blend,
+                                                                        Encodes(ctx, head->blend));
                         rhi::BindGroupHandle texBg = EnsureTextureBindGroup(
                             head->texture.IsValid() ? head->texture : m_whiteView);
                         if (pso.IsValid() && texBg.IsValid() && off > 0)
@@ -548,13 +549,17 @@ export namespace particles
 
         // The pixel shader a blend mode draws with: multiply has its own, which leaves the scene
         // alone where the particle is clear (the Multiply blend multiplies by whatever it outputs),
-        // and distortion has its own, which writes an offset rather than a colour.
+        // distortion has its own, which writes an offset rather than a colour, and premultiplied
+        // has its own, which encodes the colour rather than the colour times its alpha when the
+        // pass blends encoded.
         static const char8_t* PixelShaderFor(bool trail, ParticleBlendMode mode)
         {
             switch (mode)
             {
             case ParticleBlendMode::Multiply:
                 return trail ? u8"particletrail_multiply" : u8"particle_multiply";
+            case ParticleBlendMode::Premultiplied:
+                return trail ? u8"particletrail_premultiplied" : u8"particle_premultiplied";
             case ParticleBlendMode::Distortion:
                 return trail ? u8"particletrail_distortion" : u8"particle_distortion";
             default:
@@ -609,9 +614,17 @@ export namespace particles
             }
         }
 
-        rhi::RenderPipelineHandle EnsurePipeline(rhi::TextureFormat colorFormat, ParticleBlendMode mode)
+        // Whether a draw writes encoded colour: in a pass that blends encoded, every mode but
+        // distortion, whose offsets are not a colour.
+        static bool Encodes(const render::RenderRecordContext& ctx, ParticleBlendMode mode)
         {
-            Pipelines& p = PipelineSlot(m_billboard, colorFormat, mode);
+            return ctx.encodedTarget && mode != ParticleBlendMode::Distortion;
+        }
+
+        rhi::RenderPipelineHandle EnsurePipeline(rhi::TextureFormat colorFormat, ParticleBlendMode mode,
+                                                 bool encoded)
+        {
+            Pipelines& p = PipelineSlot(m_billboard, colorFormat, mode, encoded);
             const char8_t* vertexShader = VertexShaderFor(false, mode);
             const char8_t* pixelShader = PixelShaderFor(false, mode);
             // A hot reload of either stage rebuilds.
@@ -629,7 +642,8 @@ export namespace particles
             rhi::ShaderModuleHandle vs = m_shaders->GetVariant(
                 vertexShader, shaders::ShaderStage::Vertex, shaders::ShaderFlags::None);
             rhi::ShaderModuleHandle ps = m_shaders->GetVariant(
-                pixelShader, shaders::ShaderStage::Fragment, shaders::ShaderFlags::None);
+                pixelShader, shaders::ShaderStage::Fragment,
+                encoded ? shaders::ShaderFlags::EncodedOutput : shaders::ShaderFlags::None);
             if (!vs.IsValid() || !ps.IsValid())
             {
                 if (!m_loggedBillboardPipelineMiss)
@@ -707,7 +721,8 @@ export namespace particles
                 return;
             }
             MemCopy(tr.ptr, b->vertices, static_cast<usize>(count) * sizeof(TrailVertex));
-            rhi::RenderPipelineHandle pso = EnsureTrailPipeline(ctx.colorFormat, b->blend);
+            rhi::RenderPipelineHandle pso = EnsureTrailPipeline(ctx.colorFormat, b->blend,
+                                                             Encodes(ctx, b->blend));
             rhi::BindGroupHandle texBg =
                 EnsureTextureBindGroup(b->texture.IsValid() ? b->texture : m_whiteView);
             if (!pso.IsValid() || !texBg.IsValid())
@@ -758,9 +773,9 @@ export namespace particles
         }
 
         rhi::RenderPipelineHandle EnsureTrailPipeline(rhi::TextureFormat colorFormat,
-                                                 ParticleBlendMode mode)
+                                                 ParticleBlendMode mode, bool encoded)
         {
-            Pipelines& p = PipelineSlot(m_trail, colorFormat, mode);
+            Pipelines& p = PipelineSlot(m_trail, colorFormat, mode, encoded);
             const char8_t* vertexShader = VertexShaderFor(true, mode);
             const char8_t* pixelShader = PixelShaderFor(true, mode);
             // A hot reload of either stage rebuilds.
@@ -779,7 +794,8 @@ export namespace particles
             rhi::ShaderModuleHandle vs = m_shaders->GetVariant(
                 vertexShader, shaders::ShaderStage::Vertex, shaders::ShaderFlags::None);
             rhi::ShaderModuleHandle ps = m_shaders->GetVariant(
-                pixelShader, shaders::ShaderStage::Fragment, shaders::ShaderFlags::None);
+                pixelShader, shaders::ShaderStage::Fragment,
+                encoded ? shaders::ShaderFlags::EncodedOutput : shaders::ShaderFlags::None);
             if (!vs.IsValid() || !ps.IsValid())
             {
                 return {};
@@ -926,19 +942,21 @@ export namespace particles
             rhi::RenderPipelineHandle pso{};
             rhi::TextureFormat format = rhi::TextureFormat::Undefined;
             ParticleBlendMode mode = ParticleBlendMode::Alpha;
+            bool encoded = false; // writes encoded colour, for a pass that blends encoded
             u64 shaderVersion = 0; // ShaderSystem::Version at build (hot reload)
         };
 
-        // The pipeline slot for a blend mode drawing into a colour format, made empty the first
-        // time. One per format, not one rebuilt when the format changes: an effect drawn before
+        // The pipeline slot for a blend mode drawing into a colour format, encoded or not, made
+        // empty the first time. One per format, not one rebuilt when the format changes: an effect drawn before
         // tonemap (the HDR colour) and one after it (the target's) in the same frame each keep
         // theirs, and a pipeline an earlier pass recorded is never destroyed under it.
         [[nodiscard]] static Pipelines& PipelineSlot(Array<Pipelines>& slots, rhi::TextureFormat colorFormat,
-                                                     ParticleBlendMode mode)
+                                                     ParticleBlendMode mode, bool encoded)
         {
             for (Pipelines& candidate : slots)
             {
-                if (candidate.format == colorFormat && candidate.mode == mode)
+                if (candidate.format == colorFormat && candidate.mode == mode &&
+                    candidate.encoded == encoded)
                 {
                     return candidate;
                 }
@@ -946,6 +964,7 @@ export namespace particles
             Pipelines fresh;
             fresh.format = colorFormat;
             fresh.mode = mode;
+            fresh.encoded = encoded;
             slots.PushBack(fresh);
             return slots[slots.Size() - 1];
         }

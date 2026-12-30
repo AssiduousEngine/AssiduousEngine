@@ -643,6 +643,9 @@ namespace engine::render
         settings.targetTexture = targetState.texture;
         settings.targetCurrentState = targetState.currentState;
         settings.targetFinalState = targetState.finalState;
+        settings.targetAlternateView = targetState.alternateView;
+        settings.encodedBlending =
+            CameraBlendsEncoded(scene, cameraEntity, cameraOverride != nullptr && !m_renderingTargets);
 
         // Resolve this view's post-processing: the samples' global override once touched, else the
         // scene's authored PostProcessSettings (exposure in EV stops resolved to the tonemap's

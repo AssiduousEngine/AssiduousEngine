@@ -37,6 +37,22 @@ namespace rhi = foundation::rhi;
 
 namespace foundation::render
 {
+    namespace
+    {
+        // An image of the target's format at the view's size, standing in for the target until a
+        // later pass copies it there; with the format's twin as an alternate view when the view's
+        // post tonemap pass draws through it.
+        rendergraph::RGTextureDesc IntermediateDesc(const RenderView& view, bool encodedBlending)
+        {
+            rendergraph::RGTextureDesc desc(view.TargetFormat(), view.Width(), view.Height());
+            if (encodedBlending)
+            {
+                desc.alternateViewFormat = rhi::SrgbTwin(view.TargetFormat());
+            }
+            return desc;
+        }
+    }
+
     void Renderer::PrepareFrame(u32 maxDraws, u32 frameIndex)
     {
         (void)maxDraws;
@@ -315,7 +331,8 @@ namespace foundation::render
     void ForwardPass::DeclarePostTonemapUI(
         const RenderView& view, const RendererRegistry& registry, rendergraph::RenderGraph& graph,
         u32 frameIndex, u32 viewIndex, rendergraph::RGHandle colorH, rendergraph::RGHandle depth,
-        rhi::TextureFormat colorFormat, const Float4x4& drawViewProj, const Float4x4& prevViewProj)
+        rhi::TextureFormat colorFormat, const Float4x4& drawViewProj, const Float4x4& prevViewProj,
+        bool encoded)
     {
         if (view.Width() == 0 || view.Height() == 0)
         {
@@ -334,30 +351,35 @@ namespace foundation::render
         {
             return;
         }
+        encoded = encoded && rhi::SrgbTwin(colorFormat) != rhi::TextureFormat::Undefined;
+        const rhi::TextureFormat drawFormat = encoded ? rhi::SrgbTwin(colorFormat) : colorFormat;
+        const bool encodedOutput =
+            encoded || (!rhi::IsSrgb(colorFormat) && !rhi::IsFloat(colorFormat));
         graph.AddRenderPass(
             u8"worldui",
-            [this, &view, &registry, &graph, depth, colorH, colorFormat, frameIndex, viewIndex,
-             drawViewProj, prevViewProj](rendergraph::PassBuilder& b)
+            [this, &view, &registry, &graph, depth, colorH, drawFormat, encoded, encodedOutput,
+             frameIndex, viewIndex, drawViewProj, prevViewProj](rendergraph::PassBuilder& b)
             {
                 b.SetColorTarget(0, colorH, rhi::LoadOp::Load, rhi::StoreOp::Store,
-                                 view.Settings().clear);
+                                 view.Settings().clear, {}, encoded);
                 b.SetReadOnlyDepthTarget(depth);
                 b.SetViewport(view.ViewportX(), view.ViewportY(), view.ViewportWidth(),
                               view.ViewportHeight());
                 b.NeverCull();
                 b.SetBundleExecute(
-                    [this, &view, &registry, &graph, depth, colorFormat, frameIndex, viewIndex,
-                     drawViewProj, prevViewProj](rhi::CommandEncoder& enc, Array<rhi::RenderBundle*>& out)
+                    [this, &view, &registry, &graph, depth, drawFormat, encodedOutput, frameIndex,
+                     viewIndex, drawViewProj, prevViewProj](rhi::CommandEncoder& enc,
+                                                            Array<rhi::RenderBundle*>& out)
                     {
                         // The depth is a read-only target here, as in the transparent pass: its
                         // sampleable view softens the particles drawn after tonemap.
                         const rhi::TextureViewHandle sceneDepth = graph.GetTextureView(depth);
-                        ResolveAndEmit(view, registry, enc, frameIndex, viewIndex, colorFormat,
+                        ResolveAndEmit(view, registry, enc, frameIndex, viewIndex, drawFormat,
                                        drawViewProj, prevViewProj, Float2{0.0f, 0.0f},
                                        Float2{0.0f, 0.0f}, PassAffinity::PostTonemap,
                                        ClusterBinding{}, ShadowBinding{}, IblBinding{}, out,
                                        sceneDepth,
-                                       /*probesEnabled*/ false, 0, 0);
+                                       /*probesEnabled*/ false, 0, 0, encodedOutput);
                     });
             });
     }
@@ -444,7 +466,7 @@ namespace foundation::render
                                      const ShadowBinding& shadow, const IblBinding& ibl,
                                      Array<rhi::RenderBundle*>& out,
                                      rhi::TextureViewHandle sceneDepthView, bool probesEnabled,
-                                     u32 probeBase, u32 probeCount)
+                                     u32 probeBase, u32 probeCount, bool encodedTarget)
     {
         RenderRecordContext ctx = CameraRecordContext(view, m_timeSeconds, m_prevTimeSeconds);
         ctx.viewProj =
@@ -467,6 +489,7 @@ namespace foundation::render
         ctx.frameIndex = frameIndex;
         ctx.viewIndex = viewIndex;
         ctx.colorFormat = colorFormat;
+        ctx.encodedTarget = encodedTarget;
         ctx.depthFormat = m_depthFormat;
         // Scene-pass MSAA: only the opaque pass renders into the MSAA scene target; it and the mesh,
         // sprite and particle renderers it dispatches build MSAA PSOs and bundles. Transparent
@@ -2231,6 +2254,10 @@ namespace foundation::render
                     const ViewSettings& s = v->Settings();
                     colorH = m_graph.ImportTarget(u8"forward.color", s.targetTexture, tgt,
                                                   s.targetFinalState, s.targetCurrentState);
+                    if (s.targetAlternateView.IsValid())
+                    {
+                        m_graph.SetAlternateView(colorH, s.targetAlternateView);
+                    }
                     imported.PushBack(TargetImport{tgt, colorH, v->OutputWidth(), v->OutputHeight(),
                                                    v->TargetFormat()});
                 }
@@ -2241,10 +2268,14 @@ namespace foundation::render
                 const rendergraph::RGHandle targetH = colorH;
                 const bool clearTarget = !found; // first view to a target clears it; later views Load
                 const bool scaled = v->IsScaled() && m_tonemap != nullptr;
+                // A camera that blends encoded draws its post tonemap pass through the target's
+                // UNORM twin; an intermediate standing in for the target is made with one.
+                const bool encodedBlending =
+                    v->Settings().encodedBlending && rhi::IsSrgb(v->TargetFormat());
                 if (scaled)
                 {
-                    colorH = m_graph.CreateTransient(
-                        u8"view.scene", rendergraph::RGTextureDesc(v->TargetFormat(), v->Width(), v->Height()));
+                    colorH = m_graph.CreateTransient(u8"view.scene",
+                                                     IntermediateDesc(*v, encodedBlending));
                 }
                 const bool clearColor = scaled || clearTarget;
 
@@ -2685,9 +2716,8 @@ namespace foundation::render
                     // TAA on, tonemap writes the final.
                     const bool fxaa = m_fxaa != nullptr && post.fxaaEnabled && !post.taaEnabled;
                     const rendergraph::RGHandle tonemapOut =
-                        fxaa ? m_graph.CreateTransient(
-                                   u8"post.ldr", rendergraph::RGTextureDesc(
-                                                     v->TargetFormat(), v->Width(), v->Height()))
+                        fxaa ? m_graph.CreateTransient(u8"post.ldr",
+                                                       IntermediateDesc(*v, encodedBlending))
                              : colorH;
                     // Auto-exposure: measure and adapt the pre-tonemap HDR into the view's 1x1,
                     // then hand the tonemap the adapted binding (a graph edge orders them).
@@ -2725,9 +2755,12 @@ namespace foundation::render
                     // transparents either). World UI renders into the 1x LDR, so it depth-tests
                     // the resolved 1x depth (postDepth); the MSAA depth would mismatch the
                     // single-sample color target.
+                    const rendergraph::RGHandle uiTarget = fxaa ? tonemapOut : colorH;
                     m_pass.DeclarePostTonemapUI(*v, *m_registry, m_graph, m_frameIndex, viewIndex,
-                                                fxaa ? tonemapOut : colorH, postDepth,
-                                                v->TargetFormat(), unjitteredVP, prevViewProj);
+                                                uiTarget, postDepth, v->TargetFormat(),
+                                                unjitteredVP, prevViewProj,
+                                                encodedBlending &&
+                                                    m_graph.HasAlternateView(uiTarget));
                     if (fxaa)
                     {
                         const Float2 texel{1.0f / fullW, 1.0f / fullH};
@@ -2758,7 +2791,8 @@ namespace foundation::render
                     // No-tonemap path: world UI straight onto the LDR target.
                     m_pass.DeclarePostTonemapUI(*v, *m_registry, m_graph, m_frameIndex, viewIndex,
                                                 colorH, depth, v->TargetFormat(), unjitteredVP,
-                                                prevViewProj);
+                                                prevViewProj,
+                                                encodedBlending && m_graph.HasAlternateView(colorH));
                 }
 
                 // Editor debug view: overwrite this view's sub-rect with the selected graph
@@ -2839,6 +2873,9 @@ namespace foundation::render
                         m_overlayStencilFormat = PickStencilFormat(*m_device);
                         m_overlayStencilProbed = true;
                     }
+                    // A camera that blends encoded has its overlays drawn through the target's
+                    // UNORM twin, as its post tonemap pass is.
+                    const bool encodedOverlay = encodedBlending && m_graph.HasAlternateView(colorH);
                     SceneOverlayView overlayView;
                     overlayView.sceneKey = v->SceneKey();
                     overlayView.viewProjection = unjitteredVP;
@@ -2849,7 +2886,9 @@ namespace foundation::render
                     overlayView.viewportHeight = v->ViewportHeight();
                     overlayView.targetWidth = v->Width();
                     overlayView.targetHeight = v->Height();
-                    overlayView.targetFormat = v->TargetFormat();
+                    overlayView.targetFormat =
+                        encodedOverlay ? rhi::SrgbTwin(v->TargetFormat()) : v->TargetFormat();
+                    overlayView.encodedTarget = encodedOverlay;
                     overlayView.depthStencilFormat = m_overlayStencilFormat;
                     overlayView.frameIndex = m_frameIndex;
                     rendergraph::RGHandle overlayDs = rendergraph::RGHandle::Invalid();
@@ -2879,11 +2918,12 @@ namespace foundation::render
                         });
                     m_graph.AddRenderPass(
                         u8"scene.overlay",
-                        [colorH, overlayDs, overlays, overlayView, prepare](rendergraph::PassBuilder& b)
+                        [colorH, overlayDs, overlays, overlayView, prepare,
+                         encodedOverlay](rendergraph::PassBuilder& b)
                         {
                             b.DependsOn(prepare);
                             b.SetColorTarget(0, colorH, rhi::LoadOp::Load, rhi::StoreOp::Store,
-                                             rhi::ClearColor::Black());
+                                             rhi::ClearColor::Black(), {}, encodedOverlay);
                             if (overlayDs.IsValid())
                             {
                                 // Depth unused; stencil cleared to 0 for stencil-then-cover.

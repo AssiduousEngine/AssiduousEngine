@@ -457,6 +457,17 @@ WebGPU offers only 1x and 4x, so a 2x request falls to 1x there. Transparent com
 draws the forward and transparent straight into its LDR target. A pick pass joins a view only when
 a pick is pending (§9.x).
 
+WorldUI and the scene overlays blend in linear light by default. A camera whose
+`postTonemapBlending` is Encoded has both drawn through the target's UNORM twin view instead, so
+they blend the values the target stores, as a browser composites a page: half transparent white
+over black is 50% grey rather than 73%. The renderers then write encoded colour (the
+`ENCODED_OUTPUT` shader variant, `RenderRecordContext::encodedTarget`). The twin comes from the
+target's owner (`TargetState::alternateView`: the swap chain's or the viewport's alternate view), or
+the frame gives its own FXAA and scaled-view intermediates one (`RGTextureDesc::alternateViewFormat`,
+drawn through by `PassBuilder::SetColorTarget`'s `alternateView`). A target without a twin, a float
+target and a render texture blend linear. An editor page's own camera follows the scene's primary
+camera's choice.
+
 **View sources, assembled per frame:**
 - *Primary views* = `CameraComponent`s across all active scenes (each camera names its target)
  **plus** explicit registrations (an editor docked page registers `view = {scene, camera, page

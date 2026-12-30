@@ -234,6 +234,9 @@ export namespace foundation::render
         rhi::TextureHandle texture{};
         rhi::ResourceState currentState = rhi::ResourceState::RenderTarget;
         rhi::ResourceState finalState = rhi::ResourceState::RenderTarget;
+        // The target viewed in its sRGB or UNORM twin format, when its owner made one: what a
+        // camera that blends encoded draws its post tonemap pass and scene overlays through.
+        rhi::TextureViewHandle alternateView{};
     };
 
     // ---- overlay roles: two tiers of overlay coordination ----
@@ -264,6 +267,10 @@ export namespace foundation::render
         u32 viewportWidth = 0, viewportHeight = 0;
         u32 targetWidth = 0, targetHeight = 0; // full target extent (pixels)
         rhi::TextureFormat targetFormat = rhi::TextureFormat::BGRA8Unorm;
+        // The pass draws through a UNORM view of an sRGB target (targetFormat is that view's),
+        // for a camera that blends encoded (ViewSettings::encodedBlending): overlays keep colours
+        // encoded and blend them so. False: the target as it is, linear light.
+        bool encodedTarget = false;
         // The pass's depth-stencil attachment format (Undefined = color-only pass).
         // Sources may record stencil-based draws only when this is set and matches the
         // format their own pipelines were built against.

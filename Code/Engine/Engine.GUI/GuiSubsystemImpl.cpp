@@ -1959,6 +1959,7 @@ namespace engine::gui
             pass.Height = view.viewportHeight;
             pass.Format = view.targetFormat;
             pass.DepthStencilFormat = view.depthStencilFormat;
+            pass.Encoded = view.encodedTarget;
             pass.FrameIndex = view.frameIndex;
             return pass;
         }
@@ -1967,7 +1968,7 @@ namespace engine::gui
             return a.sceneKey == b.sceneKey && a.viewportX == b.viewportX && a.viewportY == b.viewportY &&
                    a.viewportWidth == b.viewportWidth && a.viewportHeight == b.viewportHeight &&
                    a.targetFormat == b.targetFormat && a.depthStencilFormat == b.depthStencilFormat &&
-                   a.frameIndex == b.frameIndex;
+                   a.encodedTarget == b.encodedTarget && a.frameIndex == b.frameIndex;
         }
     }
 

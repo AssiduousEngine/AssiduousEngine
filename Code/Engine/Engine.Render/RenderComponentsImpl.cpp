@@ -51,6 +51,12 @@ namespace engine::render
         builder.Value("Orthographic", CameraProjection::Orthographic);
     }
 
+    REFLECT_ENUM(PostTonemapBlending, "rtti::engine::render")
+    {
+        builder.Value("Linear", PostTonemapBlending::Linear);
+        builder.Value("Encoded", PostTonemapBlending::Encoded);
+    }
+
     REFLECT_ENUM(ShadowUpdateMode, "rtti::engine::render")
     {
         builder.Value("Realtime", ShadowUpdateMode::Realtime);
@@ -160,7 +166,8 @@ namespace engine::render
             .Attribute("description",
                        String(u8"Views the scene from the entity, in perspective or "
                               u8"orthographic, onto the screen or a render texture."))
-            .DataVersion(2) // v1: projection and orthoHeight; v2: target and targetInterval
+            .DataVersion(3) // v1: projection and orthoHeight; v2: target and targetInterval;
+                            // v3: postTonemapBlending
             .Apply(&foundation::script::ComponentMethods<CameraComponent>)
             // The mode first: the inspector shows only the fields of the chosen projection.
             .Property<&CameraComponent::projection>("projection")
@@ -184,7 +191,13 @@ namespace engine::render
             .Property<&CameraComponent::targetInterval>("targetInterval")
             .PropAttribute("description",
                            String(u8"Render the target every Nth frame (1 = every frame)"))
-            .PropAttribute("range", Float4{1.0f, 60.0f, 1.0f, 0.0f});
+            .PropAttribute("range", Float4{1.0f, 60.0f, 1.0f, 0.0f})
+            .Property<&CameraComponent::postTonemapBlending>("postTonemapBlending")
+            .PropAttribute("displayName", String(u8"Post Tonemap Blending"))
+            .PropAttribute("description",
+                           String(u8"How world interface, sprites and particles drawn after the "
+                                  u8"tone map blend: in linear light, or on encoded values as a "
+                                  u8"browser does"));
     }
 
     REFLECT_VALUE(LightComponent, "rtti::engine::render")
@@ -1047,6 +1060,7 @@ namespace engine::render
             foundation::materials::RegisterMaterialsTypeReflection();
             RttiRegisterEnum_LightType();
             RttiRegisterEnum_CameraProjection();
+            RttiRegisterEnum_PostTonemapBlending();
             RttiRegisterEnum_SpriteOrientation();
             RttiRegisterEnum_SpriteBlend();
             RttiRegisterEnum_ShadowUpdateMode();

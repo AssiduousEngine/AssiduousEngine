@@ -134,6 +134,12 @@ export namespace engine::render
                                             Color* outClear = nullptr, f32 aspect = 0.0f,
                                             scene::EntityHandle* outEntity = nullptr);
 
+    // Whether the view's camera blends what it draws after the tone map on encoded values. A
+    // host's own camera (`hostCamera`, an editor page's) takes the scene's primary camera's
+    // choice, so the page shows the blending the game does.
+    [[nodiscard]] bool CameraBlendsEncoded(scene::Scene& scene, scene::EntityHandle camera,
+                                           bool hostCamera);
+
     // One target camera to render: the texture it draws into, and the camera to draw with (its
     // projection at the texture's aspect, its clear color).
     struct TargetCameraView
