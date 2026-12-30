@@ -633,7 +633,11 @@ export namespace engine::gui
         // ---- the overlay roles ----
         /// Draws above an overlay at the default order (0).
         [[nodiscard]] i32 OverlayOrder() const noexcept override { return 10; }
-        /// Draws the scene tier: the view's scene root, laid out at the view's viewport.
+        /// Prepares the scene tier before the view's pass: lays out the view's scene root at its
+        /// viewport and records it with its offscreen layers on the frame's encoder.
+        void PrepareOverlay(rhi::CommandEncoder& encoder, const render::SceneOverlayView& view) override;
+        /// Draws the scene tier: what PrepareOverlay recorded for this view, or, when it recorded
+        /// nothing, the view's scene root laid out and drawn now, its layers in place.
         void Render(rhi::RenderPassEncoder& encoder, const render::SceneOverlayView& view) override;
         /// Prepares the screen tier before the pass: runs the frame's bakes, then records the screen
         /// root with its offscreen layers on the host's encoder.
@@ -689,6 +693,9 @@ export namespace engine::gui
         void SyncBillboards(SceneTier& tier);
         void PlaceBillboards(SceneTier& tier, const render::SceneOverlayView& view);
         [[nodiscard]] static bool HasContent(const SceneTier& tier) noexcept;
+        // The view's scene root with its billboards placed through the view's camera and laid out at
+        // its viewport, or null when the view's scene shows nothing of the GUI's.
+        SceneRoot* LayOutSceneTier(const render::SceneOverlayView& view);
         void SyncPanels(SceneTier& tier);
         // Keeps a component's tree in line with its document and sheet, rebuilding it when the
         // document's product changes.

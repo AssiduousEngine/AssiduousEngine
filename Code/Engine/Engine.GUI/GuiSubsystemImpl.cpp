@@ -747,6 +747,13 @@ namespace engine::gui
         bool HasRunScreen = false;
         render::ScreenOverlayView ScreenView{};
         bool ScreenPrepared = false;
+        // What PrepareOverlay recorded for each scene view this frame, until its Render draws it.
+        struct ScenePrepared
+        {
+            render::SceneOverlayView View{};
+            GuiPassRenderer::Prepared Prepared{};
+        };
+        Array<ScenePrepared> Scenes;
 
         // A texture a canvas or a panel draws into: the sampled texture, and the multisampled
         // colour and stencil its pass resolves from. Without them, a plain pass draws straight
@@ -786,7 +793,7 @@ namespace engine::gui
         bool PreviewStencilProbed = false;
         u64 PreviewUses = 0;
 
-        explicit RenderState(IAllocator& allocator, bool) noexcept : Shaders(allocator), Targets(allocator), PreviewStencils(allocator) {}
+        explicit RenderState(IAllocator& allocator, bool) noexcept : Shaders(allocator), Scenes(allocator), Targets(allocator), PreviewStencils(allocator) {}
         ~RenderState()
         {
             if (Device == nullptr)
@@ -1941,35 +1948,83 @@ namespace engine::gui
             });
     }
 
+    namespace
+    {
+        [[nodiscard]] GuiPassView ScenePass(const render::SceneOverlayView& view) noexcept
+        {
+            GuiPassView pass;
+            pass.X = view.viewportX;
+            pass.Y = view.viewportY;
+            pass.Width = view.viewportWidth;
+            pass.Height = view.viewportHeight;
+            pass.Format = view.targetFormat;
+            pass.DepthStencilFormat = view.depthStencilFormat;
+            pass.FrameIndex = view.frameIndex;
+            return pass;
+        }
+        [[nodiscard]] bool SameView(const render::SceneOverlayView& a, const render::SceneOverlayView& b) noexcept
+        {
+            return a.sceneKey == b.sceneKey && a.viewportX == b.viewportX && a.viewportY == b.viewportY &&
+                   a.viewportWidth == b.viewportWidth && a.viewportHeight == b.viewportHeight &&
+                   a.targetFormat == b.targetFormat && a.depthStencilFormat == b.depthStencilFormat &&
+                   a.frameIndex == b.frameIndex;
+        }
+    }
+
+    SceneRoot* GuiSubsystem::LayOutSceneTier(const render::SceneOverlayView& view)
+    {
+        SceneTier* tier = nullptr;
+        for (SceneTier& known : m_sceneTiers)
+            if (known.Scene != nullptr && known.Scene->Key() == view.sceneKey)
+                tier = &known;
+        if (tier == nullptr || !tier->Root || !HasContent(*tier))
+            return nullptr;
+        PlaceBillboards(*tier, view);
+        // Laid out at the viewport's size and drawn there; each half of a split screen lays out at
+        // its own size.
+        StyleAndLayOut(*tier->Root, Float2{static_cast<f32>(view.viewportWidth), static_cast<f32>(view.viewportHeight)});
+        return tier->Root.Get();
+    }
+
+    void GuiSubsystem::PrepareOverlay(rhi::CommandEncoder& encoder, const render::SceneOverlayView& view)
+    {
+        if (!IsRenderReady())
+            return;
+        // A view prepared in an earlier frame and never drawn is dropped, as is this view's own.
+        Array<RenderState::ScenePrepared>& scenes = m_render->Scenes;
+        for (usize i = scenes.Size(); i-- > 0;)
+            if (scenes[i].View.frameIndex != view.frameIndex || SameView(scenes[i].View, view))
+                scenes.RemoveAt(i);
+        if (view.viewportWidth == 0 || view.viewportHeight == 0)
+            return;
+        // The bakes before any pass samples them, once a frame.
+        (void)m_render->Renderer->RecordBakes(encoder, view.frameIndex);
+        SceneRoot* root = LayOutSceneTier(view);
+        if (root == nullptr)
+            return;
+        RenderState::ScenePrepared prepared;
+        prepared.View = view;
+        prepared.Prepared = m_render->Renderer->Prepare(*root, ScenePass(view), &encoder);
+        scenes.PushBack(prepared);
+    }
+
     void GuiSubsystem::Render(rhi::RenderPassEncoder& encoder, const render::SceneOverlayView& view)
     {
         if (!IsRenderReady() || view.viewportWidth == 0 || view.viewportHeight == 0)
             return;
-        SceneRoot* root = nullptr;
-        for (const SceneTier& tier : m_sceneTiers)
-            if (tier.Scene != nullptr && tier.Scene->Key() == view.sceneKey)
-                root = tier.Root.Get();
-        if (root == nullptr)
-            return;
-        SceneTier* tier = nullptr;
-        for (SceneTier& known : m_sceneTiers)
-            if (known.Root.Get() == root)
-                tier = &known;
-        if (tier == nullptr || !HasContent(*tier))
-            return;
-        PlaceBillboards(*tier, view);
-        // Laid out at the viewport's size and drawn there; each half of a split screen lays out at
-        // its own size.
-        StyleAndLayOut(*root, Float2{static_cast<f32>(view.viewportWidth), static_cast<f32>(view.viewportHeight)});
-        GuiPassView pass;
-        pass.X = view.viewportX;
-        pass.Y = view.viewportY;
-        pass.Width = view.viewportWidth;
-        pass.Height = view.viewportHeight;
-        pass.Format = view.targetFormat;
-        pass.DepthStencilFormat = view.depthStencilFormat;
-        pass.FrameIndex = view.frameIndex;
-        m_render->Renderer->DrawInPass(*root, encoder, pass);
+        Array<RenderState::ScenePrepared>& scenes = m_render->Scenes;
+        for (usize i = 0; i < scenes.Size(); ++i)
+        {
+            if (SameView(scenes[i].View, view))
+            {
+                m_render->Renderer->Draw(encoder, scenes[i].Prepared);
+                scenes.RemoveAt(i);
+                return;
+            }
+        }
+        // Nothing was prepared for this view, so record now and draw the layers in place.
+        if (SceneRoot* root = LayOutSceneTier(view))
+            m_render->Renderer->DrawInPass(*root, encoder, ScenePass(view));
     }
 
     namespace

@@ -197,6 +197,10 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- GUI: a scene's GUI (a canvas or a billboard) draws its `filter` colour functions, blurs, drop
+  shadows and blend modes; before, it kept only their opacity, where a screen drew them all. A
+  scene overlay now has a step before its view's pass, as a screen overlay has, where offscreen
+  layers are drawn.
 - Render: the AgX tone map keeps a grey grey. Its two colour matrices were applied transposed,
   which cast every pale colour pink. Scenes tuned under AgX come out slightly cooler, reds a
   little weaker in the highlights.

@@ -581,7 +581,7 @@ TEST_CASE("engine.gui: the game's sheets apply in order over the theme, restyle 
     engine.gui->SetResourceManager(nullptr); // before the project goes
 }
 
-TEST_CASE("engine.gui: both tiers draw into the engine's overlay passes, the screen's layers before its pass")
+TEST_CASE("engine.gui: both tiers draw into the engine's overlay passes, their layers before the pass")
 {
     rhi::null::NullDevice device{DefaultAllocator()}; // outlives the GUI that draws on it
     Engine engine;
@@ -663,6 +663,31 @@ TEST_CASE("engine.gui: both tiers draw into the engine's overlay passes, the scr
     engine.gui->Render(*pass, sceneView);
     CHECK(encoder.counters->Snapshot().draws == drawsOther);
     pass->End();
+
+    // A faded group in the scene's GUI: the prepare step draws its layer before the view's pass,
+    // as the screen's does, and the pass then only composites it.
+    badge->SetAlpha(0.5f);
+    RefPtr<Panel> mark = MakeRef<Panel>(DefaultAllocator());
+    mark->SetSize(Float2{10.0f, 10.0f});
+    NodeBox markLook;
+    markLook.BackgroundColor = Color{1.0f, 1.0f, 1.0f, 1.0f};
+    mark->SetBox(Move(markLook));
+    badge->AddChild(mark.Get());
+    sceneView.sceneKey = level->Key();
+    rhi::null::NullCommandEncoder sceneEncoder;
+    engine.gui->PrepareOverlay(sceneEncoder, sceneView);
+    CHECK(sceneEncoder.counters->Snapshot().renderPasses == 1u); // the group's layer
+    rhi::RenderPassEncoder* scenePass = sceneEncoder.BeginRenderPass(rhi::RenderPassDesc{});
+    REQUIRE(scenePass != nullptr);
+    const u64 drawsPrepared = sceneEncoder.counters->Snapshot().draws;
+    engine.gui->Render(*scenePass, sceneView);
+    CHECK(sceneEncoder.counters->Snapshot().draws > drawsPrepared);
+    CHECK(sceneEncoder.counters->Snapshot().renderPasses == 2u); // Render opened none
+    // Drawn once, what was prepared is gone: the view drawn again records in place.
+    const u64 drawsAgain = sceneEncoder.counters->Snapshot().draws;
+    engine.gui->Render(*scenePass, sceneView);
+    CHECK(sceneEncoder.counters->Snapshot().draws > drawsAgain);
+    scenePass->End();
     engine.scenes.DestroyScene(level);
 }
 
