@@ -677,16 +677,22 @@ TEST_CASE("engine.gui: both tiers draw into the engine's overlay passes, their l
     rhi::null::NullCommandEncoder sceneEncoder;
     engine.gui->PrepareOverlay(sceneEncoder, sceneView);
     CHECK(sceneEncoder.counters->Snapshot().renderPasses == 1u); // the group's layer
+    // Changed after the prepare step: the prepared draw lays nothing out, so the mark stays
+    // waiting for layout; a draw that recorded in place instead would lay it out.
+    mark->SetSize(Float2{12.0f, 12.0f});
+    REQUIRE(mark->IsLayoutDirty());
     rhi::RenderPassEncoder* scenePass = sceneEncoder.BeginRenderPass(rhi::RenderPassDesc{});
     REQUIRE(scenePass != nullptr);
     const u64 drawsPrepared = sceneEncoder.counters->Snapshot().draws;
     engine.gui->Render(*scenePass, sceneView);
     CHECK(sceneEncoder.counters->Snapshot().draws > drawsPrepared);
     CHECK(sceneEncoder.counters->Snapshot().renderPasses == 2u); // Render opened none
+    CHECK(mark->IsLayoutDirty()); // drawn from what was prepared
     // Drawn once, what was prepared is gone: the view drawn again records in place.
     const u64 drawsAgain = sceneEncoder.counters->Snapshot().draws;
     engine.gui->Render(*scenePass, sceneView);
     CHECK(sceneEncoder.counters->Snapshot().draws > drawsAgain);
+    CHECK_FALSE(mark->IsLayoutDirty()); // laid out where it records
     scenePass->End();
     engine.scenes.DestroyScene(level);
 }

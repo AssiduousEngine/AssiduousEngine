@@ -385,6 +385,7 @@ TEST_CASE("particle colour probe: a billboard drawn after tonemap keeps its colo
             const FixedArray<u8, 4> soft = Render(device, Draw::Colours, kEastProbeX, 4.0f);
             INFO("soft ", static_cast<u32>(soft[0]), ", ", static_cast<u32>(soft[1]));
             CHECK(soft[0] < after[0] - 40);
+            CHECK(soft[0] > 50); // faded part way, by the ground's depth: with none it fades out
             CHECK(soft[1] > 60);
         });
 }
