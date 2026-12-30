@@ -357,6 +357,31 @@ export namespace foundation::rendergraph
             return AddResource(res);
         }
 
+        // Gives an imported target the view of it in its sRGB or UNORM twin format, which only its
+        // owner can make (a swap chain's image, a viewport's colour), so a pass can draw through it
+        // (PassBuilder::SetColorTarget's alternateView).
+        void SetAlternateView(RGHandle handle, rhi::TextureViewHandle view)
+        {
+            if (RenderGraphResource* res = Resolve(handle))
+            {
+                res->alternateView = view;
+            }
+        }
+
+        // Whether a pass can draw into this texture through its sRGB or UNORM twin view: an
+        // imported target given one, or a transient made with an alternateViewFormat.
+        [[nodiscard]] bool HasAlternateView(RGHandle handle)
+        {
+            RenderGraphResource* res = Resolve(handle);
+            if (res == nullptr)
+            {
+                return false;
+            }
+            return res->alternateView.IsValid() ||
+                   (res->lifetime == RGResourceLifetime::Transient &&
+                    res->textureDesc.alternateViewFormat != rhi::TextureFormat::Undefined);
+        }
+
         RGHandle ImportBuffer(StringView name, rhi::BufferHandle buffer)
         {
             RenderGraphResource* res = NewResource(name, RGResourceType::Buffer, RGResourceLifetime::Imported);
@@ -409,6 +434,33 @@ export namespace foundation::rendergraph
             }
             return res->persistentData.Get() != nullptr ? res->persistentData->CurrentView()
                                                         : res->textureView;
+        }
+        // The texture viewed in its sRGB or UNORM twin, or an invalid view when it has none. A
+        // transient's is made the first time it is asked for in a frame and lives for the frame.
+        [[nodiscard]] rhi::TextureViewHandle GetAlternateView(RGHandle handle)
+        {
+            RenderGraphResource* res = ResolveChecked(handle);
+            if (res == nullptr)
+            {
+                return {};
+            }
+            if (res->alternateView.IsValid() || m_device == nullptr ||
+                res->lifetime != RGResourceLifetime::Transient ||
+                res->textureDesc.alternateViewFormat == rhi::TextureFormat::Undefined ||
+                !res->texture.IsValid())
+            {
+                return res->alternateView;
+            }
+            rhi::TextureViewDesc viewDesc{};
+            viewDesc.format = res->textureDesc.alternateViewFormat;
+            viewDesc.label = u8"RGAlternateView";
+            rhi::TextureViewHandle view{};
+            if (m_device->CreateTextureView(res->texture, viewDesc, view).IsOk())
+            {
+                m_subresourceViews.PushBack(view);
+                res->alternateView = view;
+            }
+            return res->alternateView;
         }
 
         // A stable id for the GPU texture currently backing `handle`. For a transient it changes when
@@ -1200,6 +1252,13 @@ export namespace foundation::rendergraph
         }
 
         // === pass execution ===
+        // The view a colour target draws through: the texture's own, or its twin.
+        rhi::TextureViewHandle TargetView(const RGColorTarget& target)
+        {
+            return target.alternateView ? GetAlternateView(target.handle)
+                                        : GetTextureView(target.handle);
+        }
+
         rhi::TextureViewHandle CreateSubresourceView(RGHandle handle, RGSubresourceRange subresource)
         {
             if (m_device == nullptr)
@@ -1295,7 +1354,7 @@ export namespace foundation::rendergraph
             // is better.
             for (const RGColorTarget& ct : pass.colorTargets)
             {
-                if (!GetTextureView(ct.handle).IsValid())
+                if (!TargetView(ct).IsValid())
                 {
                     return;
                 }
@@ -1326,7 +1385,7 @@ export namespace foundation::rendergraph
             for (usize i = 0; i < pass.colorTargets.Size(); ++i)
             {
                 const RGColorTarget& ct = pass.colorTargets[i];
-                rhi::TextureViewHandle view = GetTextureView(ct.handle);
+                rhi::TextureViewHandle view = TargetView(ct);
                 if (!view.IsValid())
                 {
                     continue;

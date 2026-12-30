@@ -177,6 +177,7 @@ export namespace foundation::rendergraph
             texture = {};
             textureView = {};
             depthOnlyView = {};
+            alternateView = {};
             textureMipCount = 1;
             textureLayerCount = 1;
             textureGeneration = 0;
@@ -215,6 +216,10 @@ export namespace foundation::rendergraph
         rhi::TextureHandle texture{};
         rhi::TextureViewHandle textureView{};
         rhi::TextureViewHandle depthOnlyView{};
+        // The texture viewed in its sRGB or UNORM twin: an imported target's, from its owner
+        // (RenderGraph::SetAlternateView), or a transient's, made for the frame the first time a
+        // pass asks.
+        rhi::TextureViewHandle alternateView{};
         u32 textureMipCount = 1;   // of `texture` (TakeExtent)
         u32 textureLayerCount = 1;
         // Stable id of the backing physical texture; changes when a transient is (re)allocated a

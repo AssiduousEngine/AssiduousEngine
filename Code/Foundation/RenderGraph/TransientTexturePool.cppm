@@ -118,7 +118,8 @@ export namespace foundation::rendergraph
             return a.dimension == b.dimension && a.format == b.format && a.width == b.width &&
                    a.height == b.height && a.depth == b.depth &&
                    a.arrayLayerCount == b.arrayLayerCount && a.mipLevelCount == b.mipLevelCount &&
-                   a.sampleCount == b.sampleCount && a.usage == b.usage;
+                   a.sampleCount == b.sampleCount && a.usage == b.usage &&
+                   a.alternateViewFormat == b.alternateViewFormat;
         }
 
         rhi::Device* m_device;

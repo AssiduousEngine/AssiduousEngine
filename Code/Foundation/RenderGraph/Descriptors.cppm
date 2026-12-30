@@ -33,6 +33,10 @@ export namespace foundation::rendergraph
         u32 mipLevelCount = 1;
         u32 sampleCount = 1;
         rhi::TextureUsage usage = rhi::TextureUsage::None;
+        // The format's sRGB or UNORM twin (rhi::SrgbTwin), when a pass draws into the texture
+        // through that view as well (PassBuilder::SetColorTarget's alternateView); Undefined for
+        // none.
+        rhi::TextureFormat alternateViewFormat = rhi::TextureFormat::Undefined;
 
         RGTextureDesc() = default;
         RGTextureDesc(rhi::TextureFormat fmt, SizeMode mode = SizeMode::FullSize) noexcept
@@ -78,6 +82,7 @@ export namespace foundation::rendergraph
             desc.mipLevelCount = mipLevelCount;
             desc.sampleCount = sampleCount;
             desc.usage = usage;
+            desc.alternateViewFormat = alternateViewFormat;
             desc.label = label;
             return desc;
         }
@@ -103,6 +108,8 @@ export namespace foundation::rendergraph
         // setter sets the MSAA attachment's storeOp to DontCare (the samples are not needed after
         // the resolve). Invalid means no resolve (the single-sample path).
         RGHandle resolveHandle = RGHandle::Invalid();
+        // Drawn through the texture's alternate view (its sRGB or UNORM twin) rather than its own.
+        bool alternateView = false;
     };
 
     // Depth/stencil target attachment for a render pass.

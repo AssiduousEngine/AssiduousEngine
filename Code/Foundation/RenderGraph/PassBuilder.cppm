@@ -74,10 +74,16 @@ export namespace foundation::rendergraph
                                     rhi::LoadOp loadOp = rhi::LoadOp::Clear,
                                     rhi::StoreOp storeOp = rhi::StoreOp::Store,
                                     rhi::ClearColor clearValue = rhi::ClearColor::Black(),
-                                    RGSubresourceRange subresource = {})
+                                    RGSubresourceRange subresource = {},
+                                    bool alternateView = false)
         {
+            // `alternateView` draws through the texture's sRGB or UNORM twin view
+            // (RenderGraph::HasAlternateView says whether it has one): the same bytes, encoded or
+            // not on the way in, so a pass can blend the values a target stores rather than
+            // linear ones.
             RGColorTarget target{};
             target.handle = handle;
+            target.alternateView = alternateView;
             target.loadOp = loadOp;
             target.storeOp = storeOp;
             target.clearValue = clearValue;
