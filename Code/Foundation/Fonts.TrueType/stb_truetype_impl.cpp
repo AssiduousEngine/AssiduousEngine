@@ -18,7 +18,8 @@ int EngineStbPackGlyphs(stbtt_pack_context* spc, const stbtt_fontinfo* info, flo
     {
         return 1;
     }
-    const float scale = stbtt_ScaleForPixelHeight(info, pixelHeight);
+    // The em scale, the same as the font's, so packed glyphs match its metrics.
+    const float scale = stbtt_ScaleForMappingEmToPixels(info, pixelHeight);
     const int hOver = static_cast<int>(spc->h_oversample);
     const int vOver = static_cast<int>(spc->v_oversample);
     stbrp_rect* rects =

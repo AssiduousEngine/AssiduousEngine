@@ -37,6 +37,8 @@ export namespace foundation::fonts
         /// font has none (a hand-built table).
         [[nodiscard]] virtual Span<const u8> SourceData() const = 0;
         [[nodiscard]] virtual FontMetrics Metrics() const = 0;
+        // The em square's size in pixels, which is what CSS's font-size sizes; a line is taller, by
+        // the font's ascent, descent and line gap.
         [[nodiscard]] virtual f32 PixelHeight() const = 0;
 
         [[nodiscard]] virtual GlyphInfo GetGlyphInfo(i32 codepoint) const = 0;

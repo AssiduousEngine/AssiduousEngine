@@ -89,7 +89,10 @@ export namespace foundation::fonts
             if (stbtt_InitFont(&m_fontInfo, ptr, static_cast<int>(offset)) == 0)
                 return FontLoadResult::CorruptedData;
 
-            m_scale = stbtt_ScaleForPixelHeight(&m_fontInfo, pixelHeight);
+            // The size is the em square, as CSS's font-size is: ascent plus descent is the font's
+            // own business and runs past the em in most fonts, so scaling that to the size drew text
+            // small.
+            m_scale = stbtt_ScaleForMappingEmToPixels(&m_fontInfo, pixelHeight);
 
             int ascent = 0, descent = 0, lineGap = 0;
             stbtt_GetFontVMetrics(&m_fontInfo, &ascent, &descent, &lineGap);

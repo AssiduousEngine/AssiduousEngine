@@ -198,7 +198,8 @@ export namespace foundation::fonts
             if (!stbtt_InitFont(&stbFont, rawData, stbtt_GetFontOffsetForIndex(rawData, 0)))
                 return Err(FontLoadResult::InvalidFormat);
 
-            const f32 scale = stbtt_ScaleForPixelHeight(&stbFont, pixelHeight);
+            // The em scale, the same as the font's: the atlas's metrics are read back against it.
+            const f32 scale = stbtt_ScaleForMappingEmToPixels(&stbFont, pixelHeight);
 
             DistanceFieldFontAtlas* atlas = allocator.New<DistanceFieldFontAtlas>();
             atlas->SetPixelRange(static_cast<f32>(pxRange));

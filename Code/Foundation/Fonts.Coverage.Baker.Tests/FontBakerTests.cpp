@@ -87,6 +87,9 @@ TEST_CASE("importer: baked atlas matches requested dimensions")
     FontLoadOptions opts = FontLoadOptions::Default();
     opts.atlasWidth = 256;
     opts.atlasHeight = 256;
+    // Small enough that the range fits with room: the size is the em, and the capitals of an em of
+    // the default 32 px run out of room in an atlas this size.
+    opts.pixelHeight = 24.0f;
     opts.firstCodepoint = static_cast<i32>('A');
     opts.lastCodepoint = static_cast<i32>('Z');
 

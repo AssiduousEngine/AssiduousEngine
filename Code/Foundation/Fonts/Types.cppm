@@ -225,7 +225,7 @@ export namespace foundation::fonts
     // Options for loading a font.
     struct FontLoadOptions
     {
-        f32 pixelHeight = 32.0f;
+        f32 pixelHeight = 32.0f; // the em square's size, as CSS's font-size
         i32 firstCodepoint = 32; // space
         i32 lastCodepoint = 126; // tilde
         u32 atlasWidth = 512;

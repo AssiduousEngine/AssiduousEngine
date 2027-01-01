@@ -160,6 +160,10 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Changed
 
+- Text: a font's size is its em square, as CSS's `font-size` is, so text draws at the size a
+  browser draws it. Text was drawn smaller before, by an amount that depends on the font: about 15
+  percent for Roboto and a third for Oswald. Layouts sized around the smaller text may need their
+  font sizes lowered.
 - C#: a class is known by its full type name (`Holdout.Turret`, a nested class's names joined by
   a dot), so two classes named alike in different namespaces no longer take each other's place.
 - Scripts: code is files. A behavior is named by what it is, with its language: a script by its
