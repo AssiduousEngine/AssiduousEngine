@@ -2,7 +2,7 @@
 # Separate from the core VFS so compression codecs stay out of it.
 
 util_add_engine_library(VFS.Pak ALIAS Foundation::VFS.Pak)
-target_link_libraries(VFS.Pak PUBLIC Foundation::Core Foundation::VFS Foundation::Policy)
+target_link_libraries(VFS.Pak PUBLIC Foundation::Core Foundation::VFS Foundation::Policy PRIVATE ThirdParty::Zstd)
 
 target_sources(VFS.Pak
     PUBLIC

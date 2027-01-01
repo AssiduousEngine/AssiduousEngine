@@ -12,7 +12,7 @@
 // File format (little-endian as stored):
 //   [Header, 32 bytes]
 //     u32 magic   = 'RPAK'
-//     u32 version = 1
+//     u32 version = 2 (1 is read too: it is version 2 with every entry stored)
 //     u64 entryCount
 //     u64 tocOffset   bytes from start of file
 //     u64 tocSize     bytes
@@ -20,9 +20,17 @@
 //   [TOC at tocOffset] per entry:
 //     u16 locatorLength (UTF-8 bytes)  | u8[] locator
 //     u64 offset | u64 storedSize | u64 originalSize | u16 compression
+//
+// Compression 0 stores an entry as it is. Compression 1 (zstd blocks) stores it as independent
+// blocks, so a read or a seek unpacks only the blocks it touches:
+//     u32 blockSize | u32 blockCount | u32 storedBlockSize[blockCount] | the blocks back to back
+// Every block holds blockSize bytes of the entry but the last, which holds the rest. A block whose
+// stored size equals its size did not shrink and is stored as it is; every other block is one zstd
+// frame. An entry whose blocks would not shrink it is stored with compression 0.
 
 module;
 #include "Core/Prelude.h"
+#include <zstd.h>
 
 export module foundation.vfs.pak;
 
@@ -34,8 +42,190 @@ using namespace foundation::core;
 export namespace foundation::vfs
 {
     inline constexpr u32 kPakMagic = 0x4B415052u; // 'RPAK'
-    inline constexpr u32 kPakVersion = 1u;
+    inline constexpr u32 kPakVersion = 2u;
     inline constexpr u16 kCompressionNone = 0u;
+    inline constexpr u16 kCompressionZstdBlocks = 1u;
+    inline constexpr u32 kPakBlockSize = 64u * 1024u;
+    // zstd's level: building is slower as it rises and reading is not, and a pak is built once.
+    inline constexpr i32 kPakDefaultCompressionLevel = 9;
+
+    // An entry stored as zstd blocks, read as the plain bytes it holds. Seekable: a read decodes the
+    // blocks it touches, and keeps the last one.
+    class PakBlockStream final : public IStream
+    {
+    public:
+        // The entry's stored bytes are `storedSize` bytes from `offset` of the file at `path`.
+        PakBlockStream(StringView path, u64 offset, u64 storedSize, u64 originalSize, IAllocator& allocator)
+            : m_region(path, offset, storedSize), m_originalSize(originalSize), m_blockEnds(allocator),
+              m_decoded(allocator), m_staged(allocator)
+        {
+            m_valid = m_region.IsValid() && ReadTable(storedSize);
+            if (m_valid)
+            {
+                m_context = ZSTD_createDCtx();
+                m_valid = m_context != nullptr;
+            }
+        }
+
+        ~PakBlockStream() override
+        {
+            if (m_context != nullptr)
+            {
+                ZSTD_freeDCtx(m_context);
+            }
+        }
+
+        PakBlockStream(const PakBlockStream&) = delete;
+        PakBlockStream& operator=(const PakBlockStream&) = delete;
+
+        [[nodiscard]] bool IsValid() const override { return m_valid; }
+
+        [[nodiscard]] u64 Read(void* destination, u64 bytes) override
+        {
+            u64 done = 0;
+            byte* out = static_cast<byte*>(destination);
+            while (m_valid && done < bytes && m_position < m_originalSize)
+            {
+                const u32 block = static_cast<u32>(m_position / m_blockSize);
+                if (!Decode(block))
+                {
+                    m_valid = false;
+                    break;
+                }
+                const u64 within = m_position - static_cast<u64>(block) * m_blockSize;
+                const u64 left = m_decoded.Size() - within;
+                const u64 wanted = Min(left, bytes - done);
+                MemCopy(out + done, m_decoded.Data() + within, static_cast<usize>(wanted));
+                done += wanted;
+                m_position += wanted;
+            }
+            return done;
+        }
+
+        [[nodiscard]] u64 Write(const void*, u64) override { return 0; } // read-only
+
+        [[nodiscard]] i64 Seek(i64 offset, SeekOrigin origin) override
+        {
+            i64 target = offset;
+            if (origin == SeekOrigin::Current)
+            {
+                target += static_cast<i64>(m_position);
+            }
+            else if (origin == SeekOrigin::End)
+            {
+                target += static_cast<i64>(m_originalSize);
+            }
+            if (target < 0 || static_cast<u64>(target) > m_originalSize || !m_valid)
+            {
+                return -1;
+            }
+            m_position = static_cast<u64>(target);
+            return target;
+        }
+
+        [[nodiscard]] i64 Tell() const override { return static_cast<i64>(m_position); }
+        [[nodiscard]] i64 Size() const override { return static_cast<i64>(m_originalSize); }
+
+    private:
+        // The block table is read from a file that may be corrupt or hostile, and everything is
+        // sized from it: every count and size is checked against the entry's stored bytes before
+        // anything is allocated from it.
+        [[nodiscard]] bool ReadTable(u64 storedSize)
+        {
+            BinaryReader reader(m_region);
+            u32 blockSize = 0;
+            u32 blockCount = 0;
+            reader.Read(blockSize);
+            reader.Read(blockCount);
+            if (!reader.IsOk() || blockSize < 4096u || blockSize > 4u * 1024u * 1024u ||
+                (blockSize & (blockSize - 1u)) != 0u)
+            {
+                return false;
+            }
+            const u64 expectedBlocks = (m_originalSize + blockSize - 1u) / blockSize;
+            const u64 tableBytes = 8u + 4u * static_cast<u64>(blockCount);
+            if (blockCount != expectedBlocks || tableBytes > storedSize)
+            {
+                return false;
+            }
+            m_blockSize = blockSize;
+            m_blockEnds.Resize(blockCount);
+            u64 end = tableBytes;
+            for (u32 i = 0; i < blockCount; ++i)
+            {
+                u32 stored = 0;
+                reader.Read(stored);
+                // A block stores no more than it holds, and holds at least a byte.
+                if (!reader.IsOk() || stored == 0u || stored > BlockBytes(i) || stored > storedSize - end)
+                {
+                    return false;
+                }
+                end += stored;
+                m_blockEnds[i] = end;
+            }
+            return end == storedSize;
+        }
+
+        // The bytes block `block` holds: blockSize, or the rest for the last.
+        [[nodiscard]] u64 BlockBytes(u32 block) const
+        {
+            const u64 start = static_cast<u64>(block) * m_blockSize;
+            return Min(static_cast<u64>(m_blockSize), m_originalSize - start);
+        }
+
+        [[nodiscard]] bool Decode(u32 block)
+        {
+            if (m_decodedBlock == static_cast<i64>(block))
+            {
+                return true;
+            }
+            const u64 start = block == 0 ? 8u + 4u * static_cast<u64>(m_blockEnds.Size()) : m_blockEnds[block - 1];
+            const u64 stored = m_blockEnds[block] - start;
+            const u64 bytes = BlockBytes(block);
+            m_decodedBlock = -1;
+            m_decoded.Resize(static_cast<usize>(bytes));
+            if (m_region.Seek(static_cast<i64>(start), SeekOrigin::Begin) != static_cast<i64>(start))
+            {
+                return false;
+            }
+            if (stored == bytes) // did not shrink: stored as it is
+            {
+                if (m_region.Read(m_decoded.Data(), bytes) != bytes)
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                m_staged.Resize(static_cast<usize>(stored));
+                if (m_region.Read(m_staged.Data(), stored) != stored)
+                {
+                    return false;
+                }
+                // Exactly the block's bytes, or it is refused: a frame that decodes to more fails in
+                // zstd, and one that decodes to fewer fails here.
+                const usize got = ZSTD_decompressDCtx(m_context, m_decoded.Data(), static_cast<usize>(bytes),
+                                                      m_staged.Data(), static_cast<usize>(stored));
+                if (ZSTD_isError(got) || got != bytes)
+                {
+                    return false;
+                }
+            }
+            m_decodedBlock = static_cast<i64>(block);
+            return true;
+        }
+
+        FileRegionStream m_region;
+        u64 m_originalSize = 0;
+        u64 m_position = 0;
+        u32 m_blockSize = 0;
+        Array<u64> m_blockEnds; // where each block's stored bytes end, from the entry's start
+        Array<byte> m_decoded;  // the last block decoded
+        Array<byte> m_staged;   // a block's stored bytes, before decoding
+        i64 m_decodedBlock = -1;
+        ZSTD_DCtx* m_context = nullptr;
+        bool m_valid = false;
+    };
 
     // =======================================================================
     // PakFileSystem: read and enumerate over a .pak archive. Immutable.
@@ -73,9 +263,21 @@ export namespace foundation::vfs
             }
 
             const Entry* entry = Find(locator);
-            if (entry == nullptr || entry->compression != kCompressionNone)
+            if (entry == nullptr)
             {
                 return UniquePtr<IStream>{};
+            }
+
+            if (entry->compression == kCompressionZstdBlocks)
+            {
+                PakBlockStream* blocks = m_allocator->New<PakBlockStream>(
+                    m_path.AsView(), m_base + entry->offset, entry->storedSize, entry->originalSize, *m_allocator);
+                if (!blocks->IsValid())
+                {
+                    m_allocator->Delete(blocks);
+                    return UniquePtr<IStream>{};
+                }
+                return UniquePtr<IStream>{blocks, *m_allocator};
             }
 
             // A view over the entry's region, on a handle of its own (no shared seek lock): read as
@@ -170,7 +372,7 @@ export namespace foundation::vfs
             reader.Read(entryCount);
             reader.Read(tocOffset);
             reader.Read(tocSize);
-            if (!reader.IsOk() || magic != kPakMagic || version != kPakVersion)
+            if (!reader.IsOk() || magic != kPakMagic || (version != 1u && version != kPakVersion))
             {
                 return;
             }
@@ -215,10 +417,17 @@ export namespace foundation::vfs
                     return;
                 }
                 // An entry's bytes live in the data heap between the header and the table;
-                // a range outside it would hand a reader garbage or nothing. Only the stored
-                // compression exists.
+                // a range outside it would hand a reader garbage or nothing. A stored entry is its
+                // own size; version 1 knows no other compression. A block table is checked when the
+                // entry opens, so loading reads the table of contents alone.
                 if (entry.offset < kHeaderBytes || entry.offset > tocOffset ||
-                    entry.storedSize > tocOffset - entry.offset || entry.compression != kCompressionNone)
+                    entry.storedSize > tocOffset - entry.offset)
+                {
+                    return;
+                }
+                const bool stored = entry.compression == kCompressionNone && entry.storedSize == entry.originalSize;
+                const bool blocks = entry.compression == kCompressionZstdBlocks && version >= 2u;
+                if (!stored && !blocks)
                 {
                     return;
                 }
@@ -288,22 +497,52 @@ export namespace foundation::vfs
     class PakBuilder
     {
     public:
-        // Copies `data` immediately; the caller may free its buffer afterwards.
+        PakBuilder() = default;
+        ~PakBuilder()
+        {
+            if (m_context != nullptr)
+            {
+                ZSTD_freeCCtx(m_context);
+            }
+        }
+        PakBuilder(const PakBuilder&) = delete;
+        PakBuilder& operator=(const PakBuilder&) = delete;
+
+        // zstd's level for the entries added after it; 0 stores every entry as it is.
+        void SetCompressionLevel(i32 level) noexcept { m_level = level; }
+        [[nodiscard]] i32 GetCompressionLevel() const noexcept { return m_level; }
+
+        // Copies `data` immediately, compressed when that shrinks it, so the builder holds the
+        // stored form alone; the caller may free its buffer afterwards.
         void Add(StringView locator, Span<const byte> data)
         {
             PendingEntry entry;
             entry.locator = String(locator);
-            entry.data.Resize(data.Size());
-            if (data.Size() > 0)
+            entry.originalSize = data.Size();
+            if (!(m_level > 0 && data.Size() > 0 && Compress(data, entry.data)))
             {
-                MemCopy(entry.data.Data(), data.Data(), data.Size());
+                entry.compression = kCompressionNone;
+                entry.data.Resize(data.Size());
+                if (data.Size() > 0)
+                {
+                    MemCopy(entry.data.Data(), data.Data(), data.Size());
+                }
+            }
+            else
+            {
+                entry.compression = kCompressionZstdBlocks;
             }
             m_entries.PushBack(static_cast<PendingEntry&&>(entry));
         }
 
+        // Straight to the file, rather than through a copy of the whole archive in memory.
         [[nodiscard]] Status Write(StringView path) const
         {
-            MemoryStream out;
+            FileStream out(path, FileMode::Write);
+            if (!out.IsValid())
+            {
+                return Status{ErrorCode::Internal};
+            }
             BinaryWriter writer(out);
 
             const u32 magic = kPakMagic;
@@ -317,17 +556,19 @@ export namespace foundation::vfs
 
             // Data heap.
             Array<u64> offsets;
+            u64 at = 4 + 4 + 8 + 8 + 8;
             for (const PendingEntry& entry : m_entries)
             {
-                offsets.PushBack(static_cast<u64>(out.Tell()));
+                offsets.PushBack(at);
                 if (!entry.data.IsEmpty())
                 {
                     writer.WriteBytes(entry.data.Data(), entry.data.Size());
                 }
+                at += entry.data.Size();
             }
 
             // TOC.
-            tocOffset = static_cast<u64>(out.Tell());
+            tocOffset = at;
             for (usize i = 0; i < m_entries.Size(); ++i)
             {
                 // Locator is already UTF-8; write directly.
@@ -338,33 +579,82 @@ export namespace foundation::vfs
                 {
                     writer.WriteBytes(locatorStr.CStr(), locatorStr.Size());
                 }
-
-                const u64 size = m_entries[i].data.Size();
-                const u16 compression = kCompressionNone;
                 writer.Write(offsets[i]);
-                writer.Write(size); // storedSize
-                writer.Write(size); // originalSize
-                writer.Write(compression);
+                writer.Write(static_cast<u64>(m_entries[i].data.Size())); // storedSize
+                writer.Write(m_entries[i].originalSize);
+                writer.Write(m_entries[i].compression);
+                at += 2u + locatorLength + 8u + 8u + 8u + 2u;
             }
-            tocSize = static_cast<u64>(out.Tell()) - tocOffset;
+            tocSize = at - tocOffset;
 
             // Patch the header in place.
-            (void)out.Seek(0, SeekOrigin::Begin);
+            if (out.Seek(0, SeekOrigin::Begin) != 0)
+            {
+                return Status{ErrorCode::Internal};
+            }
             WriteHeader(writer, magic, version, entryCount, tocOffset, tocSize);
 
             if (!writer.IsOk())
             {
                 return Status{ErrorCode::Internal};
             }
-            return WriteFile(path, out.Bytes());
+            return Status{};
         }
 
     private:
         struct PendingEntry
         {
             String locator;
-            Array<byte> data;
+            Array<byte> data; // the stored form
+            u64 originalSize = 0;
+            u16 compression = kCompressionNone;
         };
+
+        // `data` as zstd blocks into `out`; false when that would not shrink it, or zstd failed.
+        [[nodiscard]] bool Compress(Span<const byte> data, Array<byte>& out)
+        {
+            if (m_context == nullptr)
+            {
+                m_context = ZSTD_createCCtx();
+                if (m_context == nullptr)
+                {
+                    return false;
+                }
+            }
+            const u64 blockCount = (data.Size() + kPakBlockSize - 1u) / kPakBlockSize;
+            if (blockCount > 0xFFFFFFFFu)
+            {
+                return false;
+            }
+            const u64 tableBytes = 8u + 4u * blockCount;
+            out.Resize(static_cast<usize>(tableBytes));
+            const u32 blockSize = kPakBlockSize;
+            const u32 count = static_cast<u32>(blockCount);
+            MemCopy(out.Data(), &blockSize, 4);
+            MemCopy(out.Data() + 4, &count, 4);
+
+            Array<byte> frame(ZSTD_compressBound(kPakBlockSize));
+            for (u64 i = 0; i < blockCount; ++i)
+            {
+                const u64 start = i * kPakBlockSize;
+                const usize bytes = static_cast<usize>(Min(static_cast<u64>(kPakBlockSize), data.Size() - start));
+                const byte* source = data.Data() + start;
+                const usize packed = ZSTD_compressCCtx(m_context, frame.Data(), frame.Size(), source, bytes, m_level);
+                // A block that does not shrink is stored as it is, and read straight from the file.
+                const bool plain = ZSTD_isError(packed) || packed >= bytes;
+                const byte* stored = plain ? source : frame.Data();
+                const u32 storedSize = static_cast<u32>(plain ? bytes : packed);
+                MemCopy(out.Data() + 8 + 4 * i, &storedSize, 4);
+                const usize end = out.Size();
+                out.Resize(end + storedSize);
+                MemCopy(out.Data() + end, stored, storedSize);
+                if (out.Size() >= data.Size())
+                {
+                    return false; // the blocks do not shrink the entry: it is stored as it is
+                }
+            }
+            return true;
+        }
 
         static void WriteHeader(BinaryWriter& writer, u32 magic, u32 version, u64 entryCount,
                                 u64 tocOffset, u64 tocSize)
@@ -377,5 +667,7 @@ export namespace foundation::vfs
         }
 
         Array<PendingEntry> m_entries;
+        ZSTD_CCtx* m_context = nullptr;
+        i32 m_level = kPakDefaultCompressionLevel;
     };
 }
