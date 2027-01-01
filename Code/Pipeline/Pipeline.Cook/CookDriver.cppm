@@ -286,7 +286,7 @@ export namespace pipeline
         void SetCode(Array<CodeRecord> code);
 
         /// A value folded into each record's recipe (a plugin's version, for its content), so a
-        /// change to it cooks the record again. Empty (the default) folds nothing.
+        /// change to it cooks the record again. Empty (the default), or a salt of 0, folds nothing.
         void SetRecipeSalt(Function<u64(const content::Instance&)> salt) { m_recipeSalt = Move(salt); }
 
         /// Scoped plan: the requested roots plus their dependency closure (reads and
@@ -411,7 +411,7 @@ export namespace pipeline
 
         Function<bool(const content::Instance&)> m_heldBack; // SetHeldBack; empty: nothing held back
         Array<Guid> m_heldBackRoots;                         // SetHeldBackRoots
-        Function<u64(const content::Instance&)> m_recipeSalt; // SetRecipeSalt; empty: nothing folded
+        Function<u64(const content::Instance&)> m_recipeSalt; // SetRecipeSalt; empty, or a salt of 0: nothing folded
         CookTarget m_target = HostTarget(); // the export target this driver cooks for
         content::ContentDatabase* m_hostCookedDb = nullptr; // copy-forward source; null = off
         CookDb* m_hostRecords = nullptr;                    // host cook.db; gates the copy by recipe
@@ -435,11 +435,13 @@ export namespace pipeline
         content::ContentDatabase& targetCookedDb,
         content::ContentDatabase& hostCookedDb, CookDb& hostRecords, BuilderRegistry& builders,
         vfs::IFileSystem* sources, vfs::IFileSystem* targetCache, const CookTarget& target,
-        JobSystem* jobs = nullptr, bool force = false, Array<CodeRecord> code = {})
+        JobSystem* jobs = nullptr, bool force = false, Array<CodeRecord> code = {},
+        Function<u64(const content::Instance&)> recipeSalt = {})
     {
         CookDriver driver(allocator, sourceDb, targetCookedDb, builders, sources, targetCache,
                           jobs);
         driver.SetCode(Move(code));
+        driver.SetRecipeSalt(Move(recipeSalt));
         driver.SetTarget(target);
         driver.SetCopyForwardSource(hostCookedDb, hostRecords);
         CookPlan plan = driver.Plan(force);

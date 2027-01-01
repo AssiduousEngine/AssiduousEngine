@@ -505,6 +505,7 @@ namespace editor
         JobSystem jobs(editor::EditorRootAllocator()); // export tool root
         CookDriver driver(editor::EditorRootAllocator(), project.SourceDb(), project.CookedDb(),
                           builders, &sourcesMount, &cacheMount, &jobs);
+        driver.SetRecipeSalt(project.RecipeSalt(editor::EditorRootAllocator()));
         // The code is a root of its own: it ships whole (ExportContent), and nothing in the content
         // names its products (a behavior is named by its key), so a walk from the roots alone
         // plans none of it and a clean cache would ship no code.
@@ -678,7 +679,8 @@ namespace editor
             const CookStats s = CookForTarget(editor::EditorRootAllocator(), project.SourceDb(),
                                               targetDb, project.CookedDb(),
                                               hostRecords, builders, &sourcesMount, &targetCacheMount,
-                                              CookTargetFor(targetId.AsView()), &jobs, rebuild, project.ListCode());
+                                              CookTargetFor(targetId.AsView()), &jobs, rebuild, project.ListCode(),
+                                              project.RecipeSalt(editor::EditorRootAllocator()));
             failed += s.failed;
             LOG_INFO(u8"Export", u8"variant '{}' cooked {}, copied-forward {}, failed {}", v.key,
                      s.cooked, s.copiedForward, s.failed);
@@ -948,6 +950,7 @@ namespace editor
         CookDriver driver(editor::EditorRootAllocator(), project.SourceDb(), project.CookedDb(),
                           builders, &sourcesMount, &cacheMount, &jobs);
         driver.SetCode(project.ListCode());
+        driver.SetRecipeSalt(project.RecipeSalt(editor::EditorRootAllocator()));
         CookPlan plan = driver.Plan(rebuild);
         CookProgress cookProgress;
         cookProgress.onItem = [&onProgress](usize done, usize total, StringView path, pipeline::CookItemOutcome)

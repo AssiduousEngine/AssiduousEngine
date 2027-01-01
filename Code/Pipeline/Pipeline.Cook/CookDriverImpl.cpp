@@ -741,9 +741,12 @@ namespace pipeline
         // 1. The source envelope (import settings, identity, embedded stream directory).
         h = detail::FoldHash(h, 'E', scan.envelopeHash);
         // 1b. What the owner folds in for it (a plugin's version, for its content).
-        if (m_recipeSalt && source.instance != nullptr)
+        // A salt of 0 folds nothing, so a driver given a salt and one given none agree on
+        // everything it does not salt.
+        const u64 salt = (m_recipeSalt && source.instance != nullptr) ? m_recipeSalt(*source.instance) : 0;
+        if (salt != 0)
         {
-            h = detail::FoldHash(h, 'P', m_recipeSalt(*source.instance));
+            h = detail::FoldHash(h, 'P', salt);
         }
 
         // 2. Source files: the implicit fileName and declared extras, in declaration order.

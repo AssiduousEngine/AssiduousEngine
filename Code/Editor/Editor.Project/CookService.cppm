@@ -237,9 +237,6 @@ export namespace editor
         UniquePtr<foundation::vfs::NativeFileSystem> m_cache;
         UniquePtr<JobSystem> m_jobs;
         UniquePtr<CookDriver> m_driver;
-        // Each linked plugin's recipe salt, by id (its version, and the engine's for an official
-        // one), read by the plan on the worker and changed only while no cook runs.
-        HashMap<String, u64> m_pluginSalts;
         u64 m_pluginLinksRevision = ~u64(0); // the project's, as last followed
         UniquePtr<Thread> m_worker;
 

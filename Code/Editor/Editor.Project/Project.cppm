@@ -487,6 +487,17 @@ export namespace editor
         /// mount, the cook's keys) takes them again when it moves.
         [[nodiscard]] u64 PluginLinksRevision() const noexcept { return m_pluginLinksRevision; }
 
+        /// The recipe salt for the plugin content linked now, for CookDriver::SetRecipeSalt: a
+        /// linked plugin's version (with the engine's, for an official one) for a record of its
+        /// content, 0 for the project's own. Every cook of the project is given it, the editor's and
+        /// the tools', so each computes the recipe the others do and none cooks again after another.
+        /// It reads a copy taken here, so a cook on another thread may call it while the links change.
+        [[nodiscard]] Function<u64(const foundation::content::Instance&)> RecipeSalt(IAllocator& allocator) const;
+
+        /// The plugin whose linked content holds the record at `path` (Plugins/<id>/...), or empty
+        /// for one of the project's own.
+        [[nodiscard]] static StringView PluginOfContent(StringView path);
+
         /// Brings the plugin content links in line with the plugins the manifest enables now (one
         /// turned on links its content, one turned off unlinks it), and the source database with
         /// them: the changes are the records that came and went.

@@ -314,6 +314,7 @@ export namespace editor::mcp
                                             s->project->CookedDb(), *bld, &planSources,
                                             &cacheMount, nullptr);
                 driver.SetCode(s->project->ListCode());
+                driver.SetRecipeSalt(s->project->RecipeSalt(editor::EditorRootAllocator()));
                 pipeline::CookPlan plan = driver.Plan(/*force=*/false);
                 usize failedCooks = 0;
                 driver.Db().ForEach(

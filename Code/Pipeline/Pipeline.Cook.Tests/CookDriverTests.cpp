@@ -916,6 +916,36 @@ TEST_CASE("cook: a declared stream rewritten under an unchanged envelope recooks
     CHECK(rewritten.dirty[0].source == c);
 }
 
+// A salt of 0 folds nothing: the editor's cook, whose salt answers 0 for the project's own records,
+// and a tool's, given no salt, compute one recipe, so neither cooks the project again after the other.
+TEST_CASE("cook driver: a salt of 0 folds nothing, so a cook with a salt and one without agree")
+{
+    Fixture f(u8"scratch_cook_zero_salt");
+    (void)f.AddWidget(u8"lamp", 1);
+
+    {
+        CookDriver editor = f.MakeDriver();
+        editor.SetRecipeSalt([](const content::Instance&) -> u64 { return 0; });
+        CookPlan first = editor.Plan();
+        CHECK(first.dirty.Size() == 1u);
+        (void)editor.Execute(first);
+    }
+    {
+        CookDriver tool = f.MakeDriver();
+        CHECK(PlanDirty(tool) == 0u);
+    }
+    {
+        CookDriver editor = f.MakeDriver();
+        editor.SetRecipeSalt([](const content::Instance&) -> u64 { return 0; });
+        CHECK(PlanDirty(editor) == 0u);
+    }
+
+    // A salt that is not 0 still cooks again.
+    CookDriver salted = f.MakeDriver();
+    salted.SetRecipeSalt([](const content::Instance&) -> u64 { return 7; });
+    CHECK(PlanDirty(salted) == 1u);
+}
+
 // A plugin's content in the editor's cook: held back until what is planned reaches it, cooked when
 // shown (a scoped plan asks for it) and kept fresh after, cooked again when its salt (its plugin's
 // version) changes, and swept when it goes (the plugin turned off).

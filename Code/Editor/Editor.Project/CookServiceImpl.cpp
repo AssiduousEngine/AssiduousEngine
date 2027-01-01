@@ -44,17 +44,30 @@ using namespace pipeline;
 
 namespace editor
 {
-    namespace
+    StringView EditorProject::PluginOfContent(StringView path)
     {
-        // The plugin whose linked content holds the record at `path` (Plugins/<id>/...), or empty.
-        [[nodiscard]] StringView PluginOfContent(StringView path)
+        StringView rest;
+        if (!foundation::vfs::AfterFolder(path, engine::project::kPluginContentGroup, rest))
+            return {};
+        const usize slash = rest.Find(utf8char('/'));
+        return slash == StringView::kNotFound ? StringView{} : rest.SubStr(0, slash);
+    }
+
+    Function<u64(const foundation::content::Instance&)> EditorProject::RecipeSalt(IAllocator& allocator) const
+    {
+        HashMap<String, u64> salts(allocator);
+        for (const engine::project::PluginContentLink& link : m_pluginLinks)
         {
-            StringView rest;
-            if (!foundation::vfs::AfterFolder(path, engine::project::kPluginContentGroup, rest))
-                return {};
-            const usize slash = rest.Find(utf8char('/'));
-            return slash == StringView::kNotFound ? StringView{} : rest.SubStr(0, slash);
+            const String key = link.official ? Format(u8"{}|{}", link.version, engine::project::kEngineVersionString) : String(link.version.AsView());
+            salts.InsertOrAssign(String(link.id.AsView()), HashBytes(key.Data(), key.Size()));
         }
+        return Function<u64(const foundation::content::Instance&)>(
+            [salts = Move(salts)](const foundation::content::Instance& instance) -> u64
+            {
+                const u64* salt = salts.Find(String(PluginOfContent(instance.Path().AsView())));
+                return salt != nullptr ? *salt : 0;
+            },
+            allocator);
     }
 
     void EditorCookService::FollowPluginLinks()
@@ -64,12 +77,8 @@ namespace editor
         m_pluginLinksRevision = m_project->PluginLinksRevision();
         m_sources->UnlinkAll();
         m_project->LinkSourceFolders(*m_sources);
-        m_pluginSalts.Clear();
-        for (const engine::project::PluginContentLink& link : m_project->PluginContentLinks())
-        {
-            const String key = link.official ? Format(u8"{}|{}", link.version, engine::project::kEngineVersionString) : String(link.version.AsView());
-            m_pluginSalts.InsertOrAssign(String(link.id.AsView()), HashBytes(key.Data(), key.Size()));
-        }
+        if (m_driver)
+            m_driver->SetRecipeSalt(m_project->RecipeSalt(editor::EditorRootAllocator()));
     }
 
     void EditorCookService::Initialize(EditorProject& project, BuilderRegistry& builders)
@@ -92,14 +101,7 @@ namespace editor
         m_pluginLinksRevision = ~u64(0);
         FollowPluginLinks();
         m_driver->SetHeldBack([](const foundation::content::Instance& instance)
-                              { return !PluginOfContent(instance.Path().AsView()).IsEmpty(); });
-        EditorCookService* self = this;
-        m_driver->SetRecipeSalt(
-            [self](const foundation::content::Instance& instance) -> u64
-            {
-                const u64* salt = self->m_pluginSalts.Find(String(PluginOfContent(instance.Path().AsView())));
-                return salt != nullptr ? *salt : 0;
-            });
+                              { return !EditorProject::PluginOfContent(instance.Path().AsView()).IsEmpty(); });
 
         // Watch Sources/ for external edits (stat sweep; throttled from Update).
         if (foundation::vfs::IWatchableFileSystem* watchable = m_sources->AsWatchable())

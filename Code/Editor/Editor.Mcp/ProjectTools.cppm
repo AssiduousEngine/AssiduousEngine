@@ -903,6 +903,7 @@ export namespace editor::mcp
                                         project.CookedDb(), *m_builders, &sourcesMount,
                                         &cacheMount, &jobs);
             driver.SetCode(project.ListCode());
+            driver.SetRecipeSalt(project.RecipeSalt(editor::EditorRootAllocator()));
             pipeline::CookPlan plan = driver.Plan(force);
             const pipeline::CookStats stats = driver.Execute(plan);
             CookOutcome outcome;

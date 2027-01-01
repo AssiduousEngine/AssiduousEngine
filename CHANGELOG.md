@@ -218,6 +218,9 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- Cook: the editor and the headless tools (the MCP host, the export, Tools.Cook) compute one
+  recipe for each asset, where each cooked the whole project again after the other; a plugin's
+  content is salted with its version in every one of them.
 - Audio: a streamed clip sought where its decoder cannot seek (past its end) ends there, where
   its voice played silence for ever.
 - GUI: a scene's GUI (a canvas or a billboard) draws its `filter` colour functions, blurs, drop

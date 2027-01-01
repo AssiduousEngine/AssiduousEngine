@@ -1947,6 +1947,34 @@ TEST_CASE("editor-project: an enabled package's Content/ is linked as Plugins/<i
     (void)RemoveDirectoryRecursive(dir);
 }
 
+// The recipe salt every cook of the project is given: a plugin's content is salted with its plugin's
+// version, the project's own records with 0, which folds nothing.
+TEST_CASE("editor-project: the recipe salt salts a plugin's content and not the project's own")
+{
+    GlobalTypeRegistry().Register(TestMaterial::StaticType());
+    RegisterSerializable<TestMaterial>();
+    const StringView dir = u8"scratch_editor_plugin_salt";
+    (void)RemoveDirectoryRecursive(dir);
+    REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P").IsOk());
+    const Guid shade = WritePackageRecord(PathJoin(dir, u8"Plugins/Lamp").AsView(), u8"Shade", 3);
+    UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
+    REQUIRE(static_cast<bool>(project));
+    project->Settings().EnablePlugin(u8"lamp").path = String(u8"Plugins/Lamp");
+    (void)project->RelinkPluginContent();
+    foundation::content::Instance* own = project->SourceDb().RootGroup()->CreateInstance(u8"Own", TestMaterial::StaticType());
+    REQUIRE(own != nullptr);
+    foundation::content::Instance* plugin = project->SourceDb().GetInstance(shade);
+    REQUIRE(plugin != nullptr);
+
+    Function<u64(const foundation::content::Instance&)> salt = project->RecipeSalt(DefaultAllocator());
+    CHECK(salt(*own) == 0u);
+    CHECK(salt(*plugin) != 0u);
+    CHECK(project->RecipeSalt(DefaultAllocator())(*plugin) == salt(*plugin)); // the same for every cook
+
+    project.Reset();
+    (void)RemoveDirectoryRecursive(dir);
+}
+
 // A record of the project's own and a plugin's with one guid: a reference reaches the project's,
 // whichever the scan reads first, and the clash is named.
 TEST_CASE("editor-project: the project's own record answers a guid a plugin's record holds too")

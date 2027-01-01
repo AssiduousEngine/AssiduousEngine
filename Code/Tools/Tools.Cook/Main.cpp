@@ -145,6 +145,7 @@ int main(int argc, char** argv)
     pipeline::CookDriver host(AppRoot(), project->SourceDb(), project->CookedDb(), registry,
                               &sourcesMount, &cacheMount, &jobs);
     host.SetCode(project->ListCode());
+    host.SetRecipeSalt(project->RecipeSalt(AppRoot()));
     pipeline::CookPlan hostPlan = host.Plan(rebuild);
     std::printf("cook plan (host): %zu dirty, %zu up to date, %zu orphan(s), %zu staged, %zu without builders, %zu unreadable\n",
                 hostPlan.dirty.Size(), hostPlan.upToDate, hostPlan.orphans.Size(),
@@ -188,7 +189,8 @@ int main(int argc, char** argv)
         const pipeline::CookStats targetStats = pipeline::CookForTarget(
             AppRoot(), project->SourceDb(), targetDb, project->CookedDb(), host.Db(), registry,
             &sourcesMount,
-            &targetCacheMount, pipeline::CookTargetFor(targetId), &jobs, rebuild, project->ListCode());
+            &targetCacheMount, pipeline::CookTargetFor(targetId), &jobs, rebuild, project->ListCode(),
+            project->RecipeSalt(AppRoot()));
         std::printf("target '%.*s' cooked %zu, copied-forward %zu, failed %zu\n",
                     static_cast<int>(targetId.Size()),
                     reinterpret_cast<const char*>(targetId.Data()), targetStats.cooked,
