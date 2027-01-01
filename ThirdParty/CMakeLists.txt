@@ -471,6 +471,33 @@ endif()
 set_target_properties(zlib PROPERTIES POSITION_INDEPENDENT_CODE ON
                                       OUTPUT_NAME thirdparty_zlib)
 
+# Zstandard 1.6.0 - content compression, vendored BY COPY (github.com/facebook/zstd, BSD chosen
+# of BSD OR GPL-2.0; see zstd/README.vendored.md). The common, compress and decompress sources,
+# single threaded. Its symbols are hidden, so they never leave the binary that links it and no
+# other zstd in the process is confused with it. The Huffman decoder's x86-64 assembly builds
+# where GNU assembly does; elsewhere ZSTD_DISABLE_ASM takes the C loop. Built for Emscripten too.
+file(GLOB zstd_sources
+    ${CMAKE_CURRENT_SOURCE_DIR}/zstd/lib/common/*.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/zstd/lib/compress/*.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/zstd/lib/decompress/*.c)
+set(zstd_assembly OFF)
+if(NOT MSVC AND NOT EMSCRIPTEN AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    enable_language(ASM)
+    list(APPEND zstd_sources ${CMAKE_CURRENT_SOURCE_DIR}/zstd/lib/decompress/huf_decompress_amd64.S)
+    set(zstd_assembly ON)
+endif()
+add_library(zstd STATIC ${zstd_sources})
+add_library(ThirdParty::Zstd ALIAS zstd)
+target_include_directories(zstd SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/zstd/lib)
+# zstd.h and zstd_errors.h mark their API visibility("default"), which would win over the preset.
+target_compile_definitions(zstd PUBLIC ZSTDLIB_VISIBLE= ZSTDERRORLIB_VISIBLE=)
+if(NOT zstd_assembly)
+    target_compile_definitions(zstd PRIVATE ZSTD_DISABLE_ASM)
+endif()
+set_target_properties(zstd PROPERTIES POSITION_INDEPENDENT_CODE ON
+                                      C_VISIBILITY_PRESET hidden
+                                      OUTPUT_NAME thirdparty_zstd)
+
 # recastnavigation v1.6.0 - navmesh bake (Recast) + runtime navmesh/query (Detour) + agent
 # crowd/avoidance (DetourCrowd), vendored BY COPY (github.com/recastnavigation/recastnavigation
 # tag v1.6.0, zlib; see recastnavigation/README.vendored.md) like Jolt. Compiled from source as
