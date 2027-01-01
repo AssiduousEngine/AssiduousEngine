@@ -93,6 +93,53 @@ namespace
     private:
         Array<byte> m_bytes;
     };
+
+    // A source whose streams refuse a seek to their end or past it, as some containers' decoders
+    // refuse a seek to a clip's very end: what a seek the decoder cannot take looks like.
+    class EndRefusingStreamSource final : public IAudioStreamSource
+    {
+    public:
+        explicit EndRefusingStreamSource(UniquePtr<IAudioStreamSource> inner) : m_inner(Move(inner)) {}
+        [[nodiscard]] UniquePtr<IStream> OpenStream() override
+        {
+            UniquePtr<IStream> inner = m_inner->OpenStream();
+            if (!inner)
+            {
+                return {};
+            }
+            return UniquePtr<IStream>(DefaultAllocator().New<EndRefusingStream>(Move(inner)), DefaultAllocator());
+        }
+
+    private:
+        class EndRefusingStream final : public IStream
+        {
+        public:
+            explicit EndRefusingStream(UniquePtr<IStream> inner) : m_inner(Move(inner)) {}
+            [[nodiscard]] u64 Read(void* destination, u64 bytes) override { return m_inner->Read(destination, bytes); }
+            [[nodiscard]] u64 Write(const void* source, u64 bytes) override { return m_inner->Write(source, bytes); }
+            [[nodiscard]] i64 Seek(i64 offset, SeekOrigin origin) override
+            {
+                i64 target = offset;
+                if (origin == SeekOrigin::Current)
+                {
+                    target += m_inner->Tell();
+                }
+                else if (origin == SeekOrigin::End)
+                {
+                    target += m_inner->Size();
+                }
+                return target >= m_inner->Size() ? -1 : m_inner->Seek(target, SeekOrigin::Begin);
+            }
+            [[nodiscard]] i64 Tell() const override { return m_inner->Tell(); }
+            [[nodiscard]] i64 Size() const override { return m_inner->Size(); }
+            [[nodiscard]] bool IsValid() const override { return m_inner->IsValid(); }
+
+        private:
+            UniquePtr<IStream> m_inner;
+        };
+
+        UniquePtr<IAudioStreamSource> m_inner;
+    };
 }
 
 TEST_CASE("audio.engine: headless construction, empty/invalid plays are safely rejected")
@@ -1743,6 +1790,31 @@ TEST_CASE("audio.engine: a streamed clip decodes ahead, ends when it does not lo
         engine.Update(0.1f);
     CHECK_FALSE(engine.IsValidHandle(voice));
     CHECK(engine.HasFreeVoice(true));
+}
+
+TEST_CASE("audio.engine: a streamed clip sought where its decoder cannot seek ends there")
+{
+    AudioEngine engine(DefaultAllocator(), HeadlessSettings());
+    AudioPlayParams params;
+    params.bus = AudioBus::Music;
+    params.allowDedupe = false;
+    const f32 seeks[] = {0.3f, 5.0f};
+    for (const f32 seconds : seeks)
+    {
+        CAPTURE(seconds);
+        RefPtr<AudioClip> clip = MakeStreamClip(0.3f);
+        clip->streamSource = UniquePtr<IAudioStreamSource>(
+            DefaultAllocator().New<EndRefusingStreamSource>(Move(clip->streamSource)), DefaultAllocator());
+        const VoiceHandle voice = engine.Play(clip, params);
+        REQUIRE(voice.IsValid());
+        engine.Update(0.1f);
+        // A seek the decoder cannot take (some containers refuse one to the clip's very end, or
+        // past it) left the voice playing silence for ever.
+        engine.SeekVoice(voice, seconds);
+        for (int i = 0; i < 10 && engine.IsValidHandle(voice); ++i)
+            engine.Update(0.1f);
+        CHECK_FALSE(engine.IsValidHandle(voice));
+    }
 }
 
 TEST_CASE("audio.engine: a looping stream plays on past its end; a clip kept compressed plays and ends")

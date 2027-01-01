@@ -94,7 +94,13 @@ namespace foundation::audio
             {
                 m_fillEpoch = epoch;
                 m_position = m_seekFrame.load(std::memory_order_relaxed);
-                m_decoderDone = !m_decoder.SeekToFrame(m_position) && m_position != 0;
+                m_decoderDone = false;
+                // A seek the decoder cannot take (to the clip's very end, or past it) ends the clip
+                // there, or wraps to the loop when it loops. It is told with an empty block marked as
+                // the end: without one the reader never learns the clip ended, and the voice plays
+                // silence for ever.
+                m_seekFailed = !m_decoder.SeekToFrame(m_position) && m_position != 0 &&
+                               !(m_looping.load(std::memory_order_relaxed) && Wrap());
             }
             while (!m_decoderDone)
             {
@@ -107,7 +113,16 @@ namespace foundation::audio
                 Block& block = m_blocks[index];
                 f32* out = m_samples.Data() + index * kBlockFrames * m_channels;
                 block.startFrame = m_position;
-                block.frames = Decode(out, block.end);
+                if (m_seekFailed)
+                {
+                    m_seekFailed = false;
+                    block.frames = 0;
+                    block.end = true;
+                }
+                else
+                {
+                    block.frames = Decode(out, block.end);
+                }
                 block.epoch = epoch;
                 m_decoderDone = block.end;
                 m_write.store(write + 1, std::memory_order_release);
@@ -251,6 +266,7 @@ namespace foundation::audio
         u64 m_fillEpoch = 0;
         u64 m_position = 0; // the decoder's frame
         bool m_decoderDone = false;
+        bool m_seekFailed = false; // the last seek failed: the next block is an empty one marked as the end
 
         // The reader's own, and what it tells.
         u32 m_offset = 0; // frames read of the current block

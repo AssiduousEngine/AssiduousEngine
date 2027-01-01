@@ -218,6 +218,8 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Fixed
 
+- Audio: a streamed clip sought where its decoder cannot seek (past its end) ends there, where
+  its voice played silence for ever.
 - GUI: a scene's GUI (a canvas or a billboard) draws its `filter` colour functions, blurs, drop
   shadows and blend modes; before, it kept only their opacity, where a screen drew them all. A
   scene overlay now has a step before its view's pass, as a screen overlay has, where offscreen
