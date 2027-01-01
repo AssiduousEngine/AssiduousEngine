@@ -268,6 +268,9 @@ namespace engine::audio
             "setVoicePitch", {"voice", "pitch"});
         builder.Method<static_cast<void (*)(VoiceHandle, f32, f32)>(&AudioFacade::setVoicePitch)>(
             "setVoicePitch", {"voice", "pitch", "seconds"});
+        builder.Method<&AudioFacade::seekVoice>("seekVoice", {"voice", "seconds"});
+        builder.Method<&AudioFacade::voicePosition>("voicePosition", {"voice"});
+        builder.Method<&AudioFacade::clipDuration>("clipDuration", {"clip"});
         // Content-path playback: the path is the editor's source-DB content path.
         builder.Method<&AudioFacade::playOneShotPath>("playOneShotPath");
         builder.Method<&AudioFacade::playOneShot3DPath>("playOneShot3DPath");

@@ -216,6 +216,11 @@ namespace
             CHECK(ids->GetGlobal(u8"MusicHeld").Get<bool>());
             CHECK(ids->GetGlobal(u8"ShotPlaying").Get<bool>());
             CHECK(ids->GetGlobal(u8"ShotStopped").Get<bool>());
+            // A clip's length by its id (a cue's id names no clip), and a voice's playhead moved
+            // and read back.
+            CHECK(ids->GetGlobal(u8"Duration").Get<f64>() == doctest::Approx(0.5).epsilon(0.01));
+            CHECK(ids->GetGlobal(u8"NoDuration").Get<f64>() == doctest::Approx(0.0));
+            CHECK(ids->GetGlobal(u8"Position").Get<f64>() == doctest::Approx(0.25).epsilon(0.02));
             VoiceStatus controlled;
             REQUIRE(subsystem.Engine()->GetVoiceStatus(subsystem.Engine()->MusicVoice(), controlled));
             CHECK(controlled.pitch == doctest::Approx(1.25f));
@@ -313,6 +318,7 @@ TEST_CASE("audio-facade: the AngelScript Audio facade plays clips/cues/music by 
             return Format(
                 u8"bool Played; bool Spatial; bool Cue; bool Cue3D; bool Music; bool WrongType;\n"
                 u8"double MusicVolume; bool MusicHeld; bool ShotPlaying; bool ShotStopped;\n"
+                u8"double Duration; double NoDuration; double Position;\n"
                 u8"void main() {{\n"
                 u8"  Guid clip = Guid(\"{}\");\n"
                 u8"  Guid cue = Guid(\"{}\");\n"
@@ -332,6 +338,12 @@ TEST_CASE("audio-facade: the AngelScript Audio facade plays clips/cues/music by 
                 u8"  ShotPlaying = Audio::isVoicePlaying(shot);\n"
                 u8"  Audio::stopVoice(shot, 0.2f);\n"
                 u8"  ShotStopped = !Audio::isVoicePlaying(shot);\n"
+                u8"  Duration = Audio::clipDuration(clip);\n"
+                u8"  NoDuration = Audio::clipDuration(cue);\n"
+                u8"  VoiceHandle held = Audio::playOneShot(clip);\n"
+                u8"  Audio::setVoicePaused(held, true);\n"
+                u8"  Audio::seekVoice(held, 0.25f);\n"
+                u8"  Position = Audio::voicePosition(held);\n"
                 u8"}}\n",
                 beep, steps);
         },
@@ -377,7 +389,13 @@ TEST_CASE("audio-facade: the Luau Audio facade plays clips/cues/music by asset i
                              u8"local shot = Audio.playOneShot(clip)\n"
                              u8"ShotPlaying = Audio.isVoicePlaying(shot)\n"
                              u8"Audio.stopVoice(shot, 0.2)\n"
-                             u8"ShotStopped = not Audio.isVoicePlaying(shot)\n",
+                             u8"ShotStopped = not Audio.isVoicePlaying(shot)\n"
+                             u8"Duration = Audio.clipDuration(clip)\n"
+                             u8"NoDuration = Audio.clipDuration(cue)\n"
+                             u8"local held = Audio.playOneShot(clip)\n"
+                             u8"Audio.setVoicePaused(held, true)\n"
+                             u8"Audio.seekVoice(held, 0.25)\n"
+                             u8"Position = Audio.voicePosition(held)\n",
                              beep, steps);
                      },
                      u8"Audio.setNamedBusVolume(\"drums\", 0.4)\n"

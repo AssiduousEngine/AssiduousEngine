@@ -9,6 +9,8 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 
 ### Added
 
+- Audio: scripts seek a playing voice (`Audio.seekVoice`), read its playhead (`Audio.voicePosition`)
+  and read a clip's length by its id (`Audio.clipDuration`).
 - Packaging: a `.pak` stores each entry that shrinks as zstd blocks (Zstandard 1.6.0, vendored),
   read block by block as a game reads it; older paks still open.
 - GUI: a project's Screen reference width and height lay its screens (the screen GUI, outside

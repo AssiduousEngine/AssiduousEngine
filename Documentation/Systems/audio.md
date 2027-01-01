@@ -122,7 +122,8 @@ per-voice reverb sends route through a splitter to a wet-only second per-scene F
   `musicVoice()`): `setVoicePitch(voice, pitch[, seconds])` (the playback rate, tempo and pitch
   together: a game's hurry-up music), `setVoiceVolume(voice, volume[, seconds])`, both eased over
   `seconds` by the engine (smoothstep, held while paused), `stopVoice(voice[, fadeSeconds])`,
-  `setVoicePaused`, `isVoicePlaying`; a `VoiceHandle` is constructible, so a script keeps one in a
+  `setVoicePaused`, `isVoicePlaying`, `seekVoice(voice, seconds)` and `voicePosition(voice)` (its
+  playhead, 0 once it is gone); `clipDuration(clip)` is a clip's length by its id. A `VoiceHandle` is constructible, so a script keeps one in a
   variable or member. Stale handles are inert. Bad content warns once and no-ops. In a run, what a script plays goes
   into the run (its Stop ends it) and the bus volumes and mutes are the run's own, a layout's custom
   named buses included (a game's sliders never move the editor's buses or another instance's). Master/bus volumes persist via

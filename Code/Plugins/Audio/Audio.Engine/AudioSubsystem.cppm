@@ -1701,6 +1701,34 @@ export namespace engine::audio
                 engine->SetVoicePitch(voice, pitch, seconds);
             }
         }
+        /// Moves a voice's playhead to `seconds` into its clip (a cutscene keeping its sound on its
+        /// timeline, a track resumed where it was left).
+        static void seekVoice(VoiceHandle voice, f32 seconds)
+        {
+            if (AudioEngine* engine = Resolve())
+            {
+                engine->SeekVoice(voice, seconds);
+            }
+        }
+        /// Where a voice's playhead is, in seconds into its clip; 0 for a voice that is gone.
+        [[nodiscard]] static f32 voicePosition(VoiceHandle voice)
+        {
+            AudioEngine* engine = Resolve();
+            VoiceStatus status;
+            return engine != nullptr && engine->GetVoiceStatus(voice, status) ? status.cursorSeconds : 0.0f;
+        }
+        /// A clip's length in seconds; 0 when the id names no clip.
+        [[nodiscard]] static f32 clipDuration(Guid clip)
+        {
+            AudioSubsystem* subsystem = nullptr;
+            foundation::resource::ResourceManager* resources = nullptr;
+            if (!ResolvePlayback(subsystem, resources))
+            {
+                return 0.0f;
+            }
+            RefPtr<AudioClip> resolved = subsystem->ClipById(*resources, clip);
+            return resolved.Get() != nullptr ? resolved->durationSeconds : 0.0f;
+        }
     };
 
     void RegisterAudioScriptFacade();
