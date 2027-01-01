@@ -139,7 +139,9 @@ export namespace pipeline{
         // outlines, glows and soft shadows read.
         // 11: a distance-field bake takes the outline's nonzero fill for its signs, so a glyph
         // whose contour crosses itself has no specks.
-        [[nodiscard]] u32 Version() const override { return 11; }
+        // 12: a font's size is its em square, as CSS's font-size is, not its ascent to descent,
+        // so every glyph bakes smaller.
+        [[nodiscard]] u32 Version() const override { return 12; }
 
         [[nodiscard]] Status Build(const pipeline::Asset& asset,
                                    pipeline::AssetBuildContext& ctx) override

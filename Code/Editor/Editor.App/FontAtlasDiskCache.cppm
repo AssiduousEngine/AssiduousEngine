@@ -28,8 +28,9 @@ namespace
     // are sized to their glyphs, so a cached full-size atlas is stale. 3: regions key by glyph
     // index, followed by the codepoint -> glyph map. 4: a distance-field atlas carries the true
     // distance in alpha (MTSDF). 5: a distance-field bake takes the outline's nonzero fill for its
-    // signs, so an atlas cached before it may hold specks.
-    constexpr u32 kCacheFormatVersion = 5;
+    // signs, so an atlas cached before it may hold specks. 6: a font's size is its em square, so
+    // an atlas cached before it was baked at the old scale.
+    constexpr u32 kCacheFormatVersion = 6;
     constexpr u32 kCacheMagic = 0x43414644u; // 'DFAC'
 
     struct CacheHeader
