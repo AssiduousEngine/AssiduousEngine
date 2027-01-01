@@ -326,6 +326,30 @@ TEST_CASE("websocket client: a host that never upgrades is given up on, saying s
     CHECK(client.Failure().ContainsIgnoreCase(u8"in time"));
 }
 
+TEST_CASE("websocket client: made for a host that never answers, it returns at once and the timeout "
+          "counts the connect")
+{
+    // TEST-NET-1, reserved for documentation: the connect never settles. The client is made on the
+    // game's thread and must not stand it still.
+    WebSocketClientConfig config;
+    config.host = String(u8"192.0.2.1");
+    config.port = 9;
+    config.upgradeTimeoutSeconds = 0.3f;
+    const Stopwatch clock = Stopwatch::StartNew();
+    WebSocketClientSocket client(DefaultAllocator(), config);
+    CHECK(clock.Elapsed().AsMilliseconds() < 250.0);
+    DatagramEndpoint from;
+    Array<byte> datagram;
+    for (u32 i = 0; i < 3000 && client.IsOpen(); ++i)
+    {
+        (void)client.Receive(from, datagram);
+        SleepMilliseconds(1);
+    }
+    // Given up on: by the upgrade timeout, or at once by a machine with no route there.
+    CHECK_FALSE(client.IsOpen());
+    CHECK_FALSE(client.IsConnected());
+}
+
 TEST_CASE("websocket: the client side's parser takes unmasked frames and refuses masked ones")
 {
     const byte payload[] = {byte{1}, byte{2}};

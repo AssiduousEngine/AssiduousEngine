@@ -161,3 +161,35 @@ TEST_CASE("tcp: a restarted listener rebinds its port at once, while the old con
     CHECK(again.IsOpen());
     CHECK(again.BoundPort() == port);
 }
+
+TEST_CASE("tcp: a connect to a refusing port returns at once and then fails")
+{
+    u16 port = 0;
+    {
+        net::TcpListener closed(0, /*loopbackOnly=*/true); // bound, read back and closed again
+        REQUIRE(closed.IsOpen());
+        port = closed.BoundPort();
+    }
+    // A blocking connect waits out the refusal, seconds on Windows.
+    const Stopwatch clock = Stopwatch::StartNew();
+    net::TcpSocket client = net::TcpSocket::Connect(u8"127.0.0.1", port);
+    CHECK(clock.Elapsed().AsMilliseconds() < 250.0);
+    int status = client.ConnectStatus();
+    for (int i = 0; i < 300 && status == 0; ++i)
+    {
+        SleepMilliseconds(1);
+        status = client.ConnectStatus();
+    }
+    CHECK(status == -1);
+}
+
+TEST_CASE("tcp: a connect to an address that never answers returns at once")
+{
+    // TEST-NET-1, reserved for documentation: nothing answers it. A blocking connect waits for the
+    // operating system to give up, twenty seconds and more.
+    const Stopwatch clock = Stopwatch::StartNew();
+    net::TcpSocket client = net::TcpSocket::Connect(u8"192.0.2.1", 9);
+    CHECK(clock.Elapsed().AsMilliseconds() < 250.0);
+    // Still connecting, or refused at once by a machine with no route there; never connected.
+    CHECK(client.ConnectStatus() != 1);
+}
