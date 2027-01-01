@@ -562,6 +562,27 @@ TEST_CASE("layout: a label and a button size to their text, and follow it")
     CHECK(button->GetPosition().x == doctest::Approx(68.0f + 10.0f)); // moved along with it
 }
 
+TEST_CASE("layout: a button's text that does not fit keeps its start at the padding, as CSS's text-align does")
+{
+    fonts::CachedFont font(core::DefaultAllocator(), core::DefaultAllocator().New<SixFont>(), nullptr, nullptr);
+    Bed bed;
+    auto column = Box(*bed.root.Get(), [](LayoutStyle& s) { s.AlignItems = Align::Start; });
+    auto button = core::MakeRef<Button>(core::DefaultAllocator());
+    button->SetFont(&font);
+    button->SetText(SV(u8"aaaaaaaaaaaaaaaaaaaa")); // 120 wide, in 88 of room
+    button->EditLayoutStyle([](LayoutStyle& s) { s.Width = LayoutLength::Px(100.0f); });
+    button->SetPadding(Thickness{12.0f, 0.0f, 0.0f, 0.0f});
+    button->SetTextAlignment(TextHAlign::Start, TextVAlign::Middle);
+    column->AddChild(button.Get());
+    bed.Layout();
+    REQUIRE(button->GetTextPart() != nullptr);
+    // The button centres its content, but the text part fills the room and its own alignment places
+    // the text; centred, the overflow would spill past the start padding as well as the end.
+    CHECK(button->GetTextPart()->GetPosition().x == doctest::Approx(12.0f));
+    CHECK(button->GetTextPart()->GetSize().x == doctest::Approx(88.0f));
+    CHECK(button->GetSize().x == doctest::Approx(100.0f));
+}
+
 TEST_CASE("layout: a wrapping label wraps to the width it is given, and shrinks no narrower than its longest word")
 {
     fonts::CachedFont font(core::DefaultAllocator(), core::DefaultAllocator().New<SixFont>(), nullptr, nullptr);
