@@ -67,6 +67,19 @@ export namespace pipeline
         // The files beside its file that belong with it, relative to its folder (a .gltf's buffers
         // and images): they move with it. `fileOnDisk` is its file's path. None by default.
         [[nodiscard]] virtual Array<String> CompanionFiles(StringView /*fileOnDisk*/) const { return {}; }
+
+        // An upgrade of this type's assets saved in an older shape that needs the sources (a file
+        // one names), so the editor and the MCP host run it when they open a project and a cook
+        // never does: its name, which the manifest records once every asset of the project has had
+        // it, so no later open reads them again. Empty for none, the default.
+        [[nodiscard]] virtual StringView UpgradeName() const { return {}; }
+
+        // Whether this one is in the older shape the upgrade brings forward.
+        [[nodiscard]] virtual bool NeedsUpgrade() const { return false; }
+
+        // Brings this one to the current shape, reading what it needs through `sources`; the
+        // caller writes it.
+        [[nodiscard]] virtual Status Upgrade(IAllocator& /*allocator*/, foundation::vfs::IFileSystem& /*sources*/) { return Status{}; }
     };
 
     // The export target a cook is producing for. `id` names the target: it is both the

@@ -113,6 +113,46 @@ RTTI_DEFINE_OBJECT(TestMaterial, "rtti::editor::editor::test")
 RTTI_DEFINE_OBJECT(TestModelAsset, "rtti::editor::editor::test")
 RTTI_DEFINE_OBJECT(CountedAsset, "rtti::editor::editor::test")
 
+namespace
+{
+    // An asset with an upgrade that reads its file: "old" until upgraded, when it takes the file's
+    // text. A file that says "fail" fails it. Counts the objects made of it, so a test sees which
+    // opens read it.
+    class UpgradedAsset final : public pipeline::Asset
+    {
+        RTTI_OBJECT(UpgradedAsset, pipeline::Asset)
+    public:
+        static inline u32 made = 0;
+        String shape = String(u8"old");
+
+        UpgradedAsset() { ++made; }
+
+        void Serialize(ISerializer& ar) override
+        {
+            pipeline::Asset::Serialize(ar);
+            foundation::core::Serialize(ar, "shape", shape);
+        }
+
+        [[nodiscard]] StringView UpgradeName() const override { return u8"test-shape"; }
+        [[nodiscard]] bool NeedsUpgrade() const override { return shape == StringView(u8"old"); }
+        [[nodiscard]] Status Upgrade(IAllocator& allocator, foundation::vfs::IFileSystem& sources) override
+        {
+            pipeline::AssetBuildContext context{allocator};
+            context.sources = &sources;
+            String text;
+            const Status read = pipeline::DefaultAssetBuilder::ReadSourceText(context, fileName.View(), text);
+            if (!read.IsOk())
+                return read;
+            if (text == StringView(u8"fail"))
+                return Status{ErrorCode::InvalidArgument};
+            shape = String(text);
+            return Status{};
+        }
+    };
+}
+
+RTTI_DEFINE_OBJECT(UpgradedAsset, "rtti::editor::editor::test")
+
 TEST_CASE("editor-project: create scaffolds the layout and open round-trips the manifest")
 {
     const StringView dir = u8"scratch_editor_test_project";
@@ -2203,3 +2243,85 @@ TEST_CASE("editor-project: a project made when code was assets names its behavio
     (void)RemoveDirectoryRecursive(dir);
 }
 #endif
+
+// An asset saved in an older shape is brought forward when the project opens in a host that edits
+// it, once: the upgrade is recorded in the manifest and a later open makes no object of the type
+// beyond the one that asks. One that fails is left as it was, logged, and the upgrade not recorded,
+// so the next open tries again; plugin content is never rewritten.
+TEST_CASE("editor-project: an older asset is upgraded once when the project opens, and a failure tries again")
+{
+    GlobalTypeRegistry().Register(UpgradedAsset::StaticType());
+    RegisterSerializable<UpgradedAsset>();
+    const StringView dir = u8"scratch_editor_asset_upgrades";
+    (void)RemoveDirectoryRecursive(dir);
+    REQUIRE(EditorProject::Create(DefaultAllocator(), dir, u8"P").IsOk());
+    const String sources = PathJoin(dir, u8"Sources");
+    const auto write = [&sources](StringView path, StringView text)
+    {
+        const String full = PathJoin(sources.AsView(), path);
+        REQUIRE(CreateDirectories(PathParent(full.AsView())));
+        REQUIRE(WriteFile(full.AsView(), Span<const byte>(reinterpret_cast<const byte*>(text.Data()), text.Size())).IsOk());
+    };
+    const auto shapeOf = [](foundation::content::Instance* instance)
+    {
+        RefPtr<ISerializable> object = instance->ReadObject();
+        const auto* asset = Cast<UpgradedAsset>(object.Get());
+        return asset != nullptr ? asset->shape : String{};
+    };
+    write(u8"a.txt", u8"new");
+    write(u8"b.txt", u8"fail");
+    Guid aId;
+    Guid bId;
+    {
+        UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
+        REQUIRE(static_cast<bool>(project));
+        foundation::content::Group& root = *project->SourceDb().RootGroup();
+        const auto add = [&root](StringView name, StringView file)
+        {
+            foundation::content::Instance* instance = root.CreateInstance(name, UpgradedAsset::StaticType());
+            REQUIRE(instance != nullptr);
+            UpgradedAsset asset;
+            asset.fileName = foundation::vfs::SourcePath(file);
+            REQUIRE(instance->WriteObject(asset).IsOk());
+            return instance->Id();
+        };
+        aId = add(u8"a", u8"a.txt");
+        bId = add(u8"b", u8"b.txt");
+    }
+
+    // The first open: a upgraded and written, b failing and left; nothing recorded.
+    {
+        UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
+        REQUIRE(static_cast<bool>(project));
+        project->PlaceAllFiles();
+        CHECK(project->UpgradeAssets() == 1u);
+        CHECK(shapeOf(project->SourceDb().GetInstance(aId)) == StringView(u8"new"));
+        CHECK(shapeOf(project->SourceDb().GetInstance(bId)) == StringView(u8"old"));
+        CHECK(project->Settings().assetUpgrades.IsEmpty());
+    }
+
+    // Fixed and opened again: b upgraded, a not read to be upgraded again, the upgrade recorded.
+    write(u8"b.txt", u8"mended");
+    {
+        UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
+        REQUIRE(static_cast<bool>(project));
+        project->PlaceAllFiles();
+        CHECK(project->UpgradeAssets() == 1u);
+        CHECK(shapeOf(project->SourceDb().GetInstance(bId)) == StringView(u8"mended"));
+        REQUIRE(project->Settings().assetUpgrades.Size() == 1u);
+        CHECK(project->Settings().assetUpgrades[0] == u8"test-shape");
+    }
+
+    // Recorded in the manifest: the next open makes one object of the type, the probe, and reads
+    // none of its assets.
+    {
+        UniquePtr<EditorProject> project = EditorProject::Open(DefaultAllocator(), dir);
+        REQUIRE(static_cast<bool>(project));
+        REQUIRE(project->Settings().assetUpgrades.Size() == 1u);
+        project->PlaceAllFiles();
+        const u32 before = UpgradedAsset::made;
+        CHECK(project->UpgradeAssets() == 0u);
+        CHECK(UpgradedAsset::made == before + 1u);
+    }
+    (void)RemoveDirectoryRecursive(dir);
+}

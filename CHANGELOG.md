@@ -79,7 +79,8 @@ commit that makes it; a release turns Unreleased into its version and date. The 
 - Import: a sprite sheet's property list (`.plist`, formats 0 to 3) imports as a Sprite Atlas with
   its texture, set up for sprites (nearest filtering, clamped, no mipmaps). The atlas holds the
   frames and the sheet's size in the engine's own format, one line a frame, and cooks from itself
-  alone; a re-import replaces the frames and keeps the atlas's clips and scale.
+  alone; a re-import replaces the frames and keeps the atlas's clips and scale. An atlas saved
+  before takes its frames when the editor or the MCP host opens its project.
 - Sprites: a Sprite Animator component plays a clip of its sprite's atlas while the scene runs,
   setting the sprite's frame as the clip goes; the clip's events reach the entity as
   `spriteEvent` (the event's name and the clip's) and a clip played once ends with

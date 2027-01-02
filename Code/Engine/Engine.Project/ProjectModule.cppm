@@ -243,6 +243,11 @@ export namespace engine::project
         // none.
         Array<String> mcpFolders;
 
+        // The asset upgrades (Asset::UpgradeName) every asset of the project has had, so a later
+        // open reads none of them again. Not a setting: the editor and the MCP host record them.
+        // Appended: a manifest saved before it reads none, and the upgrades run once.
+        Array<String> assetUpgrades;
+
         // The scene-pass MSAA count a manifest of version 11 or before carried, before the count
         // was a quality level's: what the editor's upgrade gives the project's first level. Read
         // from such a manifest alone, never written (so a copy of the settings carries none); 0
@@ -474,6 +479,7 @@ export namespace engine::project
             SerializeAppended(ar, "mcpFolders", mcpFolders);
             SerializeAppended(ar, "presentMode", presentMode);
             SerializeAppended(ar, "disabledPlugins", disabledPlugins);
+            SerializeAppended(ar, "assetUpgrades", assetUpgrades);
             if (!nativeModule.IsEmpty())
             {
                 foundation::runtime::EnabledPlugin entry = NativeModulePackageEntry(nativeModule.AsView());

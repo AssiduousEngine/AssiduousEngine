@@ -64,6 +64,17 @@ namespace pipeline
         sheetHeight = sheet.height;
     }
 
+    Status SpriteAtlasAsset::Upgrade(IAllocator& allocator, foundation::vfs::IFileSystem& sources)
+    {
+        pipeline::AssetBuildContext context{allocator};
+        context.sources = &sources;
+        Result<PropertyListSpriteSheet> sheet = SpriteAtlasAssetBuilder::ReadSheet(*this, context);
+        if (!sheet.HasValue())
+            return Status{sheet.Error()};
+        TakeSheet(Move(sheet.Value()));
+        return Status{};
+    }
+
     void RegisterSpriteAssets()
     {
         static const bool once = []()

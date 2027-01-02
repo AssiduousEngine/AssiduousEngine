@@ -528,6 +528,81 @@ namespace editor
         return placed;
     }
 
+    u32 EditorProject::UpgradeAssets()
+    {
+        foundation::content::ContentDatabase& db = SourceDb();
+        Array<foundation::content::Instance*> instances(*m_allocator);
+        CollectInstances(*db.RootGroup(), instances);
+
+        // One fresh object of each type names its upgrade: empty for a type with none or one done.
+        HashMap<String, String> upgradeOfType(*m_allocator);
+        HashSet<String> failed(*m_allocator);
+        const auto upgradeOf = [&](const foundation::content::Instance& instance) -> StringView
+        {
+            const String key = Format(u8"{}::{}", instance.TypeNamespace(), instance.TypeName());
+            if (const String* known = upgradeOfType.Find(key))
+                return known->AsView();
+            String name;
+            const String space(instance.TypeNamespace());
+            const String typeName(instance.TypeName());
+            const TypeInfo* type = db.Types().FindByName(reinterpret_cast<const char*>(space.CStr()),
+                                                         reinterpret_cast<const char*>(typeName.CStr()));
+            RefPtr<ISerializable> probe = type != nullptr ? db.Serializables().Create(type->id) : RefPtr<ISerializable>{};
+            if (const auto* asset = Cast<pipeline::Asset>(probe.Get()))
+            {
+                name = String(asset->UpgradeName());
+                for (const String& done : m_settings.assetUpgrades)
+                    if (done == name)
+                        name.Clear();
+            }
+            return upgradeOfType.InsertOrAssign(key, name).AsView();
+        };
+
+        u32 upgraded = 0;
+        for (foundation::content::Instance* instance : instances)
+        {
+            if (!PluginOfContent(instance->Path().AsView()).IsEmpty())
+                continue; // the plugin's, not the project's to rewrite
+            const String name(upgradeOf(*instance));
+            if (name.IsEmpty())
+                continue;
+            RefPtr<ISerializable> object = instance->ReadObject();
+            auto* asset = Cast<pipeline::Asset>(object.Get());
+            if (asset == nullptr || !asset->NeedsUpgrade())
+                continue;
+            Status status = asset->Upgrade(*m_allocator, SourcesMount());
+            if (status.IsOk())
+                status = instance->WriteObject(*object);
+            if (!status.IsOk())
+            {
+                LOG_WARNING(u8"Project", u8"{}: upgrade {} failed (error {})", instance->Path(), name, static_cast<u32>(status.Code()));
+                failed.Insert(name);
+                continue;
+            }
+            ++upgraded;
+        }
+
+        bool recorded = false;
+        for (const auto& entry : upgradeOfType)
+        {
+            if (entry.value.IsEmpty() || failed.Contains(entry.value))
+                continue;
+            bool listed = false;
+            for (const String& done : m_settings.assetUpgrades)
+                listed = listed || done == entry.value;
+            if (!listed)
+            {
+                m_settings.assetUpgrades.PushBack(entry.value);
+                recorded = true;
+            }
+        }
+        if (upgraded > 0)
+            LOG_INFO(u8"Project", u8"upgraded {} assets", upgraded);
+        if (recorded && !SaveSettings().IsOk())
+            LOG_WARNING(u8"Project", u8"the manifest was not saved: its asset upgrades run again next open");
+        return upgraded;
+    }
+
     EditorProject::BehaviorNaming EditorProject::NameBehaviorsByKey()
     {
         BehaviorNaming naming;

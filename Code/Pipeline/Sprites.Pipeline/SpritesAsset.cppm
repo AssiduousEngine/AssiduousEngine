@@ -80,6 +80,12 @@ export namespace pipeline
         /// Takes a sheet's frames and size, keeping everything else.
         void TakeSheet(PropertyListSpriteSheet&& sheet);
 
+        /// An atlas saved before atlases held their frames takes them, and the sheet's size, from
+        /// the file it names; nothing else changes.
+        [[nodiscard]] StringView UpgradeName() const override { return u8"sprite-atlas-frames"; }
+        [[nodiscard]] bool NeedsUpgrade() const override { return !HasOwnFrames(); }
+        [[nodiscard]] Status Upgrade(IAllocator& allocator, foundation::vfs::IFileSystem& sources) override;
+
         void Serialize(ISerializer& ar) override;
     };
 

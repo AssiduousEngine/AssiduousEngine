@@ -39,7 +39,7 @@ its frames, the sheet's size, its texture, its pixels per unit and its clips, an
 atlas alone. A re-imported sheet replaces the frames and keeps the clips, the scale and the guids.
 A particle system's `.plist` is refused, and so is a frame whose name is empty or holds a line
 break. An atlas saved before atlases held their frames still cooks, reading them from its
-`.plist`.
+`.plist`; the editor and the MCP host move the frames into it when they open the project, once.
 
 ## Inspecting
 

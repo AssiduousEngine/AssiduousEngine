@@ -307,6 +307,7 @@ export namespace editor::mcp
                 // Every type the project's files are read as is registered now.
                 o->project->PlaceAllFiles();
                 (void)o->project->NameBehaviorsByKey(); // after the files are in place: a project made when code was assets
+                (void)o->project->UpgradeAssets();      // assets saved in an older shape: never in a cook
                 s->exportHooks = exportHooks;
                 s->linkedPlugins = plugins.linked;
                 s->plugins = &o->plugins->Host();

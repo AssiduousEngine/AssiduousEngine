@@ -174,6 +174,7 @@ export namespace editor::app
             // Every type the project's files are read as is registered now.
             project.PlaceAllFiles();
             (void)project.NameBehaviorsByKey(); // after the files are in place: a project made when code was assets
+            (void)project.UpgradeAssets();      // assets saved in an older shape: never in a cook
             ConfigureThumbnails(directory);
             {
                 // What the open-time header scans read: how many envelopes, in files of how many bytes.

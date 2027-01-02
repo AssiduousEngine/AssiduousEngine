@@ -277,6 +277,17 @@ export namespace editor
         /// A host runs it once after opening, after PlaceAllFiles.
         BehaviorNaming NameBehaviorsByKey();
 
+        /// Brings forward the assets saved in an older shape whose upgrade needs the sources
+        /// (Asset::UpgradeName): each one that needs it is upgraded and written whole. One fresh
+        /// object of each type asks for the upgrade's name, so a type with none, or with one the
+        /// manifest records as done, is not read at all; plugin content is the plugin's and is
+        /// left alone. An upgrade that failed for none of its assets is recorded in the manifest;
+        /// a failure is logged and the next open tries again. The number upgraded.
+        ///
+        /// A host that edits the project runs it once after opening, after PlaceAllFiles: the
+        /// editor and the MCP host, never a cook or an export.
+        u32 UpgradeAssets();
+
         /// A project written before a script language became a plugin keeps the languages its
         /// scripts are written in: each one whose files (or project file) it has is enabled, and
         /// no other. The manifest keeps it from the next save.

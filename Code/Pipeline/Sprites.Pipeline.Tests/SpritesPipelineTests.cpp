@@ -264,7 +264,7 @@ TEST_CASE("sprites.pipeline: the atlas writes its frames one line each and reads
     CHECK(read.sheetWidth == 128);
 }
 
-TEST_CASE("sprites.pipeline: an atlas saved before it held its frames cooks them in memory, leaving it as it was")
+TEST_CASE("sprites.pipeline: an atlas saved before it held its frames cooks them in memory, and its upgrade takes them")
 {
     Register();
     const StringView root = u8"scratch_sprite_atlas_unmoved";
@@ -315,6 +315,23 @@ TEST_CASE("sprites.pipeline: an atlas saved before it held its frames cooks them
         // Read in memory: the asset is as it was.
         CHECK(atlas.frames.items.IsEmpty());
         CHECK_FALSE(atlas.HasOwnFrames());
+
+        // Its upgrade, which the editor runs on opening the project: the frames and the sheet's
+        // size from the file, everything else kept.
+        CHECK(atlas.UpgradeName() == StringView(u8"sprite-atlas-frames"));
+        REQUIRE(atlas.NeedsUpgrade());
+        REQUIRE(atlas.Upgrade(DefaultAllocator(), sourcesMount).IsOk());
+        CHECK_FALSE(atlas.NeedsUpgrade());
+        CHECK(atlas.frames.items.Size() == 2u);
+        CHECK(atlas.sheetWidth == 128);
+        CHECK(atlas.sheetHeight == 64);
+        CHECK(atlas.pixelsPerUnit == doctest::Approx(47.5f));
+
+        // One whose file is gone fails, and stays as it was.
+        pipeline::SpriteAtlasAsset lost;
+        lost.fileName = foundation::vfs::SourcePath(u8"gone.plist");
+        CHECK(lost.Upgrade(DefaultAllocator(), sourcesMount).Code() == ErrorCode::NotFound);
+        CHECK(lost.NeedsUpgrade());
     }
     (void)RemoveDirectoryRecursive(root);
 }
