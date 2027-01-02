@@ -112,6 +112,144 @@ namespace foundation::sprites
         ar.EndObject();
     }
 
+    // === The frames' stored form ===
+
+    namespace
+    {
+        // The word from `at` to the next space (or the end), and `at` past that space. A word is
+        // never empty: two spaces in a row are not the form.
+        [[nodiscard]] bool NextWord(StringView line, usize& at, StringView& outWord)
+        {
+            if (at >= line.Size())
+                return false;
+            const usize space = line.Find(u8' ', at);
+            const usize end = space == StringView::kNotFound ? line.Size() : space;
+            if (end == at)
+                return false;
+            outWord = line.SubStr(at, end - at);
+            at = space == StringView::kNotFound ? line.Size() + 1 : space + 1;
+            return true;
+        }
+
+        [[nodiscard]] bool NextInt(StringView line, usize& at, i32& outValue)
+        {
+            StringView word;
+            if (!NextWord(line, at, word))
+                return false;
+            const Optional<i64> value = ParseInt(word);
+            if (!value.HasValue())
+                return false;
+            outValue = static_cast<i32>(value.Value());
+            return true;
+        }
+
+        [[nodiscard]] bool NextFloat(StringView line, usize& at, f32& outValue)
+        {
+            StringView word;
+            if (!NextWord(line, at, word))
+                return false;
+            const Optional<f64> value = ParseFloat(word);
+            if (!value.HasValue())
+                return false;
+            outValue = static_cast<f32>(value.Value());
+            return true;
+        }
+    }
+
+    bool SpriteFrameList::IsTrimmed(const SpriteFrame& frame) noexcept
+    {
+        return frame.offset.x != 0.0f || frame.offset.y != 0.0f || frame.sourceWidth != frame.width ||
+               frame.sourceHeight != frame.height;
+    }
+
+    String SpriteFrameList::Format(const SpriteFrame& frame)
+    {
+        const bool trimmed = IsTrimmed(frame);
+        const StringView flags = frame.rotated ? (trimmed ? StringView(u8"rt") : StringView(u8"r"))
+                                               : (trimmed ? StringView(u8"t") : StringView(u8"-"));
+        // An f32 formats as its shortest text that reads back the same: offsets may be fractional.
+        if (trimmed)
+            return foundation::core::Format(u8"{} {} {} {} {} {} {} {} {} {}", frame.x, frame.y, frame.width, frame.height, flags,
+                                            frame.offset.x, frame.offset.y, frame.sourceWidth, frame.sourceHeight, frame.name);
+        return foundation::core::Format(u8"{} {} {} {} {} {}", frame.x, frame.y, frame.width, frame.height, flags, frame.name);
+    }
+
+    bool SpriteFrameList::TryParse(StringView line, SpriteFrame& outFrame)
+    {
+        outFrame = SpriteFrame{};
+        usize at = 0;
+        StringView flags;
+        if (!NextInt(line, at, outFrame.x) || !NextInt(line, at, outFrame.y) || !NextInt(line, at, outFrame.width) ||
+            !NextInt(line, at, outFrame.height) || !NextWord(line, at, flags))
+            return false;
+        bool trimmed = false;
+        if (flags == StringView(u8"r"))
+            outFrame.rotated = true;
+        else if (flags == StringView(u8"t"))
+            trimmed = true;
+        else if (flags == StringView(u8"rt"))
+        {
+            outFrame.rotated = true;
+            trimmed = true;
+        }
+        else if (flags != StringView(u8"-"))
+            return false;
+
+        outFrame.sourceWidth = outFrame.width;
+        outFrame.sourceHeight = outFrame.height;
+        if (trimmed)
+        {
+            f32 offsetX = 0.0f;
+            f32 offsetY = 0.0f;
+            if (!NextFloat(line, at, offsetX) || !NextFloat(line, at, offsetY) || !NextInt(line, at, outFrame.sourceWidth) ||
+                !NextInt(line, at, outFrame.sourceHeight))
+                return false;
+            outFrame.offset = Float2{offsetX, offsetY};
+        }
+
+        // The last word ended at a space or at the end; a line with no space there has no name.
+        if (at > line.Size())
+            return false;
+        outFrame.name = String(line.SubStr(at, line.Size() - at));
+        return true;
+    }
+
+    void Serialize(ISerializer& ar, SpriteFrameList& frames)
+    {
+        if (!ar.IsText())
+        {
+            foundation::core::Serialize(ar, frames.items);
+            return;
+        }
+
+        const bool reading = ar.Mode() == SerializeMode::Read;
+        u32 count = static_cast<u32>(frames.items.Size());
+        ar.BeginArray(count);
+        if (reading)
+        {
+            frames.items.Clear();
+            if (!ar.IsPayloadOk())
+                count = 0;
+        }
+        for (u32 i = 0; i < count; ++i)
+        {
+            String line = reading ? String() : SpriteFrameList::Format(frames.items[i]);
+            ar.Text(line);
+            if (!reading)
+                continue;
+            if (!ar.IsPayloadOk())
+                break;
+            SpriteFrame frame;
+            if (!SpriteFrameList::TryParse(line.AsView(), frame))
+            {
+                ar.FailPayload(ErrorCode::InvalidArgument);
+                break;
+            }
+            frames.items.PushBack(Move(frame));
+        }
+        ar.EndArray();
+    }
+
     // === Clips ===
 
     f32 SpriteClip::Duration() const noexcept

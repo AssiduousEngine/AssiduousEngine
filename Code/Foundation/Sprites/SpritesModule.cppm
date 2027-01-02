@@ -66,7 +66,33 @@ export namespace foundation::sprites
         static void FramesWithPrefix(Span<const String> frameNames, StringView prefix, Array<String>& outFrames);
     };
 
+    /// A sheet's frames as an asset stores them. A text format writes every field of an object on a
+    /// line of its own, some 450 bytes a frame, and a sheet holds hundreds; so in text each frame
+    /// is one line:
+    ///
+    ///     x y width height flags [offsetX offsetY sourceWidth sourceHeight] name
+    ///
+    /// `flags` is always there, `-`, `r` (rotated), `t` (trimmed) or `rt`, so no name can read as a
+    /// flag. The four trim numbers follow only a `t`. The name is everything after the one space
+    /// that follows the last number, spaces at either end kept. A binary format stores the frames'
+    /// fields in order, as any array of frames.
+    struct SpriteFrameList
+    {
+        Array<SpriteFrame> items;
+
+        /// One frame's line.
+        [[nodiscard]] static String Format(const SpriteFrame& frame);
+
+        /// Reads one frame's line; false for one that is not in the form.
+        [[nodiscard]] static bool TryParse(StringView line, SpriteFrame& outFrame);
+
+        /// Whether a frame's trim must be stored: its offset is not nought or its source size is
+        /// not its own, so an offset on a frame of full size is kept too.
+        [[nodiscard]] static bool IsTrimmed(const SpriteFrame& frame) noexcept;
+    };
+
     void Serialize(ISerializer& ar, SpriteFrame& frame);
+    void Serialize(ISerializer& ar, SpriteFrameList& frames);
     void Serialize(ISerializer& ar, SpriteClipEvent& clipEvent);
     void Serialize(ISerializer& ar, SpriteClip& clip);
 
