@@ -366,9 +366,10 @@ result gives the index it made, so a later edit in the same list can name it. On
 shader's values in `uniformDefaults` and each effect group (Wind; see **Shaders**) apart, in
 `effects`: the effect's `name`, its `flag`, its parameters' `propertyNames`, types, offsets and
 sizes, and their `values` bytes.
-A sprite atlas (type `SpriteAtlasAsset`, `asset_import` of a cocos2d `.plist`, which brings its
-texture in beside it) has tools of its own too, since its frames are in the sheet and only its
-clips are authored: `sprite_atlas_read` gives its `texture`, `pixelsPerUnit`, the sheet's `frames`
+A sprite atlas (type `SpriteAtlasAsset`, `asset_import` of a sprite sheet's `.plist`, which brings
+its texture in beside it) has tools of its own too, since its frames are too many for the property
+page: `sprite_atlas_read` gives its `texture`, `pixelsPerUnit`, `sheetWidth` and `sheetHeight` (0
+when not known), the atlas's `frames`
 (name, rectangle, untrimmed size, trim `offset`, `rotated`; `framePrefix` narrows them) and its
 `clips`. `sprite_atlas_edit` takes `clips`, each a `name` with its `frames` by name or a
 `framePrefix` (every frame starting with it, ordered by the number its name ends in: `run_2` before

@@ -36,15 +36,32 @@ namespace pipeline
             .Property<&SpriteAtlasAsset::pixelsPerUnit>("pixelsPerUnit")
             .PropAttribute("displayName", String(u8"Pixels per Unit"))
             .Property<&SpriteAtlasAsset::clips>("clips")
-            .PropAttribute("displayName", String(u8"Clips"));
+            .PropAttribute("displayName", String(u8"Clips"))
+            .Property<&SpriteAtlasAsset::sheetWidth>("sheetWidth")
+            .PropAttribute("displayName", String(u8"Sheet Width"))
+            .Property<&SpriteAtlasAsset::sheetHeight>("sheetHeight")
+            .PropAttribute("displayName", String(u8"Sheet Height"));
+        // The frames are not a property: the page would list hundreds of rows. sprite_atlas_read
+        // reports them.
     }
 
     void SpriteAtlasAsset::Serialize(ISerializer& ar)
     {
-        pipeline::Asset::Serialize(ar); // fileName: the sheet's property list
+        pipeline::Asset::Serialize(ar); // fileName: the sheet the frames were imported from, if any
         foundation::core::Serialize(ar, "texture", texture);
         foundation::core::Serialize(ar, "pixelsPerUnit", pixelsPerUnit);
         foundation::core::Serialize(ar, "clips", clips);
+        // Appended: an atlas saved before atlases held their frames reads with none.
+        SerializeAppended(ar, "frames", frames);
+        SerializeAppended(ar, "sheetWidth", sheetWidth);
+        SerializeAppended(ar, "sheetHeight", sheetHeight);
+    }
+
+    void SpriteAtlasAsset::TakeSheet(PropertyListSpriteSheet&& sheet)
+    {
+        frames.items = Move(sheet.frames);
+        sheetWidth = sheet.width;
+        sheetHeight = sheet.height;
     }
 
     void RegisterSpriteAssets()
@@ -74,6 +91,24 @@ namespace pipeline
             if (clip.frames.IsEmpty())
                 out.PushBack(Format(u8"sprite clip '{}' has no frames", clip.name));
         }
+
+        // An atlas whose frames are still in its file is checked once it holds them.
+        if (!atlas.HasOwnFrames())
+            return;
+        HashSet<String> frames;
+        for (const sprites::SpriteFrame& frame : atlas.frames.items)
+            frames.Insert(frame.name);
+        for (const sprites::SpriteClip& clip : atlas.clips)
+        {
+            for (const String& frame : clip.frames)
+            {
+                if (!frames.Contains(frame))
+                {
+                    out.PushBack(Format(u8"sprite clip '{}' names frame '{}', which the sheet lacks", clip.name, frame));
+                    break;
+                }
+            }
+        }
     }
 
     void SpriteAtlasAssetBuilder::ScanDependencies(const pipeline::Asset& asset, pipeline::AssetBuildContext&,
@@ -93,13 +128,12 @@ namespace pipeline
         cooked.texture.SetId(atlas.texture.id);
         cooked.pixelsPerUnit = atlas.pixelsPerUnit > 0.0f ? atlas.pixelsPerUnit : 100.0f;
         cooked.clips = atlas.clips;
-        if (!atlas.fileName.View().IsEmpty())
+        cooked.sheetWidth = atlas.sheetWidth;
+        cooked.sheetHeight = atlas.sheetHeight;
+        cooked.frames = atlas.frames.items;
+        if (!atlas.HasOwnFrames())
         {
-            String text;
-            const Status read = ReadSourceText(ctx, atlas.fileName.View(), text);
-            if (!read.IsOk())
-                return read;
-            Result<sprites::CocosSpriteSheet> sheet = sprites::CocosSpriteSheet::Read(*ctx.allocator, text.AsView());
+            Result<PropertyListSpriteSheet> sheet = ReadSheet(atlas, ctx);
             if (!sheet.HasValue())
                 return Status{sheet.Error()};
             cooked.sheetWidth = sheet.Value().width;
@@ -107,6 +141,15 @@ namespace pipeline
             cooked.frames = Move(sheet.Value().frames);
         }
         return ctx.output->WriteObject(cooked);
+    }
+
+    Result<PropertyListSpriteSheet> SpriteAtlasAssetBuilder::ReadSheet(const SpriteAtlasAsset& atlas, pipeline::AssetBuildContext& ctx)
+    {
+        String text;
+        const Status read = ReadSourceText(ctx, atlas.fileName.View(), text);
+        if (!read.IsOk())
+            return Err(read.Code());
+        return PropertyListSpriteSheet::Read(*ctx.allocator, text.AsView());
     }
 
     // === The importer ===
@@ -143,7 +186,7 @@ namespace pipeline
         String text;
         if (ReadText(sourcePath, text))
         {
-            Result<sprites::CocosSpriteSheet> sheet = sprites::CocosSpriteSheet::Read(*m_allocator, text.AsView());
+            Result<PropertyListSpriteSheet> sheet = PropertyListSpriteSheet::Read(*m_allocator, text.AsView());
             if (sheet.HasValue())
                 named = sheet.Value().textureFileName;
         }
@@ -162,10 +205,10 @@ namespace pipeline
         String text;
         if (!ReadText(sourcePath, text))
             return Err(ErrorCode::NotFound);
-        Result<sprites::CocosSpriteSheet> sheet = sprites::CocosSpriteSheet::Read(*context.allocator, text.AsView());
+        Result<PropertyListSpriteSheet> sheet = PropertyListSpriteSheet::Read(*context.allocator, text.AsView());
         if (!sheet.HasValue())
-            return Err(sprites::CocosSpriteSheet::IsSpriteSheet(*context.allocator, text.AsView()) ? sheet.Error()
-                                                                                                    : ErrorCode::NotSupported);
+            return Err(PropertyListSpriteSheet::IsSpriteSheet(*context.allocator, text.AsView()) ? sheet.Error()
+                                                                                                  : ErrorCode::NotSupported);
         const String texturePath = TexturePath(sourcePath, sheet.Value().textureFileName.AsView());
         if (!FileExists(texturePath.AsView()))
             return Err(ErrorCode::NotFound);
@@ -205,13 +248,15 @@ namespace pipeline
             return Err(atlasClaim.Error());
         content::Instance* atlasInstance = atlasClaim.Value();
 
-        // A re-import keeps what was authored on the atlas: its clips and its scale.
+        // A re-import replaces the frames and keeps what was authored on the atlas: its clips and
+        // its scale.
         RefPtr<ISerializable> atlasObject = atlasInstance->ReadObject();
         SpriteAtlasAsset freshAtlas;
         SpriteAtlasAsset* existingAtlas = Cast<SpriteAtlasAsset>(atlasObject.Get());
         SpriteAtlasAsset& atlas = existingAtlas != nullptr ? *existingAtlas : freshAtlas;
         atlas.fileName = foundation::vfs::SourcePath(atlasFile.AsView());
         atlas.texture.SetId(textureInstance->Id());
+        atlas.TakeSheet(Move(sheet.Value()));
         const Status written = atlasInstance->WriteObject(atlas);
         if (!written.IsOk())
             return Err(written.Code());

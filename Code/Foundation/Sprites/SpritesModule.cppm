@@ -7,8 +7,8 @@
 // named run of frames played at a steady rate, once or looping, with events at some of its frames.
 // SpriteClipClock says which frame a clip shows at a time and which events a stretch of play
 // passes, pure, so an animator, an editor's preview and a test agree. SpriteFrameQuad is the quad a
-// frame draws as. CocosSpriteSheet reads a cocos2d sheet's property list (formats 0 to 3), through
-// ReadPropertyList, which reads any XML property list into JSON values.
+// frame draws as. SpriteFrameList is how an asset stores a sheet's frames. No foreign sheet format
+// is read here: those are the pipeline's to import.
 
 module;
 #include "Core/Prelude.h"
@@ -16,7 +16,6 @@ module;
 export module foundation.sprites;
 
 import foundation.core;
-import foundation.json;
 
 using namespace foundation::core;
 
@@ -133,33 +132,6 @@ export namespace foundation::sprites
 
         /// A whole picture of `size` world units, with the entity at `pivot` of it.
         [[nodiscard]] static Float2 PivotOffset(Float2 size, Float2 pivot) noexcept;
-    };
-
-    /// An XML property list read into JSON values: a dict an object (its keys in the document's
-    /// order), an array an array, a string a string, an integer or a real a number, true and false
-    /// a bool. A date reads as its text and data as its base64 text, which no reader here needs
-    /// decoded. False for text that is not XML or not a property list. The binary property list is
-    /// not read: the files this serves (cocos2d sprite sheets and particle systems) are XML. The
-    /// document is parsed with `allocator`.
-    [[nodiscard]] bool ReadPropertyList(IAllocator& allocator, StringView text, foundation::json::JsonValue& outRoot);
-
-    /// A cocos2d sprite sheet as its property list describes it: the texture file it names, the
-    /// sheet's size, and its frames ordered by name.
-    struct CocosSpriteSheet
-    {
-        String textureFileName; // as the list names it, relative to the list's folder; empty when none
-        i32 width = 0;          // nought when the list does not say
-        i32 height = 0;
-        Array<SpriteFrame> frames;
-
-        /// Whether `text` is a sprite sheet's property list: a dictionary with a frames dictionary,
-        /// which a particle system's list does not have.
-        [[nodiscard]] static bool IsSpriteSheet(IAllocator& allocator, StringView text);
-
-        /// Reads a sheet's property list, in any of the four frame layouts (format nought to
-        /// three). Fails with InvalidArgument for text that is not a sprite sheet or has a frame
-        /// without its rectangle, and NotSupported for a layout it does not know.
-        [[nodiscard]] static Result<CocosSpriteSheet> Read(IAllocator& allocator, StringView text);
     };
 
     /// Registers the frame, clip and clip event's reflection (an inspector and an agent read them).

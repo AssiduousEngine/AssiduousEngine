@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026-Present Robert Campbell
 
-// sprites.pipeline - a cocos2d sheet brought in with its texture, cooked, and brought in again; a
-// particle system's list and a sheet without its texture refused.
+// sprites.pipeline - a sheet's property list brought in with its texture, cooked from the asset
+// alone, and brought in again; an atlas saved before atlases held their frames; a particle system's
+// list and a sheet without its texture refused.
 
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
@@ -19,6 +20,8 @@ import pipeline.core;
 import pipeline.importer;
 import texture.pipeline;
 import sprites.pipeline;
+import foundation.xml;
+import foundation.xml.serialization;
 
 using namespace foundation::core;
 namespace content = foundation::content;
@@ -57,7 +60,7 @@ namespace
     }
 }
 
-TEST_CASE("sprites.pipeline: a sheet imports with its texture, cooks its frames and keeps its clips on reimport")
+TEST_CASE("sprites.pipeline: a sheet imports its frames into the atlas, cooks from it, and a reimport replaces only frames")
 {
     Register();
     const StringView root = u8"scratch_sprite_atlas_import";
@@ -94,6 +97,12 @@ TEST_CASE("sprites.pipeline: a sheet imports with its texture, cooks its frames 
         auto* atlas = Cast<pipeline::SpriteAtlasAsset>(atlasObject.Get());
         REQUIRE(atlas != nullptr);
         CHECK(atlas->fileName == StringView(u8"hero.plist"));
+        CHECK(atlas->HasOwnFrames());
+        REQUIRE(atlas->frames.items.Size() == 2u);
+        CHECK(atlas->frames.items[0].name.AsView() == StringView(u8"hero_idle_000.png"));
+        CHECK(atlas->frames.items[1].rotated);
+        CHECK(atlas->sheetWidth == 128);
+        CHECK(atlas->sheetHeight == 64);
 
         content::Instance* sheetInstance = group.GetInstance(u8"hero_pages_sheet");
         REQUIRE(sheetInstance != nullptr);
@@ -105,7 +114,7 @@ TEST_CASE("sprites.pipeline: a sheet imports with its texture, cooks its frames 
         CHECK(texture->magFilter == foundation::texture::TextureFilter::Nearest);
         CHECK_FALSE(texture->generateMipmaps);
 
-        // The cook reads the frames from the copied list.
+        // The cook reads the asset alone: no sources to read from.
         atlas->pixelsPerUnit = 32.0f;
         sprites::SpriteClip idle;
         idle.name = String(u8"idle");
@@ -119,7 +128,6 @@ TEST_CASE("sprites.pipeline: a sheet imports with its texture, cooks its frames 
         content::Instance* output = cooked.RootGroup()->CreateInstance(u8"hero", sprites::SpriteAtlasSource::StaticType());
         REQUIRE(output != nullptr);
         pipeline::AssetBuildContext build{DefaultAllocator()};
-        build.sources = &sourcesMount;
         build.output = output;
         pipeline::SpriteAtlasAssetBuilder builder;
         Array<String> warnings;
@@ -138,7 +146,15 @@ TEST_CASE("sprites.pipeline: a sheet imports with its texture, cooks its frames 
         REQUIRE(product->clips.Size() == 1u);
         CHECK(product->clips[0].name.AsView() == StringView(u8"idle"));
 
-        // Brought in again over itself: the frames come from the file, the clips and scale stay.
+        // Brought in again from a changed list: the frames are replaced, the clips, scale and guids
+        // stay.
+        const StringView sheet(kSheet);
+        const usize at = sheet.Find(StringView(u8"hero_idle_001.png"));
+        REQUIRE(at != StringView::kNotFound);
+        String changed(sheet.SubStr(0, at));
+        changed.Append(u8"hero_idle_009.png");
+        changed.Append(sheet.SubStr(at + StringView(u8"hero_idle_001.png").Size(), sheet.Size() - at - StringView(u8"hero_idle_001.png").Size()));
+        REQUIRE(WriteText(plist.AsView(), changed.AsView()));
         context.onConflict = pipeline::ImportConflictChoice::Replace;
         Result<content::Instance*> again = importer.Import(plist.AsView(), context, group, nullptr, nullptr, nullptr);
         REQUIRE(again.HasValue());
@@ -150,15 +166,22 @@ TEST_CASE("sprites.pipeline: a sheet imports with its texture, cooks its frames 
         CHECK(kept->clips[0].name.AsView() == StringView(u8"idle"));
         CHECK(kept->pixelsPerUnit == doctest::Approx(32.0f));
         CHECK(kept->texture.id == sheetInstance->Id());
+        REQUIRE(kept->frames.items.Size() == 2u);
+        CHECK(kept->frames.items[1].name.AsView() == StringView(u8"hero_idle_009.png"));
 
-        // A clip of no frames, twice: both said.
+        // A clip naming a frame the sheet no longer has, a clip of no frames, twice, and no
+        // texture: each said.
         sprites::SpriteClip empty;
         empty.name = String(u8"idle");
         kept->clips.PushBack(Move(empty));
         kept->texture = foundation::resource::Ref<foundation::texture::Texture>{};
         warnings.Clear();
         builder.Warnings(*kept, warnings);
-        CHECK(warnings.Size() == 3u);
+        CHECK(warnings.Size() == 4u);
+        bool lacked = false;
+        for (const String& warning : warnings)
+            lacked = lacked || warning.AsView() == StringView(u8"sprite clip 'idle' names frame 'hero_idle_001.png', which the sheet lacks");
+        CHECK(lacked);
     }
     (void)RemoveDirectoryRecursive(root);
 }
@@ -190,6 +213,108 @@ TEST_CASE("sprites.pipeline: a particle system's list, or a sheet without its te
         CHECK(importer.Import(lonely.AsView(), context, *database.RootGroup(), nullptr, nullptr, nullptr).Error() ==
               ErrorCode::NotFound);
         CHECK(database.RootGroup()->Instances().IsEmpty());
+    }
+    (void)RemoveDirectoryRecursive(root);
+}
+
+namespace
+{
+    String AtlasText(pipeline::SpriteAtlasAsset& atlas)
+    {
+        foundation::xml::XmlSerializer writer(DefaultAllocator());
+        atlas.Serialize(writer);
+        String text;
+        writer.GetOutput(text);
+        return text;
+    }
+
+    bool ReadAtlas(StringView text, pipeline::SpriteAtlasAsset& out)
+    {
+        foundation::xml::XmlDocument doc(DefaultAllocator());
+        if (doc.Parse(text) != foundation::xml::XmlResult::Ok)
+            return false;
+        foundation::xml::XmlSerializer reader(doc);
+        out.Serialize(reader);
+        return reader.IsOk();
+    }
+}
+
+TEST_CASE("sprites.pipeline: the atlas writes its frames one line each and reads them back")
+{
+    Register();
+    pipeline::SpriteAtlasAsset atlas;
+    atlas.fileName = foundation::vfs::SourcePath(u8"hero.plist");
+    sprites::SpriteFrame frame;
+    frame.name = String(u8"hero idle 0.png");
+    frame.x = 2;
+    frame.y = 2;
+    frame.width = 32;
+    frame.height = 48;
+    frame.sourceWidth = 32;
+    frame.sourceHeight = 48;
+    atlas.frames.items.PushBack(frame);
+    atlas.sheetWidth = 128;
+    const String text = AtlasText(atlas);
+    CHECK(text.AsView().Contains(StringView(u8"<string>2 2 32 48 - hero idle 0.png</string>")));
+
+    pipeline::SpriteAtlasAsset read;
+    REQUIRE(ReadAtlas(text.AsView(), read));
+    REQUIRE(read.frames.items.Size() == 1u);
+    CHECK(read.frames.items[0].name.AsView() == StringView(u8"hero idle 0.png"));
+    CHECK(read.sheetWidth == 128);
+}
+
+TEST_CASE("sprites.pipeline: an atlas saved before it held its frames cooks them in memory, leaving it as it was")
+{
+    Register();
+    const StringView root = u8"scratch_sprite_atlas_unmoved";
+    (void)RemoveDirectoryRecursive(root);
+    const String sources = PathJoin(root, u8"sources");
+    const String out = PathJoin(root, u8"out");
+    REQUIRE(CreateDirectories(sources.AsView()));
+    REQUIRE(CreateDirectories(out.AsView()));
+    REQUIRE(WriteText(PathJoin(sources.AsView(), u8"hero.plist").AsView(), kSheet));
+
+    // The text an atlas was saved as before it held frames: the appended keys taken out.
+    pipeline::SpriteAtlasAsset saved;
+    saved.fileName = foundation::vfs::SourcePath(u8"hero.plist");
+    saved.pixelsPerUnit = 47.5f;
+    const String current = AtlasText(saved);
+    String older;
+    for (StringView rest = current.AsView(); !rest.IsEmpty();)
+    {
+        const usize end = rest.Find(u8'\n');
+        const StringView line = end == StringView::kNotFound ? rest : rest.SubStr(0, end + 1);
+        rest = end == StringView::kNotFound ? StringView() : rest.SubStr(end + 1, rest.Size() - end - 1);
+        if (line.Contains(StringView(u8"\"frames\"")) || line.Contains(StringView(u8"\"sheetWidth\"")) ||
+            line.Contains(StringView(u8"\"sheetHeight\"")))
+            continue;
+        older.Append(line);
+    }
+    pipeline::SpriteAtlasAsset atlas;
+    REQUIRE(ReadAtlas(older.AsView(), atlas));
+    CHECK_FALSE(atlas.HasOwnFrames());
+    CHECK(atlas.pixelsPerUnit == doctest::Approx(47.5f));
+
+    {
+        foundation::vfs::NativeFileSystem sourcesMount(sources.AsView(), DefaultAllocator());
+        foundation::vfs::NativeFileSystem outMount(out.AsView(), DefaultAllocator());
+        content::ContentDatabase cooked(DefaultAllocator(), outMount, BinarySerializerFactory(), u8".rasset");
+        content::Instance* output = cooked.RootGroup()->CreateInstance(u8"hero", sprites::SpriteAtlasSource::StaticType());
+        REQUIRE(output != nullptr);
+        pipeline::AssetBuildContext build{DefaultAllocator()};
+        build.sources = &sourcesMount;
+        build.output = output;
+        REQUIRE(pipeline::SpriteAtlasAssetBuilder().Build(atlas, build).IsOk());
+        RefPtr<ISerializable> productObject = output->ReadObject();
+        auto* product = Cast<sprites::SpriteAtlasSource>(productObject.Get());
+        REQUIRE(product != nullptr);
+        CHECK(product->frames.Size() == 2u);
+        CHECK(product->sheetWidth == 128);
+
+        // Read in memory: the asset is as it was.
+        CHECK(atlas.frames.items.IsEmpty());
+        CHECK_FALSE(atlas.HasOwnFrames());
     }
     (void)RemoveDirectoryRecursive(root);
 }

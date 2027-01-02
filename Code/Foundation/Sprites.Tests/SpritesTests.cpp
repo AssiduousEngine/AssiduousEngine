@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026-Present Robert Campbell
 
-// foundation.sprites - reading a cocos2d sheet's property list, the clip clock and its events, the
-// frames a prefix names, and the quad a frame draws as.
+// foundation.sprites - the clip clock and its events, the frames a prefix names, and the quad a
+// frame draws as.
 
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
 
 import foundation.core;
-import foundation.json;
 import foundation.sprites;
 
 using namespace foundation::core;
@@ -16,46 +15,6 @@ using namespace foundation::sprites;
 
 namespace
 {
-    constexpr StringView kHead = u8"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                                 u8"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
-                                 u8"\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">";
-
-    String Sheet(StringView body)
-    {
-        String text(kHead);
-        text.Append(body);
-        text.Append(u8"</plist>");
-        return text;
-    }
-
-    // Format two, as TexturePacker writes it for cocos2d: one plain frame, one trimmed, one turned.
-    String FormatTwo()
-    {
-        return Sheet(u8"<dict><key>frames</key><dict>"
-                     u8"<key>hero_idle_001.png</key><dict>"
-                     u8"<key>frame</key><string>{{2,2},{32,48}}</string>"
-                     u8"<key>offset</key><string>{0,0}</string>"
-                     u8"<key>rotated</key><false/>"
-                     u8"<key>sourceColorRect</key><string>{{0,0},{32,48}}</string>"
-                     u8"<key>sourceSize</key><string>{32,48}</string></dict>"
-                     u8"<key>hero_idle_000.png</key><dict>"
-                     u8"<key>frame</key><string>{{36,2},{20,30}}</string>"
-                     u8"<key>offset</key><string>{1,-4}</string>"
-                     u8"<key>rotated</key><false/>"
-                     u8"<key>sourceSize</key><string>{32,48}</string></dict>"
-                     u8"<key>hero_idle_002.png</key><dict>"
-                     u8"<key>frame</key><string>{{58,2},{32,48}}</string>"
-                     u8"<key>offset</key><string>{0,0}</string>"
-                     u8"<key>rotated</key><true/>"
-                     u8"<key>sourceSize</key><string>{32,48}</string></dict>"
-                     u8"</dict><key>metadata</key><dict>"
-                     u8"<key>format</key><integer>2</integer>"
-                     u8"<key>realTextureFileName</key><string>hero.png</string>"
-                     u8"<key>size</key><string>{128,64}</string>"
-                     u8"<key>textureFileName</key><string>hero.png</string>"
-                     u8"</dict></dict>");
-    }
-
     SpriteClip Walk(bool loop)
     {
         SpriteClip clip;
@@ -83,93 +42,6 @@ namespace
     }
 
     bool Near(f32 a, f32 b) { return Abs(a - b) < 1e-5f; }
-}
-
-TEST_CASE("sprites: a format two sheet reads its texture, size and frames by name")
-{
-    const String text = FormatTwo();
-    CHECK(CocosSpriteSheet::IsSpriteSheet(DefaultAllocator(), text.AsView()));
-    Result<CocosSpriteSheet> read = CocosSpriteSheet::Read(DefaultAllocator(), text.AsView());
-    REQUIRE(read.HasValue());
-    const CocosSpriteSheet& sheet = read.Value();
-    CHECK(sheet.textureFileName.AsView() == StringView(u8"hero.png"));
-    CHECK(sheet.width == 128);
-    CHECK(sheet.height == 64);
-    REQUIRE(sheet.frames.Size() == 3u);
-    CHECK(sheet.frames[0].name.AsView() == StringView(u8"hero_idle_000.png"));
-    CHECK(sheet.frames[1].name.AsView() == StringView(u8"hero_idle_001.png"));
-    CHECK(sheet.frames[2].name.AsView() == StringView(u8"hero_idle_002.png"));
-
-    const SpriteFrame& trimmed = sheet.frames[0];
-    CHECK(trimmed.x == 36);
-    CHECK(trimmed.y == 2);
-    CHECK(trimmed.width == 20);
-    CHECK(trimmed.height == 30);
-    CHECK(trimmed.offset.x == doctest::Approx(1.0f));
-    CHECK(trimmed.offset.y == doctest::Approx(-4.0f));
-    CHECK(trimmed.sourceWidth == 32);
-    CHECK(trimmed.sourceHeight == 48);
-    CHECK_FALSE(trimmed.rotated);
-    CHECK(sheet.frames[2].rotated);
-}
-
-TEST_CASE("sprites: a format three sheet reads its own keys")
-{
-    const String text = Sheet(u8"<dict><key>frames</key><dict><key>a.png</key><dict>"
-                              u8"<key>textureRect</key><string>{{4,6},{10,12}}</string>"
-                              u8"<key>spriteOffset</key><string>{2,3}</string>"
-                              u8"<key>spriteSourceSize</key><string>{16,20}</string>"
-                              u8"<key>textureRotated</key><true/></dict></dict>"
-                              u8"<key>metadata</key><dict><key>format</key><integer>3</integer>"
-                              u8"<key>textureFileName</key><string>a_sheet.png</string></dict></dict>");
-    Result<CocosSpriteSheet> read = CocosSpriteSheet::Read(DefaultAllocator(), text.AsView());
-    REQUIRE(read.HasValue());
-    REQUIRE(read.Value().frames.Size() == 1u);
-    const SpriteFrame& frame = read.Value().frames[0];
-    CHECK(frame.x == 4);
-    CHECK(frame.y == 6);
-    CHECK(frame.width == 10);
-    CHECK(frame.height == 12);
-    CHECK(frame.offset.x == doctest::Approx(2.0f));
-    CHECK(frame.offset.y == doctest::Approx(3.0f));
-    CHECK(frame.sourceWidth == 16);
-    CHECK(frame.sourceHeight == 20);
-    CHECK(frame.rotated);
-    CHECK(read.Value().textureFileName.AsView() == StringView(u8"a_sheet.png"));
-    CHECK(read.Value().width == 0); // the list did not say
-}
-
-TEST_CASE("sprites: a particle system's list is not a sprite sheet")
-{
-    const String particles = Sheet(u8"<dict><key>maxParticles</key><integer>50</integer>"
-                                   u8"<key>textureFileName</key><string>spark.png</string></dict>");
-    CHECK_FALSE(CocosSpriteSheet::IsSpriteSheet(DefaultAllocator(), particles.AsView()));
-    CHECK(CocosSpriteSheet::Read(DefaultAllocator(), particles.AsView()).Error() == ErrorCode::InvalidArgument);
-    CHECK_FALSE(CocosSpriteSheet::IsSpriteSheet(DefaultAllocator(), u8"not xml"));
-
-    const String unknown = Sheet(u8"<dict><key>frames</key><dict/><key>metadata</key><dict>"
-                                 u8"<key>format</key><integer>7</integer></dict></dict>");
-    CHECK(CocosSpriteSheet::Read(DefaultAllocator(), unknown.AsView()).Error() == ErrorCode::NotSupported);
-
-    const String noRect = Sheet(u8"<dict><key>frames</key><dict><key>a</key><dict/></dict>"
-                                u8"<key>metadata</key><dict><key>format</key><integer>2</integer></dict></dict>");
-    CHECK(CocosSpriteSheet::Read(DefaultAllocator(), noRect.AsView()).Error() == ErrorCode::InvalidArgument);
-}
-
-TEST_CASE("sprites: a property list reads into JSON values")
-{
-    foundation::json::JsonValue root;
-    REQUIRE(ReadPropertyList(DefaultAllocator(),
-                             Sheet(u8"<dict><key>n</key><integer>3</integer><key>r</key><real>0.5</real>"
-                                   u8"<key>list</key><array><string>a</string><true/></array></dict>")
-                                 .AsView(),
-                             root));
-    CHECK(root.Get(String(u8"n")).AsNumber() == doctest::Approx(3.0));
-    CHECK(root.Get(String(u8"r")).AsNumber() == doctest::Approx(0.5));
-    CHECK(root.Get(String(u8"list")).At(0).AsString() == StringView(u8"a"));
-    CHECK(root.Get(String(u8"list")).At(1).AsBool());
-    // A key with no value is malformed.
-    CHECK_FALSE(ReadPropertyList(DefaultAllocator(), Sheet(u8"<dict><key>n</key></dict>").AsView(), root));
 }
 
 TEST_CASE("sprites: a looping clip goes round, and a clip played once holds its last frame and ends")

@@ -4,7 +4,7 @@
 // Editor::Mcp - :sprite_atlas_tools partition
 //
 // sprite_atlas_read / sprite_atlas_edit: a sprite atlas for an agent. The read gives the atlas's
-// texture and scale, the frames its sheet names, and its clips. The edit adds, replaces and
+// texture, scale and sheet size, its frames, and its clips. The edit adds, replaces and
 // removes clips and sets the scale, then writes the atlas once; a clip naming a frame the sheet
 // does not have refuses the call and nothing is written.
 
@@ -37,7 +37,8 @@ export namespace editor::mcp
         /// How many tools Register registers (part of kEngineToolCount).
         static constexpr usize kToolCount = 2;
 
-        /// The atlas `guid` names, read, and the frames its sheet lists.
+        /// The atlas `guid` names, read, and its frames. An atlas saved before atlases held their
+        /// frames takes them from its file here, so an edit writes them with it.
         struct Opened
         {
             content::Instance* instance = nullptr;
@@ -61,18 +62,16 @@ export namespace editor::mcp
             if (atlas == nullptr)
                 return Err(Format(u8"'{}' is not a sprite atlas (asset_list's type SpriteAtlasAsset)", opened.instance->Name()));
             opened.atlas = RefPtr<pipeline::SpriteAtlasAsset>(atlas);
-            if (atlas->fileName.View().IsEmpty())
-                return opened;
-            pipeline::AssetBuildContext context{session.project->Allocator()};
-            context.sources = &session.project->SourcesMount();
-            String text;
-            const Status read = pipeline::DefaultAssetBuilder::ReadSourceText(context, atlas->fileName.View(), text);
-            if (!read.IsOk())
-                return Err(Format(u8"could not read '{}''s sheet {}", opened.instance->Name(), atlas->fileName.View()));
-            Result<sprites::CocosSpriteSheet> sheet = sprites::CocosSpriteSheet::Read(session.project->Allocator(), text.AsView());
-            if (!sheet.HasValue())
-                return Err(Format(u8"could not read '{}''s sheet {} as a sprite sheet", opened.instance->Name(), atlas->fileName.View()));
-            opened.frames = Move(sheet.Value().frames);
+            if (!atlas->HasOwnFrames())
+            {
+                pipeline::AssetBuildContext context{session.project->Allocator()};
+                context.sources = &session.project->SourcesMount();
+                Result<pipeline::PropertyListSpriteSheet> sheet = pipeline::SpriteAtlasAssetBuilder::ReadSheet(*atlas, context);
+                if (!sheet.HasValue())
+                    return Err(Format(u8"could not read '{}''s sheet {} as a sprite sheet", opened.instance->Name(), atlas->fileName.View()));
+                atlas->TakeSheet(Move(sheet.Value()));
+            }
+            opened.frames = atlas->frames.items;
             return opened;
         }
 
@@ -143,6 +142,8 @@ export namespace editor::mcp
             out.Set(u8"sheet", JsonValue::MakeString(String(atlas.fileName.View())));
             out.Set(u8"texture", atlas.texture.id.IsNil() ? JsonValue::MakeNull() : detail::GuidToJson(atlas.texture.id));
             out.Set(u8"pixelsPerUnit", JsonValue::MakeNumber(atlas.pixelsPerUnit));
+            out.Set(u8"sheetWidth", JsonValue::MakeNumber(atlas.sheetWidth));
+            out.Set(u8"sheetHeight", JsonValue::MakeNumber(atlas.sheetHeight));
             if (frames != nullptr)
             {
                 JsonValue list = JsonValue::MakeArray();
@@ -249,8 +250,8 @@ export namespace editor::mcp
 
             server.RegisterTool(
                 u8"sprite_atlas_read",
-                u8"A sprite atlas (a sprite sheet imported from a cocos2d .plist): its texture, its pixels per unit, its "
-                u8"frames (name, rectangle on the sheet, untrimmed size, trim offset, rotated), and its clips (name, frames "
+                u8"A sprite atlas (a sprite sheet, such as one imported from a property list .plist): its texture, its "
+                u8"pixels per unit, the sheet's size (sheetWidth, sheetHeight; 0 when not known), its frames (name, rectangle on the sheet, untrimmed size, trim offset, rotated), and its clips (name, frames "
                 u8"in order, secondsPerFrame, loop, duration, events at a frame). `framePrefix` lists only the frames "
                 u8"starting with it.",
                 SchemaBuilder()

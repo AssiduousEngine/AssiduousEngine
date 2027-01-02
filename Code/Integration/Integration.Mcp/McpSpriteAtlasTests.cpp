@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026-Present Robert Campbell
 
-// Integration.Mcp - an agent brings in a cocos2d sprite sheet, reads its frames, authors its clips
-// with sprite_atlas_edit and cooks it.
+// Integration.Mcp - an agent brings in a sprite sheet's property list, reads the frames and sheet
+// size the atlas holds, authors its clips with sprite_atlas_edit and cooks it.
 
 #include <doctest/doctest.h>
 #include "Core/Prelude.h"
@@ -118,6 +118,8 @@ TEST_CASE("integration.mcp: an agent brings in a sprite sheet, authors its clips
     CHECK(read.value.Get(u8"frames").Count() == 3);
     CHECK_FALSE(read.value.Get(u8"texture").IsNull());
     CHECK(read.value.Get(u8"clips").Count() == 0);
+    CHECK(read.value.Get(u8"sheetWidth").AsNumber() == doctest::Approx(2.0));
+    CHECK(read.value.Get(u8"sheetHeight").AsNumber() == doctest::Approx(2.0));
 
     // Clips by prefix (ordered by their numbers) and by name, with an event, and the scale.
     const SpriteAnswer edited = SpriteCall(
