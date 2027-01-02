@@ -16,7 +16,7 @@
 			</object>
 			<object>
 				<string name="token">constant</string>
-				<string name="list">auto none inherit initial unset normal bold italic solid dashed dotted transparent center start end row column wrap nowrap hidden visible scroll absolute relative flex grid block inline</string>
+				<string name="list">auto none inherit initial unset normal bold italic solid dashed dotted transparent center start end row column wrap nowrap hidden visible scroll absolute relative flex grid block inline circle ellipse closest-side farthest-side closest-corner farthest-corner</string>
 			</object>
 		</array>
 		<array name="contexts" count="7">

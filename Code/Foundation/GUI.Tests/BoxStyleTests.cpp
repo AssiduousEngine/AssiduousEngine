@@ -162,6 +162,87 @@ TEST_CASE("box-style: gradients from sheets take angles, sides and stops")
     CHECK(canvas.GetBatch().vertices.Size() > 0u);
 }
 
+TEST_CASE("box-style: a radial gradient's shape, extent and centre, and the radii they make")
+{
+    using core::Abs;
+    using core::f32;
+    using core::Sqrt;
+    {
+        // No lead: CSS's ellipse to the farthest corner, at the centre.
+        auto w = Styled(u8"box { background-image: radial-gradient(white, black); }");
+        const BoxGradient& g = w->GetBox().Layers[0].Gradient;
+        CHECK_FALSE(g.Circle);
+        CHECK(g.Extent == BoxRadialExtent::FarthestCorner);
+        CHECK(g.CenterX.Resolve(100.0f) == doctest::Approx(50.0f));
+        CHECK(g.CenterY.Resolve(50.0f) == doctest::Approx(25.0f));
+    }
+    {
+        auto w = Styled(u8"box { background-image: radial-gradient(circle closest-side, white, black), "
+                        u8"radial-gradient(farthest-side ellipse at left 10px, white, black), "
+                        u8"radial-gradient(closest-corner at 25% 75%, white, black), "
+                        u8"radial-gradient(at right, white, black); }");
+        const NodeBox& box = w->GetBox();
+        REQUIRE(box.Layers.Size() == 4u);
+        CHECK(box.Layers[0].Gradient.Circle);
+        CHECK(box.Layers[0].Gradient.Extent == BoxRadialExtent::ClosestSide);
+        const BoxGradient& second = box.Layers[1].Gradient;
+        CHECK_FALSE(second.Circle);
+        CHECK(second.Extent == BoxRadialExtent::FarthestSide);
+        CHECK(second.CenterX.Resolve(100.0f) == doctest::Approx(0.0f));
+        CHECK(second.CenterY.Resolve(50.0f) == doctest::Approx(10.0f));
+        CHECK(box.Layers[2].Gradient.Extent == BoxRadialExtent::ClosestCorner);
+        CHECK(box.Layers[2].Gradient.CenterX.Resolve(100.0f) == doctest::Approx(25.0f));
+        CHECK(box.Layers[2].Gradient.CenterY.Resolve(50.0f) == doctest::Approx(37.5f));
+        CHECK(box.Layers[3].Gradient.CenterX.Resolve(100.0f) == doctest::Approx(100.0f));
+        CHECK(box.Layers[3].Gradient.CenterY.Resolve(50.0f) == doctest::Approx(25.0f));
+    }
+    // An explicit size, a shape or extent given twice, and an unknown word are refused, never drawn
+    // as something else.
+    CHECK(Styled(u8"box { background-image: radial-gradient(circle 40px, white, black); }")->GetBox().Layers.IsEmpty());
+    CHECK(Styled(u8"box { background-image: radial-gradient(circle circle, white, black); }")->GetBox().Layers.IsEmpty());
+    CHECK(Styled(u8"box { background-image: radial-gradient(closest-side farthest-side, white, black); }")->GetBox().Layers.IsEmpty());
+    CHECK(Styled(u8"box { background-image: radial-gradient(nearest-side, white, black); }")->GetBox().Layers.IsEmpty());
+    CHECK(Styled(u8"box { background-image: radial-gradient(circle at, white, black); }")->GetBox().Layers.IsEmpty());
+
+    // The radii, in a 100 x 50 box.
+    const core::Float2 size{100.0f, 50.0f};
+    const core::Float2 centre{50.0f, 25.0f};
+    const auto near = [](core::Float2 r, f32 x, f32 y) { return Abs(r.x - x) < 1e-3f && Abs(r.y - y) < 1e-3f; };
+    CHECK(near(RadialGradientRadii(true, BoxRadialExtent::ClosestSide, centre, size), 25.0f, 25.0f));
+    CHECK(near(RadialGradientRadii(true, BoxRadialExtent::FarthestSide, centre, size), 50.0f, 50.0f));
+    CHECK(near(RadialGradientRadii(false, BoxRadialExtent::ClosestSide, centre, size), 50.0f, 25.0f));
+    const f32 diagonal = Sqrt(50.0f * 50.0f + 25.0f * 25.0f);
+    CHECK(near(RadialGradientRadii(true, BoxRadialExtent::FarthestCorner, centre, size), diagonal, diagonal));
+    // An ellipse to a corner keeps the sides' ratio and passes through the corner: sqrt 2 times them.
+    CHECK(near(RadialGradientRadii(false, BoxRadialExtent::FarthestCorner, centre, size), 50.0f * Sqrt(2.0f), 25.0f * Sqrt(2.0f)));
+    // Off centre the closest and farthest differ.
+    const core::Float2 off{10.0f, 10.0f};
+    CHECK(near(RadialGradientRadii(true, BoxRadialExtent::ClosestSide, off, size), 10.0f, 10.0f));
+    CHECK(near(RadialGradientRadii(true, BoxRadialExtent::FarthestSide, off, size), 90.0f, 90.0f));
+    CHECK(near(RadialGradientRadii(false, BoxRadialExtent::FarthestSide, off, size), 90.0f, 40.0f));
+    CHECK(near(RadialGradientRadii(true, BoxRadialExtent::ClosestCorner, off, size), Sqrt(200.0f), Sqrt(200.0f)));
+    const core::Float2 far = RadialGradientRadii(false, BoxRadialExtent::FarthestCorner, off, size);
+    CHECK((90.0f / far.x) * (90.0f / far.x) + (40.0f / far.y) * (40.0f / far.y) == doctest::Approx(1.0f));
+    CHECK(far.x / far.y == doctest::Approx(90.0f / 40.0f));
+    // At an edge a closest side is no size.
+    CHECK(near(RadialGradientRadii(false, BoxRadialExtent::ClosestSide, core::Float2{0.0f, 25.0f}, size), 0.0f, 25.0f));
+
+    // An ellipse's ring is 1 at each radius on its axis.
+    vg::VGRadialGradientFill fill{core::Float2{50.0f, 25.0f}, 40.0f};
+    fill.radiusY = 10.0f;
+    const core::Rectangle bounds{0.0f, 0.0f, 100.0f, 50.0f};
+    CHECK(fill.GetParameterAt(core::Float2{90.0f, 25.0f}, bounds) == doctest::Approx(1.0f));
+    CHECK(fill.GetParameterAt(core::Float2{50.0f, 35.0f}, bounds) == doctest::Approx(1.0f));
+    CHECK(fill.GetParameterAt(core::Float2{50.0f, 30.0f}, bounds) == doctest::Approx(0.5f));
+
+    // Drawn, including one off centre.
+    auto w = Styled(u8"box { background-image: radial-gradient(circle farthest-side at 20% 30%, white, black); }");
+    vg::VGContext canvas;
+    DrawContext dc{canvas};
+    w->Draw(dc);
+    CHECK(canvas.GetBatch().vertices.Size() > 0u);
+}
+
 TEST_CASE("box-style: a border per side, each its own width, style and colour")
 {
     auto w = Styled(u8"box { border: 1px solid #808080; border-top: 3px solid red; "

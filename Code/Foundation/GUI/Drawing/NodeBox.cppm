@@ -37,15 +37,6 @@ export namespace foundation::gui
         Conic,
     };
 
-    /// A gradient layer, its stops settled to positions in [0, 1].
-    struct BoxGradient
-    {
-        BoxGradientKind Kind = BoxGradientKind::Linear;
-        f32 Angle = 3.14159265358979f; ///< Linear: CSS's angle (0 up, clockwise). Conic: the start angle.
-        bool Repeating = false;
-        Array<vg::GradientStop> Stops;
-    };
-
     /// A layer's size or position along one axis: pixels plus a percentage of a base known when
     /// drawing, or auto.
     struct LayerLength
@@ -55,6 +46,65 @@ export namespace foundation::gui
         bool Auto = false;
         [[nodiscard]] f32 Resolve(f32 base) const noexcept { return Px + Percent * base * 0.01f; }
     };
+
+    /// How far a radial gradient reaches from its centre: the closest or farthest side or corner.
+    enum class BoxRadialExtent : u8
+    {
+        FarthestCorner,
+        ClosestCorner,
+        FarthestSide,
+        ClosestSide,
+    };
+
+    /// A gradient layer, its stops settled to positions in [0, 1].
+    struct BoxGradient
+    {
+        BoxGradientKind Kind = BoxGradientKind::Linear;
+        f32 Angle = 3.14159265358979f; ///< Linear: CSS's angle (0 up, clockwise). Conic: the start angle.
+        bool Repeating = false;
+        bool Circle = false;                                      ///< Radial: a circle, else an ellipse.
+        BoxRadialExtent Extent = BoxRadialExtent::FarthestCorner; ///< Radial.
+        LayerLength CenterX{0.0f, 50.0f, false};                  ///< Radial: the centre in the box.
+        LayerLength CenterY{0.0f, 50.0f, false};
+        Array<vg::GradientStop> Stops;
+    };
+
+    /// A radial gradient's radii (x, y; equal for a circle) for a centre at `at` in a box of
+    /// `size`, as CSS sizes its ending shape. A side extent reaches the closest or farthest side
+    /// on each axis for an ellipse, and on either for a circle. A corner extent reaches that
+    /// corner; an ellipse keeps the shape the same side extent would give it.
+    [[nodiscard]] inline core::Float2 RadialGradientRadii(bool circle, BoxRadialExtent extent, core::Float2 at, core::Float2 size)
+    {
+        const f32 nearX = Min(Abs(at.x), Abs(size.x - at.x));
+        const f32 farX = Max(Abs(at.x), Abs(size.x - at.x));
+        const f32 nearY = Min(Abs(at.y), Abs(size.y - at.y));
+        const f32 farY = Max(Abs(at.y), Abs(size.y - at.y));
+        const bool closest = extent == BoxRadialExtent::ClosestSide || extent == BoxRadialExtent::ClosestCorner;
+        const f32 sideX = closest ? nearX : farX;
+        const f32 sideY = closest ? nearY : farY;
+        if (extent == BoxRadialExtent::ClosestSide || extent == BoxRadialExtent::FarthestSide)
+        {
+            if (circle)
+            {
+                const f32 r = closest ? Min(sideX, sideY) : Max(sideX, sideY);
+                return core::Float2{r, r};
+            }
+            return core::Float2{sideX, sideY};
+        }
+        // The corner the extent names: its offsets from the centre are the sides on each axis.
+        if (circle)
+        {
+            const f32 r = Sqrt(sideX * sideX + sideY * sideY);
+            return core::Float2{r, r};
+        }
+        if (sideX < 1e-4f || sideY < 1e-4f)
+            return core::Float2{0.0f, 0.0f};
+        // An ellipse of the sides' ratio through the corner: (x/rx)^2 + (y/ry)^2 = 1, rx = ry * k.
+        const f32 k = sideX / sideY;
+        const f32 ry = Sqrt(sideX * sideX / (k * k) + sideY * sideY);
+        return core::Float2{ry * k, ry};
+    }
+
     /// How an image layer is sized in its box (CSS's background-size). Fill, which fills the box, is
     /// used when none is given.
     enum class LayerSize : u8
@@ -676,10 +726,14 @@ export namespace foundation::gui
             }
             else if (g.Kind == BoxGradientKind::Radial)
             {
-                // A circle at the centre reaching the farthest corner (CSS's default extent).
-                const f32 radius = Sqrt(rect.width * rect.width + rect.height * rect.height) * 0.5f;
+                // Its ending shape at its centre, sized by its extent as CSS sizes it.
+                const core::Float2 at{g.CenterX.Resolve(rect.width), g.CenterY.Resolve(rect.height)};
+                const core::Float2 radii = RadialGradientRadii(g.Circle, g.Extent, at, core::Float2{rect.width, rect.height});
+                if (radii.x < 1e-4f || radii.y < 1e-4f)
+                    return; // a shape of no size: CSS draws the last stop's colour; nothing here
                 // The radius ends at the last stop; the stops keep their distance from the centre.
-                vg::VGRadialGradientFill fill{center, radius * last};
+                vg::VGRadialGradientFill fill{core::Float2{rect.x + at.x, rect.y + at.y}, radii.x * last};
+                fill.radiusY = radii.y * last;
                 addStops(fill, 0.0f, last);
                 canvas.FillPath(shape.ToPath(), fill);
             }

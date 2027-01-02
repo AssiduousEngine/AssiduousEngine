@@ -207,12 +207,13 @@ export namespace foundation::vg
         [[nodiscard]] VGGradientSpread Spread() const override { return spread; }
     };
 
-    /// Radial gradient fill from a center point.
+    /// Radial gradient fill from a center point: a circle, or an ellipse when radiusY is set.
     class VGRadialGradientFill final : public IVGFill
     {
     public:
         Float2 center;             ///< Center of the gradient.
-        f32 radius = 0.0f;         ///< Radius of the gradient.
+        f32 radius = 0.0f;         ///< Radius of the gradient (along x, for an ellipse).
+        f32 radiusY = 0.0f;        ///< Radius along y for an ellipse; 0 is a circle of `radius`.
         Array<GradientStop> stops; ///< Color stops defining the gradient.
         VGGradientSpread spread = VGGradientSpread::Pad; ///< Outside-[0,1] mapping.
 
@@ -225,11 +226,11 @@ export namespace foundation::vg
         {
             return SampleRamp(ApplyGradientSpread(GetParameterAt(position, bounds), Spread()));
         }
-        [[nodiscard]] f32 GetParameterAt(Float2 position, Rectangle /*bounds*/) const override
+        [[nodiscard]] f32 GetParameterAt(Float2 position, Rectangle bounds) const override
         {
-            if (radius < 0.0001f)
+            if (radius < 0.0001f || RadiusY() < 0.0001f)
                 return 0.0f;
-            return Length(position - center) / radius;
+            return Length(GradientCoord(position, bounds));
         }
         [[nodiscard]] Color SampleRamp(f32 t) const override
         {
@@ -244,11 +245,16 @@ export namespace foundation::vg
         [[nodiscard]] bool RequiresInterpolation() const override { return true; }
         [[nodiscard]] VGGradientKind GradientKind() const override { return VGGradientKind::Radial; }
         [[nodiscard]] VGGradientSpread Spread() const override { return spread; }
+        /// The offset from the centre over the radius on each axis: the shader takes its length,
+        /// which is the parameter, and scaling each axis is what makes the ring an ellipse.
         [[nodiscard]] Float2 GradientCoord(Float2 position, Rectangle /*bounds*/) const override
         {
-            const f32 r = (radius < 0.0001f) ? 1.0f : radius;
-            return (position - center) / r;
+            const f32 rx = (radius < 0.0001f) ? 1.0f : radius;
+            const f32 ry = (RadiusY() < 0.0001f) ? 1.0f : RadiusY();
+            return Float2{(position.x - center.x) / rx, (position.y - center.y) / ry};
         }
+
+        [[nodiscard]] f32 RadiusY() const noexcept { return radiusY > 0.0f ? radiusY : radius; }
     };
 
     /// Conic (angular/sweep) gradient fill around a center point.

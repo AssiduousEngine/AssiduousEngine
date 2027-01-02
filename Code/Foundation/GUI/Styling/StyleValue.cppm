@@ -700,11 +700,32 @@ export namespace foundation::gui
         f32 Position = -1.0f; ///< A fraction of the gradient line; negative means spaced evenly, as in CSS.
     };
 
+    /// A radial gradient's ending shape: an ellipse (CSS's default) or a circle.
+    enum class RadialShape : u8
+    {
+        Ellipse,
+        Circle,
+    };
+
+    /// How far a radial gradient's ending shape reaches: to the centre's closest or farthest
+    /// side or corner of the box. CSS's default is the farthest corner.
+    enum class RadialExtent : u8
+    {
+        FarthestCorner,
+        ClosestCorner,
+        FarthestSide,
+        ClosestSide,
+    };
+
     struct GradientValue
     {
         GradientKind Kind = GradientKind::Linear;
         f32 Angle = 3.14159265358979f; ///< Linear: the CSS angle (0 up, clockwise; 180deg is down). Conic: the `from` angle.
         bool Repeating = false;
+        RadialShape Shape = RadialShape::Ellipse;           ///< Radial only.
+        RadialExtent Extent = RadialExtent::FarthestCorner; ///< Radial only.
+        LengthValue CenterX{50.0f, LengthUnit::Percent};    ///< Radial only: `at` the position.
+        LengthValue CenterY{50.0f, LengthUnit::Percent};
         Array<GradientStopValue> Stops;
     };
 
@@ -738,9 +759,25 @@ export namespace foundation::gui
         return out;
     }
 
-    /// Parses linear-gradient([<angle> | to <side or corner>,] stops), radial-gradient([<shape or
-    /// position>,] stops) and conic-gradient([from <angle>,] stops), and their repeating-
-    /// forms; a stop is `<color> [<percentage>]`.
+    /// A radial extent keyword, or none.
+    [[nodiscard]] inline Optional<RadialExtent> ParseRadialExtent(core::StringView word)
+    {
+        if (word == core::StringView(u8"closest-side"))
+            return RadialExtent::ClosestSide;
+        if (word == core::StringView(u8"farthest-side"))
+            return RadialExtent::FarthestSide;
+        if (word == core::StringView(u8"closest-corner"))
+            return RadialExtent::ClosestCorner;
+        if (word == core::StringView(u8"farthest-corner"))
+            return RadialExtent::FarthestCorner;
+        return {};
+    }
+
+    /// Parses linear-gradient([<angle> | to <side or corner>,] stops), radial-gradient([<shape> ||
+    /// <extent>] [at <position>],] stops) and conic-gradient([from <angle>,] stops), and their
+    /// repeating- forms; a stop is `<color> [<percentage>]`. A radial shape is circle or ellipse,
+    /// an extent closest-side, farthest-side, closest-corner or farthest-corner; an explicit size
+    /// is not read, and refuses the value.
     [[nodiscard]] inline Optional<GradientValue> ParseGradient(core::StringView value)
     {
         core::StringView name, arguments;
@@ -768,7 +805,7 @@ export namespace foundation::gui
         usize first = 0;
         if (!parts.IsEmpty() && !ParseColor(SplitTopLevel(parts[0], u8' ')[0]).HasValue())
         {
-            // A leading direction (linear), shape (radial, drawn as a circle) or start angle (conic).
+            // A leading direction (linear), shape, extent and position (radial) or start angle (conic).
             const core::StringView lead = parts[0];
             if (gradient.Kind == GradientKind::Linear)
             {
@@ -811,7 +848,42 @@ export namespace foundation::gui
                     return {};
                 gradient.Angle = a.Value();
             }
-            // A radial gradient's shape and position are read as a circle at the centre.
+            else
+            {
+                const Array<core::StringView> words = SplitTopLevel(lead, u8' ');
+                bool shapeSet = false, extentSet = false;
+                for (usize k = 0; k < words.Size(); ++k)
+                {
+                    const core::StringView w = words[k];
+                    if (w == core::StringView(u8"at"))
+                    {
+                        // The rest is the centre's position, as transform-origin reads one.
+                        if (k + 1 >= words.Size())
+                            return {};
+                        const usize from = static_cast<usize>(words[k + 1].Data() - lead.Data());
+                        const Optional<TransformOriginValue> at = ParseTransformOrigin(lead.SubStr(from, lead.Size() - from));
+                        if (!at.HasValue())
+                            return {};
+                        gradient.CenterX = at.Value().X;
+                        gradient.CenterY = at.Value().Y;
+                        break;
+                    }
+                    if ((w == core::StringView(u8"circle") || w == core::StringView(u8"ellipse")) && !shapeSet)
+                    {
+                        gradient.Shape = w == core::StringView(u8"circle") ? RadialShape::Circle : RadialShape::Ellipse;
+                        shapeSet = true;
+                    }
+                    else if (const Optional<RadialExtent> extent = ParseRadialExtent(w); extent.HasValue() && !extentSet)
+                    {
+                        gradient.Extent = extent.Value();
+                        extentSet = true;
+                    }
+                    else
+                    {
+                        return {};
+                    }
+                }
+            }
             first = 1;
         }
         for (usize k = first; k < parts.Size(); ++k)

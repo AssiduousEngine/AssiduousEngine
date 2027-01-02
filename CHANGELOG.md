@@ -26,6 +26,11 @@ commit that makes it; a release turns Unreleased into its version and date. The 
   effects stay over pictures that keep their painted colours. They are still hidden behind the
   scene and still soft. A distorting system and a mesh system draw where they did.
 
+- GUI: a radial gradient reads its shape (`circle` or `ellipse`), its extent (`closest-side`,
+  `farthest-side`, `closest-corner`, `farthest-corner`) and its centre (`at <position>`). One
+  without a shape is an ellipse to the farthest corner, as in CSS, where it was drawn as a circle,
+  so a radial gradient in a box that is not square looks different. A size written as a length
+  is not read yet, and the value is refused rather than drawn as something else.
 - GUI: an Image draws part of a picture: a region (`src="atlas.png#xywh=0,32,16,16"`), or a
   sprite of an @spritesheet, which a style sheet names as `src: url(star)`, as a background
   does.

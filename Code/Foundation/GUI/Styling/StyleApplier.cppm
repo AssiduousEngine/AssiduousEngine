@@ -372,9 +372,13 @@ export namespace foundation::gui
                                                                     : fallback;
         }
 
-        [[nodiscard]] inline BoxGradient ToBoxGradient(const GradientValue& g)
+        [[nodiscard]] inline BoxGradient ToBoxGradient(const GradientValue& g, const LengthContext& lengths)
         {
             BoxGradient out;
+            out.Circle = g.Shape == RadialShape::Circle;
+            out.Extent = static_cast<BoxRadialExtent>(g.Extent); // the same order
+            out.CenterX = LayerLength{ResolveLengthValue(g.CenterX, lengths, 0.0f), g.CenterX.PercentPart(), false};
+            out.CenterY = LayerLength{ResolveLengthValue(g.CenterY, lengths, 0.0f), g.CenterY.PercentPart(), false};
             out.Kind = g.Kind == GradientKind::Linear   ? BoxGradientKind::Linear
                        : g.Kind == GradientKind::Radial ? BoxGradientKind::Radial
                                                         : BoxGradientKind::Conic;
@@ -676,7 +680,7 @@ export namespace foundation::gui
                     }
                     else if (layer.Kind == BackgroundKind::Gradient)
                     {
-                        out.Gradient = ToBoxGradient(layer.Gradient);
+                        out.Gradient = ToBoxGradient(layer.Gradient, lengths);
                     }
                     else
                     {
